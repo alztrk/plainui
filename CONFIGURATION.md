@@ -40,7 +40,7 @@ never creates or modifies config files. Automatic discovery can be
 disabled with `.auto_discover(false)`.
 
 TOML support is the default-on `toml-config` cargo feature (a small
-built-in subset parser — no external parser dependency). Disable
+the standard \	oml\ crate). Disable
 the feature to exclude it entirely; programmatic config still works.
 
 Reloading is explicit and atomic: `PlainUI::reload(cx)` parses and
@@ -75,11 +75,32 @@ Top-level optional `schema = 1` (other versions are an error).
 | `radius` | `none\|xs\|sm\|md\|lg\|xl\|2xl\|full` = px ≥ 0 | Token overrides. |
 | `border` | `none\|hairline\|thin\|medium\|thick` = px ≥ 0 | Token overrides. |
 | `spacing` | `unit` = px > 0 | Spacing scale unit. |
-| `typography` | `font_family` (string), `font_size` (px > 0), `line_height` (multiplier > 0, × base size) | |
+| `typography` | `font_family` (string), `font_size` (px > 0), `line_height` (multiplier > 0, × base size), `font_weight` (name or 100–900; applied by Label/text inputs at construction) | |
 | `shadow` | `opacity` (multiplier ≥ 0) | Scales the theme shadow colour alpha. |
 | `tooltip` | `placement`, `gap`, `padding`, `hover_delay`/`hide_delay` (ms ≥ 0), `auto_flip`, `auto_shift` | Defaults for tooltips that leave the field at its built-in default. |
 | `scrollbar` | `width` (px > 0), `style` (`classic`\|`overlay`), `visibility` (`auto`\|`always`\|`hidden`) or `auto_hide` (bool; not both) | |
 | `components.button` | `variant`, `size` (`xs\|sm\|md\|lg\|xl`), `radius` (token name) | Applied at construction; later builders win. |
+| `components.badge` | `variant`, `size` (`sm\|md`), `dot` | Applied at construction. |
+| `components.card` | `elevated`, `padding_steps`, `background` (colour) | Applied at construction. |
+| `components.checkbox` / `components.switch` | `checked`, `indeterminate` (checkbox), `disabled` | Applied via `.config(..)`-equivalent defaults at construction where applicable. |
+| `components.slider` | `disabled`, `step` (> 0) | |
+| `components.separator` | `orientation`, `decorative`, `role` | |
+| `components.progress` | `indeterminate`, `show_label`, `height_steps` | |
+| `components.label` | `size`, `weight`, `required` | |
+| `components.avatar` | `size` (`xs\|sm\|md\|lg\|xl`) | |
+| `components.spinner` | `size` (px > 0), `duration_ms`, `color` | |
+| `components.skeleton` | `shape` (`block\|circle\|text`), `lines` | |
+| `components.tabs` | `variant` (`underline\|segmented` or custom name) | |
+| `components.select` | `placeholder`, `disabled` | |
+| `components.radio` | `disabled` | |
+| `components.input` | `placeholder`, `disabled`, `readonly`, `password` | |
+| `typographies.<name>` | `font_family`, `font_size`, `line_height` | Named presets (`typography_named`). |
+| `shadows.<name>` | `level`, `opacity` | Named presets (`shadow_named`). |
+| `palettes.<name>.light/.dark` | `<role> = "#hex"` | Named palettes (`palette_named`, `apply_palette`). |
+| `container_queries.<name>` | `min_width`, `max_width`, `min_height`, `max_height` | Named `ContainerCondition` presets. |
+| `icons.<name>` | `size`, `color`, `opacity` | Named `IconConfig` presets. |
+| `responsive.<name>` | `min_width`, `max_width`, `min_height`, `max_height`, `orientation`, `min_scale`, `max_scale` | Named `ResponsiveCondition` presets. |
+| `variants.badge.<name>` / `variants.tabs.<name>` | style keys | Custom variant payloads for Badge/Tabs. |
 | `styles.<name>` | style keys (below), `extends = "<name>"`, subtables `.hover` / `.focus` / `.active` / `.disabled` | Cyclic `extends` is an error. |
 | `tooltips.<name>` | `text`, `placement`, `gap`, `padding`, `hover_delay`, `hide_delay`, `auto_flip`, `auto_shift` | Look up via `TooltipConfig` registry. |
 | `themes.<name>` | `mode` (`light`\|`dark`), `colors.<role>` | Named custom themes. |
@@ -103,15 +124,16 @@ Unknown fields, bad colours, negative measures, unknown variants /
 roles / presets, and cyclic preset inheritance are all validation
 errors with the offending path named — nothing is silently ignored.
 
-Parser subset notes: sections, dotted keys, strings (`"..."` with
-escapes, `'...'` literal), integers, floats, booleans, and
-single-line scalar arrays. Multi-line arrays and inline tables are
-outside the subset and produce a parse error stating so.
+Parsing uses the standard `toml` crate (full TOML syntax:
+multi-line arrays, inline tables, nested tables, all string
+forms). Schema mapping/validation is PlainUI's own layer on top;
+syntax errors report the parser's line/context message.
 
 Known schema notes:
 
-- `typography.font_weight` is not part of v1 (there is no global
-  font-weight token); per-component weights come from variants.
+- `typography.font_weight` sets the construction-time default
+  weight for Label and text inputs (there is no global weight
+  token); per-component weights otherwise come from variants.
 - Named tooltip `text` and style `font_family` values are runtime
   strings bridged into the `&'static str` config types at load
   time (one small allocation per named definition, at init/reload

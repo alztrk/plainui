@@ -62,6 +62,64 @@ variant = "solid"
 size = "md"
 # radius = "md"
 
+# Per-component defaults (applied at construction where the
+# component has no explicit constructor value for the field;
+# `.config(..)` in Rust applies the same structs after the fact).
+# [components.badge]
+# variant = "solid"
+# size = "md"
+
+# [components.card]
+# elevated = false
+# padding_steps = 4
+
+# [components.checkbox]
+# disabled = false
+
+# [components.switch]
+# disabled = false
+
+# [components.slider]
+# disabled = false
+# step = 1
+
+# [components.separator]
+# orientation = "horizontal"
+
+# [components.progress]
+# show_label = true
+
+# [components.label]
+# size = "base"
+# weight = "medium"
+
+# [components.avatar]
+# size = "md"
+
+# [components.spinner]
+# size = 16
+# duration_ms = 700
+
+# [components.skeleton]
+# shape = "block"
+# lines = 3
+
+# [components.tabs]
+# variant = "underline"
+
+# [components.select]
+# placeholder = "Select…"
+# disabled = false
+
+# [components.radio]
+# disabled = false
+
+# [components.input]
+# placeholder = "Type something…"
+# disabled = false
+# readonly = false
+# password = false
+
 # Reusable style presets (extends + conditional subtables supported).
 [styles.primary_button]
 background = "#2563EB"

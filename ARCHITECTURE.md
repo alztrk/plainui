@@ -189,8 +189,8 @@ there is no one-frame-late size budget.
 ### Configuration, layout, responsive, icons, events
 
 - **Configuration** (`config`): zero-config defaults; optional
-  `plainui.toml` (default-on `toml-config` feature, dependency-free
-  subset parser) discovered at init (explicit > env > cwd >
+  `plainui.toml` (default-on `toml-config` feature; standard
+  `toml` crate parsing) discovered at init (explicit > env > cwd >
   exe-adjacent > defaults), fully validated, applied atomically on
   reload. File and programmatic config share one schema
   (`PlainUIConfig`); token/colour overrides apply inside theme

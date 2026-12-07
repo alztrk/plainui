@@ -235,6 +235,13 @@ pub struct Showcase {
     pub(crate) readonly_input: Entity<TextInputState>,
     pub(crate) disabled_input: Entity<TextInputState>,
     pub(crate) textarea_input: Entity<TextInputState>,
+    pub(crate) slot_input: Entity<TextInputState>,
+    // Retained to keep the slot view entities alive (the input
+    // holds AnyView clones; these fields are the owners).
+    #[allow(dead_code)]
+    pub(crate) slot_leading: Entity<IconGlyphView>,
+    #[allow(dead_code)]
+    pub(crate) slot_trailing: Entity<IconGlyphView>,
     pub(crate) selectable_para: Entity<SelectableTextState>,
     pub(crate) clicks: u32,
     pub(crate) last_event: String,
@@ -264,6 +271,21 @@ pub struct Showcase {
     pub(crate) slider_handle: SliderHandle,
 }
 
+/// Small showcase-local view used as a text-input slot (slots are
+/// entity views; see `TextInputState::leading`).
+pub struct IconGlyphView {
+    icon: plainui::icons::IconKind,
+}
+
+impl Render for IconGlyphView {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .flex()
+            .items_center()
+            .child(Icon::new(self.icon).size(16.0))
+    }
+}
+
 impl Showcase {
     fn new(cx: &mut Context<Self>) -> Showcase {
         let theme = Theme::light();
@@ -290,6 +312,18 @@ impl Showcase {
                 .initial_value("Multi-line text.\nPress Enter for a new line, drag to select, Ctrl/Cmd+Z to undo.")
                 .placeholder("Write something…")
         });
+        let slot_leading = cx.new(|_| IconGlyphView {
+            icon: plainui::icons::IconKind::Search,
+        });
+        let slot_trailing = cx.new(|_| IconGlyphView {
+            icon: plainui::icons::IconKind::X,
+        });
+        let slot_input = cx.new(|cx| {
+            TextInputState::new(cx)
+                .placeholder("Search with slots…")
+                .leading(slot_leading.clone())
+                .trailing(slot_trailing.clone())
+        });
         let selectable_para = cx.new(|cx| {
             SelectableTextState::new(
                 cx,
@@ -297,7 +331,13 @@ impl Showcase {
             )
 
         });
-        for entity in [&search_input, &name_input, &password_input, &textarea_input] {
+        for entity in [
+            &search_input,
+            &name_input,
+            &password_input,
+            &textarea_input,
+            &slot_input,
+        ] {
             cx.observe(entity, |_this, _entity, cx| cx.notify())
                 .detach();
         }
@@ -323,6 +363,9 @@ impl Showcase {
             readonly_input,
             disabled_input,
             textarea_input,
+            slot_input,
+            slot_leading,
+            slot_trailing,
             selectable_para,
             clicks: 0,
             last_event: String::new(),

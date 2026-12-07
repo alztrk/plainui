@@ -39,6 +39,10 @@
 
 pub use gpui;
 
+/// Accessibility Engine: semantic roles, naming/state, the live
+/// accessibility tree, high-contrast queries (see module docs for
+/// the honest native-bridge boundary).
+pub mod accessibility;
 /// Original OKLCH-based colour system (see module documentation).
 pub mod colors;
 /// UI components built on the design system (see module documentation).
@@ -61,6 +65,9 @@ pub mod icons;
 pub mod layout;
 /// Frame-generation lifecycle sweeps for path-keyed registries.
 pub(crate) mod lifecycle;
+/// Window-scoped focus management: scopes, history, trap cycling,
+/// and shared roving-navigation math.
+pub mod focus;
 /// Shared Motion Engine: easings, transitions, springs,
 /// keyframe animations, programmatic handles, stagger, and
 /// enter/exit presence (see module documentation).

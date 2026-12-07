@@ -48,6 +48,8 @@ fn register_sweep(window: &Window) {
         let generation = current_generation();
         crate::responsive::sweep_containers(generation);
         crate::components::tooltip::sweep_tooltips(generation);
+        crate::accessibility::sweep_accessibility(generation);
+        crate::focus::sweep_focus(generation);
         // Recur: keep sweeping for this window's lifetime.
         register_sweep(window);
     });

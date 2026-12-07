@@ -37,9 +37,11 @@ use std::time::{Duration, Instant};
 /// How much motion is allowed (reduced-motion policy).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
 pub enum MotionPreference {
-    /// Follow the system preference. GPUI 0.2.2 exposes no
-    /// reduced-motion query, so `System` resolves to `Full` unless
-    /// `PLAINUI_REDUCED_MOTION` is set in the environment.
+    /// Follow the system preference. On Windows this queries the
+    /// native "show animations" setting (`SPI_GETCLIENTAREAANIMATION`);
+    /// elsewhere GPUI 0.2.2 exposes no reduced-motion query, so
+    /// `System` resolves to `Full` unless `PLAINUI_REDUCED_MOTION`
+    /// is set in the environment (the env override wins everywhere).
     #[default]
     System,
     /// Full motion.
@@ -59,7 +61,9 @@ impl MotionPreference {
     pub fn effective(self) -> MotionPreference {
         match self {
             MotionPreference::System => {
-                if std::env::var_os("PLAINUI_REDUCED_MOTION").is_some() {
+                if std::env::var_os("PLAINUI_REDUCED_MOTION").is_some()
+                    || native_reduced_motion()
+                {
                     MotionPreference::Reduced
                 } else {
                     MotionPreference::Full
@@ -74,6 +78,47 @@ impl MotionPreference {
     pub fn animations_enabled(self) -> bool {
         !matches!(self.effective(), MotionPreference::Disabled)
     }
+}
+
+/// Native reduced-motion query. GPUI 0.2.2 has no
+/// `App::reduce_motion` (that is GPUI `main`-only), and adding the
+/// `windows` crate as a direct dependency for one settings call
+/// would breach the no-new-dependencies bar (ARCHITECTURE §5);
+/// the narrow FFI below is the justified exception. On
+/// non-Windows targets there is no query, so this returns
+/// `false` and the environment fallback decides.
+#[cfg(windows)]
+#[allow(unsafe_code)] // justified above: single Win32 settings query
+fn native_reduced_motion() -> bool {
+    // SAFETY: `SystemParametersInfoW` with
+    // SPI_GETCLIENTAREAANIMATION writes a BOOL to `pvParam`; the
+    // pointer is valid for the call and the buffer outlives it.
+    unsafe {
+        let mut animations_enabled: i32 = 0;
+        let ok = SystemParametersInfoW(
+            4162, // SPI_GETCLIENTAREAANIMATION
+            0,
+            std::ptr::from_mut(&mut animations_enabled).cast::<std::ffi::c_void>(),
+            0,
+        );
+        ok != 0 && animations_enabled == 0
+    }
+}
+
+#[cfg(not(windows))]
+fn native_reduced_motion() -> bool {
+    false
+}
+
+#[cfg(windows)]
+#[allow(unsafe_code)] // justified above: single Win32 settings query
+unsafe extern "system" {
+    fn SystemParametersInfoW(
+        action: u32,
+        param: u32,
+        result: *mut std::ffi::c_void,
+        flags: u32,
+    ) -> i32;
 }
 
 /// Global motion defaults (from `plainui.toml` `[motion]` or code).

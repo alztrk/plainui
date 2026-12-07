@@ -299,6 +299,12 @@ impl TextInputState {
         state
     }
 
+    /// Replace the theme after creation (notifies observers).
+    pub fn set_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
+        self.theme = theme;
+        cx.notify();
+    }
+
     /// Theme for styling (pass the application theme).
     #[must_use]
     pub fn theme(mut self, theme: Theme) -> TextInputState {
@@ -429,6 +435,15 @@ impl TextInputState {
     #[must_use]
     pub fn is_focused(&self) -> bool {
         self.focused
+    }
+
+    /// Update validation styling after creation (e.g. from an
+    /// `on_change` handler validating the current value).
+    pub fn set_validation(&mut self, validation: ValidationState, cx: &mut Context<Self>) {
+        if self.validation != validation {
+            self.validation = validation;
+            cx.notify();
+        }
     }
 
     fn cursor_offset(&self) -> usize {

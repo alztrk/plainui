@@ -55,6 +55,12 @@ impl SelectableTextState {
         }
     }
 
+    /// Replace the theme after creation (notifies observers).
+    pub fn set_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
+        self.theme = theme;
+        cx.notify();
+    }
+
     /// Theme for styling.
     #[must_use]
     pub fn theme(mut self, theme: Theme) -> SelectableTextState {

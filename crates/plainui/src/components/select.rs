@@ -997,7 +997,7 @@ impl crate::config::ComponentConfigMerge for SelectConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui::{ParentElement, TestAppContext, point};
+    use gpui::{ParentElement, TestAppContext};
     use std::cell::RefCell;
     use std::rc::Rc;
 
@@ -1040,13 +1040,19 @@ mod tests {
             state: state.clone(),
         });
         // Open the dropdown via its trigger.
-        cx.simulate_click(point(px(30.0), px(18.0)), gpui::Modifiers::default());
+        cx.simulate_click(
+            gpui::point(gpui::px(30.0), gpui::px(18.0)),
+            gpui::Modifiers::default(),
+        );
         assert!(state.borrow().1, "trigger should request open");
         // Force open state through the controlled value, then click the
         // second option row (below the trigger).
         state.borrow_mut().1 = true;
         cx.run_until_parked();
-        cx.simulate_click(point(px(30.0), px(90.0)), gpui::Modifiers::default());
+        cx.simulate_click(
+            gpui::point(gpui::px(30.0), gpui::px(90.0)),
+            gpui::Modifiers::default(),
+        );
         assert_eq!(state.borrow().0, Some("pear"));
         assert!(!state.borrow().1, "selection should close the panel");
     }

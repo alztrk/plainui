@@ -3,7 +3,8 @@
 //! and submenus — one implementation for both surfaces.
 
 use super::overlay_layer::{
-    AnchoredLayer, LayerContext, OpenChangeHandler, OverlayContentBuilder, TriggerMode,
+    AnchoredLayer, LayerActions, LayerContext, OpenChangeHandler, OverlayContentBuilder,
+    TriggerMode,
 };
 use crate::accessibility::{AccessibilityConfig, AccessibilityInfo, SemanticRole};
 use crate::effects::EffectConfig;
@@ -187,6 +188,12 @@ pub struct MenuConfig {
     pub typeahead: bool,
     /// Close after a selection (per-item override available).
     pub close_on_select: bool,
+    /// Hover-intent delay before a submenu opens on row hover.
+    pub submenu_open_delay: Duration,
+    /// Hover-intent grace before an open submenu closes when the
+    /// pointer leaves its row (cancelled by entering the submenu
+    /// surface or the safe triangle toward it).
+    pub submenu_close_delay: Duration,
 }
 
 impl Default for MenuConfig {
@@ -208,6 +215,8 @@ impl MenuConfig {
             effect: None,
             typeahead: true,
             close_on_select: true,
+            submenu_open_delay: Duration::from_millis(150),
+            submenu_close_delay: Duration::from_millis(300),
         }
     }
 
@@ -253,6 +262,20 @@ impl MenuConfig {
         self
     }
 
+    /// Hover-intent delay before a submenu opens on hover.
+    #[must_use]
+    pub const fn submenu_open_delay(mut self, delay: Duration) -> MenuConfig {
+        self.submenu_open_delay = delay;
+        self
+    }
+
+    /// Hover-intent grace before an open submenu closes on leave.
+    #[must_use]
+    pub const fn submenu_close_delay(mut self, delay: Duration) -> MenuConfig {
+        self.submenu_close_delay = delay;
+        self
+    }
+
     /// Merge `other` over `self`.
     #[must_use]
     pub fn merged(self, other: MenuConfig) -> MenuConfig {
@@ -263,6 +286,8 @@ impl MenuConfig {
             effect: other.effect.or(self.effect),
             typeahead: other.typeahead,
             close_on_select: other.close_on_select,
+            submenu_open_delay: other.submenu_open_delay,
+            submenu_close_delay: other.submenu_close_delay,
         }
     }
 }
@@ -371,6 +396,20 @@ impl<V> DropdownMenu<V> {
         self
     }
 
+    /// Hover-intent delay before a submenu opens on hover.
+    #[must_use]
+    pub fn submenu_open_delay(mut self, delay: Duration) -> DropdownMenu<V> {
+        self.config.submenu_open_delay = delay;
+        self
+    }
+
+    /// Hover-intent grace before an open submenu closes on leave.
+    #[must_use]
+    pub fn submenu_close_delay(mut self, delay: Duration) -> DropdownMenu<V> {
+        self.config.submenu_close_delay = delay;
+        self
+    }
+
     /// Named preset from the active config (`[menus.<name>]`).
     #[must_use]
     pub fn preset(self, name: &str) -> DropdownMenu<V> {
@@ -474,6 +513,9 @@ fn menu_content_builder<V>(
     typeahead_enabled: bool,
     close_on_select_default: bool,
     _theme: Option<Theme>,
+    submenu_open_delay: Duration,
+    submenu_close_delay: Duration,
+    parent_actions: Option<LayerActions>,
 ) -> OverlayContentBuilder
 where
     V: Clone + 'static,
@@ -625,18 +667,25 @@ where
                         let close_default = close_on_select_default;
                         let item_close = item.close_on_select;
                         let submenu_flag = has_submenu;
+                        let open_delay = submenu_open_delay;
+                        let close_delay = submenu_close_delay;
                         let mut interaction = InteractionHandlers::new()
                             .on_mouse_enter(move |window, _cx| {
                                 enter_actions.set_menu_index(window, index);
                                 if submenu_flag {
-                                    enter_actions.set_submenu(window, Some(index));
+                                    enter_actions.schedule_submenu_open(
+                                        window,
+                                        index,
+                                        open_delay,
+                                    );
                                 } else {
-                                    enter_actions.set_submenu(window, None);
+                                    enter_actions.schedule_submenu_close(window, close_delay);
                                 }
                             })
                             .on_mouse_leave(move |window, _cx| {
-                                let _ = &leave_actions;
-                                let _ = window;
+                                if submenu_flag {
+                                    leave_actions.schedule_submenu_close(window, close_delay);
+                                }
                             })
                             .on_click(move |_event, window, cx| {
                                 if submenu_flag {
@@ -664,6 +713,7 @@ where
                                 *submenu,
                                 on_select.clone(),
                                 close_on_select_default,
+                                Some(actions.clone()),
                             );
                             let nested = AnchoredLayer::new(
                                 row_el,
@@ -789,6 +839,14 @@ where
                         }
                     });
         }
+        // Nested submenu surface: pointer arrival cancels the
+        // parent's pending close (hover-intent safe crossing).
+        if let Some(parent) = &parent_actions {
+            let parent = parent.clone();
+            surface = surface.on_mouse_move(move |_event, window, _cx| {
+                parent.cancel_submenu_close(window);
+            });
+        }
         let mut element = surface.into_any_element();
         if ctx.opacity < 0.999 {
             element = div().opacity(ctx.opacity).child(element).into_any_element();
@@ -807,6 +865,7 @@ fn menu_content_builder_taken<V>(
     menu: DropdownMenu<V>,
     on_select: Option<MenuSelectHandler<V>>,
     close_on_select_default: bool,
+    parent_actions: Option<LayerActions>,
 ) -> OverlayContentBuilder
 where
     V: Clone + 'static,
@@ -825,6 +884,9 @@ where
         config.typeahead,
         close_on_select_default,
         theme,
+        config.submenu_open_delay,
+        config.submenu_close_delay,
+        parent_actions,
     )
 }
 
@@ -851,6 +913,9 @@ where
             self.config.typeahead,
             self.config.close_on_select,
             self.theme.clone(),
+            self.config.submenu_open_delay,
+            self.config.submenu_close_delay,
+            None,
         );
         let exit = motion_cfg
             .and_then(|config| config.total_duration())
@@ -933,6 +998,20 @@ impl<V> ContextMenu<V> {
     #[must_use]
     pub fn config(mut self, config: MenuConfig) -> ContextMenu<V> {
         self.inner = self.inner.config(config);
+        self
+    }
+
+    /// Hover-intent delay before a submenu opens on hover.
+    #[must_use]
+    pub fn submenu_open_delay(mut self, delay: Duration) -> ContextMenu<V> {
+        self.inner = self.inner.submenu_open_delay(delay);
+        self
+    }
+
+    /// Hover-intent grace before an open submenu closes on leave.
+    #[must_use]
+    pub fn submenu_close_delay(mut self, delay: Duration) -> ContextMenu<V> {
+        self.inner = self.inner.submenu_close_delay(delay);
         self
     }
 

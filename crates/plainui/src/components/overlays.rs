@@ -5,8 +5,8 @@
 //! deferred painting) — no per-component overlay engines.
 
 use super::overlay_layer::{
-    AnchoredLayer, BackdropSpec, EdgeSide, LayerContext, OpenChangeHandler, OverlayContentBuilder,
-    TriggerMode,
+    AnchoredLayer, BackdropSpec, DragSpec, EdgeSide, LayerContext, OpenChangeHandler,
+    OverlayContentBuilder, TriggerMode,
 };
 use crate::accessibility::{AccessibilityConfig, AccessibilityInfo, SemanticRole};
 use crate::effects::EffectConfig;
@@ -1169,6 +1169,10 @@ pub struct DrawerConfig {
     pub motion: Option<AnimationConfig>,
     /// Panel effect stack.
     pub effect: Option<EffectConfig>,
+    /// Drag-to-dismiss / resize behaviour (`None` = no gesture
+    /// handling). The spec's edge is overridden by `side` when the
+    /// layer is built, so presets stay side-agnostic.
+    pub drag: Option<DragSpec>,
 }
 
 impl Default for DrawerConfig {
@@ -1191,6 +1195,7 @@ impl DrawerConfig {
             backdrop_alpha: 0.55,
             motion: None,
             effect: None,
+            drag: None,
         }
     }
 
@@ -1257,6 +1262,52 @@ impl DrawerConfig {
         self
     }
 
+    /// Full drag-to-dismiss / resize spec (edge taken from `side`).
+    #[must_use]
+    pub const fn drag(mut self, drag: DragSpec) -> DrawerConfig {
+        self.drag = Some(drag);
+        self
+    }
+
+    /// Enable drag-to-dismiss with default thresholds for `side`.
+    #[must_use]
+    pub const fn drag_dismiss(mut self, value: bool) -> DrawerConfig {
+        self.drag = if value {
+            Some(DragSpec::new(self.side))
+        } else {
+            None
+        };
+        self
+    }
+
+    /// Enable edge-drag resizing (creates a drag spec if needed).
+    #[must_use]
+    pub const fn resizable(mut self, value: bool) -> DrawerConfig {
+        let spec = match self.drag {
+            Some(spec) => spec,
+            None => DragSpec::new(self.side),
+        };
+        self.drag = Some(DragSpec {
+            resizable: value,
+            ..spec
+        });
+        self
+    }
+
+    /// Drag dismiss distance threshold (logical px).
+    #[must_use]
+    pub const fn drag_threshold_px(mut self, value: f32) -> DrawerConfig {
+        let spec = match self.drag {
+            Some(spec) => spec,
+            None => DragSpec::new(self.side),
+        };
+        self.drag = Some(DragSpec {
+            threshold_px: value,
+            ..spec
+        });
+        self
+    }
+
     /// Merge `other` over `self`.
     #[must_use]
     pub fn merged(self, other: DrawerConfig) -> DrawerConfig {
@@ -1270,6 +1321,7 @@ impl DrawerConfig {
             backdrop_alpha: other.backdrop_alpha,
             motion: other.motion.or(self.motion),
             effect: other.effect.or(self.effect),
+            drag: other.drag.or(self.drag),
         }
     }
 }
@@ -1348,6 +1400,27 @@ impl Drawer {
     #[must_use]
     pub fn close_button(mut self, value: bool) -> Drawer {
         self.close_button = value;
+        self
+    }
+
+    /// Enable drag-to-dismiss (swipe toward the docked edge).
+    #[must_use]
+    pub fn drag_dismiss(mut self, value: bool) -> Drawer {
+        self.config = self.config.drag_dismiss(value);
+        self
+    }
+
+    /// Enable edge-drag resizing of the panel thickness.
+    #[must_use]
+    pub fn resizable(mut self, value: bool) -> Drawer {
+        self.config = self.config.resizable(value);
+        self
+    }
+
+    /// Full drag/resize spec (edge taken from the drawer side).
+    #[must_use]
+    pub fn drag_spec(mut self, spec: DragSpec) -> Drawer {
+        self.config = self.config.drag(spec);
         self
     }
 
@@ -1470,10 +1543,10 @@ impl IntoElement for Drawer {
                 .p(theme.tokens.spacing(4.0));
             match side {
                 EdgeSide::Left | EdgeSide::Right => {
-                    col = col.w(px(width.unwrap_or(320.0)));
+                    col = col.w(px(ctx.resize_size.unwrap_or_else(|| width.unwrap_or(320.0))));
                 }
                 EdgeSide::Top | EdgeSide::Bottom => {
-                    col = col.h(px(height.unwrap_or(240.0)));
+                    col = col.h(px(ctx.resize_size.unwrap_or_else(|| height.unwrap_or(240.0))));
                 }
             }
             let mut header_row = div()
@@ -1541,6 +1614,7 @@ impl IntoElement for Drawer {
         .id_hint(self.identity.clone())
         .theme(self.theme.clone())
         .stack_name("drawer")
+        .drag(self.config.drag.map(|spec| DragSpec { edge: side, ..spec }))
         .exit_duration(exit);
         crate::accessibility::wrap_accessible(
             layer.into_any_element(),

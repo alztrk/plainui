@@ -19,6 +19,10 @@
 //! [themes.<name>]                  mode + colors.<role>
 //! [variants.button.<name>]         style keys
 //! [breakpoints]                    <name> = <px > 0>
+//! [drawers.<name>]                 side/width/height/modal/drag_dismiss/resizable/drag_threshold_px/drag_velocity_px_per_ms/min_size/max_size
+//! [menus.<name>]                   placement/gap/dismiss_on_*/typeahead/close_on_select/submenu_open_delay_ms/submenu_close_delay_ms
+//! [hover_cards.<name>]             placement/gap/show_delay_ms/hide_delay_ms
+//! [selects.<name>]                 placement/gap/dismiss_on_escape/dismiss_on_outside_click
 //! ```
 //!
 //! Style keys: `background`, `foreground`/`text_color`,
@@ -1080,6 +1084,46 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
             if let Some(v) = want_bool(&mut values, &format!("{prefix}modal"))? {
                 preset.modal = v;
             }
+            if let Some(v) = want_bool(&mut values, &format!("{prefix}drag_dismiss"))? {
+                preset = preset.drag_dismiss(v);
+            }
+            if let Some(v) = want_bool(&mut values, &format!("{prefix}resizable"))? {
+                preset = preset.resizable(v);
+            }
+            if let Some(v) =
+                want_nonnegative(&mut values, &format!("{prefix}drag_threshold_px"))?
+            {
+                preset = preset.drag_threshold_px(v);
+            }
+            if let Some(v) =
+                want_nonnegative(&mut values, &format!("{prefix}drag_velocity_px_per_ms"))?
+            {
+                let spec = preset
+                    .drag
+                    .unwrap_or_else(|| crate::components::DragSpec::new(preset.side));
+                preset.drag = Some(crate::components::DragSpec {
+                    velocity_px_per_ms: v,
+                    ..spec
+                });
+            }
+            if let Some(v) = want_nonnegative(&mut values, &format!("{prefix}min_size"))? {
+                let spec = preset
+                    .drag
+                    .unwrap_or_else(|| crate::components::DragSpec::new(preset.side));
+                preset.drag = Some(crate::components::DragSpec {
+                    min_size: Some(v),
+                    ..spec
+                });
+            }
+            if let Some(v) = want_nonnegative(&mut values, &format!("{prefix}max_size"))? {
+                let spec = preset
+                    .drag
+                    .unwrap_or_else(|| crate::components::DragSpec::new(preset.side));
+                preset.drag = Some(crate::components::DragSpec {
+                    max_size: Some(v),
+                    ..spec
+                });
+            }
             config = config.drawer_preset(name, preset);
         }
 
@@ -1107,6 +1151,16 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
             }
             if let Some(v) = want_bool(&mut values, &format!("{prefix}close_on_select"))? {
                 preset.close_on_select = v;
+            }
+            if let Some(ms) =
+                want_u64(&mut values, &format!("{prefix}submenu_open_delay_ms"))?
+            {
+                preset = preset.submenu_open_delay(std::time::Duration::from_millis(ms));
+            }
+            if let Some(ms) =
+                want_u64(&mut values, &format!("{prefix}submenu_close_delay_ms"))?
+            {
+                preset = preset.submenu_close_delay(std::time::Duration::from_millis(ms));
             }
             config = config.menu_preset(name, preset);
         }

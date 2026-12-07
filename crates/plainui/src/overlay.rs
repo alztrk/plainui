@@ -818,6 +818,8 @@ pub enum DismissReason {
     ActionSelected,
     /// Trigger toggled it closed.
     TriggerToggle,
+    /// Drag/swipe gesture dismissed it (edge panels).
+    Swipe,
 }
 
 /// What happens to an anchored overlay when its anchor scrolls.

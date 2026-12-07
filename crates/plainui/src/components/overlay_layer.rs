@@ -189,6 +189,12 @@ pub struct LayerContext {
     /// Focus handle for menu keyboard navigation (created by the
     /// layer for menu kinds; `None` otherwise).
     pub focus_handle: Option<FocusHandle>,
+    /// Edge-panel drag-to-dismiss offset (outward-positive logical
+    /// px; zero when not dragging).
+    pub drag_offset: f32,
+    /// Edge-panel resize thickness override (logical px), when a
+    /// resize drag is active or has settled on a new size.
+    pub resize_size: Option<f32>,
 }
 
 /// Actions bound to one layer instance (gid-captured; usable from
@@ -276,7 +282,8 @@ impl LayerActions {
         })
     }
 
-    /// Set the open submenu item.
+    /// Set the open submenu item (immediate; clears any pending
+    /// hover-intent timers).
     pub fn set_submenu(&self, window: &mut Window, index: Option<usize>) {
         if !self.valid {
             return;
@@ -284,9 +291,68 @@ impl LayerActions {
         window.with_element_state::<OverlayRuntime, ()>(&self.gid, |state, _window| {
             let mut state = state.unwrap_or_default();
             state.submenu_index = index;
+            state.pending_submenu = None;
+            state.submenu_close_at = None;
             ((), state)
         });
         crate::motion::request_frame_coalesced(window);
+    }
+
+    /// Schedule a submenu open after `delay` (hover intent).
+    /// Entering another row or leaving cancels/replaces it via
+    /// [`Self::schedule_submenu_close`] / a new schedule.
+    pub fn schedule_submenu_open(&self, window: &mut Window, index: usize, delay: Duration) {
+        if !self.valid {
+            return;
+        }
+        if delay.is_zero() {
+            self.set_submenu(window, Some(index));
+            return;
+        }
+        let deadline = Instant::now() + delay;
+        window.with_element_state::<OverlayRuntime, ()>(&self.gid, |state, _window| {
+            let mut state = state.unwrap_or_default();
+            state.pending_submenu = Some((index, deadline));
+            state.submenu_close_at = None;
+            ((), state)
+        });
+        crate::motion::request_frame_coalesced(window);
+    }
+
+    /// Schedule the open submenu to close after `delay` (hover
+    /// intent). No-op when nothing is open; entering the submenu
+    /// surface calls [`Self::cancel_submenu_close`].
+    pub fn schedule_submenu_close(&self, window: &mut Window, delay: Duration) {
+        if !self.valid {
+            return;
+        }
+        if delay.is_zero() {
+            self.set_submenu(window, None);
+            return;
+        }
+        let deadline = Instant::now() + delay;
+        window.with_element_state::<OverlayRuntime, ()>(&self.gid, |state, _window| {
+            let mut state = state.unwrap_or_default();
+            state.pending_submenu = None;
+            if state.submenu_index.is_some() && state.submenu_close_at.is_none() {
+                state.submenu_close_at = Some(deadline);
+            }
+            ((), state)
+        });
+        crate::motion::request_frame_coalesced(window);
+    }
+
+    /// Cancel a pending submenu close (pointer reached the
+    /// submenu surface, including the safe-triangle crossing).
+    pub fn cancel_submenu_close(&self, window: &mut Window) {
+        if !self.valid {
+            return;
+        }
+        window.with_element_state::<OverlayRuntime, ()>(&self.gid, |state, _window| {
+            let mut state = state.unwrap_or_default();
+            state.submenu_close_at = None;
+            ((), state)
+        });
     }
 
     /// Typeahead search: append `ch` to the rolling buffer
@@ -370,6 +436,87 @@ pub(crate) struct LayerShared {
     pub content_bounds: Option<Bounds<Pixels>>,
     pub visible: bool,
     pub generation: u64,
+    /// Drawer drag offset (outward-positive, logical px).
+    pub drag_offset: f32,
+    /// Drawer resize thickness override (logical px).
+    pub resize_size: Option<f32>,
+}
+
+/// Drag-to-dismiss / resize behaviour for edge panels (drawers).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DragSpec {
+    /// Docked edge.
+    pub edge: EdgeSide,
+    /// Dismiss distance threshold (logical px).
+    pub threshold_px: f32,
+    /// Dismiss velocity threshold (logical px/ms).
+    pub velocity_px_per_ms: f32,
+    /// Edge-drag resizing enabled.
+    pub resizable: bool,
+    /// Minimum panel thickness (logical px).
+    pub min_size: Option<f32>,
+    /// Maximum panel thickness (logical px).
+    pub max_size: Option<f32>,
+    /// Snap points for resize release (logical px).
+    pub snap_points: &'static [f32],
+}
+
+impl DragSpec {
+    /// Defaults for an edge: 80px / 0.5px-per-ms thresholds.
+    #[must_use]
+    pub const fn new(edge: EdgeSide) -> DragSpec {
+        DragSpec {
+            edge,
+            threshold_px: 80.0,
+            velocity_px_per_ms: 0.5,
+            resizable: false,
+            min_size: None,
+            max_size: None,
+            snap_points: &[],
+        }
+    }
+
+    /// Dismiss distance threshold.
+    #[must_use]
+    pub const fn threshold_px(mut self, value: f32) -> DragSpec {
+        self.threshold_px = value;
+        self
+    }
+
+    /// Dismiss velocity threshold.
+    #[must_use]
+    pub const fn velocity_px_per_ms(mut self, value: f32) -> DragSpec {
+        self.velocity_px_per_ms = value;
+        self
+    }
+
+    /// Enable edge resizing.
+    #[must_use]
+    pub const fn resizable(mut self, value: bool) -> DragSpec {
+        self.resizable = value;
+        self
+    }
+
+    /// Minimum thickness.
+    #[must_use]
+    pub const fn min_size(mut self, value: f32) -> DragSpec {
+        self.min_size = Some(value);
+        self
+    }
+
+    /// Maximum thickness.
+    #[must_use]
+    pub const fn max_size(mut self, value: f32) -> DragSpec {
+        self.max_size = Some(value);
+        self
+    }
+
+    /// Snap points (logical px).
+    #[must_use]
+    pub const fn snap_points(mut self, points: &'static [f32]) -> DragSpec {
+        self.snap_points = points;
+        self
+    }
 }
 
 #[derive(Default)]
@@ -389,6 +536,21 @@ struct OverlayRuntime {
     paused_remaining: Option<Duration>,
     typeahead: String,
     typeahead_at: Option<Instant>,
+    pending_show_since: Option<Instant>,
+    last_mouse: Option<Point<Pixels>>,
+    last_advance: Option<Instant>,
+    hover_anchor: Option<Point<Pixels>>,
+    pending_submenu: Option<(usize, Instant)>,
+    submenu_close_at: Option<Instant>,
+    drag_active: bool,
+    drag_offset: f32,
+    drag_start: Option<Point<Pixels>>,
+    drag_last: Option<(Point<Pixels>, Instant)>,
+    drag_velocity: f32,
+    resizing: bool,
+    resize_start: Option<Point<Pixels>>,
+    resize_base: f32,
+    resize_size: Option<f32>,
 }
 
 struct AdvanceOutcome {
@@ -396,6 +558,62 @@ struct AdvanceOutcome {
     opacity: f32,
     notify: Option<(bool, DismissReason)>,
     anchor_bounds: Option<Bounds<Pixels>>,
+    drag_offset: f32,
+    resize_size: Option<f32>,
+    needs_frame: bool,
+}
+
+fn point_in_triangle(p: Point<Pixels>, a: Point<Pixels>, b: Point<Pixels>, c: Point<Pixels>) -> bool {
+    let sign = |p1: Point<Pixels>, p2: Point<Pixels>, p3: Point<Pixels>| {
+        (f32::from(p1.x) - f32::from(p3.x)) * (f32::from(p2.y) - f32::from(p3.y))
+            - (f32::from(p2.x) - f32::from(p3.x)) * (f32::from(p1.y) - f32::from(p3.y))
+    };
+    let d1 = sign(p, a, b);
+    let d2 = sign(p, b, c);
+    let d3 = sign(p, c, a);
+    !((d1 < 0.0 || d2 < 0.0 || d3 < 0.0) && (d1 > 0.0 || d2 > 0.0 || d3 > 0.0))
+}
+
+/// Outward drag distance (logical px, clamped at zero) for an
+/// edge panel: dragging toward its docked edge is positive.
+fn drag_outward(edge: EdgeSide, start: Point<Pixels>, pos: Point<Pixels>) -> f32 {
+    let delta = match edge {
+        EdgeSide::Right => f32::from(pos.x - start.x),
+        EdgeSide::Left => f32::from(start.x - pos.x),
+        EdgeSide::Bottom => f32::from(pos.y - start.y),
+        EdgeSide::Top => f32::from(start.y - pos.y),
+    };
+    delta.max(0.0)
+}
+
+/// Resize delta (logical px): moving the inner edge away from
+/// the docked edge grows the panel.
+fn resize_delta(edge: EdgeSide, start: Point<Pixels>, pos: Point<Pixels>) -> f32 {
+    match edge {
+        EdgeSide::Right => f32::from(start.x - pos.x),
+        EdgeSide::Left => f32::from(pos.x - start.x),
+        EdgeSide::Bottom => f32::from(start.y - pos.y),
+        EdgeSide::Top => f32::from(pos.y - start.y),
+    }
+}
+
+/// Panel thickness of `bounds` along `edge`'s axis.
+fn edge_thickness(edge: EdgeSide, bounds: Bounds<Pixels>) -> f32 {
+    match edge {
+        EdgeSide::Left | EdgeSide::Right => f32::from(bounds.size.width),
+        EdgeSide::Top | EdgeSide::Bottom => f32::from(bounds.size.height),
+    }
+}
+
+/// Whether `pos` is on the inner (resizable) edge of `bounds`.
+fn near_inner_edge(edge: EdgeSide, bounds: Bounds<Pixels>, pos: Point<Pixels>) -> bool {
+    const GRAB: f32 = 10.0;
+    match edge {
+        EdgeSide::Right => f32::from(pos.x - bounds.origin.x).abs() <= GRAB,
+        EdgeSide::Left => f32::from(bounds.right() - pos.x).abs() <= GRAB,
+        EdgeSide::Bottom => f32::from(pos.y - bounds.origin.y).abs() <= GRAB,
+        EdgeSide::Top => f32::from(bounds.bottom() - pos.y).abs() <= GRAB,
+    }
 }
 
 /// The anchored overlay layer element.
@@ -424,6 +642,7 @@ pub struct AnchoredLayer {
     stack_name: String,
     menu_focus: Option<FocusHandle>,
     deferred: Option<AnyElement>,
+    drag: Option<DragSpec>,
 }
 
 impl AnchoredLayer {
@@ -462,7 +681,15 @@ impl AnchoredLayer {
             stack_name: String::new(),
             menu_focus: None,
             deferred: None,
+            drag: None,
         }
+    }
+
+    /// Edge-panel drag-to-dismiss / resize spec (drawers only;
+    /// ignored for other layer modes).
+    pub(crate) fn drag(mut self, drag: Option<DragSpec>) -> AnchoredLayer {
+        self.drag = drag;
+        self
     }
 
     pub(crate) fn backdrop(mut self, backdrop: Option<BackdropSpec>) -> AnchoredLayer {
@@ -588,27 +815,34 @@ impl Element for AnchoredLayer {
     ) -> (LayoutId, LayerLayoutState) {
         crate::lifecycle::touch_frame(window);
         let trigger_layout = self.trigger.request_layout(window, cx);
-        let (rt_open, menu_index, submenu_index, closing_opacity) = match id {
-            Some(gid) => window
-                .with_element_state::<OverlayRuntime, (bool, usize, Option<usize>, f32)>(
-                    gid,
-                    |state, _window| {
-                        let state = state.unwrap_or_default();
-                        let opacity = match (state.closing_since, self.exit_duration) {
-                            (Some(since), exit) if !exit.is_zero() => {
-                                1.0 - (since.elapsed().as_secs_f32() / exit.as_secs_f32())
-                                    .clamp(0.0, 1.0)
-                            }
-                            _ => 1.0,
-                        };
+        let (rt_open, menu_index, submenu_index, closing_opacity, drag_offset_now, resize_now) =
+            match id {
+                Some(gid) => window.with_element_state::<
+                    OverlayRuntime,
+                    (bool, usize, Option<usize>, f32, f32, Option<f32>),
+                >(gid, |state, _window| {
+                    let state = state.unwrap_or_default();
+                    let opacity = match (state.closing_since, self.exit_duration) {
+                        (Some(since), exit) if !exit.is_zero() => {
+                            1.0 - (since.elapsed().as_secs_f32() / exit.as_secs_f32())
+                                .clamp(0.0, 1.0)
+                        }
+                        _ => 1.0,
+                    };
+                    (
                         (
-                            (state.open, state.menu_index, state.submenu_index, opacity),
-                            state,
-                        )
-                    },
-                ),
-            None => (self.initial_open, 0, None, 1.0),
-        };
+                            state.open,
+                            state.menu_index,
+                            state.submenu_index,
+                            opacity,
+                            state.drag_offset,
+                            state.resize_size,
+                        ),
+                        state,
+                    )
+                }),
+                None => (self.initial_open, 0, None, 1.0, 0.0, None),
+            };
         let effective_open = self.controlled_open.unwrap_or(rt_open);
         let shared = self.shared.borrow();
         let hover_active = self.trigger_mode == TriggerMode::Hover
@@ -643,6 +877,8 @@ impl Element for AnchoredLayer {
                 submenu_index,
                 opacity: closing_opacity,
                 focus_handle: self.menu_focus.clone(),
+                drag_offset: drag_offset_now,
+                resize_size: resize_now,
             };
             let content = (self.builder)(&ctx);
             let mut deferred = gpui::deferred(OverlayContent {
@@ -652,6 +888,8 @@ impl Element for AnchoredLayer {
                 mode: self.mode,
                 backdrop: self.backdrop,
                 modal: self.modal,
+                drag_offset: drag_offset_now,
+                resize_size: resize_now,
             })
             .with_priority(self.priority())
             .into_any_element();
@@ -725,6 +963,7 @@ impl Element for AnchoredLayer {
         let mouse = window.mouse_position();
         let viewport = Bounds::new(point(px(0.0), px(0.0)), window.viewport_size());
         let shared_anchor = self.shared.borrow().anchor_bounds;
+        let shared_content = self.shared.borrow().content_bounds;
         let outcome = match id {
             Some(gid) => {
                 let gid_owned = gid.clone();
@@ -748,18 +987,101 @@ impl Element for AnchoredLayer {
                             .as_ref()
                             .is_some_and(|hitbox| hitbox.is_hovered(window))
                             || screen_anchor.contains(&mouse);
-                        let content_hovered = false; // refined below via shared bounds passed in
-                        let _ = content_hovered;
+                        let content_hovered =
+                            shared_content.is_some_and(|bounds| bounds.contains(&mouse));
+                        let mut needs_frame = false;
+                        // Safe triangle: while the pointer travels
+                        // from the last trigger/content position
+                        // toward the content, crossing the gap
+                        // between them must not start the hide timer.
+                        let in_safe_triangle = match (state.hover_anchor, shared_content) {
+                            (Some(_apex), Some(_content)) if content_hovered => false,
+                            (Some(apex), Some(content)) => {
+                                let corners = [
+                                    point(content.origin.x, content.origin.y),
+                                    point(content.right(), content.origin.y),
+                                    point(content.origin.x, content.bottom()),
+                                    point(content.right(), content.bottom()),
+                                ];
+                                // The two content corners nearest the
+                                // apex form the base of the safe region.
+                                let mut sorted = corners;
+                                sorted.sort_by(|a, b| {
+                                    let da = (f32::from(a.x - apex.x)).powi(2)
+                                        + (f32::from(a.y - apex.y)).powi(2);
+                                    let db = (f32::from(b.x - apex.x)).powi(2)
+                                        + (f32::from(b.y - apex.y)).powi(2);
+                                    da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal)
+                                });
+                                point_in_triangle(mouse, apex, sorted[0], sorted[1])
+                            }
+                            _ => false,
+                        };
+                        if trigger_hovered || content_hovered {
+                            state.hover_anchor = Some(mouse);
+                        }
+                        state.last_mouse = Some(mouse);
+                        state.last_advance = Some(Instant::now());
                         let mut requested = controlled.unwrap_or(state.open);
                         if trigger_mode == TriggerMode::Hover {
                             let focused = trigger_focus
                                 .as_ref()
                                 .is_some_and(|handle| handle.is_focused(window));
-                            requested = trigger_hovered || focused;
+                            let active = trigger_hovered || content_hovered || focused || in_safe_triangle;
+                            if active {
+                                // Show delay (hover intent): the
+                                // pointer must dwell before opening.
+                                // Cancellation is implicit: leaving
+                                // clears `pending_show_since` below.
+                                if config.hover_delay.is_zero() {
+                                    state.pending_show_since = None;
+                                    requested = true;
+                                } else {
+                                    match state.pending_show_since {
+                                        None => {
+                                            state.pending_show_since = Some(Instant::now());
+                                            requested = state.was_open;
+                                            needs_frame = true;
+                                        }
+                                        Some(since)
+                                            if since.elapsed() >= config.hover_delay =>
+                                        {
+                                            state.pending_show_since = None;
+                                            requested = true;
+                                        }
+                                        Some(_) => {
+                                            requested = state.was_open;
+                                            needs_frame = true;
+                                        }
+                                    }
+                                }
+                            } else {
+                                state.pending_show_since = None;
+                                requested = false;
+                            }
                         } else if trigger_mode == TriggerMode::Focus {
                             requested = trigger_focus
                                 .as_ref()
                                 .is_some_and(|handle| handle.is_focused(window));
+                        }
+                        // Submenu hover-intent timers (menus).
+                        if let Some((index, deadline)) = state.pending_submenu {
+                            if Instant::now() >= deadline {
+                                state.submenu_index = Some(index);
+                                state.pending_submenu = None;
+                                state.submenu_close_at = None;
+                            } else {
+                                needs_frame = true;
+                            }
+                        }
+                        if let Some(deadline) = state.submenu_close_at {
+                            if Instant::now() >= deadline {
+                                state.submenu_index = None;
+                                state.submenu_close_at = None;
+                                state.pending_submenu = None;
+                            } else {
+                                needs_frame = true;
+                            }
                         }
                         // Scroll behaviour: close on anchor movement.
                         let mut notify: Option<(bool, DismissReason)> = None;
@@ -809,6 +1131,7 @@ impl Element for AnchoredLayer {
                                 None => {
                                     state.pending_hide_since = Some(Instant::now());
                                     requested = true;
+                                    needs_frame = true;
                                 }
                                 Some(since) => {
                                     if since.elapsed() >= config.hide_delay {
@@ -816,11 +1139,17 @@ impl Element for AnchoredLayer {
                                         // fall through: requested stays false
                                     } else {
                                         requested = true;
+                                        needs_frame = true;
                                     }
                                 }
                             }
                         } else if requested {
                             state.pending_hide_since = None;
+                        }
+                        // Exit transition still animating: keep
+                        // frames coming until it settles.
+                        if state.closing_since.is_some() {
+                            needs_frame = true;
                         }
                         let just_opened = requested && !state.was_open;
                         let just_closed = !requested && state.was_open;
@@ -898,6 +1227,9 @@ impl Element for AnchoredLayer {
                                 opacity,
                                 notify,
                                 anchor_bounds: Some(anchor_bounds),
+                                drag_offset: state.drag_offset,
+                                resize_size: state.resize_size,
+                                needs_frame,
                             },
                             state,
                         )
@@ -909,6 +1241,9 @@ impl Element for AnchoredLayer {
                 opacity: 1.0,
                 notify: None,
                 anchor_bounds: Some(screen_anchor),
+                drag_offset: 0.0,
+                resize_size: None,
+                needs_frame: false,
             },
         };
         let _ = outcome.opacity;
@@ -929,7 +1264,12 @@ impl Element for AnchoredLayer {
             shared.visible = outcome.visible
                 && (dismiss.on_scroll != crate::overlay::ScrollBehavior::HideWhenAnchorLeaves
                     || anchor_visible);
+            shared.drag_offset = outcome.drag_offset;
+            shared.resize_size = outcome.resize_size;
             shared.generation = crate::lifecycle::current_generation();
+        }
+        if outcome.needs_frame {
+            crate::motion::request_frame_coalesced(window);
         }
         if self.deferred.is_some() && request_layout.content_layout {
             if let Some(deferred) = self.deferred.as_mut() {
@@ -1049,6 +1389,142 @@ impl Element for AnchoredLayer {
                 cx.stop_propagation();
             });
         }
+        // Edge-panel drag-to-dismiss / resize.
+        if let Some(spec) = self.drag {
+            let shared_drag = shared.clone();
+            let gid_down = gid.clone();
+            window.on_mouse_event(move |event: &MouseDownEvent, _phase, window, _cx| {
+                if event.button != MouseButton::Left {
+                    return;
+                }
+                let pos = window.mouse_position();
+                let Some(content) = shared_drag.borrow().content_bounds else {
+                    return;
+                };
+                if !content.contains(&pos) {
+                    return;
+                }
+                let now = Instant::now();
+                window.with_element_state::<OverlayRuntime, ()>(&gid_down, |state, _window| {
+                    let mut state = state.unwrap_or_default();
+                    if spec.resizable && near_inner_edge(spec.edge, content, pos) {
+                        state.resizing = true;
+                        state.resize_start = Some(pos);
+                        state.resize_base = state
+                            .resize_size
+                            .unwrap_or_else(|| edge_thickness(spec.edge, content));
+                        state.drag_active = false;
+                    } else {
+                        state.drag_active = true;
+                        state.drag_start = Some(pos);
+                        state.drag_last = Some((pos, now));
+                        state.drag_velocity = 0.0;
+                        state.drag_offset = 0.0;
+                    }
+                    ((), state)
+                });
+                crate::motion::request_frame_coalesced(window);
+            });
+            let shared_move = shared.clone();
+            let gid_move = gid.clone();
+            window.on_mouse_event(move |_event: &gpui::MouseMoveEvent, _phase, window, _cx| {
+                let pos = window.mouse_position();
+                let viewport = window.viewport_size();
+                let max_thickness = match spec.edge {
+                    EdgeSide::Left | EdgeSide::Right => f32::from(viewport.width),
+                    EdgeSide::Top | EdgeSide::Bottom => f32::from(viewport.height),
+                };
+                let mut active = false;
+                window.with_element_state::<OverlayRuntime, ()>(&gid_move, |state, _window| {
+                    let mut state = state.unwrap_or_default();
+                    if state.resizing {
+                        active = true;
+                        if let Some(start) = state.resize_start {
+                            let min = spec.min_size.unwrap_or(80.0);
+                            let max = spec.max_size.unwrap_or(max_thickness).min(max_thickness);
+                            state.resize_size = Some(
+                                (state.resize_base + resize_delta(spec.edge, start, pos))
+                                    .clamp(min, max.max(min)),
+                            );
+                        }
+                    } else if state.drag_active {
+                        active = true;
+                        if let Some(start) = state.drag_start {
+                            let outward = drag_outward(spec.edge, start, pos);
+                            let now = Instant::now();
+                            if let Some((last_pos, last_at)) = state.drag_last {
+                                let elapsed_ms =
+                                    now.duration_since(last_at).as_secs_f32() * 1000.0;
+                                if elapsed_ms > 0.0 {
+                                    let last_outward =
+                                        drag_outward(spec.edge, start, last_pos);
+                                    let velocity =
+                                        (outward - last_outward) / elapsed_ms;
+                                    state.drag_velocity =
+                                        state.drag_velocity * 0.6 + velocity * 0.4;
+                                }
+                            }
+                            state.drag_last = Some((pos, now));
+                            state.drag_offset = outward;
+                        }
+                    }
+                    ((), state)
+                });
+                let _ = &shared_move;
+                if active {
+                    crate::motion::request_frame_coalesced(window);
+                }
+            });
+            let actions_up = actions.clone();
+            let gid_up = gid.clone();
+            window.on_mouse_event(move |event: &MouseUpEvent, _phase, window, cx| {
+                if event.button != MouseButton::Left {
+                    return;
+                }
+                let mut dismiss = false;
+                let mut was_active = false;
+                window.with_element_state::<OverlayRuntime, ()>(&gid_up, |state, _window| {
+                    let mut state = state.unwrap_or_default();
+                    if state.resizing {
+                        was_active = true;
+                        state.resizing = false;
+                        state.resize_start = None;
+                        // Snap to the nearest snap point within reach.
+                        if let Some(current) = state.resize_size {
+                            if let Some((_, nearest)) = spec
+                                .snap_points
+                                .iter()
+                                .map(|&point| ((point - current).abs(), point))
+                                .min_by(|a, b| {
+                                    a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal)
+                                })
+                                .filter(|(distance, _)| *distance <= 16.0)
+                            {
+                                state.resize_size = Some(nearest);
+                            }
+                        }
+                    } else if state.drag_active {
+                        was_active = true;
+                        state.drag_active = false;
+                        state.drag_start = None;
+                        state.drag_last = None;
+                        dismiss = state.drag_offset >= spec.threshold_px
+                            || (state.drag_velocity >= spec.velocity_px_per_ms
+                                && state.drag_offset >= 16.0);
+                        if !dismiss {
+                            state.drag_offset = 0.0;
+                        }
+                        state.drag_velocity = 0.0;
+                    }
+                    ((), state)
+                });
+                if dismiss {
+                    actions_up.close(window, cx, DismissReason::Swipe);
+                } else if was_active {
+                    crate::motion::request_frame_coalesced(window);
+                }
+            });
+        }
         // Escape + focus-trap tab cycling (capture).
         {
             let actions = actions.clone();
@@ -1093,6 +1569,8 @@ struct OverlayContent {
     mode: LayerMode,
     backdrop: Option<BackdropSpec>,
     modal: bool,
+    drag_offset: f32,
+    resize_size: Option<f32>,
 }
 
 struct OverlayContentState {
@@ -1132,38 +1610,47 @@ impl OverlayContent {
             }
             LayerMode::Edge(side) => {
                 let pad = f32::from(self.config.padding);
+                let drag = px(self.drag_offset.max(0.0));
                 let (width, height, origin) = match side {
                     EdgeSide::Right => {
-                        let w = content_size
-                            .width
+                        let w = self
+                            .resize_size
+                            .map(px)
+                            .unwrap_or(content_size.width)
                             .min((viewport.size.width - px(pad * 2.0)).max(px(0.0)));
                         let h = viewport.size.height;
                         (
                             w,
                             h,
                             point(
-                                viewport.origin.x + viewport.size.width - w,
+                                viewport.origin.x + viewport.size.width - w + drag,
                                 viewport.origin.y,
                             ),
                         )
                     }
                     EdgeSide::Left => {
-                        let w = content_size
-                            .width
+                        let w = self
+                            .resize_size
+                            .map(px)
+                            .unwrap_or(content_size.width)
                             .min((viewport.size.width - px(pad * 2.0)).max(px(0.0)));
                         let h = viewport.size.height;
-                        (w, h, point(viewport.origin.x, viewport.origin.y))
+                        (w, h, point(viewport.origin.x - drag, viewport.origin.y))
                     }
                     EdgeSide::Top => {
-                        let h = content_size
-                            .height
+                        let h = self
+                            .resize_size
+                            .map(px)
+                            .unwrap_or(content_size.height)
                             .min((viewport.size.height - px(pad * 2.0)).max(px(0.0)));
                         let w = viewport.size.width;
-                        (w, h, point(viewport.origin.x, viewport.origin.y))
+                        (w, h, point(viewport.origin.x, viewport.origin.y - drag))
                     }
                     EdgeSide::Bottom => {
-                        let h = content_size
-                            .height
+                        let h = self
+                            .resize_size
+                            .map(px)
+                            .unwrap_or(content_size.height)
                             .min((viewport.size.height - px(pad * 2.0)).max(px(0.0)));
                         let w = viewport.size.width;
                         (
@@ -1171,7 +1658,7 @@ impl OverlayContent {
                             h,
                             point(
                                 viewport.origin.x,
-                                viewport.origin.y + viewport.size.height - h,
+                                viewport.origin.y + viewport.size.height - h + drag,
                             ),
                         )
                     }

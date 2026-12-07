@@ -25,6 +25,34 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
+/// Semantic-action handler for overlay roots: Dismiss/Expand/
+/// Collapse/Invoke drive the component's own open-change handler
+/// (the same callback the layer dismissal paths use).
+fn overlay_semantic_handler(
+    on_open_change: Option<OpenChangeHandler>,
+    open: Option<bool>,
+) -> crate::semantic_actions::SemanticActionHandler {
+    std::rc::Rc::new(move |action, _bounds, window, cx| {
+        use crate::semantic_actions::{ActionError, SemanticAction};
+        let Some(handler) = &on_open_change else {
+            return Err(ActionError::Unsupported);
+        };
+        let target = match action {
+            SemanticAction::Expand => Some(true),
+            SemanticAction::Collapse | SemanticAction::Dismiss => Some(false),
+            SemanticAction::Invoke => Some(!open.unwrap_or(false)),
+            _ => None,
+        };
+        match target {
+            Some(open) => {
+                handler(open, DismissReason::Programmatic, window, cx);
+                Ok(())
+            }
+            None => Err(ActionError::Unsupported),
+        }
+    })
+}
+
 /// Reusable popover configuration (const-friendly static data).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PopoverConfig {
@@ -407,10 +435,11 @@ impl IntoElement for Popover {
         .theme(self.theme.clone())
         .stack_name("popover")
         .exit_duration(exit);
-        crate::accessibility::wrap_accessible(
+        crate::accessibility::wrap_accessible_with_actions(
             layer.into_any_element(),
             self.accessibility.clone(),
             self.trigger_focus.clone(),
+            overlay_semantic_handler(self.on_open_change.clone(), self.open),
         )
     }
 }
@@ -930,10 +959,11 @@ impl IntoElement for Dialog {
         .theme(self.theme.clone())
         .stack_name("dialog")
         .exit_duration(exit);
-        crate::accessibility::wrap_accessible(
+        crate::accessibility::wrap_accessible_with_actions(
             layer.into_any_element(),
             self.accessibility.clone(),
             self.trigger_focus.clone(),
+            overlay_semantic_handler(self.on_open_change.clone(), self.open),
         )
     }
 }
@@ -1620,10 +1650,11 @@ impl IntoElement for Drawer {
         .stack_name("drawer")
         .drag(self.config.drag.map(|spec| DragSpec { edge: side, ..spec }))
         .exit_duration(exit);
-        crate::accessibility::wrap_accessible(
+        crate::accessibility::wrap_accessible_with_actions(
             layer.into_any_element(),
             self.accessibility.clone(),
             self.trigger_focus.clone(),
+            overlay_semantic_handler(self.on_open_change.clone(), self.open),
         )
     }
 }
@@ -1924,10 +1955,11 @@ impl IntoElement for HoverCard {
         .theme(self.theme.clone())
         .stack_name("hover-card")
         .exit_duration(exit);
-        crate::accessibility::wrap_accessible(
+        crate::accessibility::wrap_accessible_with_actions(
             layer.into_any_element(),
             self.accessibility.clone(),
             self.trigger_focus.clone(),
+            overlay_semantic_handler(self.on_open_change.clone(), self.open),
         )
     }
 }

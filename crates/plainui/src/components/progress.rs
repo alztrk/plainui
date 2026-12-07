@@ -376,7 +376,22 @@ impl IntoElement for ProgressBar {
             );
         }
         let root = self.styles.apply_all(row, &theme, false);
-        crate::accessibility::wrap_accessible(
+        let indeterminate = self.indeterminate;
+        let progress_handler: crate::semantic_actions::SemanticActionHandler =
+            std::rc::Rc::new(move |action, _bounds, _window, _cx| {
+                use crate::semantic_actions::{ActionError, SemanticAction};
+                match action {
+                    SemanticAction::SetValue(_) => {
+                        if indeterminate {
+                            Err(ActionError::Unsupported)
+                        } else {
+                            Err(ActionError::ReadOnly)
+                        }
+                    }
+                    _ => Err(ActionError::Unsupported),
+                }
+            });
+        crate::accessibility::wrap_accessible_with_actions(
             crate::motion::wrap_config_motion_effect(
                 root.into_any_element(),
                 Some(&comp_id),
@@ -386,6 +401,7 @@ impl IntoElement for ProgressBar {
             ),
             a11y_info,
             a11y_focus,
+            progress_handler,
         )
     }
 }

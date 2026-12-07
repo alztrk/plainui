@@ -87,6 +87,9 @@ pub mod rendering;
 pub mod responsive;
 /// Semantic colour roles separated from the raw palette.
 pub mod semantic;
+/// Unified Semantic Action Engine: shared activation contract for
+/// mouse, keyboard, accessibility and programmatic dispatch.
+pub mod semantic_actions;
 /// User custom fragment shaders (DirectX backend; see module docs
 /// for the binding contract and capability boundary).
 pub mod shaders;

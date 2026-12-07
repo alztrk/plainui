@@ -1695,6 +1695,38 @@ impl Button {
     }
 }
 
+/// Semantic-action handler for plain buttons: Invoke runs the
+/// component's own click handler with a keyboard click event
+/// (the same shape GPUI produces for Enter/Space activation).
+fn button_semantic_handler(
+    on_click: Option<ClickHandler>,
+    disabled: bool,
+) -> crate::semantic_actions::SemanticActionHandler {
+    std::rc::Rc::new(move |action, bounds, window, cx| {
+        use crate::semantic_actions::{ActionError, SemanticAction};
+        if disabled {
+            return Err(ActionError::Disabled);
+        }
+        match action {
+            SemanticAction::Invoke => match &on_click {
+                Some(handler) => {
+                    handler(
+                        &gpui::ClickEvent::Keyboard(gpui::KeyboardClickEvent {
+                            button: gpui::KeyboardButton::Enter,
+                            bounds,
+                        }),
+                        window,
+                        cx,
+                    );
+                    Ok(())
+                }
+                None => Err(ActionError::Unsupported),
+            },
+            _ => Err(ActionError::Unsupported),
+        }
+    })
+}
+
 impl IntoElement for Button {
     type Element = AnyElement;
 
@@ -1730,6 +1762,7 @@ impl IntoElement for Button {
                 style_override.foreground = Some(theme.colors.get(foreground_role(role)));
             }
         }
+        let semantic_handler = button_semantic_handler(self.on_click.clone(), self.disabled);
         let core = render_button_core(CoreParams {
             id: self.id.clone(),
             theme: resolve_theme(self.theme.clone()),
@@ -1807,7 +1840,12 @@ impl IntoElement for Button {
                 element = view.into_any_element();
             }
         }
-        crate::accessibility::wrap_accessible(element, a11y_info, a11y_focus)
+        crate::accessibility::wrap_accessible_with_actions(
+            element,
+            a11y_info,
+            a11y_focus,
+            semantic_handler,
+        )
     }
 }
 
@@ -2151,6 +2189,7 @@ impl IntoElement for IconButton {
         }
         a11y_info.disabled = self.disabled;
         let a11y_focus = self.focus_handle.clone();
+        let semantic_handler = button_semantic_handler(self.on_click.clone(), self.disabled);
         let params = CoreParams {
             id: self.id.clone(),
             theme: resolve_theme(self.theme.clone()),
@@ -2206,7 +2245,12 @@ impl IntoElement for IconButton {
             .into_any_element(),
             None => core.into_any_element(),
         };
-        crate::accessibility::wrap_accessible(wrapped, a11y_info, a11y_focus)
+        crate::accessibility::wrap_accessible_with_actions(
+            wrapped,
+            a11y_info,
+            a11y_focus,
+            semantic_handler,
+        )
     }
 }
 
@@ -2622,6 +2666,35 @@ impl IntoElement for ToggleButton {
                 },
             ))
         };
+        let semantic_handler: crate::semantic_actions::SemanticActionHandler = {
+            let wrapped_click = wrapped.clone();
+            let disabled = self.disabled;
+            std::rc::Rc::new(move |action, bounds, window, cx| {
+                use crate::semantic_actions::{ActionError, SemanticAction};
+                if disabled {
+                    return Err(ActionError::Disabled);
+                }
+                match action {
+                    SemanticAction::Invoke | SemanticAction::Toggle => {
+                        match &wrapped_click {
+                            Some(handler) => {
+                                handler(
+                                    &gpui::ClickEvent::Keyboard(gpui::KeyboardClickEvent {
+                                        button: gpui::KeyboardButton::Enter,
+                                        bounds,
+                                    }),
+                                    window,
+                                    cx,
+                                );
+                                Ok(())
+                            }
+                            None => Err(ActionError::Unsupported),
+                        }
+                    }
+                    _ => Err(ActionError::Unsupported),
+                }
+            })
+        };
         let core = render_button_core(CoreParams {
             id: self.id.clone(),
             theme: resolve_theme(self.theme.clone()),
@@ -2675,7 +2748,12 @@ impl IntoElement for ToggleButton {
             .into_any_element(),
             None => core.into_any_element(),
         };
-        crate::accessibility::wrap_accessible(wrapped, a11y_info, a11y_focus)
+        crate::accessibility::wrap_accessible_with_actions(
+            wrapped,
+            a11y_info,
+            a11y_focus,
+            semantic_handler,
+        )
     }
 }
 

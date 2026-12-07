@@ -537,6 +537,10 @@ pub struct AccessibilityInfo {
     pub checked: Option<bool>,
     /// Indeterminate (mixed) checked state.
     pub indeterminate: bool,
+    /// Selection container requires a selection (tabs/radio groups).
+    pub selection_required: bool,
+    /// Selection container supports multi-selection.
+    pub can_select_multiple: bool,
     /// Disabled state.
     pub disabled: bool,
     /// Value text (sliders, progress, inputs: current value).
@@ -737,6 +741,8 @@ fn same_semantics(a: &AccessibilityInfo, b: &AccessibilityInfo) -> bool {
         && a.selected == b.selected
         && a.checked == b.checked
         && a.indeterminate == b.indeterminate
+        && a.selection_required == b.selection_required
+        && a.can_select_multiple == b.can_select_multiple
         && a.disabled == b.disabled
         && a.value_text == b.value_text
         && a.value_min == b.value_min
@@ -909,6 +915,9 @@ fn role_is_control(role: SemanticRole) -> bool {
 /// no-op elsewhere). Called once per frame from the lifecycle
 /// sweep; the platform setter compares before storing.
 pub(crate) fn sync_uia_snapshot(window: &mut Window) {
+    // Semantic-action dispatch works on every platform (UIA is
+    // just one caller); install once per window.
+    crate::semantic_actions::ensure_installed(window);
     #[cfg(not(target_os = "windows"))]
     {
         let _ = window;
@@ -1011,7 +1020,7 @@ pub(crate) fn sync_uia_snapshot(window: &mut Window) {
     }
 }
 
-fn path_key(path: &[ElementId]) -> String {
+pub(crate) fn path_key(path: &[ElementId]) -> String {
     path.iter()
         .map(|id| id.to_string())
         .collect::<Vec<_>>()
@@ -1133,6 +1142,9 @@ pub struct AccessibleElement {
     /// Optional per-paint refresh of live state fields (checked,
     /// value, selected, ...) from entity-backed component state.
     dynamic: Option<std::rc::Rc<dyn Fn(&mut AccessibilityInfo, &mut Window, &mut App)>>,
+    /// Optional semantic-action handler (mouse/keyboard/UIA/
+    /// programmatic shared activation contract).
+    semantic_action: Option<crate::semantic_actions::SemanticActionHandler>,
 }
 
 impl AccessibleElement {
@@ -1148,7 +1160,25 @@ impl AccessibleElement {
             info,
             focus_handle,
             dynamic: None,
+            semantic_action: None,
         }
+    }
+
+    /// Attach a semantic-action handler (shared activation
+    /// contract; see `crate::semantic_actions`).
+    #[must_use]
+    pub fn semantic_action(
+        mut self,
+        handler: impl Fn(
+                crate::semantic_actions::SemanticAction,
+                Bounds<Pixels>,
+                &mut Window,
+                &mut App,
+            ) -> Result<(), crate::semantic_actions::ActionError>
+            + 'static,
+    ) -> AccessibleElement {
+        self.semantic_action = Some(std::rc::Rc::new(handler));
+        self
     }
 
     /// Wrap with a per-paint dynamic-state refresher (runs in
@@ -1165,6 +1195,7 @@ impl AccessibleElement {
             info,
             focus_handle,
             dynamic: Some(std::rc::Rc::new(dynamic)),
+            semantic_action: None,
         }
     }
 }
@@ -1232,6 +1263,15 @@ impl Element for AccessibleElement {
                 .focus_handle
                 .as_ref()
                 .is_some_and(|handle| handle.is_focused(window));
+            if let Some(handler) = &self.semantic_action {
+                crate::semantic_actions::register(
+                    window,
+                    global_id,
+                    screen_bounds,
+                    self.focus_handle.clone(),
+                    handler,
+                );
+            }
             register_node(
                 window,
                 global_id,
@@ -1316,6 +1356,29 @@ pub fn wrap_accessible(
 ) -> AnyElement {
     if info.should_register() || info.focus_visible_style.is_some() {
         AccessibleElement::new(element, info, focus_handle).into_any_element()
+    } else {
+        element
+    }
+}
+
+/// Wrap with a semantic-action handler: mouse, keyboard,
+/// accessibility (UIA patterns) and programmatic dispatch all run
+/// this one handler (see `crate::semantic_actions`). Custom
+/// components use this to expose activation without going through
+/// pointer coordinates.
+#[must_use]
+pub fn wrap_accessible_with_actions(
+    element: AnyElement,
+    info: AccessibilityInfo,
+    focus_handle: Option<FocusHandle>,
+    handler: crate::semantic_actions::SemanticActionHandler,
+) -> AnyElement {
+    if info.should_register() || info.focus_visible_style.is_some() {
+        AccessibleElement::new(element, info, focus_handle)
+            .semantic_action(move |action, bounds, window, cx| {
+                handler(action, bounds, window, cx)
+            })
+            .into_any_element()
     } else {
         element
     }

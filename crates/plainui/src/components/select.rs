@@ -881,7 +881,44 @@ where
                         }
                         row = row.hover(|style| style.bg(colors.get(SemanticColor::Muted)));
                     }
-                    panel = panel.child(row);
+                    let mut option_info = crate::accessibility::AccessibilityInfo::for_role(
+                        crate::accessibility::SemanticRole::Option,
+                    );
+                    option_info.name = Some(label.clone().into());
+                    option_info.selected = Some(is_selected);
+                    option_info.disabled = is_disabled;
+                    let option_handler: crate::semantic_actions::SemanticActionHandler = {
+                        let handler = on_change_row.clone();
+                        let semantic_value = value.clone();
+                        let actions = ctx.actions.clone();
+                        std::rc::Rc::new(move |action, _bounds, window, cx| {
+                            use crate::semantic_actions::{ActionError, SemanticAction};
+                            if is_disabled {
+                                return Err(ActionError::Disabled);
+                            }
+                            match action {
+                                SemanticAction::Invoke | SemanticAction::Select => {
+                                    let Some(handler) = &handler else {
+                                        return Err(ActionError::Unsupported);
+                                    };
+                                    handler(semantic_value.clone(), window, cx);
+                                    actions.close(
+                                        window,
+                                        cx,
+                                        crate::overlay::DismissReason::ActionSelected,
+                                    );
+                                    Ok(())
+                                }
+                                _ => Err(ActionError::Unsupported),
+                            }
+                        })
+                    };
+                    panel = panel.child(crate::accessibility::wrap_accessible_with_actions(
+                        row.into_any_element(),
+                        option_info,
+                        None,
+                        option_handler,
+                    ));
                 }
                 let mut element = panel.into_any_element();
                 if ctx.opacity < 0.999 {
@@ -952,7 +989,34 @@ where
             .into_any_element(),
             None => root.into_any_element(),
         };
-        crate::accessibility::wrap_accessible(
+        let semantic_handler: crate::semantic_actions::SemanticActionHandler = {
+            let handler = self.on_open_change.clone();
+            let open_now = self.open;
+            let disabled = self.disabled;
+            std::rc::Rc::new(move |action, _bounds, window, cx| {
+                use crate::semantic_actions::{ActionError, SemanticAction};
+                if disabled {
+                    return Err(ActionError::Disabled);
+                }
+                let Some(handler) = &handler else {
+                    return Err(ActionError::Unsupported);
+                };
+                let target = match action {
+                    SemanticAction::Expand => Some(true),
+                    SemanticAction::Collapse | SemanticAction::Dismiss => Some(false),
+                    SemanticAction::Invoke => Some(!open_now),
+                    _ => None,
+                };
+                match target {
+                    Some(open) => {
+                        handler(open, window, cx);
+                        Ok(())
+                    }
+                    None => Err(ActionError::Unsupported),
+                }
+            })
+        };
+        crate::accessibility::wrap_accessible_with_actions(
             crate::motion::wrap_config_motion_effect(
                 wrapped,
                 Some(&comp_id),
@@ -962,6 +1026,7 @@ where
             ),
             a11y_info,
             a11y_focus,
+            semantic_handler,
         )
     }
 }

@@ -380,6 +380,29 @@ where
         let dot_px = ring_px * 0.5;
         let value = self.value.clone();
         let on_select = self.on_select.clone();
+        let semantic_handler: crate::semantic_actions::SemanticActionHandler = {
+            let handler = on_select.clone();
+            let semantic_value = value.clone();
+            let disabled = self.disabled;
+            std::rc::Rc::new(move |action, _bounds, window, cx| {
+                use crate::semantic_actions::{ActionError, SemanticAction};
+                if disabled {
+                    return Err(ActionError::Disabled);
+                }
+                match action {
+                    SemanticAction::Invoke
+                    | SemanticAction::Select
+                    | SemanticAction::AddToSelection => {
+                        let Some(handler) = &handler else {
+                            return Err(ActionError::Unsupported);
+                        };
+                        handler(semantic_value.clone(), window, cx);
+                        Ok(())
+                    }
+                    _ => Err(ActionError::Unsupported),
+                }
+            })
+        };
 
         let mut element = div()
             .id(self.id.clone())
@@ -443,7 +466,7 @@ where
             }
         }
         let element = self.styles.apply_all(element, &theme, self.disabled);
-        crate::accessibility::wrap_accessible(
+        crate::accessibility::wrap_accessible_with_actions(
             crate::motion::wrap_config_motion_effect(
                 self.styles
                     .apply_active(element, &theme, self.disabled)
@@ -455,6 +478,7 @@ where
             ),
             a11y_info,
             a11y_focus,
+            semantic_handler,
         )
     }
 }

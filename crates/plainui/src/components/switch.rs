@@ -489,6 +489,35 @@ impl IntoElement for Switch {
         };
         let on_change = self.on_change.clone();
         let handle = self.handle.clone();
+        let semantic_handler: crate::semantic_actions::SemanticActionHandler = {
+            let handler = on_change.clone();
+            let semantic_handle = handle.clone();
+            let disabled = self.disabled;
+            std::rc::Rc::new(move |action, _bounds, window, cx| {
+                use crate::semantic_actions::{ActionError, SemanticAction};
+                if disabled {
+                    return Err(ActionError::Disabled);
+                }
+                match action {
+                    SemanticAction::Invoke | SemanticAction::Toggle => {
+                        let Some(handler) = &handler else {
+                            return Err(ActionError::Unsupported);
+                        };
+                        let next = match &semantic_handle {
+                            Some(handle) => {
+                                let next = !handle.get();
+                                handle.set(next);
+                                next
+                            }
+                            None => !checked,
+                        };
+                        handler(next, window, cx);
+                        Ok(())
+                    }
+                    _ => Err(ActionError::Unsupported),
+                }
+            })
+        };
 
         let leading_el = self
             .leading_slot
@@ -600,7 +629,7 @@ impl IntoElement for Switch {
             .into_any_element(),
             None => element.into_any_element(),
         };
-        crate::accessibility::wrap_accessible(
+        crate::accessibility::wrap_accessible_with_actions(
             crate::motion::wrap_config_motion_effect(
                 wrapped,
                 Some(&comp_id),
@@ -610,6 +639,7 @@ impl IntoElement for Switch {
             ),
             a11y_info,
             a11y_focus,
+            semantic_handler,
         )
     }
 }

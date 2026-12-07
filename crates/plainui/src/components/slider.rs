@@ -640,6 +640,45 @@ impl IntoElement for Slider {
         a11y_info.value_now = Some(f64::from(self.effective_value()));
         a11y_info.value_text = Some(format!("{}", self.effective_value()).into());
         a11y_info.disabled = self.disabled;
+        let semantic_handler: crate::semantic_actions::SemanticActionHandler = {
+            let handler = self.on_change.clone();
+            let semantic_handle = self.handle.clone();
+            let (min, max, step) = (self.min, self.max, self.step);
+            let keyboard_step = self.keyboard_step();
+            let captured_value = self.effective_value();
+            let disabled = self.disabled;
+            std::rc::Rc::new(move |action, _bounds, window, cx| {
+                use crate::semantic_actions::{ActionError, SemanticAction};
+                if disabled {
+                    return Err(ActionError::Disabled);
+                }
+                let Some(handler) = &handler else {
+                    return Err(ActionError::Unsupported);
+                };
+                let current = semantic_handle
+                    .as_ref()
+                    .map_or(captured_value, SliderHandle::get)
+                    .clamp(min, max);
+                let next = match action {
+                    SemanticAction::SetValue(value) => {
+                        let fraction = if max > min {
+                            ((value as f32) - min) / (max - min)
+                        } else {
+                            0.0
+                        };
+                        snap_value(min, max, step, fraction)
+                    }
+                    SemanticAction::Increment => (current + keyboard_step).clamp(min, max),
+                    SemanticAction::Decrement => (current - keyboard_step).clamp(min, max),
+                    _ => return Err(ActionError::Unsupported),
+                };
+                if let Some(handle) = &semantic_handle {
+                    handle.set(next);
+                }
+                handler(next, window, cx);
+                Ok(())
+            })
+        };
         let a11y_focus = self.focus_handle.clone();
         let motion_cfg = self.motion;
         let effect_cfg = self.effect;
@@ -788,7 +827,7 @@ impl IntoElement for Slider {
             .into_any_element(),
             None => element.into_any_element(),
         };
-        crate::accessibility::wrap_accessible(
+        crate::accessibility::wrap_accessible_with_actions(
             crate::motion::wrap_config_motion_effect(
                 wrapped,
                 Some(&comp_id),
@@ -798,6 +837,7 @@ impl IntoElement for Slider {
             ),
             a11y_info,
             a11y_focus,
+            semantic_handler,
         )
     }
 }

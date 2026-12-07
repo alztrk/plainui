@@ -387,7 +387,8 @@ impl IntoElement for Tabs {
     #[allow(clippy::too_many_lines)] // header assembly + keyboard wiring
     fn into_element(self) -> AnyElement {
         let comp_id = self.identity.clone();
-        let a11y_info = self.accessibility.clone();
+        let mut a11y_info = self.accessibility.clone();
+        a11y_info.selection_required = true;
         let a11y_focus = self.focus_handle.clone();
         let motion_cfg = self.motion;
         let effect_cfg = self.effect;
@@ -483,10 +484,33 @@ impl IntoElement for Tabs {
             tab_info.name = Some(label.clone().into());
             tab_info.selected = Some(is_selected);
             tab_info.disabled = self.disabled;
-            header = header.child(crate::accessibility::wrap_accessible(
+            let tab_handler: crate::semantic_actions::SemanticActionHandler = {
+                let handler = self.on_change.clone();
+                let disabled = self.disabled;
+                std::rc::Rc::new(move |action, _bounds, window, cx| {
+                    use crate::semantic_actions::{ActionError, SemanticAction};
+                    if disabled {
+                        return Err(ActionError::Disabled);
+                    }
+                    match action {
+                        SemanticAction::Invoke
+                        | SemanticAction::Select
+                        | SemanticAction::AddToSelection => {
+                            let Some(handler) = &handler else {
+                                return Err(ActionError::Unsupported);
+                            };
+                            handler(index, window, cx);
+                            Ok(())
+                        }
+                        _ => Err(ActionError::Unsupported),
+                    }
+                })
+            };
+            header = header.child(crate::accessibility::wrap_accessible_with_actions(
                 tab.into_any_element(),
                 tab_info,
                 None,
+                tab_handler,
             ));
         }
         if !self.disabled

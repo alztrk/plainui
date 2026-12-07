@@ -663,6 +663,7 @@ where
                         let leave_actions = actions.clone();
                         let click_actions = actions.clone();
                         let click_value = item.value.clone();
+                        let semantic_click_value = click_value.clone();
                         let click_select = on_select.clone();
                         let close_default = close_on_select_default;
                         let item_close = item.close_on_select;
@@ -717,7 +718,44 @@ where
                         if has_submenu {
                             row_info.expanded = Some(ctx.submenu_index == Some(index));
                         }
-                        let row_el = crate::accessibility::wrap_accessible(row_el, row_info, None);
+                        let row_semantic: crate::semantic_actions::SemanticActionHandler = {
+                            let handler = on_select.clone();
+                            let semantic_value = semantic_click_value;
+                            let semantic_actions = actions.clone();
+                            let item_close_sem = item_close;
+                            let close_default_sem = close_default;
+                            std::rc::Rc::new(move |action, _bounds, window, cx| {
+                                use crate::semantic_actions::{ActionError, SemanticAction};
+                                match action {
+                                    SemanticAction::Invoke | SemanticAction::Select => {
+                                        if submenu_flag {
+                                            semantic_actions.set_submenu(window, Some(index));
+                                            return Ok(());
+                                        }
+                                        if let Some(value) = &semantic_value {
+                                            if let Some(handler) = &handler {
+                                                handler(value.clone(), window, cx);
+                                            }
+                                        }
+                                        if item_close_sem.unwrap_or(close_default_sem) {
+                                            semantic_actions.close(
+                                                window,
+                                                cx,
+                                                DismissReason::ActionSelected,
+                                            );
+                                        }
+                                        Ok(())
+                                    }
+                                    _ => Err(ActionError::Unsupported),
+                                }
+                            })
+                        };
+                        let row_el = crate::accessibility::wrap_accessible_with_actions(
+                            row_el,
+                            row_info,
+                            None,
+                            row_semantic,
+                        );
                         // Submenu layer anchored to this row (included
                         // only while this item is the open submenu).
                         if has_submenu && ctx.submenu_index == Some(index) {
@@ -767,10 +805,13 @@ where
                         row_info.checked = item.checked;
                         row_info.selected = item.radio;
                         row_info.disabled = true;
-                        col = col.child(crate::accessibility::wrap_accessible(
+                        col = col.child(crate::accessibility::wrap_accessible_with_actions(
                             row.into_any_element(),
                             row_info,
                             None,
+                            std::rc::Rc::new(|_action, _bounds, _window, _cx| {
+                                Err(crate::semantic_actions::ActionError::Disabled)
+                            }),
                         ));
                     }
                 }

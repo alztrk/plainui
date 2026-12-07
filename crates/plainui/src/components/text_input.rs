@@ -2017,7 +2017,8 @@ impl Render for TextInputState {
             element.child(text_element)
         };
         let input_entity = cx.entity();
-        crate::accessibility::wrap_accessible_dynamic(
+        let semantic_entity = cx.entity();
+        crate::accessibility::AccessibleElement::with_dynamic(
             crate::motion::wrap_config_motion_effect(
                 self.styles
                     .apply_all(element, &theme, self.disabled)
@@ -2040,6 +2041,45 @@ impl Render for TextInputState {
                 info.disabled = state.disabled;
             },
         )
+        .semantic_action(move |action, _bounds, window, cx| {
+            use crate::semantic_actions::{ActionError, SemanticAction};
+            let (disabled, readonly) = {
+                let state = semantic_entity.read(cx);
+                (state.disabled, state.readonly)
+            };
+            if disabled {
+                return Err(ActionError::Disabled);
+            }
+            match action {
+                SemanticAction::SetText(text) => {
+                    if readonly {
+                        return Err(ActionError::ReadOnly);
+                    }
+                    semantic_entity.update(cx, |state, cx| {
+                        state.replace_text_in_range(None, &text, window, cx);
+                    });
+                    Ok(())
+                }
+                SemanticAction::SetTextSelection { start, end } => {
+                    semantic_entity.update(cx, |state, _cx| {
+                        let len = state.content.len();
+                        let mut start = start.min(len);
+                        let mut end = end.min(len).max(start);
+                        while start > 0 && !state.content.is_char_boundary(start) {
+                            start -= 1;
+                        }
+                        while end < len && !state.content.is_char_boundary(end) {
+                            end += 1;
+                        }
+                        state.selected_range = start..end;
+                        state.marked_range = None;
+                    });
+                    Ok(())
+                }
+                _ => Err(ActionError::Unsupported),
+            }
+        })
+        .into_any_element()
     }
 }
 

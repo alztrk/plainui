@@ -29,6 +29,12 @@ pub struct SpinnerConfig {
     pub color: Option<StyleColor>,
     /// Base + conditional styles.
     pub styles: StyleProps,
+    /// Motion applied to the whole component (config-level).
+    pub motion: Option<crate::motion::AnimationConfig>,
+    /// Trigger for `motion`.
+    pub motion_trigger: crate::motion::AnimationTrigger,
+    /// Surface effect applied to the whole component.
+    pub effect: Option<crate::effects::EffectConfig>,
 }
 
 impl SpinnerConfig {
@@ -39,6 +45,9 @@ impl SpinnerConfig {
             duration_ms: None,
             color: None,
             styles: StyleProps::new(),
+            motion: None,
+            motion_trigger: crate::motion::AnimationTrigger::Mount,
+            effect: None,
         }
     }
 
@@ -62,6 +71,41 @@ impl SpinnerConfig {
         self.color = Some(value);
         self
     }
+
+    /// Motion with explicit trigger.
+    #[must_use]
+    pub const fn motion(
+        mut self,
+        config: crate::motion::AnimationConfig,
+        trigger: crate::motion::AnimationTrigger,
+    ) -> Self {
+        self.motion = Some(config);
+        self.motion_trigger = trigger;
+        self
+    }
+
+    /// Enter (mount) motion.
+    #[must_use]
+    pub const fn enter_animation(mut self, config: crate::motion::AnimationConfig) -> Self {
+        self.motion = Some(config);
+        self.motion_trigger = crate::motion::AnimationTrigger::Mount;
+        self
+    }
+
+    /// Hover-scrubbed motion.
+    #[must_use]
+    pub const fn hover_animation(mut self, config: crate::motion::AnimationConfig) -> Self {
+        self.motion = Some(config);
+        self.motion_trigger = crate::motion::AnimationTrigger::Hover;
+        self
+    }
+
+    /// Surface effect.
+    #[must_use]
+    pub const fn effect(mut self, effect: crate::effects::EffectConfig) -> Self {
+        self.effect = Some(effect);
+        self
+    }
 }
 /// Rotating loading spinner.
 #[derive(Clone, Debug)]
@@ -73,6 +117,8 @@ pub struct Spinner {
     duration: Duration,
     styles: StyleProps,
     color_style: Option<StyleColor>,
+    motion: Option<(crate::motion::AnimationConfig, crate::motion::AnimationTrigger)>,
+    effect: Option<crate::effects::EffectConfig>,
 }
 
 impl Spinner {
@@ -88,6 +134,8 @@ impl Spinner {
             size: None,
             color: None,
             duration: Duration::from_millis(700),
+            motion: None,
+            effect: None,
         }
     }
 
@@ -163,6 +211,12 @@ impl Spinner {
             self.color_style = Some(v);
         }
         self.styles = self.styles.merge(config.styles);
+        if let Some(motion) = config.motion {
+            self.motion = Some((motion, config.motion_trigger));
+        }
+        if let Some(effect) = config.effect {
+            self.effect = Some(effect);
+        }
         self
     }
     /// primary colour unless overridden).
@@ -228,6 +282,10 @@ impl IntoElement for Spinner {
     type Element = AnyElement;
 
     fn into_element(self) -> AnyElement {
+        let comp_id = self.id.clone();
+        let comp_theme = self.theme.clone();
+        let motion_cfg = self.motion;
+        let effect_cfg = self.effect;
         let element = SpinnerElement {
             size: self.size_px(),
             color: self.color_hsla(),
@@ -248,9 +306,17 @@ impl IntoElement for Spinner {
                 .into_any_element()
         };
         let theme = resolve_theme(self.theme.clone());
-        self.styles
+        let root = self
+            .styles
             .apply_all(div().child(animated), &theme, false)
-            .into_any_element()
+            .into_any_element();
+        crate::motion::wrap_config_motion_effect(
+            root,
+            &comp_id,
+            motion_cfg,
+            effect_cfg,
+            comp_theme,
+        )
     }
 }
 
@@ -357,6 +423,9 @@ impl crate::config::ComponentConfigMerge for SpinnerConfig {
             duration_ms: other.duration_ms.or(self.duration_ms),
             color: other.color.or(self.color),
             styles: self.styles.merge(other.styles),
+            motion: other.motion.or(self.motion),
+            motion_trigger: other.motion_trigger,
+            effect: other.effect.or(self.effect),
         }
     }
 }

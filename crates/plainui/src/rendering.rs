@@ -47,6 +47,10 @@ pub struct RenderingConfig {
     /// Longest-side cap (px) for rasterized gradient textures;
     /// GPU bilinear scaling covers the rest.
     pub gradient_texture_max_px: u32,
+    /// Total byte budget for cached gradient textures (decoded
+    /// BMP payload estimate); eviction respects whichever bound
+    /// (count or bytes) is hit first. Default 64 MiB.
+    pub gradient_cache_max_bytes: usize,
 }
 
 impl Default for RenderingConfig {
@@ -54,6 +58,7 @@ impl Default for RenderingConfig {
         RenderingConfig {
             gradient_cache_entries: 32,
             gradient_texture_max_px: 256,
+            gradient_cache_max_bytes: 64 * 1024 * 1024,
         }
     }
 }
@@ -89,9 +94,15 @@ pub struct RendererCapabilities {
 }
 
 impl RendererCapabilities {
-    /// Capabilities of the GPUI 0.2.2 public API (pinned).
+    /// Capabilities by target platform (window-less estimate):
+    /// fx capture/composite is implemented in the vendored GPUI
+    /// DirectX (Windows) and Blade (Linux/macOS-blade) renderers.
     #[must_use]
     pub const fn current() -> RendererCapabilities {
+        #[cfg(any(windows, target_os = "linux", target_os = "freebsd"))]
+        let fx = true;
+        #[cfg(not(any(windows, target_os = "linux", target_os = "freebsd")))]
+        let fx = false;
         RendererCapabilities {
             linear_gradient_quad: true,
             textured_quad: true,
@@ -99,12 +110,27 @@ impl RendererCapabilities {
             svg_monochrome: true,
             scene_readback: false,
             custom_shader: false,
-            backdrop_sampling: false,
-            subtree_transform: false,
-            content_blur: false,
-            backdrop_blur: false,
-            subtree_color_filter: false,
+            backdrop_sampling: fx,
+            subtree_transform: fx,
+            content_blur: fx,
+            backdrop_blur: fx,
+            subtree_color_filter: fx,
         }
+    }
+
+    /// Capabilities for a concrete window (fx fields follow the
+    /// window renderer's `fx_supported()`).
+    #[must_use]
+    pub fn current_for(window: &gpui::Window) -> RendererCapabilities {
+        let mut caps = Self::current();
+        if !window.fx_supported() {
+            caps.backdrop_sampling = false;
+            caps.subtree_transform = false;
+            caps.content_blur = false;
+            caps.backdrop_blur = false;
+            caps.subtree_color_filter = false;
+        }
+        caps
     }
 }
 
@@ -271,10 +297,11 @@ impl Transform2D {
 // ---------------------------------------------------------------------------
 
 thread_local! {
-    static GRADIENT_CACHE: std::cell::RefCell<HashMap<u64, Arc<Image>>> =
+    static GRADIENT_CACHE: std::cell::RefCell<HashMap<u64, (Arc<Image>, usize)>> =
         std::cell::RefCell::new(HashMap::new());
     static GRADIENT_ORDER: std::cell::RefCell<VecDeque<u64>> =
         std::cell::RefCell::new(VecDeque::new());
+    static GRADIENT_BYTES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static RENDERING_OVERRIDES: std::cell::RefCell<RenderingConfig> =
         std::cell::RefCell::new(RenderingConfig::default());
 }
@@ -297,21 +324,37 @@ pub fn set_rendering_config(config: RenderingConfig) {
 /// The returned image is uploaded/deduped by GPUI's own asset
 /// pipeline (`Image::use_render_image`, keyed by content hash).
 pub fn gradient_texture(key: u64, make_bmp: impl FnOnce() -> Vec<u8>) -> Arc<Image> {
-    if let Some(hit) = GRADIENT_CACHE.with(|cache| cache.borrow().get(&key).cloned()) {
+    if let Some(hit) = GRADIENT_CACHE.with(|cache| {
+        cache
+            .borrow()
+            .get(&key)
+            .map(|(image, _bytes)| image.clone())
+    }) {
         return hit;
     }
-    let image = Arc::new(Image::from_bytes(ImageFormat::Bmp, make_bmp()));
-    let cap = rendering_config().gradient_cache_entries.max(1);
+    let bmp = make_bmp();
+    let bytes = bmp.len();
+    let image = Arc::new(Image::from_bytes(ImageFormat::Bmp, bmp));
+    let config = rendering_config();
+    let cap = config.gradient_cache_entries.max(1);
+    let budget = config.gradient_cache_max_bytes.max(1);
     GRADIENT_CACHE.with(|cache| {
         let mut cache = cache.borrow_mut();
-        cache.insert(key, image.clone());
+        cache.insert(key, (image.clone(), bytes));
+        GRADIENT_BYTES.with(|total| total.set(total.get() + bytes));
         GRADIENT_ORDER.with(|order| {
             let mut order = order.borrow_mut();
             order.push_back(key);
-            while cache.len() > cap {
+            while cache.len() > cap
+                || GRADIENT_BYTES.with(|total| total.get()) > budget
+            {
                 match order.pop_front() {
                     Some(evict) => {
-                        cache.remove(&evict);
+                        if let Some((_, evicted_bytes)) = cache.remove(&evict) {
+                            GRADIENT_BYTES.with(|total| {
+                                total.set(total.get().saturating_sub(evicted_bytes));
+                            });
+                        }
                     }
                     None => break,
                 }
@@ -325,6 +368,12 @@ pub fn gradient_texture(key: u64, make_bmp: impl FnOnce() -> Vec<u8>) -> Arc<Ima
 #[must_use]
 pub fn gradient_cache_len() -> usize {
     GRADIENT_CACHE.with(|cache| cache.borrow().len())
+}
+
+/// Total cached gradient payload bytes (diagnostics).
+#[must_use]
+pub fn gradient_cache_bytes() -> usize {
+    GRADIENT_BYTES.with(|total| total.get())
 }
 
 /// Bucket a bounds size to a raster size: longest side capped at

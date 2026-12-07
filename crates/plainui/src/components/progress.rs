@@ -5,7 +5,9 @@ use crate::style::{Style, StyleProps};
 use crate::styling::TokenStyleExt;
 use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{LineHeight, Radius, TextSize, Weight};
-use gpui::{Animation, AnimationExt, Div, Hsla, IntoElement, ParentElement, Styled, div, relative};
+use gpui::{
+    Animation, AnimationExt, AnyElement, Hsla, IntoElement, ParentElement, Styled, div, relative,
+};
 
 /// Reusable progress bar configuration (static data only; callbacks and
 /// runtime state stay on the builder). Apply with `.config(..)`:
@@ -21,6 +23,12 @@ pub struct ProgressBarConfig {
     pub height_steps: Option<f32>,
     /// Base + conditional styles.
     pub styles: StyleProps,
+    /// Motion applied to the whole component (config-level).
+    pub motion: Option<crate::motion::AnimationConfig>,
+    /// Trigger for `motion`.
+    pub motion_trigger: crate::motion::AnimationTrigger,
+    /// Surface effect applied to the whole component.
+    pub effect: Option<crate::effects::EffectConfig>,
 }
 
 impl ProgressBarConfig {
@@ -31,6 +39,9 @@ impl ProgressBarConfig {
             show_label: None,
             height_steps: None,
             styles: StyleProps::new(),
+            motion: None,
+            motion_trigger: crate::motion::AnimationTrigger::Mount,
+            effect: None,
         }
     }
 
@@ -54,6 +65,41 @@ impl ProgressBarConfig {
         self.height_steps = Some(value);
         self
     }
+
+    /// Motion with explicit trigger.
+    #[must_use]
+    pub const fn motion(
+        mut self,
+        config: crate::motion::AnimationConfig,
+        trigger: crate::motion::AnimationTrigger,
+    ) -> Self {
+        self.motion = Some(config);
+        self.motion_trigger = trigger;
+        self
+    }
+
+    /// Enter (mount) motion.
+    #[must_use]
+    pub const fn enter_animation(mut self, config: crate::motion::AnimationConfig) -> Self {
+        self.motion = Some(config);
+        self.motion_trigger = crate::motion::AnimationTrigger::Mount;
+        self
+    }
+
+    /// Hover-scrubbed motion.
+    #[must_use]
+    pub const fn hover_animation(mut self, config: crate::motion::AnimationConfig) -> Self {
+        self.motion = Some(config);
+        self.motion_trigger = crate::motion::AnimationTrigger::Hover;
+        self
+    }
+
+    /// Surface effect.
+    #[must_use]
+    pub const fn effect(mut self, effect: crate::effects::EffectConfig) -> Self {
+        self.effect = Some(effect);
+        self
+    }
 }
 /// Linear progress bar.
 #[derive(Clone, Debug)]
@@ -65,6 +111,8 @@ pub struct ProgressBar {
     height_steps: f32,
     id: gpui::ElementId,
     styles: StyleProps,
+    motion: Option<(crate::motion::AnimationConfig, crate::motion::AnimationTrigger)>,
+    effect: Option<crate::effects::EffectConfig>,
 }
 
 impl ProgressBar {
@@ -79,6 +127,8 @@ impl ProgressBar {
             show_label: false,
             height_steps: 2.0,
             id: id.into(),
+            motion: None,
+            effect: None,
         }
     }
 
@@ -94,6 +144,8 @@ impl ProgressBar {
             show_label: false,
             height_steps: 2.0,
             id: id.into(),
+            motion: None,
+            effect: None,
         }
     }
 
@@ -167,6 +219,12 @@ impl ProgressBar {
             self.height_steps = v.max(0.0);
         }
         self.styles = self.styles.merge(config.styles);
+        if let Some(motion) = config.motion {
+            self.motion = Some((motion, config.motion_trigger));
+        }
+        if let Some(effect) = config.effect {
+            self.effect = Some(effect);
+        }
         self
     }
     /// Theme.
@@ -192,9 +250,13 @@ impl ProgressBar {
 }
 
 impl IntoElement for ProgressBar {
-    type Element = Div;
+    type Element = AnyElement;
 
-    fn into_element(self) -> Div {
+    fn into_element(self) -> AnyElement {
+        let comp_id = self.id.clone();
+        let comp_theme = self.theme.clone();
+        let motion_cfg = self.motion;
+        let effect_cfg = self.effect;
         let theme = resolve_theme(self.theme.clone());
         let tokens = &theme.tokens;
         let track_h = tokens.spacing(self.height_steps);
@@ -243,7 +305,14 @@ impl IntoElement for ProgressBar {
                     .child(format!("{percent:.0}%")),
             );
         }
-        self.styles.apply_all(row, &theme, false)
+        let root = self.styles.apply_all(row, &theme, false);
+        crate::motion::wrap_config_motion_effect(
+            root.into_any_element(),
+            &comp_id,
+            motion_cfg,
+            effect_cfg,
+            comp_theme,
+        )
     }
 }
 
@@ -254,6 +323,9 @@ impl crate::config::ComponentConfigMerge for ProgressBarConfig {
             show_label: other.show_label.or(self.show_label),
             height_steps: other.height_steps.or(self.height_steps),
             styles: self.styles.merge(other.styles),
+            motion: other.motion.or(self.motion),
+            motion_trigger: other.motion_trigger,
+            effect: other.effect.or(self.effect),
         }
     }
 }

@@ -736,12 +736,12 @@ impl TransformConfig {
     }
 }
 
-/// Colour-filter intent. GPUI 0.2.2 exposes no filter
-/// primitives, so filters are stored configuration only: they
-/// round-trip through TOML/code and are reported unsupported by
-/// [`EffectCapabilities`], but they do not change pixels. This
-/// is deliberate — silently pretending a filter applied would
-/// be a fake API.
+/// Colour-filter intent, applied as a real GPU colour matrix by
+/// the fx composite pass (vendored GPUI patch) when the renderer
+/// supports fx capture; on unsupported platforms it is skipped
+/// and reported by `EffectCapabilities`. Application order is
+/// deterministic: brightness → contrast → saturate → grayscale →
+/// sepia → invert → hue-rotate → tint.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ColorFilterConfig {
     /// Brightness multiplier (1 = identity).
@@ -758,6 +758,8 @@ pub struct ColorFilterConfig {
     pub hue_rotate_deg: f32,
     /// Invert amount (0 = none, 1 = full).
     pub invert: f32,
+    /// Tint colour; its alpha is the mix strength (0 = none).
+    pub tint: Option<StyleColor>,
 }
 
 impl Default for ColorFilterConfig {
@@ -770,9 +772,34 @@ impl Default for ColorFilterConfig {
             sepia: 0.0,
             hue_rotate_deg: 0.0,
             invert: 0.0,
+            tint: None,
         }
     }
 }
+
+type Mat4 = [[f32; 4]; 4];
+
+fn mat4_mul(a: Mat4, b: Mat4) -> Mat4 {
+    // Row-major product a * b (apply b first, then a).
+    let mut out = [[0.0f32; 4]; 4];
+    for i in 0..4 {
+        for j in 0..4 {
+            let mut sum = 0.0;
+            for k in 0..4 {
+                sum += a[i][k] * b[k][j];
+            }
+            out[i][j] = sum;
+        }
+    }
+    out
+}
+
+const MAT4_IDENTITY: Mat4 = [
+    [1.0, 0.0, 0.0, 0.0],
+    [0.0, 1.0, 0.0, 0.0],
+    [0.0, 0.0, 1.0, 0.0],
+    [0.0, 0.0, 0.0, 1.0],
+];
 
 impl ColorFilterConfig {
     /// New identity filter.
@@ -785,7 +812,64 @@ impl ColorFilterConfig {
             sepia: 0.0,
             hue_rotate_deg: 0.0,
             invert: 0.0,
+            tint: None,
         }
+    }
+
+    /// Brightness multiplier.
+    #[must_use]
+    pub const fn brightness(mut self, value: f32) -> ColorFilterConfig {
+        self.brightness = value;
+        self
+    }
+
+    /// Contrast multiplier.
+    #[must_use]
+    pub const fn contrast(mut self, value: f32) -> ColorFilterConfig {
+        self.contrast = value;
+        self
+    }
+
+    /// Saturation multiplier.
+    #[must_use]
+    pub const fn saturate(mut self, value: f32) -> ColorFilterConfig {
+        self.saturate = value;
+        self
+    }
+
+    /// Grayscale amount (0..1).
+    #[must_use]
+    pub const fn grayscale(mut self, value: f32) -> ColorFilterConfig {
+        self.grayscale = value;
+        self
+    }
+
+    /// Sepia amount (0..1).
+    #[must_use]
+    pub const fn sepia(mut self, value: f32) -> ColorFilterConfig {
+        self.sepia = value;
+        self
+    }
+
+    /// Hue rotation (degrees).
+    #[must_use]
+    pub const fn hue_rotate(mut self, degrees: f32) -> ColorFilterConfig {
+        self.hue_rotate_deg = degrees;
+        self
+    }
+
+    /// Invert amount (0..1).
+    #[must_use]
+    pub const fn invert(mut self, value: f32) -> ColorFilterConfig {
+        self.invert = value;
+        self
+    }
+
+    /// Tint colour (alpha = mix strength).
+    #[must_use]
+    pub const fn tint(mut self, color: StyleColor) -> ColorFilterConfig {
+        self.tint = Some(color);
+        self
     }
 
     /// Whether this filter is the identity (no-op).
@@ -798,6 +882,127 @@ impl ColorFilterConfig {
             && self.sepia == 0.0
             && self.hue_rotate_deg == 0.0
             && self.invert == 0.0
+            && self.tint.is_none()
+    }
+
+    /// Compose into a row-major 4x4 colour matrix (applied to
+    /// straight-alpha RGBA by the fx shader), resolved against
+    /// `theme` for the tint colour.
+    #[must_use]
+    pub fn to_matrix(self, theme: &Theme) -> Mat4 {
+        let mut m = MAT4_IDENTITY;
+        let mut apply = |step: Mat4| {
+            m = mat4_mul(step, m);
+        };
+        // Brightness (multiplier).
+        let b = sanitize(self.brightness);
+        apply([
+            [b, 0.0, 0.0, 0.0],
+            [0.0, b, 0.0, 0.0],
+            [0.0, 0.0, b, 0.0],
+            [0.0, 0.0, 0.0, 1.0],
+        ]);
+        // Contrast around 0.5.
+        let c = sanitize(self.contrast);
+        let off = (1.0 - c) * 0.5;
+        apply([
+            [c, 0.0, 0.0, off],
+            [0.0, c, 0.0, off],
+            [0.0, 0.0, c, off],
+            [0.0, 0.0, 0.0, 1.0],
+        ]);
+        // Saturate (SVG feColorMatrix saturate).
+        let s = sanitize(self.saturate);
+        apply([
+            [0.213 + 0.787 * s, 0.715 - 0.715 * s, 0.072 - 0.072 * s, 0.0],
+            [0.213 - 0.213 * s, 0.715 + 0.285 * s, 0.072 - 0.072 * s, 0.0],
+            [0.213 - 0.213 * s, 0.715 - 0.715 * s, 0.072 + 0.928 * s, 0.0],
+            [0.0, 0.0, 0.0, 1.0],
+        ]);
+        // Grayscale: lerp identity -> luminance grey.
+        let g = sanitize(self.grayscale).clamp(0.0, 1.0);
+        if g > 0.0 {
+            let gray: Mat4 = [
+                [0.2126, 0.7152, 0.0722, 0.0],
+                [0.2126, 0.7152, 0.0722, 0.0],
+                [0.2126, 0.7152, 0.0722, 0.0],
+                [0.0, 0.0, 0.0, 1.0],
+            ];
+            let mut mixed = MAT4_IDENTITY;
+            for i in 0..4 {
+                for j in 0..4 {
+                    mixed[i][j] = MAT4_IDENTITY[i][j] * (1.0 - g) + gray[i][j] * g;
+                }
+            }
+            apply(mixed);
+        }
+        // Sepia: lerp identity -> sepia matrix.
+        let sep = sanitize(self.sepia).clamp(0.0, 1.0);
+        if sep > 0.0 {
+            let sepia: Mat4 = [
+                [0.393, 0.769, 0.189, 0.0],
+                [0.349, 0.686, 0.168, 0.0],
+                [0.272, 0.534, 0.131, 0.0],
+                [0.0, 0.0, 0.0, 1.0],
+            ];
+            let mut mixed = MAT4_IDENTITY;
+            for i in 0..4 {
+                for j in 0..4 {
+                    mixed[i][j] = MAT4_IDENTITY[i][j] * (1.0 - sep) + sepia[i][j] * sep;
+                }
+            }
+            apply(mixed);
+        }
+        // Invert.
+        let inv = sanitize(self.invert).clamp(0.0, 1.0);
+        if inv > 0.0 {
+            let k = 1.0 - 2.0 * inv;
+            apply([
+                [k, 0.0, 0.0, inv],
+                [0.0, k, 0.0, inv],
+                [0.0, 0.0, k, inv],
+                [0.0, 0.0, 0.0, 1.0],
+            ]);
+        }
+        // Hue rotation (luma-preserving approximation matrix).
+        let theta = sanitize(self.hue_rotate_deg).to_radians();
+        if theta.abs() > 1e-6 {
+            let (cos_t, sin_t) = (theta.cos(), theta.sin());
+            apply([
+                [
+                    0.213 + cos_t * 0.787 - sin_t * 0.213,
+                    0.715 - cos_t * 0.715 - sin_t * 0.715,
+                    0.072 - cos_t * 0.072 + sin_t * 0.928,
+                    0.0,
+                ],
+                [
+                    0.213 - cos_t * 0.213 + sin_t * 0.143,
+                    0.715 + cos_t * 0.285 + sin_t * 0.140,
+                    0.072 - cos_t * 0.072 - sin_t * 0.283,
+                    0.0,
+                ],
+                [
+                    0.213 - cos_t * 0.213 - sin_t * 0.787,
+                    0.715 - cos_t * 0.715 + sin_t * 0.715,
+                    0.072 + cos_t * 0.928 + sin_t * 0.072,
+                    0.0,
+                ],
+                [0.0, 0.0, 0.0, 1.0],
+            ]);
+        }
+        // Tint: mix rgb toward tint colour by its alpha.
+        if let Some(tint) = self.tint {
+            let resolved: gpui::Rgba = tint.resolve(theme).into();
+            let strength = sanitize(resolved.a).clamp(0.0, 1.0);
+            let keep = 1.0 - strength;
+            apply([
+                [keep, 0.0, 0.0, resolved.r * strength],
+                [0.0, keep, 0.0, resolved.g * strength],
+                [0.0, 0.0, keep, resolved.b * strength],
+                [0.0, 0.0, 0.0, 1.0],
+            ]);
+        }
+        m
     }
 }
 
@@ -857,6 +1062,20 @@ impl EffectCapabilities {
     pub fn supports_filter(self, filter: ColorFilterConfig) -> bool {
         filter.is_identity() || self.color_filter
     }
+
+    /// Window-aware capabilities: blur/backdrop-blur/colour-filter
+    /// follow the window renderer's fx support (vendored GPUI
+    /// DirectX/Blade capture composite).
+    #[must_use]
+    pub fn for_window(window: &Window) -> EffectCapabilities {
+        let mut caps = Self::current();
+        if window.fx_supported() {
+            caps.blur = true;
+            caps.backdrop_blur = true;
+            caps.color_filter = true;
+        }
+        caps
+    }
 }
 
 /// Reusable surface-effect stack (static data, `Copy` friendly:
@@ -881,6 +1100,9 @@ pub struct EffectConfig {
     /// Backdrop blur radius (logical px). **Capability-gated**
     /// for the same reason (no scene readback in GPUI 0.2.2).
     pub backdrop_blur: Option<f32>,
+    /// Colour filter applied by the fx composite pass
+    /// (capability-gated like blur on the `Styled` path).
+    pub color_filter: Option<ColorFilterConfig>,
     /// Opacity multiplier (0..1, clamped at resolve).
     pub opacity: Option<f32>,
     /// Uniform corner radius (logical px).
@@ -911,6 +1133,7 @@ impl EffectConfig {
             shadows: [None; 8],
             blur: None,
             backdrop_blur: None,
+            color_filter: None,
             opacity: None,
             radius: None,
             border_color: None,
@@ -949,6 +1172,14 @@ impl EffectConfig {
     #[must_use]
     pub const fn backdrop_blur(mut self, radius_px: f32) -> EffectConfig {
         self.backdrop_blur = Some(radius_px);
+        self
+    }
+
+    /// Colour filter (real GPU colour matrix via the fx
+    /// composite pass where supported; skipped elsewhere).
+    #[must_use]
+    pub const fn color_filter(mut self, filter: ColorFilterConfig) -> EffectConfig {
+        self.color_filter = Some(filter);
         self
     }
 
@@ -1093,6 +1324,9 @@ impl EffectConfig {
         if other.backdrop_blur.is_some() {
             out.backdrop_blur = other.backdrop_blur;
         }
+        if other.color_filter.is_some() {
+            out.color_filter = other.color_filter;
+        }
         if other.gradient.is_some() {
             out.gradient = other.gradient;
         }
@@ -1129,6 +1363,7 @@ impl EffectConfig {
         self.advanced_gradient.is_none()
             && self.blur.is_none()
             && self.backdrop_blur.is_none()
+            && self.color_filter.is_none()
             && self.gradient.is_none()
             && self.background.is_none()
             && self.shadows.iter().all(Option::is_none)
@@ -1208,6 +1443,44 @@ pub fn apply_effect<E: Styled>(element: E, config: &EffectConfig, theme: &Theme)
     element
 }
 
+/// Convert PlainUI affine math to GPUI's `TransformationMatrix`
+/// (same column-vector convention: `dest = R * src + t` with
+/// `rotation_scale = [[a, c], [b, d]]`).
+pub(crate) fn to_gpui_matrix(m: crate::rendering::Transform2D) -> gpui::TransformationMatrix {
+    gpui::TransformationMatrix {
+        rotation_scale: [[m.a, m.c], [m.b, m.d]],
+        translation: [m.e, m.f],
+    }
+}
+
+/// Axis-aligned bounds of `bounds` after applying `m`.
+pub(crate) fn transformed_bounds(
+    bounds: Bounds<Pixels>,
+    m: crate::rendering::Transform2D,
+) -> Bounds<Pixels> {
+    let corners = [
+        bounds.origin,
+        gpui::point(bounds.right(), bounds.origin.y),
+        gpui::point(bounds.origin.x, bounds.bottom()),
+        gpui::point(bounds.right(), bounds.bottom()),
+    ];
+    let mut min_x = f32::INFINITY;
+    let mut min_y = f32::INFINITY;
+    let mut max_x = f32::NEG_INFINITY;
+    let mut max_y = f32::NEG_INFINITY;
+    for corner in corners {
+        let p = m.apply(corner);
+        min_x = min_x.min(f32::from(p.x));
+        min_y = min_y.min(f32::from(p.y));
+        max_x = max_x.max(f32::from(p.x));
+        max_y = max_y.max(f32::from(p.y));
+    }
+    Bounds::new(
+        gpui::point(px(min_x), px(min_y)),
+        gpui::size(px((max_x - min_x).max(0.0)), px((max_y - min_y).max(0.0))),
+    )
+}
+
 /// Custom element backing [`EffectExt`]: applies the effect stack
 /// at layout (background/shadows/border/radius/opacity) and the
 /// paint translation at prepaint (exact current frame via
@@ -1253,6 +1526,19 @@ impl EffectView {
     pub fn theme(mut self, theme: Theme) -> EffectView {
         self.theme = Some(theme);
         self
+    }
+
+    fn paint_child_with_offset(&mut self, window: &mut Window, cx: &mut App) {
+        let (tx, ty) = self.config.offset();
+        let (ox, oy) = self.transform.offset();
+        let offset = point(px(tx + ox), px(ty + oy));
+        if offset.x != px(0.0) || offset.y != px(0.0) {
+            window.with_element_offset(offset, |window| {
+                self.child.paint(window, cx);
+            });
+        } else {
+            self.child.paint(window, cx);
+        }
     }
 }
 
@@ -1347,6 +1633,7 @@ impl Element for EffectView {
         window: &mut Window,
         cx: &mut App,
     ) {
+        let theme = crate::theme::resolve_theme(self.theme.clone());
         // Advanced gradient: cached texture painted under the
         // child (GPU-scaled by GPUI's sprite atlas, clipped to
         // the effect radius). First frames may miss while GPUI's
@@ -1354,7 +1641,6 @@ impl Element for EffectView {
         // this a single atlas lookup afterwards.
         if let Some(advanced) = &self.config.advanced_gradient {
             if bounds.size.width > px(0.0) && bounds.size.height > px(0.0) {
-                let theme = crate::theme::resolve_theme(self.theme.clone());
                 let limits = crate::rendering::rendering_config();
                 let (bw, bh) = crate::rendering::bucket_size(
                     f32::from(bounds.size.width),
@@ -1379,7 +1665,83 @@ impl Element for EffectView {
                 }
             }
         }
-        self.child.paint(window, cx);
+
+        let filter_matrix = self
+            .config
+            .color_filter
+            .map(|filter| filter.to_matrix(&theme));
+        let radii = {
+            let r = px(sanitize(self.config.radius.unwrap_or(0.0)).max(0.0));
+            Corners {
+                top_left: r,
+                top_right: r,
+                bottom_right: r,
+                bottom_left: r,
+            }
+        };
+        let fx_supported = window.fx_supported();
+
+        // Backdrop path: sample the already-drawn frame behind us
+        // (blurred/filtered) under the sharp foreground child.
+        if fx_supported {
+            if let Some(blur) = self.config.backdrop_blur {
+                let grow = (sanitize(blur).max(0.0) * 3.0).min(256.0);
+                let viewport = window.viewport_size();
+                let grown = Bounds::new(
+                    gpui::point(
+                        (bounds.origin.x - px(grow)).max(px(0.0)),
+                        (bounds.origin.y - px(grow)).max(px(0.0)),
+                    ),
+                    gpui::size(
+                        (bounds.size.width + px(grow * 2.0))
+                            .min(viewport.width - (bounds.origin.x - px(grow)).max(px(0.0))),
+                        (bounds.size.height + px(grow * 2.0)).min(
+                            viewport.height - (bounds.origin.y - px(grow)).max(px(0.0)),
+                        ),
+                    ),
+                );
+                window.paint_fx_quad(gpui::FxQuadInput {
+                    bounds,
+                    source_bounds: grown,
+                    corner_radii: radii,
+                    transform: gpui::TransformationMatrix::unit(),
+                    color_matrix: filter_matrix.unwrap_or(gpui::Window::FX_IDENTITY_COLOR_MATRIX),
+                    blur_radius: px(sanitize(blur).max(0.0)),
+                    opacity: 1.0,
+                });
+                self.paint_child_with_offset(window, cx);
+                return;
+            }
+        }
+
+        // Content path: capture the child, then composite with
+        // blur / colour filter / transform (scale/rotate/skew).
+        let transform_matrix = self.transform.to_matrix(Some(bounds.center()));
+        let transform_nontrivial = !transform_matrix.is_identity();
+        let capture_content = fx_supported
+            && (self.config.blur.is_some()
+                || filter_matrix.is_some()
+                || transform_nontrivial);
+        if capture_content {
+            let token = window.fx_begin_capture();
+            self.paint_child_with_offset(window, cx);
+            let dest = if transform_nontrivial {
+                transformed_bounds(bounds, transform_matrix)
+            } else {
+                bounds
+            };
+            window.fx_end_capture(
+                token,
+                dest,
+                radii,
+                to_gpui_matrix(transform_matrix),
+                px(sanitize(self.config.blur.unwrap_or(0.0)).max(0.0)),
+                filter_matrix.unwrap_or(gpui::Window::FX_IDENTITY_COLOR_MATRIX),
+                1.0,
+            );
+        } else {
+            self.paint_child_with_offset(window, cx);
+        }
     }
 }
 
@@ -1733,6 +2095,24 @@ pub fn interpolate_effect(
     out.translate_y = from.translate_y.interpolate(to.translate_y, ty);
     out.blur = opt_f32(Property::Opacity, from.blur, to.blur, 0.0);
     out.backdrop_blur = opt_f32(Property::Opacity, from.backdrop_blur, to.backdrop_blur, 0.0);
+    out.color_filter = match (from.color_filter, to.color_filter) {
+        (Some(a), Some(b)) => {
+            let t = transition_progress(transition, Property::Opacity, elapsed);
+            let mut f = ColorFilterConfig::new()
+                .brightness(a.brightness.interpolate(b.brightness, t))
+                .contrast(a.contrast.interpolate(b.contrast, t))
+                .saturate(a.saturate.interpolate(b.saturate, t))
+                .grayscale(a.grayscale.interpolate(b.grayscale, t))
+                .sepia(a.sepia.interpolate(b.sepia, t))
+                .hue_rotate(a.hue_rotate_deg.interpolate(b.hue_rotate_deg, t))
+                .invert(a.invert.interpolate(b.invert, t));
+            f.tint = opt_color(Property::Opacity, a.tint, b.tint);
+            Some(f)
+        }
+        (Some(a), None) => Some(a),
+        (None, Some(b)) => Some(b),
+        (None, None) => None,
+    };
 
     // Shadow layers interpolate pairwise (missing = zero layer in
     // the other's colour family, fading in/out).

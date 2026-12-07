@@ -1400,7 +1400,9 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
         }
 
         // Named effect stacks (gradient/shadow-level are name
-        // references; shadows is an array of tables, max 4).
+        // references; shadows is an array of tables, max 8).
+        // Filter references resolve after [filters.*] below.
+        let mut pending_filter_refs: Vec<(String, String)> = Vec::new();
         for name in section_names(&doc.tables, "effects.") {
             let prefix = format!("effects.{name}.");
             let mut effect = EffectConfig::new();
@@ -1450,6 +1452,9 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
             }
             if let Some(v) = want_nonnegative(&mut values, &format!("{prefix}backdrop_blur"))? {
                 effect.backdrop_blur = Some(v);
+            }
+            if let Some(raw) = want_str(&mut values, &format!("{prefix}filter"))? {
+                pending_filter_refs.push((name.clone(), raw));
             }
             parse_effect_shadows(&mut values, &prefix, &name, &mut effect)?;
             config = config.effect_preset(name, effect);
@@ -1510,6 +1515,21 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
                 filter.invert = v;
             }
             config = config.filter_preset(name, filter);
+        }
+
+        // Resolve effect -> filter references now that both
+        // registries exist.
+        for (effect_name, filter_name) in &pending_filter_refs {
+            let filter = config.filter_named(filter_name).ok_or_else(|| {
+                validation(format!(
+                    "effects.{effect_name}.filter: unknown filter preset {filter_name:?}"
+                ))
+            })?;
+            if let Some((_, effect)) =
+                config.effects.iter_mut().find(|(n, _)| n == effect_name)
+            {
+                effect.color_filter = Some(filter);
+            }
         }
 
         // Named stagger definitions (animation is a name

@@ -30,6 +30,12 @@ pub struct SkeletonConfig {
     pub lines: Option<usize>,
     /// Base + conditional styles.
     pub styles: StyleProps,
+    /// Motion applied to the whole component (config-level).
+    pub motion: Option<crate::motion::AnimationConfig>,
+    /// Trigger for `motion`.
+    pub motion_trigger: crate::motion::AnimationTrigger,
+    /// Surface effect applied to the whole component.
+    pub effect: Option<crate::effects::EffectConfig>,
 }
 
 impl SkeletonConfig {
@@ -39,6 +45,9 @@ impl SkeletonConfig {
             shape: None,
             lines: None,
             styles: StyleProps::new(),
+            motion: None,
+            motion_trigger: crate::motion::AnimationTrigger::Mount,
+            effect: None,
         }
     }
 
@@ -55,6 +64,41 @@ impl SkeletonConfig {
         self.lines = Some(value);
         self
     }
+
+    /// Motion with explicit trigger.
+    #[must_use]
+    pub const fn motion(
+        mut self,
+        config: crate::motion::AnimationConfig,
+        trigger: crate::motion::AnimationTrigger,
+    ) -> Self {
+        self.motion = Some(config);
+        self.motion_trigger = trigger;
+        self
+    }
+
+    /// Enter (mount) motion.
+    #[must_use]
+    pub const fn enter_animation(mut self, config: crate::motion::AnimationConfig) -> Self {
+        self.motion = Some(config);
+        self.motion_trigger = crate::motion::AnimationTrigger::Mount;
+        self
+    }
+
+    /// Hover-scrubbed motion.
+    #[must_use]
+    pub const fn hover_animation(mut self, config: crate::motion::AnimationConfig) -> Self {
+        self.motion = Some(config);
+        self.motion_trigger = crate::motion::AnimationTrigger::Hover;
+        self
+    }
+
+    /// Surface effect.
+    #[must_use]
+    pub const fn effect(mut self, effect: crate::effects::EffectConfig) -> Self {
+        self.effect = Some(effect);
+        self
+    }
 }
 /// Shimmering skeleton placeholder.
 #[derive(Clone, Debug)]
@@ -65,6 +109,8 @@ pub struct Skeleton {
     id: gpui::ElementId,
     width_steps: f32,
     styles: StyleProps,
+    motion: Option<(crate::motion::AnimationConfig, crate::motion::AnimationTrigger)>,
+    effect: Option<crate::effects::EffectConfig>,
 }
 
 impl Skeleton {
@@ -78,6 +124,8 @@ impl Skeleton {
             lines: 3,
             id: id.into(),
             width_steps: 40.0,
+            motion: None,
+            effect: None,
         }
     }
 
@@ -148,6 +196,12 @@ impl Skeleton {
             self.lines = v;
         }
         self.styles = self.styles.merge(config.styles);
+        if let Some(motion) = config.motion {
+            self.motion = Some((motion, config.motion_trigger));
+        }
+        if let Some(effect) = config.effect {
+            self.effect = Some(effect);
+        }
         self
     }
     /// Theme.
@@ -216,9 +270,13 @@ fn shimmer_block(
 }
 
 impl IntoElement for Skeleton {
-    type Element = Div;
+    type Element = gpui::AnyElement;
 
-    fn into_element(self) -> Div {
+    fn into_element(self) -> gpui::AnyElement {
+        let comp_id = self.id.clone();
+        let comp_theme = self.theme.clone();
+        let motion_cfg = self.motion;
+        let effect_cfg = self.effect;
         let theme = resolve_theme(self.theme.clone());
         let tokens = &theme.tokens;
         let base: Hsla = theme.colors.get(SemanticColor::Muted);
@@ -258,7 +316,14 @@ impl IntoElement for Skeleton {
                 column
             }
         };
-        self.styles.apply_all(element, &theme, false)
+        let root = self.styles.apply_all(element, &theme, false);
+        crate::motion::wrap_config_motion_effect(
+            root.into_any_element(),
+            &comp_id,
+            motion_cfg,
+            effect_cfg,
+            comp_theme,
+        )
     }
 }
 
@@ -268,6 +333,9 @@ impl crate::config::ComponentConfigMerge for SkeletonConfig {
             shape: other.shape.or(self.shape),
             lines: other.lines.or(self.lines),
             styles: self.styles.merge(other.styles),
+            motion: other.motion.or(self.motion),
+            motion_trigger: other.motion_trigger,
+            effect: other.effect.or(self.effect),
         }
     }
 }

@@ -2348,13 +2348,52 @@ impl Element for AnimatedView {
         &mut self,
         _id: Option<&GlobalElementId>,
         _inspector_id: Option<&InspectorElementId>,
-        _bounds: Bounds<Pixels>,
+        bounds: Bounds<Pixels>,
         _request_layout: &mut AnimatedViewState,
-        _prepaint: &mut AnimSample,
+        prepaint: &mut AnimSample,
         window: &mut Window,
         cx: &mut App,
     ) {
-        self.child.paint(window, cx);
+        let sample = *prepaint;
+        let scale = sample.scale.unwrap_or(1.0);
+        let nontrivial = (scale - 1.0).abs() > 1e-6 || sample.rotate.abs() > 1e-6;
+        let offset = point(px(sample.translate_x), px(sample.translate_y));
+        if nontrivial && window.fx_supported() {
+            // Real subtree transform: capture the child offscreen
+            // and composite it scaled/rotated about the centre
+            // (translation included in the same matrix).
+            use crate::rendering::Transform2D;
+            let center = bounds.center();
+            let (ccx, ccy) = (f32::from(center.x), f32::from(center.y));
+            let matrix = Transform2D::translation(sample.translate_x, sample.translate_y)
+                .compose(Transform2D::translation(ccx, ccy))
+                .compose(Transform2D::rotate_degrees(sample.rotate))
+                .compose(Transform2D::scale(scale, scale))
+                .compose(Transform2D::translation(-ccx, -ccy));
+            let dest = crate::effects::transformed_bounds(bounds, matrix);
+            let token = window.fx_begin_capture();
+            self.child.paint(window, cx);
+            window.fx_end_capture(
+                token,
+                dest,
+                gpui::Corners {
+                    top_left: px(0.0),
+                    top_right: px(0.0),
+                    bottom_right: px(0.0),
+                    bottom_left: px(0.0),
+                },
+                crate::effects::to_gpui_matrix(matrix),
+                px(0.0),
+                gpui::Window::FX_IDENTITY_COLOR_MATRIX,
+                1.0,
+            );
+        } else if offset.x != px(0.0) || offset.y != px(0.0) {
+            window.with_element_offset(offset, |window| {
+                self.child.paint(window, cx);
+            });
+        } else {
+            self.child.paint(window, cx);
+        }
     }
 }
 
@@ -2548,6 +2587,40 @@ where
             });
         root
     }
+}
+
+/// Wrap a built element with config-level motion/effect (used by
+/// components that carry `motion`/`effect` in their reusable
+/// config structs). Identity derives from the component's own id.
+pub(crate) fn wrap_config_motion_effect(
+    element: AnyElement,
+    id: &ElementId,
+    motion: Option<(AnimationConfig, AnimationTrigger)>,
+    effect: Option<crate::effects::EffectConfig>,
+    theme: Option<crate::theme::Theme>,
+) -> AnyElement {
+    let mut element = element;
+    if let Some(effect) = effect {
+        let mut view = crate::effects::EffectView::new(
+            derived_element_id(id, "effect"),
+            element,
+            effect,
+        );
+        if let Some(theme) = theme.clone() {
+            view = view.theme(theme);
+        }
+        element = view.into_any_element();
+    }
+    if let Some((config, trigger)) = motion {
+        element = AnimatedView::new(
+            derived_element_id(id, "motion"),
+            element,
+            config,
+            trigger,
+        )
+        .into_any_element();
+    }
+    element
 }
 
 /// Animation for stagger item `index` of `count` under `stagger`
@@ -2836,12 +2909,20 @@ impl Element for PresenceView {
         _inspector_id: Option<&InspectorElementId>,
         _bounds: Bounds<Pixels>,
         request_layout: &mut PresenceLayout,
-        _prepaint: &mut AnimSample,
+        prepaint: &mut AnimSample,
         window: &mut Window,
         cx: &mut App,
     ) {
         if request_layout.include_child {
-            self.child.paint(window, cx);
+            let sample = *prepaint;
+            let offset = point(px(sample.translate_x), px(sample.translate_y));
+            if offset.x != px(0.0) || offset.y != px(0.0) {
+                window.with_element_offset(offset, |window| {
+                    self.child.paint(window, cx);
+                });
+            } else {
+                self.child.paint(window, cx);
+            }
         }
     }
 }

@@ -287,7 +287,14 @@ struct ContainerEntry {
     path: Vec<gpui::ElementId>,
     size: Size<Pixels>,
     prev_size: Size<Pixels>,
+    /// Last publish instant (lifecycle prune: entries unseen for
+    /// this long are dropped on the next publish).
+    last_seen: std::time::Instant,
 }
+
+/// Entries not published for this long are pruned (their
+/// containers unmounted; queries can no longer match them).
+const CONTAINER_STALE_AFTER: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// Hard cap on published container entries (lifecycle hygiene):
 /// stale paths from unmounted containers are evicted FIFO once the
@@ -324,11 +331,21 @@ fn publish_container(name: &str, path: &[gpui::ElementId], size: Size<Pixels>) -
     // whether the published size changed (caller should refresh so
     // queries apply within a frame or two, never in a loop).
     let key = format!("{name}@{}", path_key(path));
+    let now = std::time::Instant::now();
     CONTAINER_REGISTRY.with(|registry| {
         let mut registry = registry.borrow_mut();
+        // Lifecycle prune: drop entries whose container has not
+        // published recently (unmounted), then sync the FIFO order.
+        registry.retain(|_, entry| now.duration_since(entry.last_seen) < CONTAINER_STALE_AFTER);
+        CONTAINER_ORDER.with(|order| {
+            order
+                .borrow_mut()
+                .retain(|k| registry.contains_key(k));
+        });
         let width_now = f32::from(size.width);
         let height_now = f32::from(size.height);
         if let Some(entry) = registry.get_mut(&key) {
+            entry.last_seen = now;
             let last_w = f32::from(entry.size.width);
             let last_h = f32::from(entry.size.height);
             let prev_w = f32::from(entry.prev_size.width);
@@ -361,6 +378,7 @@ fn publish_container(name: &str, path: &[gpui::ElementId], size: Size<Pixels>) -
                     path: path.to_vec(),
                     size,
                     prev_size: size,
+                    last_seen: now,
                 },
             );
             drop(registry);

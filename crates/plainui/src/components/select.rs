@@ -13,9 +13,8 @@ use crate::styling::TokenStyleExt;
 use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{LineHeight, Radius, TextSize, Weight};
 use gpui::{
-    AnyElement, App, ClickEvent, Corner, CursorStyle, ElementId, FocusHandle, Hsla,
-    InteractiveElement, IntoElement, KeyDownEvent, ParentElement, StatefulInteractiveElement,
-    Styled, Window, div, point, px,
+    AnyElement, App, CursorStyle, ElementId, FocusHandle, Hsla, InteractiveElement, IntoElement,
+    KeyDownEvent, ParentElement, StatefulInteractiveElement, Styled, Window, div,
 };
 use std::rc::Rc;
 
@@ -50,6 +49,10 @@ pub struct SelectConfig {
     pub accessibility: crate::accessibility::AccessibilityConfig,
     /// Custom visual variant style (merged under explicit styles).
     pub custom_variant: Option<crate::style::Style>,
+    /// Popup placement/collision configuration.
+    pub overlay: crate::overlay::OverlayConfig,
+    /// Popup dismissal behaviour.
+    pub dismiss: crate::overlay::DismissConfig,
 }
 
 impl SelectConfig {
@@ -62,6 +65,10 @@ impl SelectConfig {
             styles: StyleProps::new(),
             accessibility: crate::accessibility::AccessibilityConfig::new(),
             custom_variant: None,
+            overlay: crate::overlay::OverlayConfig::new()
+                .preferred(crate::overlay::OverlayPlacement::BottomStart)
+                .gap_px(4.0),
+            dismiss: crate::overlay::DismissConfig::new(),
             motion: None,
             motion_trigger: crate::motion::AnimationTrigger::Mount,
             effect: None,
@@ -147,6 +154,27 @@ impl SelectConfig {
         }
         self
     }
+
+    /// Popup placement/collision configuration.
+    #[must_use]
+    pub const fn overlay(mut self, overlay: crate::overlay::OverlayConfig) -> SelectConfig {
+        self.overlay = overlay;
+        self
+    }
+
+    /// Preferred popup placement.
+    #[must_use]
+    pub const fn placement(mut self, placement: crate::overlay::OverlayPlacement) -> SelectConfig {
+        self.overlay = self.overlay.preferred(placement);
+        self
+    }
+
+    /// Popup dismissal behaviour.
+    #[must_use]
+    pub const fn dismiss(mut self, dismiss: crate::overlay::DismissConfig) -> SelectConfig {
+        self.dismiss = dismiss;
+        self
+    }
 }
 /// Controlled select dropdown.
 pub struct Select<V> {
@@ -176,6 +204,9 @@ pub struct Select<V> {
     )>,
     effect: Option<crate::effects::EffectConfig>,
     accessibility: crate::accessibility::AccessibilityInfo,
+    overlay: crate::overlay::OverlayConfig,
+    dismiss: crate::overlay::DismissConfig,
+    disabled_values: Vec<V>,
 }
 
 impl<V> std::fmt::Debug for Select<V>
@@ -222,6 +253,11 @@ impl<V> Select<V> {
             on_mouse_leave: None,
             motion: None,
             effect: None,
+            overlay: crate::overlay::OverlayConfig::new()
+                .preferred(crate::overlay::OverlayPlacement::BottomStart)
+                .gap_px(4.0),
+            dismiss: crate::overlay::DismissConfig::new(),
+            disabled_values: Vec::new(),
         };
         let defaults = crate::config::current().select;
         if let Some(placeholder) = defaults.placeholder {
@@ -235,6 +271,18 @@ impl<V> Select<V> {
         }
         if let Some(effect) = defaults.effect {
             select.effect = Some(effect);
+        }
+        if defaults.overlay != crate::overlay::OverlayConfig::default() {
+            select.overlay = defaults.overlay;
+        }
+        if defaults.dismiss != crate::overlay::DismissConfig::new() {
+            select.dismiss = defaults.dismiss;
+        }
+        if let Some(preset) = crate::config::current().select_preset_name() {
+            if let Some(preset_config) = crate::config::current().select_named(preset) {
+                select.overlay = preset_config.overlay;
+                select.dismiss = preset_config.dismiss;
+            }
         }
         select
     }
@@ -362,6 +410,54 @@ impl<V> Select<V> {
             self.effect = Some(effect);
         }
         self
+    }
+    /// Mark one option value as disabled (skipped by keyboard, not clickable).
+    #[must_use]
+    pub fn disabled_option(mut self, value: V) -> Select<V> {
+        self.disabled_values.push(value);
+        self
+    }
+
+    /// Mark several option values as disabled.
+    #[must_use]
+    pub fn disabled_options(mut self, values: impl IntoIterator<Item = V>) -> Select<V> {
+        self.disabled_values.extend(values);
+        self
+    }
+
+    /// Popup placement/collision configuration.
+    #[must_use]
+    pub fn overlay(mut self, overlay: crate::overlay::OverlayConfig) -> Select<V> {
+        self.overlay = overlay;
+        self
+    }
+
+    /// Preferred popup placement.
+    #[must_use]
+    pub fn placement(mut self, placement: crate::overlay::OverlayPlacement) -> Select<V> {
+        self.overlay = self.overlay.preferred(placement);
+        self
+    }
+
+    /// Popup dismissal behaviour.
+    #[must_use]
+    pub fn dismiss(mut self, dismiss: crate::overlay::DismissConfig) -> Select<V> {
+        self.dismiss = dismiss;
+        self
+    }
+
+    /// Named preset from the active config (`[selects.<name>]`).
+    #[must_use]
+    pub fn preset(self, name: &str) -> Select<V> {
+        match crate::config::current().select_named(name) {
+            Some(config) => {
+                let mut select = self;
+                select.overlay = config.overlay;
+                select.dismiss = config.dismiss;
+                select
+            }
+            None => self,
+        }
     }
     /// Leading slot element (icon/decoration before the selected label).
     #[must_use]
@@ -528,7 +624,18 @@ where
             .iter()
             .position(|(value, _label)| Some(value) == self.value.as_ref())
             .unwrap_or(0);
-        let hi_idx = self.highlighted.unwrap_or(sel_idx);
+        let mut hi_idx = self.highlighted.unwrap_or(sel_idx);
+        if !self.options.is_empty()
+            && self
+                .disabled_values
+                .contains(&self.options[hi_idx.min(self.options.len() - 1)].0)
+            && let Some(first_enabled) = self
+                .options
+                .iter()
+                .position(|(value, _label)| !self.disabled_values.contains(value))
+        {
+            hi_idx = first_enabled;
+        }
 
         let background: Hsla = if self.disabled {
             colors.get(SemanticColor::Disabled)
@@ -597,6 +704,12 @@ where
                     .iter()
                     .map(|(value, _)| value.clone())
                     .collect();
+                let labels_snapshot: Vec<String> = self
+                    .options
+                    .iter()
+                    .map(|(_value, label)| label.to_lowercase())
+                    .collect();
+                let disabled_snapshot: Vec<V> = self.disabled_values.clone();
                 let highlight_key = hi_idx;
                 let on_highlight_key = self.on_highlight_change.clone();
                 let on_change_key = self.on_change.clone();
@@ -606,32 +719,57 @@ where
                     if count == 0 {
                         return;
                     }
+                    let enabled: Vec<usize> = (0..count)
+                        .filter(|&i| !disabled_snapshot.contains(&options_snapshot[i]))
+                        .collect();
+                    if enabled.is_empty() {
+                        return;
+                    }
+                    let current = if enabled.contains(&highlight_key) {
+                        highlight_key
+                    } else {
+                        enabled[0]
+                    };
+                    let pos = enabled.iter().position(|&i| i == current).unwrap_or(0);
+                    let highlight = |next: usize, window: &mut Window, cx: &mut App| {
+                        if let Some(handler) = &on_highlight_key {
+                            handler(next, window, cx);
+                        }
+                        if let Some(handler) = &on_open_key {
+                            handler(true, window, cx);
+                        }
+                    };
                     match event.keystroke.key.as_str() {
                         "down" => {
-                            let next = (highlight_key + 1).min(count - 1);
-                            if let Some(handler) = &on_highlight_key {
-                                handler(next, window, cx);
-                            }
-                            if let Some(handler) = &on_open_key {
-                                handler(true, window, cx);
-                            }
+                            highlight(enabled[(pos + 1) % enabled.len()], window, cx);
                         }
                         "up" => {
-                            let next = highlight_key.saturating_sub(1);
-                            if let Some(handler) = &on_highlight_key {
-                                handler(next, window, cx);
-                            }
-                            if let Some(handler) = &on_open_key {
-                                handler(true, window, cx);
-                            }
+                            highlight(
+                                enabled[(pos + enabled.len() - 1) % enabled.len()],
+                                window,
+                                cx,
+                            );
                         }
+                        "home" => highlight(enabled[0], window, cx),
+                        "end" => highlight(*enabled.last().unwrap(), window, cx),
                         "enter" if open => {
-                            let index = highlight_key.min(count - 1);
                             if let Some(handler) = &on_change_key {
-                                handler(options_snapshot[index].clone(), window, cx);
+                                handler(options_snapshot[current].clone(), window, cx);
                             }
                             if let Some(handler) = &on_open_key {
                                 handler(false, window, cx);
+                            }
+                        }
+                        "space" => {
+                            if open {
+                                if let Some(handler) = &on_change_key {
+                                    handler(options_snapshot[current].clone(), window, cx);
+                                }
+                                if let Some(handler) = &on_open_key {
+                                    handler(false, window, cx);
+                                }
+                            } else if let Some(handler) = &on_open_key {
+                                handler(true, window, cx);
                             }
                         }
                         "escape" => {
@@ -639,95 +777,148 @@ where
                                 handler(false, window, cx);
                             }
                         }
+                        key if key.chars().count() == 1 => {
+                            let ch = key.chars().next().unwrap().to_lowercase().next().unwrap_or(key.chars().next().unwrap());
+                            for offset in 1..=enabled.len() {
+                                let idx = enabled[(pos + offset) % enabled.len()];
+                                if labels_snapshot[idx].starts_with(ch) {
+                                    highlight(idx, window, cx);
+                                    break;
+                                }
+                            }
+                        }
                         _ => {}
                     }
                 });
             }
-            if let Some(handler) = on_open_change.clone() {
-                trigger = trigger.on_click(move |_event: &ClickEvent, window, cx| {
-                    handler(!open, window, cx);
-                });
-            }
         }
 
-        let mut root = div().relative().flex().flex_col().child(trigger);
-        if open && !self.disabled {
-            let mut panel = div()
-                .id((self.id.clone(), "panel"))
-                .flex()
-                .flex_col()
-                .min_w(tokens.control_height(crate::tokens::ControlSize::Md) * 4.0)
-                .max_h(tokens.spacing(64.0))
-                .overflow_y_scroll()
-                .rounded_token(tokens, Radius::Md)
-                .border_1()
-                .border_color(colors.get(SemanticColor::Border))
-                .bg(colors.get(SemanticColor::SurfaceElevated))
-                .shadow_theme(&theme, crate::tokens::ShadowLevel::Lg)
-                .p(tokens.spacing(1.0));
-            for (index, (value, label)) in self.options.iter().enumerate() {
-                let is_selected = Some(value) == self.value.as_ref();
-                let option_value = value.clone();
-                let on_change_row = self.on_change.clone();
-                let on_open_row = on_open_change.clone();
-                let row = div()
-                    .id((self.id.clone(), index.to_string()))
+        let trigger = self.styles.apply_all(trigger, &theme, self.disabled);
+        let options_cell = std::cell::RefCell::new(std::mem::take(&mut self.options));
+        let disabled_values = self.disabled_values.clone();
+        let value_now = self.value.clone();
+        let highlight_now = hi_idx;
+        let select_id = self.id.clone();
+        let on_change_row = self.on_change.clone();
+        let builder: crate::components::overlay_layer::OverlayContentBuilder =
+            std::rc::Rc::new(move |ctx: &crate::components::overlay_layer::LayerContext| {
+                let theme = &ctx.theme;
+                let tokens = &theme.tokens;
+                let colors = &theme.colors;
+                let options = options_cell.borrow();
+                let mut panel = div()
+                    .id((select_id.clone(), "panel"))
                     .flex()
-                    .flex_row()
-                    .items_center()
-                    .justify_between()
-                    .gap(tokens.spacing(2.0))
-                    .px(tokens.spacing(2.0))
-                    .py(tokens.spacing(1.5))
-                    .rounded_token(tokens, Radius::Sm)
-                    .typography_token(tokens, TextSize::Base, Weight::Normal, LineHeight::Snug)
-                    .text_theme(
-                        &theme,
-                        if is_selected {
-                            SemanticColor::Primary
+                    .flex_col()
+                    .min_w(tokens.control_height(crate::tokens::ControlSize::Md) * 4.0)
+                    .max_h(tokens.spacing(64.0))
+                    .overflow_y_scroll()
+                    .rounded_token(tokens, Radius::Md)
+                    .border_1()
+                    .border_color(colors.get(SemanticColor::Border))
+                    .bg(colors.get(SemanticColor::SurfaceElevated))
+                    .shadow_theme(theme, crate::tokens::ShadowLevel::Lg)
+                    .p(tokens.spacing(1.0));
+                for (index, (value, label)) in options.iter().enumerate() {
+                    let is_selected = Some(value) == value_now.as_ref();
+                    let is_disabled = disabled_values.contains(value);
+                    let is_highlighted = index == highlight_now && !is_disabled;
+                    let mut row = div()
+                        .id((select_id.clone(), index.to_string()))
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .gap(tokens.spacing(2.0))
+                        .px(tokens.spacing(2.0))
+                        .py(tokens.spacing(1.5))
+                        .rounded_token(tokens, Radius::Sm)
+                        .typography_token(tokens, TextSize::Base, Weight::Normal, LineHeight::Snug)
+                        .text_theme(
+                            theme,
+                            if is_disabled {
+                                SemanticColor::MutedForeground
+                            } else if is_selected {
+                                SemanticColor::Primary
+                            } else {
+                                SemanticColor::SurfaceElevatedForeground
+                            },
+                        )
+                        .cursor(if is_disabled {
+                            CursorStyle::OperationNotAllowed
                         } else {
-                            SemanticColor::SurfaceElevatedForeground
-                        },
-                    )
-                    .cursor(CursorStyle::PointingHand)
-                    .hover(|style| style.bg(colors.get(SemanticColor::Muted)))
-                    .child(div().child(label.clone()))
-                    .child(div().child(if is_selected { "✓" } else { "" }));
-                let row = if let Some(handler) = on_change_row {
-                    let option_value = option_value.clone();
-                    row.on_click(move |_event: &ClickEvent, window, cx| {
-                        handler(option_value.clone(), window, cx);
-                        if let Some(open_handler) = &on_open_row {
-                            open_handler(false, window, cx);
+                            CursorStyle::PointingHand
+                        })
+                        .child(div().child(label.clone()))
+                        .child(div().child(if is_selected { "✓" } else { "" }));
+                    if is_highlighted {
+                        row = row.bg(colors.get(SemanticColor::Muted));
+                    }
+                    if !is_disabled {
+                        if let Some(handler) = &on_change_row {
+                            let option_value = value.clone();
+                            let handler = handler.clone();
+                            let actions = ctx.actions.clone();
+                            row = row.on_click(move |_event, window, cx| {
+                                handler(option_value.clone(), window, cx);
+                                actions.close(
+                                    window,
+                                    cx,
+                                    crate::overlay::DismissReason::ActionSelected,
+                                );
+                            });
                         }
-                    })
-                } else {
-                    row
-                };
-                panel = panel.child(row);
-            }
-            root = root.child(
-                gpui::deferred(
-                    gpui::anchored()
-                        .anchor(Corner::TopLeft)
-                        .offset(point(
-                            px(0.0),
-                            tokens.control_height(crate::tokens::ControlSize::Md)
-                                + tokens.spacing(1.0),
-                        ))
-                        .child(panel),
-                )
-                .with_priority(1),
-            );
-        }
-        let mut root = self.styles.apply_all(root, &theme, self.disabled);
+                        row = row.hover(|style| style.bg(colors.get(SemanticColor::Muted)));
+                    }
+                    panel = panel.child(row);
+                }
+                let mut element = panel.into_any_element();
+                if ctx.opacity < 0.999 {
+                    element = div()
+                        .opacity(ctx.opacity)
+                        .child(element)
+                        .into_any_element();
+                }
+                element
+            });
+        let mut overlay_cfg = self.overlay;
+        let mut dismiss_cfg = self.dismiss;
+        crate::config::current()
+            .overlay_defaults
+            .apply(&mut overlay_cfg, &mut dismiss_cfg);
+        let on_open_layer: crate::components::overlay_layer::OpenChangeHandler =
+            std::rc::Rc::new(move |open_now, _reason, window, cx| {
+                if let Some(handler) = &on_open_change {
+                    handler(open_now, window, cx);
+                }
+            });
+        let exit_duration = motion_cfg
+            .and_then(|(config, _trigger)| config.total_duration())
+            .unwrap_or(std::time::Duration::from_millis(100));
+        let layer = crate::components::overlay_layer::AnchoredLayer::new(
+            trigger.into_any_element(),
+            builder,
+            overlay_cfg,
+            dismiss_cfg,
+            crate::overlay::OverlayKind::Menu,
+            crate::components::overlay_layer::LayerMode::Anchored,
+        )
+        .controlled(Some(open), Some(on_open_layer))
+        .trigger_mode(crate::components::overlay_layer::TriggerMode::Click)
+        .trigger_focus(self.focus_handle.clone())
+        .id_hint(Some(self.id.clone()))
+        .theme(self.theme.clone())
+        .stack_name("select")
+        .exit_duration(exit_duration);
+        let mut root = layer.into_any_element();
         if (self.on_mouse_enter.is_some() || self.on_mouse_leave.is_some()) && !self.disabled {
             root = crate::components::focus_watcher::wrap_hover_div(
                 root.into_any_element(),
                 Some((self.id.clone(), "hover").into()),
                 self.on_mouse_enter.clone(),
                 self.on_mouse_leave.clone(),
-            );
+            )
+            .into_any_element();
         }
         if let Some(handle) = &self.focus_handle {
             if self.on_focus.is_some() || self.on_blur.is_some() {
@@ -737,7 +928,8 @@ where
                     handle.clone(),
                     self.on_focus.clone(),
                     self.on_blur.clone(),
-                );
+                )
+                .into_any_element();
             }
         }
         let wrapped = match self.tooltip {
@@ -788,6 +980,8 @@ impl crate::config::ComponentConfigMerge for SelectConfig {
             tooltip: other.tooltip.or(self.tooltip),
             styles: self.styles.merge(other.styles),
             accessibility: self.accessibility.merged(other.accessibility),
+            overlay: other.overlay,
+            dismiss: other.dismiss,
             custom_variant: other.custom_variant.or(self.custom_variant),
             motion: other.motion.or(self.motion),
             motion_trigger: if other.motion.is_some() {

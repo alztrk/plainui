@@ -1133,6 +1133,30 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
             config = config.hover_card_preset(name, preset);
         }
 
+        // [selects.<name>]
+        for name in section_names(&doc.tables, "selects.") {
+            let prefix = format!("selects.{name}.");
+            let mut preset = crate::components::select::SelectConfig::new();
+            if let Some(raw) = want_str(&mut values, &format!("{prefix}placement"))? {
+                preset = preset.placement(parse_overlay_placement(
+                    &raw,
+                    &format!("{prefix}placement"),
+                )?);
+            }
+            if let Some(gap) = want_nonnegative(&mut values, &format!("{prefix}gap"))? {
+                preset.overlay = preset.overlay.gap_px(gap);
+            }
+            if let Some(v) = want_bool(&mut values, &format!("{prefix}dismiss_on_escape"))? {
+                preset.dismiss.on_escape = v;
+            }
+            if let Some(v) =
+                want_bool(&mut values, &format!("{prefix}dismiss_on_outside_click"))?
+            {
+                preset.dismiss.on_outside_click = v;
+            }
+            config = config.select_preset(name, preset);
+        }
+
         // [notifications]
         {
             let mut notifications = crate::components::toast::NotificationDefaults::default();
@@ -1163,6 +1187,7 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
         config.drawer_preset = want_str(&mut values, "components.drawer.preset")?;
         config.menu_preset = want_str(&mut values, "components.dropdown_menu.preset")?;
         config.hover_card_preset = want_str(&mut values, "components.hover_card.preset")?;
+        config.select_preset = want_str(&mut values, "components.select.preset")?;
     }
 
     // --- Badge / Tabs custom variant registries (parsed first so
@@ -1413,6 +1438,26 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
             config.select.placeholder = Some(Box::leak(raw.into_boxed_str()) as &'static str);
         }
         config.select.disabled = want_bool(&mut values, "components.select.disabled")?;
+        if let Some(raw) = want_str(&mut values, "components.select.placement")? {
+            config.select.overlay = config.select.overlay.preferred(
+                crate::overlay::OverlayPlacement::from_name(&raw).ok_or_else(|| {
+                    validation(format!(
+                        "components.select.placement: unknown placement {raw:?}"
+                    ))
+                })?,
+            );
+        }
+        if let Some(gap) = want_nonnegative(&mut values, "components.select.gap")? {
+            config.select.overlay = config.select.overlay.gap_px(gap);
+        }
+        if let Some(v) = want_bool(&mut values, "components.select.dismiss_on_escape")? {
+            config.select.dismiss.on_escape = v;
+        }
+        if let Some(v) =
+            want_bool(&mut values, "components.select.dismiss_on_outside_click")?
+        {
+            config.select.dismiss.on_outside_click = v;
+        }
         config.radio.disabled = want_bool(&mut values, "components.radio.disabled")?;
 
         if let Some(raw) = want_str(&mut values, "components.input.placeholder")? {

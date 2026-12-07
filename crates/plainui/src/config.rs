@@ -357,6 +357,10 @@ pub struct PlainUIConfig {
     pub menus: Vec<(String, crate::components::menus::MenuConfig)>,
     /// Default menu preset name (`[components.dropdown_menu] preset`).
     pub menu_preset: Option<String>,
+    /// Named select presets ([selects.<name>]).
+    pub selects: Vec<(String, crate::components::select::SelectConfig)>,
+    /// Default select preset name (`[components.select] preset`).
+    pub select_preset: Option<String>,
     /// Global motion defaults ([motion]).
     pub motion: crate::motion::MotionConfig,
     /// Named easing curves ([easings.<name>]).
@@ -751,6 +755,32 @@ impl PlainUIConfig {
     #[must_use]
     pub fn menu_preset_name(&self) -> Option<&str> {
         self.menu_preset.as_deref()
+    }
+
+    /// Register/replace a named select preset.
+    #[must_use]
+    pub fn select_preset(
+        mut self,
+        name: impl Into<String>,
+        config: crate::components::select::SelectConfig,
+    ) -> PlainUIConfig {
+        upsert(&mut self.selects, name.into(), config);
+        self
+    }
+
+    /// Look up a named select preset.
+    #[must_use]
+    pub fn select_named(
+        &self,
+        name: &str,
+    ) -> Option<crate::components::select::SelectConfig> {
+        self.selects.iter().find(|(n, _)| n == name).map(|(_, v)| *v)
+    }
+
+    /// The `[components.select] preset` name, if set.
+    #[must_use]
+    pub fn select_preset_name(&self) -> Option<&str> {
+        self.select_preset.as_deref()
     }
 
     /// Set global motion defaults (whole-struct override).
@@ -1194,6 +1224,10 @@ impl PlainUIConfig {
         merge_vec(&mut self.menus, overrides.menus);
         if overrides.menu_preset.is_some() {
             self.menu_preset = overrides.menu_preset;
+        }
+        merge_vec(&mut self.selects, overrides.selects);
+        if overrides.select_preset.is_some() {
+            self.select_preset = overrides.select_preset;
         }
         if overrides.motion != crate::motion::MotionConfig::default() {
             self.motion = overrides.motion;

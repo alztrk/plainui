@@ -5,11 +5,13 @@
 //! duration renders a static indicator (reduced-motion friendly) and
 //! schedules nothing.
 
+use crate::style::{Style as PlainStyle, StyleProps};
 use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{DurationToken, IconSize};
 use gpui::{
     Animation, AnimationExt, AnyElement, App, Bounds, Element, ElementId, GlobalElementId, Hsla,
-    InspectorElementId, IntoElement, LayoutId, Path, Pixels, Point, Style, Window, point, px,
+    InspectorElementId, IntoElement, LayoutId, ParentElement, Path, Pixels, Point, Style, Window,
+    div, point, px,
 };
 use std::time::Duration;
 
@@ -21,6 +23,7 @@ pub struct Spinner {
     size: Option<Pixels>,
     color: Option<Hsla>,
     duration: Duration,
+    styles: StyleProps,
 }
 
 impl Spinner {
@@ -29,12 +32,69 @@ impl Spinner {
     #[must_use]
     pub fn new(id: impl Into<ElementId>) -> Spinner {
         Spinner {
+            styles: StyleProps::default(),
             id: id.into(),
             theme: None,
             size: None,
             color: None,
             duration: Duration::from_millis(700),
         }
+    }
+
+    /// Reusable style overrides (merged over the component defaults).
+    #[must_use]
+    pub fn style(mut self, style: PlainStyle) -> Spinner {
+        self.styles.style = self.styles.style.merge(style);
+        self
+    }
+
+    /// Hover-state style overrides.
+    #[must_use]
+    pub fn hover_style(mut self, style: PlainStyle) -> Spinner {
+        self.styles.hover = self.styles.hover.merge(style);
+        self
+    }
+
+    /// Focus-state style overrides.
+    #[must_use]
+    pub fn focus_style(mut self, style: PlainStyle) -> Spinner {
+        self.styles.focus = self.styles.focus.merge(style);
+        self
+    }
+
+    /// Active/pressed-state style overrides.
+    #[must_use]
+    pub fn active_style(mut self, style: PlainStyle) -> Spinner {
+        self.styles.active = self.styles.active.merge(style);
+        self
+    }
+
+    /// Hover-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn hover(mut self, build: impl FnOnce(PlainStyle) -> PlainStyle) -> Spinner {
+        self.styles.hover = build(PlainStyle::new());
+        self
+    }
+
+    /// Focus-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn focus(mut self, build: impl FnOnce(PlainStyle) -> PlainStyle) -> Spinner {
+        self.styles.focus = build(PlainStyle::new());
+        self
+    }
+
+    /// Active-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn active(mut self, build: impl FnOnce(PlainStyle) -> PlainStyle) -> Spinner {
+        self.styles.active = build(PlainStyle::new());
+        self
+    }
+
+    /// Disabled-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn disabled_style(mut self, build: impl FnOnce(PlainStyle) -> PlainStyle) -> Spinner {
+        self.styles.disabled = build(PlainStyle::new());
+        self
     }
 
     /// Theme supplying default size/colour (icon `md` size and the
@@ -102,7 +162,7 @@ impl IntoElement for Spinner {
             color: self.color_hsla(),
             angle: 0.0,
         };
-        if self.duration.is_zero() {
+        let animated: AnyElement = if self.duration.is_zero() {
             element.into_any_element()
         } else {
             element
@@ -115,7 +175,11 @@ impl IntoElement for Spinner {
                     },
                 )
                 .into_any_element()
-        }
+        };
+        let theme = resolve_theme(self.theme.clone());
+        self.styles
+            .apply_all(div().child(animated), &theme, false)
+            .into_any_element()
     }
 }
 

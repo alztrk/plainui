@@ -546,9 +546,9 @@ impl IntoElement for Slider {
         let element =
             self.styles
                 .apply_all(element, &resolve_theme(self.theme.clone()), self.disabled);
-        let mut element = self
-            .styles
-            .apply_active(element, &resolve_theme(self.theme.clone()));
+        let mut element =
+            self.styles
+                .apply_active(element, &resolve_theme(self.theme.clone()), self.disabled);
         if (self.on_mouse_enter.is_some() || self.on_mouse_leave.is_some()) && !self.disabled {
             let enter_handler = self.on_mouse_enter.clone();
             let leave_handler = self.on_mouse_leave.clone();

@@ -1,6 +1,7 @@
 //! Progress bar: determinate fill, or an indeterminate pulsing fill.
 
 use crate::semantic::SemanticColor;
+use crate::style::{Style, StyleProps};
 use crate::styling::TokenStyleExt;
 use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{LineHeight, Radius, TextSize, Weight};
@@ -15,6 +16,7 @@ pub struct ProgressBar {
     show_label: bool,
     height_steps: f32,
     id: gpui::ElementId,
+    styles: StyleProps,
 }
 
 impl ProgressBar {
@@ -22,6 +24,7 @@ impl ProgressBar {
     #[must_use]
     pub fn percent(id: impl Into<gpui::ElementId>, percent: f32) -> ProgressBar {
         ProgressBar {
+            styles: StyleProps::default(),
             theme: None,
             fraction: (percent / 100.0).clamp(0.0, 1.0),
             indeterminate: false,
@@ -36,6 +39,7 @@ impl ProgressBar {
     #[must_use]
     pub fn indeterminate(id: impl Into<gpui::ElementId>) -> ProgressBar {
         ProgressBar {
+            styles: StyleProps::default(),
             theme: None,
             fraction: 0.4,
             indeterminate: true,
@@ -43,6 +47,62 @@ impl ProgressBar {
             height_steps: 2.0,
             id: id.into(),
         }
+    }
+
+    /// Reusable style overrides (merged over the component defaults).
+    #[must_use]
+    pub fn style(mut self, style: Style) -> ProgressBar {
+        self.styles.style = self.styles.style.merge(style);
+        self
+    }
+
+    /// Hover-state style overrides.
+    #[must_use]
+    pub fn hover_style(mut self, style: Style) -> ProgressBar {
+        self.styles.hover = self.styles.hover.merge(style);
+        self
+    }
+
+    /// Focus-state style overrides.
+    #[must_use]
+    pub fn focus_style(mut self, style: Style) -> ProgressBar {
+        self.styles.focus = self.styles.focus.merge(style);
+        self
+    }
+
+    /// Active/pressed-state style overrides.
+    #[must_use]
+    pub fn active_style(mut self, style: Style) -> ProgressBar {
+        self.styles.active = self.styles.active.merge(style);
+        self
+    }
+
+    /// Hover-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn hover(mut self, build: impl FnOnce(Style) -> Style) -> ProgressBar {
+        self.styles.hover = build(Style::new());
+        self
+    }
+
+    /// Focus-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn focus(mut self, build: impl FnOnce(Style) -> Style) -> ProgressBar {
+        self.styles.focus = build(Style::new());
+        self
+    }
+
+    /// Active-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn active(mut self, build: impl FnOnce(Style) -> Style) -> ProgressBar {
+        self.styles.active = build(Style::new());
+        self
+    }
+
+    /// Disabled-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn disabled_style(mut self, build: impl FnOnce(Style) -> Style) -> ProgressBar {
+        self.styles.disabled = build(Style::new());
+        self
     }
 
     /// Theme.
@@ -119,6 +179,6 @@ impl IntoElement for ProgressBar {
                     .child(format!("{percent:.0}%")),
             );
         }
-        row
+        self.styles.apply_all(row, &theme, false)
     }
 }

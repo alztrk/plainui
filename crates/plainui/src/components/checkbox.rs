@@ -433,7 +433,7 @@ impl IntoElement for Checkbox {
             }
         }
         let element = self.styles.apply_all(element, &theme, self.disabled);
-        let mut element = self.styles.apply_active(element, &theme);
+        let mut element = self.styles.apply_active(element, &theme, self.disabled);
         if (self.on_mouse_enter.is_some() || self.on_mouse_leave.is_some()) && !self.disabled {
             let enter_handler = self.on_mouse_enter.clone();
             let leave_handler = self.on_mouse_leave.clone();

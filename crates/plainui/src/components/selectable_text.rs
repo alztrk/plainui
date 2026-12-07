@@ -13,6 +13,7 @@ use super::text_input::{
     WordRight, next_word_boundary, prev_word_boundary, wrap_lines,
 };
 use crate::semantic::SemanticColor;
+use crate::style::{Style as PlainStyle, StyleProps};
 use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{LineHeight, TextSize, Weight};
 use gpui::{
@@ -35,6 +36,7 @@ pub struct SelectableTextState {
     selection_reversed: bool,
     is_selecting: bool,
     last_lines: Vec<PaintLine>,
+    styles: StyleProps,
 }
 
 impl SelectableTextState {
@@ -42,6 +44,7 @@ impl SelectableTextState {
     #[must_use]
     pub fn new(cx: &mut Context<Self>, text: impl Into<String>) -> SelectableTextState {
         SelectableTextState {
+            styles: StyleProps::default(),
             text: text.into(),
             theme: None,
             font_size: TextSize::Base,
@@ -59,6 +62,65 @@ impl SelectableTextState {
     pub fn set_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
         self.theme = Some(theme);
         cx.notify();
+    }
+
+    /// Reusable style overrides (merged over the component defaults).
+    #[must_use]
+    pub fn style(mut self, style: PlainStyle) -> SelectableTextState {
+        self.styles.style = self.styles.style.merge(style);
+        self
+    }
+
+    /// Hover-state style overrides.
+    #[must_use]
+    pub fn hover_style(mut self, style: PlainStyle) -> SelectableTextState {
+        self.styles.hover = self.styles.hover.merge(style);
+        self
+    }
+
+    /// Focus-state style overrides.
+    #[must_use]
+    pub fn focus_style(mut self, style: PlainStyle) -> SelectableTextState {
+        self.styles.focus = self.styles.focus.merge(style);
+        self
+    }
+
+    /// Active/pressed-state style overrides.
+    #[must_use]
+    pub fn active_style(mut self, style: PlainStyle) -> SelectableTextState {
+        self.styles.active = self.styles.active.merge(style);
+        self
+    }
+
+    /// Hover-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn hover(mut self, build: impl FnOnce(PlainStyle) -> PlainStyle) -> SelectableTextState {
+        self.styles.hover = build(PlainStyle::new());
+        self
+    }
+
+    /// Focus-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn focus(mut self, build: impl FnOnce(PlainStyle) -> PlainStyle) -> SelectableTextState {
+        self.styles.focus = build(PlainStyle::new());
+        self
+    }
+
+    /// Active-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn active(mut self, build: impl FnOnce(PlainStyle) -> PlainStyle) -> SelectableTextState {
+        self.styles.active = build(PlainStyle::new());
+        self
+    }
+
+    /// Disabled-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn disabled_style(
+        mut self,
+        build: impl FnOnce(PlainStyle) -> PlainStyle,
+    ) -> SelectableTextState {
+        self.styles.disabled = build(PlainStyle::new());
+        self
     }
 
     /// Theme for styling.
@@ -144,17 +206,17 @@ impl SelectableTextState {
     }
 
     fn previous_boundary(&self, offset: usize) -> usize {
-        self.text
-            .char_indices()
+        super::text_input::grapheme_boundaries(&self.text)
+            .iter()
             .rev()
-            .find_map(|(index, _)| (index < offset).then_some(index))
+            .find_map(|&index| (index < offset).then_some(index))
             .unwrap_or(0)
     }
 
     fn next_boundary(&self, offset: usize) -> usize {
-        self.text
-            .char_indices()
-            .find_map(|(index, _)| (index > offset).then_some(index))
+        super::text_input::grapheme_boundaries(&self.text)
+            .iter()
+            .find_map(|&index| (index > offset).then_some(index))
             .unwrap_or(self.text.len())
     }
 
@@ -376,7 +438,7 @@ impl Render for SelectableTextState {
         let logical_lines = self.text.matches('\n').count() + 1;
         let theme = resolve_theme(self.theme.clone());
         let height = theme.tokens.line_height(self.line_height, self.font_size) * logical_lines;
-        div()
+        let element = div()
             .h(height)
             .key_context("PlainUiSelectableText")
             .track_focus(&self.focus_handle.clone())
@@ -464,7 +526,8 @@ impl Render for SelectableTextState {
             .on_action(cx.listener(|_this: &mut Self, _event: &LineDown, _w, _cx| {}))
             .on_action(cx.listener(|_this: &mut Self, _event: &Cut, _w, _cx| {}))
             .on_action(cx.listener(|_this: &mut Self, _event: &Paste, _w, _cx| {}))
-            .child(SelectablePaintElement { state: cx.entity() })
+            .child(SelectablePaintElement { state: cx.entity() });
+        self.styles.apply_all(element, &theme, false)
     }
 }
 

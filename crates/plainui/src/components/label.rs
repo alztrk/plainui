@@ -3,6 +3,7 @@
 
 use super::selectable_text::SelectableTextState;
 use crate::semantic::SemanticColor;
+use crate::style::{Style, StyleProps};
 use crate::styling::TokenStyleExt;
 use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{LineHeight, TextSize, Weight};
@@ -18,6 +19,7 @@ pub struct Label {
     line_height: LineHeight,
     required: bool,
     selectable: Option<Entity<SelectableTextState>>,
+    styles: StyleProps,
 }
 
 impl std::fmt::Debug for Label {
@@ -34,6 +36,7 @@ impl Label {
     #[must_use]
     pub fn new(text: impl Into<gpui::SharedString>) -> Label {
         Label {
+            styles: StyleProps::default(),
             text: text.into(),
             theme: None,
             size: TextSize::Sm,
@@ -44,6 +47,62 @@ impl Label {
             required: false,
             selectable: None,
         }
+    }
+
+    /// Reusable style overrides (merged over the component defaults).
+    #[must_use]
+    pub fn style(mut self, style: Style) -> Label {
+        self.styles.style = self.styles.style.merge(style);
+        self
+    }
+
+    /// Hover-state style overrides.
+    #[must_use]
+    pub fn hover_style(mut self, style: Style) -> Label {
+        self.styles.hover = self.styles.hover.merge(style);
+        self
+    }
+
+    /// Focus-state style overrides.
+    #[must_use]
+    pub fn focus_style(mut self, style: Style) -> Label {
+        self.styles.focus = self.styles.focus.merge(style);
+        self
+    }
+
+    /// Active/pressed-state style overrides.
+    #[must_use]
+    pub fn active_style(mut self, style: Style) -> Label {
+        self.styles.active = self.styles.active.merge(style);
+        self
+    }
+
+    /// Hover-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn hover(mut self, build: impl FnOnce(Style) -> Style) -> Label {
+        self.styles.hover = build(Style::new());
+        self
+    }
+
+    /// Focus-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn focus(mut self, build: impl FnOnce(Style) -> Style) -> Label {
+        self.styles.focus = build(Style::new());
+        self
+    }
+
+    /// Active-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn active(mut self, build: impl FnOnce(Style) -> Style) -> Label {
+        self.styles.active = build(Style::new());
+        self
+    }
+
+    /// Disabled-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn disabled_style(mut self, build: impl FnOnce(Style) -> Style) -> Label {
+        self.styles.disabled = build(Style::new());
+        self
     }
 
     /// Theme for colours/typography tokens.
@@ -118,6 +177,6 @@ impl IntoElement for Label {
                     .child("*"),
             );
         }
-        row
+        self.styles.apply_all(row, &theme, false)
     }
 }

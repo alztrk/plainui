@@ -1,6 +1,7 @@
 //! Skeleton: shimmering placeholder blocks while content loads.
 
 use crate::semantic::SemanticColor;
+use crate::style::{Style, StyleProps};
 use crate::styling::TokenStyleExt;
 use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{DurationToken, Radius};
@@ -25,6 +26,7 @@ pub struct Skeleton {
     lines: usize,
     id: gpui::ElementId,
     width_steps: f32,
+    styles: StyleProps,
 }
 
 impl Skeleton {
@@ -32,12 +34,69 @@ impl Skeleton {
     #[must_use]
     pub fn new(id: impl Into<gpui::ElementId>) -> Skeleton {
         Skeleton {
+            styles: StyleProps::default(),
             theme: None,
             shape: SkeletonShape::Block,
             lines: 3,
             id: id.into(),
             width_steps: 40.0,
         }
+    }
+
+    /// Reusable style overrides (merged over the component defaults).
+    #[must_use]
+    pub fn style(mut self, style: Style) -> Skeleton {
+        self.styles.style = self.styles.style.merge(style);
+        self
+    }
+
+    /// Hover-state style overrides.
+    #[must_use]
+    pub fn hover_style(mut self, style: Style) -> Skeleton {
+        self.styles.hover = self.styles.hover.merge(style);
+        self
+    }
+
+    /// Focus-state style overrides.
+    #[must_use]
+    pub fn focus_style(mut self, style: Style) -> Skeleton {
+        self.styles.focus = self.styles.focus.merge(style);
+        self
+    }
+
+    /// Active/pressed-state style overrides.
+    #[must_use]
+    pub fn active_style(mut self, style: Style) -> Skeleton {
+        self.styles.active = self.styles.active.merge(style);
+        self
+    }
+
+    /// Hover-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn hover(mut self, build: impl FnOnce(Style) -> Style) -> Skeleton {
+        self.styles.hover = build(Style::new());
+        self
+    }
+
+    /// Focus-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn focus(mut self, build: impl FnOnce(Style) -> Style) -> Skeleton {
+        self.styles.focus = build(Style::new());
+        self
+    }
+
+    /// Active-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn active(mut self, build: impl FnOnce(Style) -> Style) -> Skeleton {
+        self.styles.active = build(Style::new());
+        self
+    }
+
+    /// Disabled-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn disabled_style(mut self, build: impl FnOnce(Style) -> Style) -> Skeleton {
+        self.styles.disabled = build(Style::new());
+        self
     }
 
     /// Theme.
@@ -113,7 +172,7 @@ impl IntoElement for Skeleton {
         let tokens = &theme.tokens;
         let base: Hsla = theme.colors.get(SemanticColor::Muted);
         let row_h = tokens.spacing(4.0);
-        match self.shape {
+        let element = match self.shape {
             SkeletonShape::Block => {
                 shimmer_block(&theme, (self.id.clone(), "block"), Radius::Lg, |root| {
                     root.w(tokens.spacing(self.width_steps))
@@ -147,6 +206,7 @@ impl IntoElement for Skeleton {
                 }
                 column
             }
-        }
+        };
+        self.styles.apply_all(element, &theme, false)
     }
 }

@@ -1739,12 +1739,17 @@ impl StyleProps {
     }
 
     /// Apply base (+ disabled merge) and conditional focus/hover
-    /// refinements to an interactive element.
+    /// refinements to an interactive element. When `disabled`, the
+    /// conditional hover/focus styles are *not* applied — a disabled
+    /// control must never look interactive.
     pub fn apply_all<E>(self, element: E, theme: &Theme, disabled: bool) -> E
     where
         E: Styled + gpui::InteractiveElement,
     {
         let element = self.effective(disabled).apply(element, theme);
+        if disabled {
+            return element;
+        }
         let element = if self.focus.is_empty() {
             element
         } else {
@@ -1763,11 +1768,12 @@ impl StyleProps {
 
     /// Apply the active/pressed refinement (stateful elements only —
     /// GPUI 0.2.2 exposes `active` on `StatefulInteractiveElement`).
-    pub fn apply_active<E>(self, element: E, theme: &Theme) -> E
+    /// Skipped while disabled.
+    pub fn apply_active<E>(self, element: E, theme: &Theme, disabled: bool) -> E
     where
         E: Styled + gpui::StatefulInteractiveElement,
     {
-        if self.active.is_empty() {
+        if disabled || self.active.is_empty() {
             element
         } else {
             let active = self.active;

@@ -1,6 +1,7 @@
 //! Tabs: controlled active-tab selection with keyboard navigation.
 
 use crate::semantic::SemanticColor;
+use crate::style::{Style, StyleProps};
 use crate::styling::TokenStyleExt;
 use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{LineHeight, Radius, TextSize, Weight};
@@ -34,6 +35,7 @@ pub struct Tabs {
     disabled: bool,
     focus_handle: Option<FocusHandle>,
     on_change: Option<TabChangeHandler>,
+    styles: StyleProps,
 }
 
 impl std::fmt::Debug for Tabs {
@@ -51,6 +53,7 @@ impl Tabs {
     #[must_use]
     pub fn new(selected: usize) -> Tabs {
         Tabs {
+            styles: StyleProps::default(),
             theme: None,
             variant: TabsVariant::Underline,
             entries: Vec::new(),
@@ -60,6 +63,62 @@ impl Tabs {
             focus_handle: None,
             on_change: None,
         }
+    }
+
+    /// Reusable style overrides (merged over the component defaults).
+    #[must_use]
+    pub fn style(mut self, style: Style) -> Tabs {
+        self.styles.style = self.styles.style.merge(style);
+        self
+    }
+
+    /// Hover-state style overrides.
+    #[must_use]
+    pub fn hover_style(mut self, style: Style) -> Tabs {
+        self.styles.hover = self.styles.hover.merge(style);
+        self
+    }
+
+    /// Focus-state style overrides.
+    #[must_use]
+    pub fn focus_style(mut self, style: Style) -> Tabs {
+        self.styles.focus = self.styles.focus.merge(style);
+        self
+    }
+
+    /// Active/pressed-state style overrides.
+    #[must_use]
+    pub fn active_style(mut self, style: Style) -> Tabs {
+        self.styles.active = self.styles.active.merge(style);
+        self
+    }
+
+    /// Hover-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn hover(mut self, build: impl FnOnce(Style) -> Style) -> Tabs {
+        self.styles.hover = build(Style::new());
+        self
+    }
+
+    /// Focus-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn focus(mut self, build: impl FnOnce(Style) -> Style) -> Tabs {
+        self.styles.focus = build(Style::new());
+        self
+    }
+
+    /// Active-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn active(mut self, build: impl FnOnce(Style) -> Style) -> Tabs {
+        self.styles.active = build(Style::new());
+        self
+    }
+
+    /// Disabled-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn disabled_style(mut self, build: impl FnOnce(Style) -> Style) -> Tabs {
+        self.styles.disabled = build(Style::new());
+        self
     }
 
     /// Theme.
@@ -237,7 +296,7 @@ impl IntoElement for Tabs {
         if let Some(panel) = self.panel {
             root = root.child(panel);
         }
-        root
+        self.styles.apply_all(root, &theme, false)
     }
 }
 

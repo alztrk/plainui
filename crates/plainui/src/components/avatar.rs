@@ -1,5 +1,6 @@
 //! Avatar: circular initials or custom content.
 
+use crate::style::{Style, StyleProps};
 use crate::styling::TokenStyleExt;
 use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{LineHeight, Radius, TextSize, Weight};
@@ -48,6 +49,7 @@ pub struct Avatar {
     initials: gpui::SharedString,
     content: Option<AnyElement>,
     background: Option<Hsla>,
+    styles: StyleProps,
 }
 
 impl std::fmt::Debug for Avatar {
@@ -66,12 +68,69 @@ impl Avatar {
     #[must_use]
     pub fn new(initials: impl Into<gpui::SharedString>) -> Avatar {
         Avatar {
+            styles: StyleProps::default(),
             theme: None,
             size: AvatarSize::Md,
             initials: initials.into(),
             content: None,
             background: None,
         }
+    }
+
+    /// Reusable style overrides (merged over the component defaults).
+    #[must_use]
+    pub fn style(mut self, style: Style) -> Avatar {
+        self.styles.style = self.styles.style.merge(style);
+        self
+    }
+
+    /// Hover-state style overrides.
+    #[must_use]
+    pub fn hover_style(mut self, style: Style) -> Avatar {
+        self.styles.hover = self.styles.hover.merge(style);
+        self
+    }
+
+    /// Focus-state style overrides.
+    #[must_use]
+    pub fn focus_style(mut self, style: Style) -> Avatar {
+        self.styles.focus = self.styles.focus.merge(style);
+        self
+    }
+
+    /// Active/pressed-state style overrides.
+    #[must_use]
+    pub fn active_style(mut self, style: Style) -> Avatar {
+        self.styles.active = self.styles.active.merge(style);
+        self
+    }
+
+    /// Hover-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn hover(mut self, build: impl FnOnce(Style) -> Style) -> Avatar {
+        self.styles.hover = build(Style::new());
+        self
+    }
+
+    /// Focus-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn focus(mut self, build: impl FnOnce(Style) -> Style) -> Avatar {
+        self.styles.focus = build(Style::new());
+        self
+    }
+
+    /// Active-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn active(mut self, build: impl FnOnce(Style) -> Style) -> Avatar {
+        self.styles.active = build(Style::new());
+        self
+    }
+
+    /// Disabled-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn disabled_style(mut self, build: impl FnOnce(Style) -> Style) -> Avatar {
+        self.styles.disabled = build(Style::new());
+        self
     }
 
     /// Theme (also selects the deterministic palette shade by polarity).
@@ -166,7 +225,7 @@ impl IntoElement for Avatar {
                     .child(self.derived_initials()),
             );
         }
-        element
+        self.styles.apply_all(element, &theme, false)
     }
 }
 

@@ -1,6 +1,7 @@
 //! Radio button and radio group (controlled selection).
 
 use crate::semantic::SemanticColor;
+use crate::style::{Style, StyleProps};
 use crate::styling::TokenStyleExt;
 use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{LineHeight, Radius, TextSize, Weight};
@@ -23,6 +24,7 @@ pub struct RadioButton<V> {
     disabled: bool,
     focus_handle: Option<FocusHandle>,
     on_select: Option<ValueChangeHandler<V>>,
+    styles: StyleProps,
 }
 
 impl<V> std::fmt::Debug for RadioButton<V>
@@ -43,6 +45,7 @@ impl<V> RadioButton<V> {
     #[must_use]
     pub fn new(id: impl Into<ElementId>, value: V, selected: bool) -> RadioButton<V> {
         RadioButton {
+            styles: StyleProps::default(),
             id: id.into(),
             theme: None,
             value,
@@ -52,6 +55,62 @@ impl<V> RadioButton<V> {
             focus_handle: None,
             on_select: None,
         }
+    }
+
+    /// Reusable style overrides (merged over the component defaults).
+    #[must_use]
+    pub fn style(mut self, style: Style) -> RadioButton<V> {
+        self.styles.style = self.styles.style.merge(style);
+        self
+    }
+
+    /// Hover-state style overrides.
+    #[must_use]
+    pub fn hover_style(mut self, style: Style) -> RadioButton<V> {
+        self.styles.hover = self.styles.hover.merge(style);
+        self
+    }
+
+    /// Focus-state style overrides.
+    #[must_use]
+    pub fn focus_style(mut self, style: Style) -> RadioButton<V> {
+        self.styles.focus = self.styles.focus.merge(style);
+        self
+    }
+
+    /// Active/pressed-state style overrides.
+    #[must_use]
+    pub fn active_style(mut self, style: Style) -> RadioButton<V> {
+        self.styles.active = self.styles.active.merge(style);
+        self
+    }
+
+    /// Hover-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn hover(mut self, build: impl FnOnce(Style) -> Style) -> RadioButton<V> {
+        self.styles.hover = build(Style::new());
+        self
+    }
+
+    /// Focus-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn focus(mut self, build: impl FnOnce(Style) -> Style) -> RadioButton<V> {
+        self.styles.focus = build(Style::new());
+        self
+    }
+
+    /// Active-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn active(mut self, build: impl FnOnce(Style) -> Style) -> RadioButton<V> {
+        self.styles.active = build(Style::new());
+        self
+    }
+
+    /// Disabled-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn disabled_style(mut self, build: impl FnOnce(Style) -> Style) -> RadioButton<V> {
+        self.styles.disabled = build(Style::new());
+        self
     }
 
     /// Theme.
@@ -180,7 +239,8 @@ where
                 });
             }
         }
-        element
+        let element = self.styles.apply_all(element, &theme, self.disabled);
+        self.styles.apply_active(element, &theme, self.disabled)
     }
 }
 
@@ -191,6 +251,7 @@ pub struct RadioGroup<V> {
     options: Vec<(ElementId, V, gpui::SharedString)>,
     disabled: bool,
     on_change: Option<ValueChangeHandler<V>>,
+    styles: StyleProps,
 }
 
 impl<V> RadioGroup<V> {
@@ -198,12 +259,69 @@ impl<V> RadioGroup<V> {
     #[must_use]
     pub fn new(selected: V) -> RadioGroup<V> {
         RadioGroup {
+            styles: StyleProps::default(),
             theme: None,
             selected,
             options: Vec::new(),
             disabled: false,
             on_change: None,
         }
+    }
+
+    /// Reusable style overrides (merged over the component defaults).
+    #[must_use]
+    pub fn style(mut self, style: Style) -> RadioGroup<V> {
+        self.styles.style = self.styles.style.merge(style);
+        self
+    }
+
+    /// Hover-state style overrides.
+    #[must_use]
+    pub fn hover_style(mut self, style: Style) -> RadioGroup<V> {
+        self.styles.hover = self.styles.hover.merge(style);
+        self
+    }
+
+    /// Focus-state style overrides.
+    #[must_use]
+    pub fn focus_style(mut self, style: Style) -> RadioGroup<V> {
+        self.styles.focus = self.styles.focus.merge(style);
+        self
+    }
+
+    /// Active/pressed-state style overrides.
+    #[must_use]
+    pub fn active_style(mut self, style: Style) -> RadioGroup<V> {
+        self.styles.active = self.styles.active.merge(style);
+        self
+    }
+
+    /// Hover-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn hover(mut self, build: impl FnOnce(Style) -> Style) -> RadioGroup<V> {
+        self.styles.hover = build(Style::new());
+        self
+    }
+
+    /// Focus-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn focus(mut self, build: impl FnOnce(Style) -> Style) -> RadioGroup<V> {
+        self.styles.focus = build(Style::new());
+        self
+    }
+
+    /// Active-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn active(mut self, build: impl FnOnce(Style) -> Style) -> RadioGroup<V> {
+        self.styles.active = build(Style::new());
+        self
+    }
+
+    /// Disabled-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn disabled_style(mut self, build: impl FnOnce(Style) -> Style) -> RadioGroup<V> {
+        self.styles.disabled = build(Style::new());
+        self
     }
 
     /// Theme.
@@ -266,7 +384,7 @@ where
             }
             column = column.child(radio);
         }
-        column
+        self.styles.apply_all(column, &theme, self.disabled)
     }
 }
 

@@ -17,6 +17,7 @@
 #![allow(missing_docs)]
 
 use crate::semantic::SemanticColor;
+use crate::style::{Style as PlainStyle, StyleProps};
 use crate::styling::TokenStyleExt;
 use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{LineHeight, TextSize, Weight};
@@ -256,6 +257,7 @@ pub struct TextInputState {
     focus_subscriptions: Vec<gpui::Subscription>,
     focus_registered: bool,
     scroll_handle: ScrollHandle,
+    styles: StyleProps,
     leading: Option<AnyView>,
     trailing: Option<AnyView>,
 }
@@ -305,6 +307,7 @@ impl TextInputState {
             focus_registered: false,
             scroll_handle: ScrollHandle::new(),
             leading: None,
+            styles: StyleProps::default(),
             trailing: None,
         }
     }
@@ -328,6 +331,68 @@ impl TextInputState {
     #[must_use]
     pub fn theme(mut self, theme: Theme) -> TextInputState {
         self.theme = Some(theme);
+        self
+    }
+
+    /// Reusable style overrides (merged over the component defaults).
+    #[must_use]
+    pub fn style(mut self, style: PlainStyle) -> TextInputState {
+        self.styles.style = self.styles.style.merge(style);
+        self
+    }
+
+    /// Hover-state style overrides.
+    #[must_use]
+    pub fn hover_style(mut self, style: PlainStyle) -> TextInputState {
+        self.styles.hover = self.styles.hover.merge(style);
+        self
+    }
+
+    /// Focus-state style overrides.
+    #[must_use]
+    pub fn focus_style(mut self, style: PlainStyle) -> TextInputState {
+        self.styles.focus = self.styles.focus.merge(style);
+        self
+    }
+
+    /// Active/pressed-state style overrides.
+    #[must_use]
+    pub fn active_style(mut self, style: PlainStyle) -> TextInputState {
+        self.styles.active = self.styles.active.merge(style);
+        self
+    }
+
+    /// Hover-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn hover(mut self, build: impl FnOnce(PlainStyle) -> PlainStyle) -> TextInputState {
+        self.styles.hover = build(PlainStyle::new());
+        self
+    }
+
+    /// Focus-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn focus_style_with(
+        mut self,
+        build: impl FnOnce(PlainStyle) -> PlainStyle,
+    ) -> TextInputState {
+        self.styles.focus = build(PlainStyle::new());
+        self
+    }
+
+    /// Active-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn active(mut self, build: impl FnOnce(PlainStyle) -> PlainStyle) -> TextInputState {
+        self.styles.active = build(PlainStyle::new());
+        self
+    }
+
+    /// Disabled-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn disabled_style(
+        mut self,
+        build: impl FnOnce(PlainStyle) -> PlainStyle,
+    ) -> TextInputState {
+        self.styles.disabled = build(PlainStyle::new());
         self
     }
 
@@ -989,7 +1054,7 @@ impl TextInputState {
 /// `unicode-segmentation` crate (full UAX #29 segmentation,
 /// including Hangul Jamo, CRLF, extend, ZWJ/emoji, and
 /// regional-indicator rules).
-fn grapheme_boundaries(text: &str) -> Vec<usize> {
+pub(crate) fn grapheme_boundaries(text: &str) -> Vec<usize> {
     use unicode_segmentation::UnicodeSegmentation;
     let mut boundaries: Vec<usize> = text.grapheme_indices(true).map(|(i, _)| i).collect();
     if boundaries.first() != Some(&0) {
@@ -1615,7 +1680,7 @@ impl Render for TextInputState {
             .flex_1()
             .min_w(px(0.0))
             .child(TextPaintElement { input: cx.entity() });
-        if self.leading.is_some() || self.trailing.is_some() {
+        let element = if self.leading.is_some() || self.trailing.is_some() {
             let mut row = element.flex_row().items_center().gap(tokens.spacing(2.0));
             if let Some(leading) = self.leading.clone() {
                 row = row.child(div().flex().items_center().justify_center().child(leading));
@@ -1627,7 +1692,8 @@ impl Render for TextInputState {
             row
         } else {
             element.child(text_element)
-        }
+        };
+        self.styles.apply_all(element, &theme, self.disabled)
     }
 }
 

@@ -75,12 +75,32 @@ use std::time::{Duration, Instant};
 pub type TooltipPlacement = OverlayPlacement;
 
 thread_local! {
+    /// Persistent per-instance shared frames, keyed like the hover
+    /// cells: lets the layer skip laying out the bubble content
+    /// while hidden (previous frame's visibility). Stateless
+    /// triggers (no id) always lay out (correctness first).
+    static SHARED_REGISTRY: RefCell<HashMap<ElementId, Rc<RefCell<TooltipShared>>>> =
+        RefCell::new(HashMap::new());
+
     /// Legacy observer cells keyed by explicit tooltip id. The layer
     /// writes the current active (hovered-or-focused) state here each
     /// frame. Positioning itself never reads this registry — it is
     /// driven by GPUI element state (see module docs).
     static HOVER_CELLS: RefCell<HashMap<ElementId, Rc<Cell<bool>>>> =
         RefCell::new(HashMap::new());
+}
+
+fn shared_for(id: &Option<ElementId>) -> Rc<RefCell<TooltipShared>> {
+    match id {
+        Some(id) => SHARED_REGISTRY.with(|registry| {
+            registry
+                .borrow_mut()
+                .entry(id.clone())
+                .or_insert_with(|| Rc::new(RefCell::new(TooltipShared::default())))
+                .clone()
+        }),
+        None => Rc::new(RefCell::new(TooltipShared::default())),
+    }
 }
 
 fn hover_cell_for(id: &ElementId) -> Rc<Cell<bool>> {
@@ -787,13 +807,25 @@ impl Element for TooltipLayer {
         cx: &mut App,
     ) -> (LayoutId, TooltipLayerState) {
         let trigger_layout = self.trigger.request_layout(window, cx);
-        let _bubble_layout = self.bubble.request_layout(window, cx);
+        // Skip bubble layout while hidden (previous frame said
+        // invisible and the trigger is inactive): the deferred
+        // bubble subtree is only laid out when it may be painted.
+        let layout_bubble = self.shared.borrow().visible || self.hovered_cell.get();
+        let bubble_layout = if layout_bubble {
+            Some(self.bubble.request_layout(window, cx))
+        } else {
+            None
+        };
         let style = Style {
             position: Position::Relative,
             display: Display::Flex,
             ..Style::default()
         };
-        let layout_id = window.request_layout(style, [trigger_layout, _bubble_layout], cx);
+        let mut child_layouts = vec![trigger_layout];
+        if let Some(bubble_layout) = bubble_layout {
+            child_layouts.push(bubble_layout);
+        }
+        let layout_id = window.request_layout(style, child_layouts, cx);
         (layout_id, TooltipLayerState { trigger_layout })
     }
 
@@ -842,8 +874,14 @@ impl Element for TooltipLayer {
 
         {
             let mut shared = self.shared.borrow_mut();
+            let was_visible = shared.visible;
             shared.trigger_bounds = Some(trigger_bounds);
             shared.visible = visible;
+            drop(shared);
+            if was_visible != visible {
+                // Bubble layout inclusion changes next frame.
+                window.refresh();
+            }
         }
         self.trigger.prepaint(window, cx);
     }
@@ -1038,7 +1076,7 @@ impl IntoElement for Tooltip {
                 config.auto_shift = false;
             }
         }
-        let shared = Rc::new(RefCell::new(TooltipShared::default()));
+        let shared = shared_for(&self.id);
 
         let bubble: AnyElement = match self.content {
             TooltipContent::Text(text) => div()

@@ -55,7 +55,8 @@ pub use avatar::{Avatar, AvatarConfig, AvatarSize};
 pub use badge::{Badge, BadgeConfig, BadgeSize, BadgeVariant};
 pub use button::{
     Button, ButtonConfig, ButtonGroup, ButtonSize, ButtonStyleOverride, ButtonVariant,
-    ClickHandler, IconButton, SplitButton, ToggleButton, ToggleHandle, ToggleHandler,
+    ClickHandler, IconButton, InteractionConfig, KeyDownHandler, KeyUpHandler, MouseMoveHandler,
+    SplitButton, ToggleButton, ToggleHandle, ToggleHandler,
 };
 pub use card::{Card, CardConfig};
 pub use checkbox::{Checkbox, CheckboxConfig, CheckboxHandle, CheckboxState};

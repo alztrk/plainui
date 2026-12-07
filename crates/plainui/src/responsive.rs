@@ -31,7 +31,7 @@ use crate::style::Style;
 use crate::theme::{Theme, resolve_theme};
 use gpui::{
     AnyElement, App, Bounds, Element, GlobalElementId, InspectorElementId, IntoElement, LayoutId,
-    Pixels, Refineable, Size, Style as GpuiStyle, Window, px,
+    Pixels, Refineable, Size, Style as GpuiStyle, Window,
 };
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -286,6 +286,7 @@ struct ContainerEntry {
     name: String,
     path: Vec<gpui::ElementId>,
     size: Size<Pixels>,
+    prev_size: Size<Pixels>,
 }
 
 thread_local! {
@@ -305,27 +306,46 @@ fn path_key(path: &[gpui::ElementId]) -> String {
         .join("/")
 }
 
-/// Bucket a size to 4px steps (feedback-loop hysteresis).
-fn bucket(value: f32) -> f32 {
-    (value / 4.0).round() * 4.0
-}
-
-fn publish_container(name: &str, path: &[gpui::ElementId], size: Size<Pixels>) {
+fn publish_container(name: &str, path: &[gpui::ElementId], size: Size<Pixels>) -> bool {
+    // Exact measurement with a 1px deadband and an oscillation
+    // freeze: if the size alternates A-B-A (style feedback), the
+    // last published size is kept instead of flapping. Returns
+    // whether the published size changed (caller should refresh so
+    // queries apply within a frame or two, never in a loop).
     let key = format!("{name}@{}", path_key(path));
-    let size = Size {
-        width: px(bucket(f32::from(size.width))),
-        height: px(bucket(f32::from(size.height))),
-    };
     CONTAINER_REGISTRY.with(|registry| {
-        registry.borrow_mut().insert(
-            key,
-            ContainerEntry {
-                name: name.to_string(),
-                path: path.to_vec(),
-                size,
-            },
-        );
-    });
+        let mut registry = registry.borrow_mut();
+        let width_now = f32::from(size.width);
+        let height_now = f32::from(size.height);
+        if let Some(entry) = registry.get_mut(&key) {
+            let last_w = f32::from(entry.size.width);
+            let last_h = f32::from(entry.size.height);
+            let prev_w = f32::from(entry.prev_size.width);
+            let prev_h = f32::from(entry.prev_size.height);
+            let deadband = |a: f32, b: f32| (a - b).abs() <= 1.0;
+            if deadband(width_now, last_w) && deadband(height_now, last_h) {
+                return false;
+            }
+            if deadband(width_now, prev_w) && deadband(height_now, prev_h) {
+                // A-B-A oscillation: freeze at the current value.
+                return false;
+            }
+            entry.prev_size = entry.size;
+            entry.size = size;
+            true
+        } else {
+            registry.insert(
+                key,
+                ContainerEntry {
+                    name: name.to_string(),
+                    path: path.to_vec(),
+                    size,
+                    prev_size: size,
+                },
+            );
+            true
+        }
+    })
 }
 
 /// Find the nearest ancestor container named `name` for an element
@@ -623,7 +643,12 @@ impl Element for ContainerMeasure {
             let size = bounds.size;
             let name = self.name.clone();
             let path: Vec<gpui::ElementId> = global_id.iter().cloned().collect();
-            publish_container(&name, &path, size);
+            if publish_container(&name, &path, size) {
+                // Queries re-evaluate at layout time, so one extra
+                // frame applies the new measurement (deadband +
+                // freeze above guarantee this converges).
+                window.refresh();
+            }
         }
         self.child.prepaint(window, cx);
     }

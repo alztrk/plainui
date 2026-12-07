@@ -7,8 +7,9 @@ use crate::styling::TokenStyleExt;
 use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{Radius, TextSize, Weight};
 use gpui::{
-    App, ClickEvent, CursorStyle, Div, ElementId, FocusHandle, Hsla, InteractiveElement,
-    IntoElement, ParentElement, Stateful, StatefulInteractiveElement, Styled, Window, div, px,
+    AnyElement, App, ClickEvent, CursorStyle, Div, ElementId, FocusHandle, Hsla,
+    InteractiveElement, IntoElement, ParentElement, Stateful, StatefulInteractiveElement, Styled,
+    Window, div, px,
 };
 use std::rc::Rc;
 
@@ -166,6 +167,8 @@ pub struct Checkbox {
     handle: Option<CheckboxHandle>,
     tooltip: Option<TooltipSpec>,
     styles: StyleProps,
+    leading_slot: Option<AnyElement>,
+    trailing_slot: Option<AnyElement>,
     on_focus: Option<crate::components::focus_watcher::FocusHandler>,
     on_blur: Option<crate::components::focus_watcher::FocusHandler>,
     on_mouse_enter: Option<crate::components::focus_watcher::FocusHandler>,
@@ -199,6 +202,8 @@ impl Checkbox {
             handle: None,
             tooltip: None,
             styles: StyleProps::default(),
+            leading_slot: None,
+            trailing_slot: None,
             on_focus: None,
             on_blur: None,
             on_mouse_enter: None,
@@ -342,6 +347,20 @@ impl Checkbox {
         self
     }
 
+    /// Leading slot element (icon/decoration before the control glyph).
+    #[must_use]
+    pub fn leading(mut self, element: impl IntoElement) -> Checkbox {
+        self.leading_slot = Some(element.into_any_element());
+        self
+    }
+
+    /// Trailing slot element (after the label).
+    #[must_use]
+    pub fn trailing(mut self, element: impl IntoElement) -> Checkbox {
+        self.trailing_slot = Some(element.into_any_element());
+        self
+    }
+
     /// Adjacent label text.
     #[must_use]
     pub fn label(mut self, label: impl Into<gpui::SharedString>) -> Checkbox {
@@ -378,7 +397,7 @@ impl IntoElement for Checkbox {
     type Element = Stateful<Div>;
 
     #[allow(clippy::too_many_lines)] // box + label assembly in one pass
-    fn into_element(self) -> Stateful<Div> {
+    fn into_element(mut self) -> Stateful<Div> {
         let theme = resolve_theme(self.theme.clone());
         let tokens = &theme.tokens;
         let colors = &theme.colors;
@@ -422,6 +441,10 @@ impl IntoElement for Checkbox {
         let on_change = self.on_change.clone();
         let handle = self.handle.clone();
 
+        let leading_el = self
+            .leading_slot
+            .take()
+            .map(|slot| div().flex().items_center().child(slot).into_any_element());
         let mut element = div()
             .id(self.id.clone())
             .flex()
@@ -433,6 +456,7 @@ impl IntoElement for Checkbox {
             } else {
                 CursorStyle::PointingHand
             })
+            .children(leading_el.into_iter())
             .child(
                 div()
                     .size(box_px)
@@ -467,6 +491,9 @@ impl IntoElement for Checkbox {
                     )
                     .child(label.clone()),
             );
+        }
+        if let Some(trailing) = self.trailing_slot.take() {
+            element = element.child(div().flex().items_center().child(trailing));
         }
         if !self.disabled {
             let hover_bg = colors.hover_over(if marked {

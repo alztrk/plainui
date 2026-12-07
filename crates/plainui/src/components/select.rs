@@ -13,9 +13,9 @@ use crate::styling::TokenStyleExt;
 use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{LineHeight, Radius, TextSize, Weight};
 use gpui::{
-    App, ClickEvent, Corner, CursorStyle, Div, ElementId, FocusHandle, Hsla, InteractiveElement,
-    IntoElement, KeyDownEvent, ParentElement, StatefulInteractiveElement, Styled, Window, div,
-    point, px,
+    AnyElement, App, ClickEvent, Corner, CursorStyle, Div, ElementId, FocusHandle, Hsla,
+    InteractiveElement, IntoElement, KeyDownEvent, ParentElement, StatefulInteractiveElement,
+    Styled, Window, div, point, px,
 };
 use std::rc::Rc;
 
@@ -93,6 +93,8 @@ pub struct Select<V> {
     on_highlight_change: Option<HighlightHandler>,
     tooltip: Option<TooltipSpec>,
     styles: StyleProps,
+    leading_slot: Option<AnyElement>,
+    trailing_slot: Option<AnyElement>,
     on_focus: Option<crate::components::focus_watcher::FocusHandler>,
     on_blur: Option<crate::components::focus_watcher::FocusHandler>,
     on_mouse_enter: Option<crate::components::focus_watcher::FocusHandler>,
@@ -132,6 +134,8 @@ impl<V> Select<V> {
             on_highlight_change: None,
             tooltip: None,
             styles: StyleProps::default(),
+            leading_slot: None,
+            trailing_slot: None,
             on_focus: None,
             on_blur: None,
             on_mouse_enter: None,
@@ -253,6 +257,20 @@ impl<V> Select<V> {
         self.styles = self.styles.merge(config.styles);
         self
     }
+    /// Leading slot element (icon/decoration before the selected label).
+    #[must_use]
+    pub fn leading(mut self, element: impl IntoElement) -> Select<V> {
+        self.leading_slot = Some(element.into_any_element());
+        self
+    }
+
+    /// Trailing slot element (after the label, before the chevron).
+    #[must_use]
+    pub fn trailing(mut self, element: impl IntoElement) -> Select<V> {
+        self.trailing_slot = Some(element.into_any_element());
+        self
+    }
+
     /// Theme.
     #[must_use]
     pub fn theme(mut self, theme: Theme) -> Select<V> {
@@ -337,7 +355,15 @@ where
     type Element = Div;
 
     #[allow(clippy::too_many_lines)] // trigger + panel assembly in one pass
-    fn into_element(self) -> Div {
+    fn into_element(mut self) -> Div {
+        let leading_el = self
+            .leading_slot
+            .take()
+            .map(|slot| div().flex().items_center().child(slot).into_any_element());
+        let trailing_el = self
+            .trailing_slot
+            .take()
+            .map(|slot| div().flex().items_center().child(slot).into_any_element());
         let theme = resolve_theme(self.theme.clone());
         let tokens = &theme.tokens;
         let colors = &theme.colors;
@@ -387,11 +413,26 @@ where
             } else {
                 CursorStyle::PointingHand
             })
-            .child(div().child(selected_label))
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(tokens.spacing(2.0))
+                    .children(leading_el.into_iter())
+                    .child(div().child(selected_label)),
+            )
+            .children(trailing_el.into_iter())
             .child(
                 div()
                     .typography_token(tokens, TextSize::Sm, Weight::Normal, LineHeight::Snug)
-                    .child(if open { "▴" } else { "▾" }),
+                    .child(if open {
+                        crate::icons::Icon::ChevronUp.size(16.0).into_any_element()
+                    } else {
+                        crate::icons::Icon::ChevronDown
+                            .size(16.0)
+                            .into_any_element()
+                    }),
             );
 
         if !self.disabled {

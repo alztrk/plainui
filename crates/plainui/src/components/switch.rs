@@ -8,8 +8,8 @@ use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{LineHeight, Radius, TextSize, Weight};
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    App, ClickEvent, CursorStyle, Div, ElementId, FocusHandle, InteractiveElement, IntoElement,
-    ParentElement, Stateful, StatefulInteractiveElement, Styled, Window, div,
+    AnyElement, App, ClickEvent, CursorStyle, Div, ElementId, FocusHandle, InteractiveElement,
+    IntoElement, ParentElement, Stateful, StatefulInteractiveElement, Styled, Window, div,
 };
 use std::rc::Rc;
 
@@ -106,6 +106,8 @@ pub struct Switch {
     handle: Option<SwitchHandle>,
     tooltip: Option<TooltipSpec>,
     styles: StyleProps,
+    leading_slot: Option<AnyElement>,
+    trailing_slot: Option<AnyElement>,
     on_focus: Option<crate::components::focus_watcher::FocusHandler>,
     on_blur: Option<crate::components::focus_watcher::FocusHandler>,
     on_mouse_enter: Option<crate::components::focus_watcher::FocusHandler>,
@@ -137,6 +139,8 @@ impl Switch {
             handle: None,
             tooltip: None,
             styles: StyleProps::default(),
+            leading_slot: None,
+            trailing_slot: None,
             on_focus: None,
             on_blur: None,
             on_mouse_enter: None,
@@ -269,6 +273,20 @@ impl Switch {
         self
     }
 
+    /// Leading slot element (icon/decoration before the control glyph).
+    #[must_use]
+    pub fn leading(mut self, element: impl IntoElement) -> Switch {
+        self.leading_slot = Some(element.into_any_element());
+        self
+    }
+
+    /// Trailing slot element (after the label).
+    #[must_use]
+    pub fn trailing(mut self, element: impl IntoElement) -> Switch {
+        self.trailing_slot = Some(element.into_any_element());
+        self
+    }
+
     /// Adjacent label.
     #[must_use]
     pub fn label(mut self, label: impl Into<gpui::SharedString>) -> Switch {
@@ -301,7 +319,7 @@ impl Switch {
 impl IntoElement for Switch {
     type Element = Stateful<Div>;
 
-    fn into_element(self) -> Stateful<Div> {
+    fn into_element(mut self) -> Stateful<Div> {
         let theme = resolve_theme(self.theme.clone());
         let tokens = &theme.tokens;
         let colors = &theme.colors;
@@ -322,6 +340,10 @@ impl IntoElement for Switch {
         let on_change = self.on_change.clone();
         let handle = self.handle.clone();
 
+        let leading_el = self
+            .leading_slot
+            .take()
+            .map(|slot| div().flex().items_center().child(slot).into_any_element());
         let mut element = div()
             .id(self.id.clone())
             .flex()
@@ -333,6 +355,7 @@ impl IntoElement for Switch {
             } else {
                 CursorStyle::PointingHand
             })
+            .children(leading_el.into_iter())
             .child(
                 div()
                     .w(track_w)
@@ -366,6 +389,9 @@ impl IntoElement for Switch {
                     )
                     .child(label.clone()),
             );
+        }
+        if let Some(trailing) = self.trailing_slot.take() {
+            element = element.child(div().flex().items_center().child(trailing));
         }
         if !self.disabled {
             if let Some(handle) = &self.focus_handle {

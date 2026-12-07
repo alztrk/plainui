@@ -6,8 +6,9 @@ use crate::styling::TokenStyleExt;
 use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{LineHeight, Radius, TextSize, Weight};
 use gpui::{
-    App, ClickEvent, CursorStyle, Div, ElementId, FocusHandle, Hsla, InteractiveElement,
-    IntoElement, ParentElement, Stateful, StatefulInteractiveElement, Styled, Window, div,
+    AnyElement, App, ClickEvent, CursorStyle, Div, ElementId, FocusHandle, Hsla,
+    InteractiveElement, IntoElement, ParentElement, Stateful, StatefulInteractiveElement, Styled,
+    Window, div,
 };
 use std::rc::Rc;
 
@@ -52,6 +53,8 @@ pub struct RadioButton<V> {
     focus_handle: Option<FocusHandle>,
     on_select: Option<ValueChangeHandler<V>>,
     styles: StyleProps,
+    leading_slot: Option<AnyElement>,
+    trailing_slot: Option<AnyElement>,
 }
 
 impl<V> std::fmt::Debug for RadioButton<V>
@@ -73,6 +76,8 @@ impl<V> RadioButton<V> {
     pub fn new(id: impl Into<ElementId>, value: V, selected: bool) -> RadioButton<V> {
         RadioButton {
             styles: StyleProps::default(),
+            leading_slot: None,
+            trailing_slot: None,
             id: id.into(),
             theme: None,
             value,
@@ -198,7 +203,11 @@ where
 {
     type Element = Stateful<Div>;
 
-    fn into_element(self) -> Stateful<Div> {
+    fn into_element(mut self) -> Stateful<Div> {
+        let leading_el = self
+            .leading_slot
+            .take()
+            .map(|slot| div().flex().items_center().child(slot).into_any_element());
         let theme = resolve_theme(self.theme.clone());
         let tokens = &theme.tokens;
         let colors = &theme.colors;
@@ -230,6 +239,7 @@ where
             } else {
                 CursorStyle::PointingHand
             })
+            .children(leading_el.into_iter())
             .child(
                 div()
                     .size(ring_px)
@@ -262,6 +272,9 @@ where
                     )
                     .child(label.clone()),
             );
+        }
+        if let Some(trailing) = self.trailing_slot.take() {
+            element = element.child(div().flex().items_center().child(trailing));
         }
         if !self.disabled {
             if let Some(handle) = &self.focus_handle {

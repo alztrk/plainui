@@ -31,6 +31,12 @@ use std::rc::Rc;
 
 /// Click/press handler shared by the button family.
 /// Key-down handler for focused buttons.
+/// Mouse-move handler.
+pub type MouseMoveHandler = Rc<dyn Fn(&gpui::MouseMoveEvent, &mut Window, &mut App) + 'static>;
+/// Key-up handler.
+pub type KeyUpHandler = Rc<dyn Fn(&gpui::KeyUpEvent, &mut Window, &mut App) + 'static>;
+
+/// Key-down handler.
 pub type KeyDownHandler = Rc<dyn Fn(&gpui::KeyDownEvent, &mut Window, &mut App) + 'static>;
 
 /// Click handler receiving the GPUI click event.
@@ -250,6 +256,7 @@ struct CoreParams {
     size: ButtonSize,
     disabled: bool,
     loading: bool,
+    loading_indicator: Option<AnyElement>,
     full_width: bool,
     join: Join,
     selected: bool,
@@ -270,6 +277,8 @@ struct CoreParams {
     on_mouse_enter: Option<crate::components::focus_watcher::FocusHandler>,
     on_mouse_leave: Option<crate::components::focus_watcher::FocusHandler>,
     on_key_down: Option<KeyDownHandler>,
+    on_key_up: Option<KeyUpHandler>,
+    on_mouse_move: Option<MouseMoveHandler>,
     plain_style: Style,
     radius_override: Option<crate::tokens::Radius>,
     hover_plain_style: Style,
@@ -338,10 +347,15 @@ fn render_button_core(params: CoreParams) -> Stateful<Div> {
         }));
 
     if params.loading {
-        let spinner = Spinner::with_element_id((params.id.clone(), "loading").into())
-            .theme(theme.clone())
-            .size(icon_px)
-            .color(resolved.foreground);
+        let spinner_element: AnyElement = match params.loading_indicator {
+            Some(indicator) => indicator,
+            None => Spinner::with_element_id((params.id.clone(), "loading").into())
+                .theme(theme.clone())
+                .size(icon_px)
+                .color(resolved.foreground)
+                .into_any_element(),
+        };
+        let spinner = spinner_element;
         row = row.child(
             div()
                 .size(icon_px)
@@ -483,6 +497,12 @@ fn render_button_core(params: CoreParams) -> Stateful<Div> {
                 handler(event, window, cx);
             });
         }
+        if let Some(handler) = &params.on_key_up {
+            let handler = handler.clone();
+            element = element.on_key_up(move |event, window, cx| {
+                handler(event, window, cx);
+            });
+        }
         let focus_plain = params.focus_plain_style;
         let theme_focus = theme.clone();
         element = element.focus(move |style| {
@@ -537,6 +557,12 @@ fn render_button_core(params: CoreParams) -> Stateful<Div> {
                         handler(hovered, window, cx);
                     }
                 }
+            });
+        }
+        if let Some(handler) = &params.on_mouse_move {
+            let handler = handler.clone();
+            element = element.on_mouse_move(move |event, window, cx| {
+                handler(event, window, cx);
             });
         }
         if let (Some(single), Some(double)) = (&params.on_click, &params.on_double_click) {
@@ -606,6 +632,223 @@ fn label_element(theme: &Theme, text: gpui::SharedString, variant: ButtonVariant
         label = label.underline();
     }
     label.into_any_element()
+}
+
+/// Reusable event-handler bundle (runtime closures — deliberately
+/// not part of any `const` config). One definition, applied to many
+/// components:
+///
+/// ```text
+/// let interaction = InteractionConfig::new()
+///     .on_click(log_click)
+///     .on_focus(|w, cx| { /* … */ });
+/// let save = interaction.clone().apply(Button::new("Save"));
+/// ```
+#[derive(Clone)]
+pub struct InteractionConfig {
+    /// Click handler.
+    pub on_click: Option<ClickHandler>,
+    /// Focus handler.
+    pub on_focus: Option<crate::components::focus_watcher::FocusHandler>,
+    /// Blur handler.
+    pub on_blur: Option<crate::components::focus_watcher::FocusHandler>,
+    /// Mouse-enter handler.
+    pub on_mouse_enter: Option<crate::components::focus_watcher::FocusHandler>,
+    /// Mouse-leave handler.
+    pub on_mouse_leave: Option<crate::components::focus_watcher::FocusHandler>,
+    /// Mouse-move handler.
+    pub on_mouse_move: Option<MouseMoveHandler>,
+    /// Key-down handler.
+    pub on_key_down: Option<KeyDownHandler>,
+    /// Key-up handler.
+    pub on_key_up: Option<KeyUpHandler>,
+}
+
+impl InteractionConfig {
+    /// Empty interaction bundle.
+    #[must_use]
+    pub fn new() -> InteractionConfig {
+        InteractionConfig {
+            on_click: None,
+            on_focus: None,
+            on_blur: None,
+            on_mouse_enter: None,
+            on_mouse_leave: None,
+            on_mouse_move: None,
+            on_key_down: None,
+            on_key_up: None,
+        }
+    }
+
+    /// Set the click handler.
+    #[must_use]
+    pub fn on_click(
+        mut self,
+        handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> InteractionConfig {
+        self.on_click = Some(std::rc::Rc::new(handler));
+        self
+    }
+
+    /// Set the focus handler.
+    #[must_use]
+    pub fn on_focus(
+        mut self,
+        handler: impl Fn(&mut Window, &mut App) + 'static,
+    ) -> InteractionConfig {
+        self.on_focus = Some(std::rc::Rc::new(handler));
+        self
+    }
+
+    /// Set the blur handler.
+    #[must_use]
+    pub fn on_blur(
+        mut self,
+        handler: impl Fn(&mut Window, &mut App) + 'static,
+    ) -> InteractionConfig {
+        self.on_blur = Some(std::rc::Rc::new(handler));
+        self
+    }
+
+    /// Set the mouse-enter handler.
+    #[must_use]
+    pub fn on_mouse_enter(
+        mut self,
+        handler: impl Fn(&mut Window, &mut App) + 'static,
+    ) -> InteractionConfig {
+        self.on_mouse_enter = Some(std::rc::Rc::new(handler));
+        self
+    }
+
+    /// Set the mouse-leave handler.
+    #[must_use]
+    pub fn on_mouse_leave(
+        mut self,
+        handler: impl Fn(&mut Window, &mut App) + 'static,
+    ) -> InteractionConfig {
+        self.on_mouse_leave = Some(std::rc::Rc::new(handler));
+        self
+    }
+
+    /// Set the mouse-move handler.
+    #[must_use]
+    pub fn on_mouse_move(
+        mut self,
+        handler: impl Fn(&gpui::MouseMoveEvent, &mut Window, &mut App) + 'static,
+    ) -> InteractionConfig {
+        self.on_mouse_move = Some(std::rc::Rc::new(handler));
+        self
+    }
+
+    /// Set the key-down handler.
+    #[must_use]
+    pub fn on_key_down(
+        mut self,
+        handler: impl Fn(&gpui::KeyDownEvent, &mut Window, &mut App) + 'static,
+    ) -> InteractionConfig {
+        self.on_key_down = Some(std::rc::Rc::new(handler));
+        self
+    }
+
+    /// Set the key-up handler.
+    #[must_use]
+    pub fn on_key_up(
+        mut self,
+        handler: impl Fn(&gpui::KeyUpEvent, &mut Window, &mut App) + 'static,
+    ) -> InteractionConfig {
+        self.on_key_up = Some(std::rc::Rc::new(handler));
+        self
+    }
+
+    /// Apply to a [`Button`] (set handlers win over previous builders).
+    #[must_use]
+    pub fn apply(self, mut button: Button) -> Button {
+        if let Some(handler) = self.on_click {
+            button.on_click = Some(handler);
+        }
+        if let Some(handler) = self.on_focus {
+            button.on_focus = Some(handler);
+        }
+        if let Some(handler) = self.on_blur {
+            button.on_blur = Some(handler);
+        }
+        if let Some(handler) = self.on_mouse_enter {
+            button.on_mouse_enter = Some(handler);
+        }
+        if let Some(handler) = self.on_mouse_leave {
+            button.on_mouse_leave = Some(handler);
+        }
+        if let Some(handler) = self.on_mouse_move {
+            button.on_mouse_move = Some(handler);
+        }
+        if let Some(handler) = self.on_key_down {
+            button.on_key_down = Some(handler);
+        }
+        if let Some(handler) = self.on_key_up {
+            button.on_key_up = Some(handler);
+        }
+        button
+    }
+
+    /// Apply to an [`IconButton`].
+    #[must_use]
+    pub fn apply_icon_button(self, mut button: IconButton) -> IconButton {
+        if let Some(handler) = self.on_click {
+            button.on_click = Some(handler);
+        }
+        if let Some(handler) = self.on_focus {
+            button.on_focus = Some(handler);
+        }
+        if let Some(handler) = self.on_blur {
+            button.on_blur = Some(handler);
+        }
+        if let Some(handler) = self.on_mouse_enter {
+            button.on_mouse_enter = Some(handler);
+        }
+        if let Some(handler) = self.on_mouse_leave {
+            button.on_mouse_leave = Some(handler);
+        }
+        if let Some(handler) = self.on_mouse_move {
+            button.on_mouse_move = Some(handler);
+        }
+        if let Some(handler) = self.on_key_down {
+            button.on_key_down = Some(handler);
+        }
+        if let Some(handler) = self.on_key_up {
+            button.on_key_up = Some(handler);
+        }
+        button
+    }
+
+    /// Apply to a [`ToggleButton`].
+    #[must_use]
+    pub fn apply_toggle_button(self, mut button: ToggleButton) -> ToggleButton {
+        if let Some(handler) = self.on_click {
+            button.on_click = Some(handler);
+        }
+        if let Some(handler) = self.on_focus {
+            button.on_focus = Some(handler);
+        }
+        if let Some(handler) = self.on_blur {
+            button.on_blur = Some(handler);
+        }
+        if let Some(handler) = self.on_mouse_enter {
+            button.on_mouse_enter = Some(handler);
+        }
+        if let Some(handler) = self.on_mouse_leave {
+            button.on_mouse_leave = Some(handler);
+        }
+        if let Some(handler) = self.on_mouse_move {
+            button.on_mouse_move = Some(handler);
+        }
+        if let Some(handler) = self.on_key_down {
+            button.on_key_down = Some(handler);
+        }
+        if let Some(handler) = self.on_key_up {
+            button.on_key_up = Some(handler);
+        }
+        button
+    }
 }
 
 /// Reusable, const-friendly button configuration (static data only;
@@ -799,8 +1042,11 @@ pub struct Button {
     on_mouse_enter: Option<crate::components::focus_watcher::FocusHandler>,
     on_mouse_leave: Option<crate::components::focus_watcher::FocusHandler>,
     on_key_down: Option<KeyDownHandler>,
+    on_key_up: Option<KeyUpHandler>,
+    on_mouse_move: Option<MouseMoveHandler>,
     custom_variant_style: Option<Style>,
     radius_override: Option<crate::tokens::Radius>,
+    loading_indicator: Option<AnyElement>,
 }
 
 impl std::fmt::Debug for Button {
@@ -853,11 +1099,14 @@ impl Button {
             color_role: None,
             tooltip: None,
             styles: StyleProps::default(),
+            loading_indicator: None,
             on_focus: None,
             on_blur: None,
             on_mouse_enter: None,
             on_mouse_leave: None,
             on_key_down: None,
+            on_key_up: None,
+            on_mouse_move: None,
             custom_variant_style: None,
             radius_override: None,
         }
@@ -963,6 +1212,25 @@ impl Button {
             self = self.tooltip(tooltip);
         }
         self
+    }
+
+    /// Loading indicator slot (replaces the built-in spinner while loading).
+    #[must_use]
+    pub fn loading_indicator(mut self, element: impl IntoElement) -> Button {
+        self.loading_indicator = Some(element.into_any_element());
+        self
+    }
+
+    /// Alias for `leading_icon`.
+    #[must_use]
+    pub fn leading(self, icon: impl IntoElement) -> Button {
+        self.leading_icon(icon)
+    }
+
+    /// Alias for `trailing_icon`.
+    #[must_use]
+    pub fn trailing(self, icon: impl IntoElement) -> Button {
+        self.trailing_icon(icon)
     }
 
     /// Apply `[components.button]` defaults from the active config
@@ -1099,6 +1367,27 @@ impl Button {
         handler: impl Fn(&gpui::KeyDownEvent, &mut Window, &mut App) + 'static,
     ) -> Button {
         self.on_key_down = Some(std::rc::Rc::new(handler));
+        self
+    }
+
+    /// Mouse-move handler (fires while the pointer moves over the
+    /// component; suppressed while disabled/loading via core gating).
+    #[must_use]
+    pub fn on_mouse_move(
+        mut self,
+        handler: impl Fn(&gpui::MouseMoveEvent, &mut Window, &mut App) + 'static,
+    ) -> Button {
+        self.on_mouse_move = Some(std::rc::Rc::new(handler));
+        self
+    }
+
+    /// Key-up handler (fires while focused).
+    #[must_use]
+    pub fn on_key_up(
+        mut self,
+        handler: impl Fn(&gpui::KeyUpEvent, &mut Window, &mut App) + 'static,
+    ) -> Button {
+        self.on_key_up = Some(std::rc::Rc::new(handler));
         self
     }
 
@@ -1284,6 +1573,7 @@ impl IntoElement for Button {
             size: self.size,
             disabled: self.disabled,
             loading: self.loading,
+            loading_indicator: self.loading_indicator,
             full_width: self.full_width,
             join: self.join,
             selected: false,
@@ -1304,6 +1594,8 @@ impl IntoElement for Button {
             on_mouse_enter: self.on_mouse_enter.clone(),
             on_mouse_leave: self.on_mouse_leave.clone(),
             on_key_down: self.on_key_down.clone(),
+            on_key_up: self.on_key_up.clone(),
+            on_mouse_move: self.on_mouse_move.clone(),
             plain_style: self
                 .custom_variant_style
                 .unwrap_or_default()
@@ -1342,11 +1634,14 @@ pub struct IconButton {
     on_click: Option<ClickHandler>,
     tooltip: Option<TooltipSpec>,
     styles: StyleProps,
+    loading_indicator: Option<AnyElement>,
     on_focus: Option<crate::components::focus_watcher::FocusHandler>,
     on_blur: Option<crate::components::focus_watcher::FocusHandler>,
     on_mouse_enter: Option<crate::components::focus_watcher::FocusHandler>,
     on_mouse_leave: Option<crate::components::focus_watcher::FocusHandler>,
     on_key_down: Option<KeyDownHandler>,
+    on_key_up: Option<KeyUpHandler>,
+    on_mouse_move: Option<MouseMoveHandler>,
 }
 
 impl std::fmt::Debug for IconButton {
@@ -1379,11 +1674,14 @@ impl IconButton {
             on_click: None,
             tooltip: None,
             styles: StyleProps::default(),
+            loading_indicator: None,
             on_focus: None,
             on_blur: None,
             on_mouse_enter: None,
             on_mouse_leave: None,
             on_key_down: None,
+            on_key_up: None,
+            on_mouse_move: None,
         }
     }
 
@@ -1453,6 +1751,13 @@ impl IconButton {
         self
     }
 
+    /// Loading indicator slot (replaces the built-in spinner while loading).
+    #[must_use]
+    pub fn loading_indicator(mut self, element: impl IntoElement) -> IconButton {
+        self.loading_indicator = Some(element.into_any_element());
+        self
+    }
+
     /// Focus handler (fires on focus gain; needs a focus handle).
     #[must_use]
     pub fn on_focus(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> IconButton {
@@ -1497,6 +1802,27 @@ impl IconButton {
         handler: impl Fn(&gpui::KeyDownEvent, &mut Window, &mut App) + 'static,
     ) -> IconButton {
         self.on_key_down = Some(std::rc::Rc::new(handler));
+        self
+    }
+
+    /// Mouse-move handler (fires while the pointer moves over the
+    /// component; suppressed while disabled/loading via core gating).
+    #[must_use]
+    pub fn on_mouse_move(
+        mut self,
+        handler: impl Fn(&gpui::MouseMoveEvent, &mut Window, &mut App) + 'static,
+    ) -> IconButton {
+        self.on_mouse_move = Some(std::rc::Rc::new(handler));
+        self
+    }
+
+    /// Key-up handler (fires while focused).
+    #[must_use]
+    pub fn on_key_up(
+        mut self,
+        handler: impl Fn(&gpui::KeyUpEvent, &mut Window, &mut App) + 'static,
+    ) -> IconButton {
+        self.on_key_up = Some(std::rc::Rc::new(handler));
         self
     }
 
@@ -1593,6 +1919,7 @@ impl IntoElement for IconButton {
             size: self.size,
             disabled: self.disabled,
             loading: self.loading,
+            loading_indicator: self.loading_indicator,
             full_width: false,
             join: Join::None,
             selected: false,
@@ -1615,6 +1942,8 @@ impl IntoElement for IconButton {
             on_mouse_enter: self.on_mouse_enter.clone(),
             on_mouse_leave: self.on_mouse_leave.clone(),
             on_key_down: self.on_key_down.clone(),
+            on_key_up: self.on_key_up.clone(),
+            on_mouse_move: self.on_mouse_move.clone(),
             hover_plain_style: self.styles.hover,
             focus_plain_style: self.styles.focus,
             active_plain_style: self.styles.active,
@@ -1733,11 +2062,14 @@ pub struct ToggleButton {
     on_click: Option<ClickHandler>,
     tooltip: Option<TooltipSpec>,
     styles: StyleProps,
+    loading_indicator: Option<AnyElement>,
     on_focus: Option<crate::components::focus_watcher::FocusHandler>,
     on_blur: Option<crate::components::focus_watcher::FocusHandler>,
     on_mouse_enter: Option<crate::components::focus_watcher::FocusHandler>,
     on_mouse_leave: Option<crate::components::focus_watcher::FocusHandler>,
     on_key_down: Option<KeyDownHandler>,
+    on_key_up: Option<KeyUpHandler>,
+    on_mouse_move: Option<MouseMoveHandler>,
     handle: Option<ToggleHandle>,
 }
 
@@ -1774,11 +2106,14 @@ impl ToggleButton {
             handle: None,
             tooltip: None,
             styles: StyleProps::default(),
+            loading_indicator: None,
             on_focus: None,
             on_blur: None,
             on_mouse_enter: None,
             on_mouse_leave: None,
             on_key_down: None,
+            on_key_up: None,
+            on_mouse_move: None,
         }
     }
 
@@ -1861,6 +2196,13 @@ impl ToggleButton {
         self
     }
 
+    /// Loading indicator slot (replaces the built-in spinner while loading).
+    #[must_use]
+    pub fn loading_indicator(mut self, element: impl IntoElement) -> ToggleButton {
+        self.loading_indicator = Some(element.into_any_element());
+        self
+    }
+
     /// Focus handler (fires on focus gain; needs a focus handle).
     #[must_use]
     pub fn on_focus(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> ToggleButton {
@@ -1905,6 +2247,27 @@ impl ToggleButton {
         handler: impl Fn(&gpui::KeyDownEvent, &mut Window, &mut App) + 'static,
     ) -> ToggleButton {
         self.on_key_down = Some(std::rc::Rc::new(handler));
+        self
+    }
+
+    /// Mouse-move handler (fires while the pointer moves over the
+    /// component; suppressed while disabled/loading via core gating).
+    #[must_use]
+    pub fn on_mouse_move(
+        mut self,
+        handler: impl Fn(&gpui::MouseMoveEvent, &mut Window, &mut App) + 'static,
+    ) -> ToggleButton {
+        self.on_mouse_move = Some(std::rc::Rc::new(handler));
+        self
+    }
+
+    /// Key-up handler (fires while focused).
+    #[must_use]
+    pub fn on_key_up(
+        mut self,
+        handler: impl Fn(&gpui::KeyUpEvent, &mut Window, &mut App) + 'static,
+    ) -> ToggleButton {
+        self.on_key_up = Some(std::rc::Rc::new(handler));
         self
     }
 
@@ -2012,6 +2375,7 @@ impl IntoElement for ToggleButton {
             size: self.size,
             disabled: self.disabled,
             loading: false,
+            loading_indicator: self.loading_indicator,
             full_width: false,
             join: Join::None,
             selected,
@@ -2038,6 +2402,8 @@ impl IntoElement for ToggleButton {
             on_mouse_enter: self.on_mouse_enter.clone(),
             on_mouse_leave: self.on_mouse_leave.clone(),
             on_key_down: self.on_key_down.clone(),
+            on_key_up: self.on_key_up.clone(),
+            on_mouse_move: self.on_mouse_move.clone(),
             hover_plain_style: self.styles.hover,
             focus_plain_style: self.styles.focus,
             active_plain_style: self.styles.active,

@@ -31,7 +31,7 @@ pub use crate::config::{
     TypographyPreset,
 };
 pub use crate::gpui;
-pub use crate::icons::{Icon, IconConfig, IconKind, PlainUiAssets};
+pub use crate::icons::{CombinedAssets, Icon, IconConfig, IconKind, PlainUiAssets};
 pub use crate::layout::{
     Box as PlainBox, Center, Container, Flex, Grid, HStack, LayoutAlignContent, LayoutAlignItems,
     LayoutConfig, LayoutDirection, LayoutJustify, Spacer, Split, Stack, VStack, Wrap,

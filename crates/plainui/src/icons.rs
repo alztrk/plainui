@@ -555,6 +555,51 @@ fn icon_svg(path: &str) -> Option<&'static str> {
     })
 }
 
+/// Asset source chaining a user source with the built-in icon set:
+/// paths the user source cannot serve fall back to PlainUI icons,
+/// so applications keep their own assets untouched while gaining
+/// `Icon::Search` etc.
+///
+/// ```text
+/// Application::new().with_assets(CombinedAssets::new(my_assets))
+/// ```
+pub struct CombinedAssets {
+    primary: std::sync::Arc<dyn AssetSource>,
+    fallback: PlainUiAssets,
+}
+
+impl CombinedAssets {
+    /// Wrap an existing asset source, falling back to built-in icons.
+    #[must_use]
+    pub fn new(primary: std::sync::Arc<dyn AssetSource>) -> CombinedAssets {
+        CombinedAssets {
+            primary,
+            fallback: PlainUiAssets::new(),
+        }
+    }
+}
+
+impl AssetSource for CombinedAssets {
+    fn load(&self, path: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
+        match self.primary.load(path) {
+            Ok(Some(bytes)) => Ok(Some(bytes)),
+            _ => self.fallback.load(path),
+        }
+    }
+
+    fn list(&self, path: &str) -> gpui::Result<Vec<gpui::SharedString>> {
+        let mut paths = self.primary.list(path).unwrap_or_default();
+        if let Ok(builtin) = self.fallback.list(path) {
+            for p in builtin {
+                if !paths.contains(&p) {
+                    paths.push(p);
+                }
+            }
+        }
+        Ok(paths)
+    }
+}
+
 impl AssetSource for PlainUiAssets {
     fn load(&self, path: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
         Ok(icon_svg(path).map(|svg| Cow::Borrowed(svg.as_bytes())))

@@ -22,8 +22,8 @@ use crate::style::Style;
 use crate::theme::{Theme, resolve_theme};
 use gpui::{
     AlignContent, AlignItems, AlignSelf, App, Bounds, DefiniteLength, Display, Div, Element,
-    ElementId, FlexDirection, FlexWrap, GlobalElementId, InspectorElementId, IntoElement,
-    JustifyContent, LayoutId, ParentElement, Pixels, Refineable, Style as GpuiStyle,
+    ElementId, FlexDirection, FlexWrap, GlobalElementId, InspectorElementId, InteractiveElement,
+    IntoElement, JustifyContent, LayoutId, ParentElement, Pixels, Refineable, Style as GpuiStyle,
     StyleRefinement, Styled, Window, div, px,
 };
 use std::rc::Rc;
@@ -315,6 +315,10 @@ impl LayoutConfig {
     }
 }
 
+/// Scroll-wheel handler.
+pub type ScrollHandler =
+    std::rc::Rc<dyn Fn(&gpui::ScrollWheelEvent, &mut Window, &mut App) + 'static>;
+
 fn child_scoped<R>(
     theme: &Option<Theme>,
     config: &Option<Rc<PlainUIConfig>>,
@@ -344,6 +348,7 @@ pub enum FlexRule {
 /// gap/alignment), with optional viewport/container responsive
 /// rules evaluated at layout time.
 pub struct Flex {
+    id_hint: Option<gpui::ElementId>,
     config: LayoutConfig,
     style: Style,
     theme: Option<Theme>,
@@ -354,6 +359,7 @@ pub struct Flex {
     basis_percent: Option<f32>,
     align_self: Option<AlignSelf>,
     rules: Vec<FlexRule>,
+    on_scroll: Option<ScrollHandler>,
     children: Vec<gpui::AnyElement>,
 }
 
@@ -362,6 +368,7 @@ impl Flex {
     #[must_use]
     pub fn new() -> Flex {
         Flex {
+            id_hint: None,
             config: LayoutConfig::default(),
             style: Style::new(),
             theme: None,
@@ -372,6 +379,7 @@ impl Flex {
             basis_percent: None,
             align_self: None,
             rules: Vec::new(),
+            on_scroll: None,
             children: Vec::new(),
         }
     }
@@ -596,6 +604,24 @@ impl Flex {
         self
     }
 
+    /// Element id (required for `on_scroll` wrapper identity when
+    /// several scrollable flexes are siblings).
+    #[must_use]
+    pub fn id(mut self, id: impl Into<gpui::ElementId>) -> Flex {
+        self.id_hint = Some(id.into());
+        self
+    }
+
+    /// Scroll-wheel handler (fires for wheel events over this container).
+    #[must_use]
+    pub fn on_scroll(
+        mut self,
+        handler: impl Fn(&gpui::ScrollWheelEvent, &mut Window, &mut App) + 'static,
+    ) -> Flex {
+        self.on_scroll = Some(std::rc::Rc::new(handler));
+        self
+    }
+
     /// Append a child (converted under this flex's scoped theme/config).
     #[must_use]
     pub fn child(mut self, child: impl IntoElement) -> Flex {
@@ -756,17 +782,48 @@ impl IntoElement for Flex {
 
     fn into_element(self) -> gpui::AnyElement {
         if !self.rules.is_empty() {
-            return FlexElement { flex: self }.into_any_element();
+            let element = FlexElement { flex: self };
+            if let Some(handler) = &element.flex.on_scroll {
+                let handler = handler.clone();
+                let scroll_id = element
+                    .flex
+                    .id_hint
+                    .clone()
+                    .unwrap_or_else(|| gpui::ElementId::Name("plainui-flex-scroll".into()));
+                return <gpui::Div as gpui::InteractiveElement>::id(div(), scroll_id)
+                    .on_scroll_wheel(move |event, window, cx| {
+                        handler(event, window, cx);
+                    })
+                    .child(element)
+                    .into_any_element();
+            }
+            return element.into_any_element();
         }
         let theme = resolve_theme(self.theme.clone());
         let config = self.config;
         let refinement = self.refinement(config, &theme);
         let mut element = div();
         element.style().refine(&refinement);
+        // (scroll handler applied via stateful wrapper below)
         for child in self.children {
             element = element.child(child);
         }
-        element.into_any_element()
+        match &self.on_scroll {
+            Some(handler) => {
+                let handler = handler.clone();
+                let scroll_id = self
+                    .id_hint
+                    .clone()
+                    .unwrap_or_else(|| gpui::ElementId::Name("plainui-flex-scroll".into()));
+                <gpui::Div as gpui::InteractiveElement>::id(div(), scroll_id)
+                    .on_scroll_wheel(move |event, window, cx| {
+                        handler(event, window, cx);
+                    })
+                    .child(element)
+                    .into_any_element()
+            }
+            None => element.into_any_element(),
+        }
     }
 }
 
@@ -1064,6 +1121,7 @@ impl IntoElement for Box {
         let theme = resolve_theme(self.theme.clone());
         let mut element = div().flex().flex_col();
         element = self.style.apply(element, &theme);
+        // (scroll handler applied via stateful wrapper below)
         for child in self.children {
             element = element.child(child);
         }
@@ -1160,6 +1218,40 @@ impl Grid {
         self
     }
 
+    /// Append a child at an explicit grid placement (1-based
+    /// row/column lines) with optional spans. GPUI 0.2.2 maps
+    /// placements to Taffy grid lines directly.
+    #[must_use]
+    pub fn child_at(
+        mut self,
+        child: impl IntoElement,
+        row: u16,
+        column: u16,
+        row_span: u16,
+        column_span: u16,
+    ) -> Grid {
+        let theme = self.theme.clone();
+        let config = self.scoped_config.clone();
+        let converted = child_scoped(&theme, &config, || child.into_any_element());
+        let mut wrapper = div();
+        wrapper.style().grid_location = Some(gpui::GridLocation {
+            row: gpui::GridPlacement::Line(row.max(1) as i16)
+                ..gpui::GridPlacement::Span(row_span.max(1)),
+            column: gpui::GridPlacement::Line(column.max(1) as i16)
+                ..gpui::GridPlacement::Span(column_span.max(1)),
+        });
+        self.children
+            .push(wrapper.child(converted).into_any_element());
+        self
+    }
+
+    /// Append a child at the next automatic grid position.
+    #[must_use]
+    pub fn child_auto(mut self, child: impl IntoElement) -> Grid {
+        self = self.child(child);
+        self
+    }
+
     /// Append a child (converted under this grid's scope).
     #[must_use]
     pub fn child(mut self, child: impl IntoElement) -> Grid {
@@ -1235,6 +1327,7 @@ pub struct Container {
     scoped_config: Option<Rc<PlainUIConfig>>,
     style: Style,
     query_name: Option<String>,
+    on_scroll: Option<ScrollHandler>,
     id_hint: Option<ElementId>,
     child: Option<gpui::AnyElement>,
 }
@@ -1248,6 +1341,7 @@ impl Container {
             scoped_config: None,
             style: Style::new(),
             query_name: None,
+            on_scroll: None,
             id_hint: None,
             child: None,
         }
@@ -1290,6 +1384,16 @@ impl Container {
         self
     }
 
+    /// Scroll-wheel handler (fires for wheel events over this container).
+    #[must_use]
+    pub fn on_scroll(
+        mut self,
+        handler: impl Fn(&gpui::ScrollWheelEvent, &mut Window, &mut App) + 'static,
+    ) -> Container {
+        self.on_scroll = Some(std::rc::Rc::new(handler));
+        self
+    }
+
     /// Child content (converted under this container's scope).
     #[must_use]
     pub fn child(mut self, child: impl IntoElement) -> Container {
@@ -1316,6 +1420,22 @@ impl IntoElement for Container {
         let inner: gpui::AnyElement = match self.child {
             Some(child) => element.child(child).into_any_element(),
             None => element.into_any_element(),
+        };
+        let inner: gpui::AnyElement = match &self.on_scroll {
+            Some(handler) => {
+                let handler = handler.clone();
+                let scroll_id = self
+                    .id_hint
+                    .clone()
+                    .unwrap_or_else(|| gpui::ElementId::Name("plainui-container-scroll".into()));
+                <gpui::Div as gpui::InteractiveElement>::id(div(), scroll_id)
+                    .on_scroll_wheel(move |event, window, cx| {
+                        handler(event, window, cx);
+                    })
+                    .child(inner)
+                    .into_any_element()
+            }
+            None => inner,
         };
         match self.query_name {
             Some(name) => {

@@ -1,0 +1,296 @@
+//! Checkbox (controlled, with an uncontrolled state helper).
+
+use crate::semantic::SemanticColor;
+use crate::styling::TokenStyleExt;
+use crate::theme::Theme;
+use crate::tokens::{Radius, TextSize, Weight};
+use gpui::{
+    App, ClickEvent, CursorStyle, Div, ElementId, FocusHandle, Hsla, InteractiveElement,
+    IntoElement, ParentElement, Stateful, StatefulInteractiveElement, Styled, Window, div, px,
+};
+use std::rc::Rc;
+
+/// Change handler receiving the new checked value.
+pub type CheckedHandler = Rc<dyn Fn(bool, &mut Window, &mut App) + 'static>;
+
+/// Plain uncontrolled state helper: store it in the owning view and
+/// pass `state.checked` into [`Checkbox::checked`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CheckboxState {
+    /// Whether the box is checked.
+    pub checked: bool,
+    /// Whether the box shows the indeterminate dash.
+    pub indeterminate: bool,
+}
+
+impl CheckboxState {
+    /// New state.
+    #[must_use]
+    pub const fn new(checked: bool) -> CheckboxState {
+        CheckboxState {
+            checked,
+            indeterminate: false,
+        }
+    }
+
+    /// Toggle following native click semantics
+    /// (indeterminate → checked → unchecked → checked…).
+    pub fn toggle(&mut self) {
+        if self.indeterminate {
+            self.indeterminate = false;
+            self.checked = true;
+        } else {
+            self.checked = !self.checked;
+        }
+    }
+}
+
+/// Checkbox with optional label text.
+pub struct Checkbox {
+    id: ElementId,
+    theme: Theme,
+    checked: bool,
+    indeterminate: bool,
+    label: Option<gpui::SharedString>,
+    disabled: bool,
+    focus_handle: Option<FocusHandle>,
+    on_change: Option<CheckedHandler>,
+}
+
+impl std::fmt::Debug for Checkbox {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Checkbox")
+            .field("checked", &self.checked)
+            .field("indeterminate", &self.indeterminate)
+            .field("label", &self.label)
+            .field("disabled", &self.disabled)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Checkbox {
+    /// New checkbox (controlled `checked` value).
+    #[must_use]
+    pub fn new(id: impl Into<ElementId>, checked: bool) -> Checkbox {
+        Checkbox {
+            id: id.into(),
+            theme: Theme::light(),
+            checked,
+            indeterminate: false,
+            label: None,
+            disabled: false,
+            focus_handle: None,
+            on_change: None,
+        }
+    }
+
+    /// Theme for colours/tokens.
+    #[must_use]
+    pub fn theme(mut self, theme: Theme) -> Checkbox {
+        self.theme = theme;
+        self
+    }
+
+    /// Indeterminate (mixed) state — dash glyph, takes visual precedence.
+    #[must_use]
+    pub fn indeterminate(mut self, indeterminate: bool) -> Checkbox {
+        self.indeterminate = indeterminate;
+        self
+    }
+
+    /// Adjacent label text.
+    #[must_use]
+    pub fn label(mut self, label: impl Into<gpui::SharedString>) -> Checkbox {
+        self.label = Some(label.into());
+        self
+    }
+
+    /// Disabled state (no events, not-allowed cursor).
+    #[must_use]
+    pub fn disabled(mut self, disabled: bool) -> Checkbox {
+        self.disabled = disabled;
+        self
+    }
+
+    /// Focus handle enabling tab focus + keyboard activation.
+    #[must_use]
+    pub fn focus_handle(mut self, handle: FocusHandle) -> Checkbox {
+        self.focus_handle = Some(handle);
+        self
+    }
+
+    /// Change handler receiving the new checked value.
+    #[must_use]
+    pub fn on_change(
+        mut self,
+        handler: impl Fn(bool, &mut Window, &mut App) + 'static,
+    ) -> Checkbox {
+        self.on_change = Some(Rc::new(handler));
+        self
+    }
+}
+
+impl IntoElement for Checkbox {
+    type Element = Stateful<Div>;
+
+    #[allow(clippy::too_many_lines)] // box + label assembly in one pass
+    fn into_element(self) -> Stateful<Div> {
+        let theme = self.theme.clone();
+        let tokens = &theme.tokens;
+        let colors = &theme.colors;
+        let marked = self.checked || self.indeterminate;
+        let (bg, fg, border): (Hsla, Hsla, Hsla) = if self.disabled && marked {
+            (
+                colors.get(SemanticColor::Disabled),
+                colors.get(SemanticColor::DisabledForeground),
+                colors.get(SemanticColor::Border),
+            )
+        } else if self.disabled {
+            (
+                colors.get(SemanticColor::Input),
+                colors.get(SemanticColor::DisabledForeground),
+                colors.get(SemanticColor::Border),
+            )
+        } else if marked {
+            (colors.primary, colors.primary_foreground, colors.primary)
+        } else {
+            (
+                colors.get(SemanticColor::Input),
+                colors.primary_foreground,
+                colors.input_border,
+            )
+        };
+        let box_px = tokens.icon_size(crate::tokens::IconSize::Lg);
+        let glyph = if self.indeterminate {
+            "−"
+        } else if self.checked {
+            "✓"
+        } else {
+            ""
+        };
+        let on_change = self.on_change.clone();
+        let checked = self.checked;
+        let indeterminate = self.indeterminate;
+
+        let mut element = div()
+            .id(self.id.clone())
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(tokens.spacing(2.0))
+            .cursor(if self.disabled {
+                CursorStyle::OperationNotAllowed
+            } else {
+                CursorStyle::PointingHand
+            })
+            .child(
+                div()
+                    .size(box_px)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_token(tokens, Radius::Sm)
+                    .border_1()
+                    .border_color(border)
+                    .bg(bg)
+                    .text_color(fg)
+                    .text_size(px(14.0))
+                    .font_weight(Weight::Bold.to_gpui())
+                    .child(glyph),
+            );
+        if let Some(label) = &self.label {
+            element = element.child(
+                div()
+                    .typography_token(
+                        tokens,
+                        TextSize::Base,
+                        Weight::Normal,
+                        crate::tokens::LineHeight::Snug,
+                    )
+                    .text_theme(
+                        &theme,
+                        if self.disabled {
+                            SemanticColor::DisabledForeground
+                        } else {
+                            SemanticColor::Foreground
+                        },
+                    )
+                    .child(label.clone()),
+            );
+        }
+        if !self.disabled {
+            let hover_bg = colors.hover_over(if marked {
+                colors.primary
+            } else {
+                colors.get(SemanticColor::Input)
+            });
+            element = element.hover(move |style| style.bg(hover_bg));
+            if let Some(handle) = &self.focus_handle {
+                element = element.track_focus(handle).tab_stop(true);
+                let ring = colors.focus_ring;
+                element = element.focus(move |style| style.border_color(ring));
+            }
+            if let Some(handler) = on_change {
+                element = element.on_click(move |_event: &ClickEvent, window, cx| {
+                    let next = if indeterminate { true } else { !checked };
+                    handler(next, window, cx);
+                });
+            }
+        }
+        element
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::{ParentElement, TestAppContext, point};
+
+    #[test]
+    fn state_toggle_semantics() {
+        let mut state = CheckboxState::default();
+        state.toggle();
+        assert!(state.checked);
+        state.toggle();
+        assert!(!state.checked);
+        state.indeterminate = true;
+        state.toggle();
+        assert!(state.checked && !state.indeterminate);
+    }
+
+    type TestBoolHandler = std::rc::Rc<dyn Fn(bool, &mut Window, &mut App)>;
+
+    struct ClickRoot(TestBoolHandler);
+
+    impl gpui::Render for ClickRoot {
+        fn render(
+            &mut self,
+            _window: &mut Window,
+            _cx: &mut gpui::Context<Self>,
+        ) -> impl IntoElement {
+            let handler = self.0.clone();
+            div()
+                .size_full()
+                .child(
+                    Checkbox::new("cb2", false).on_change(move |value, window, cx| {
+                        handler(value, window, cx);
+                    }),
+                )
+        }
+    }
+
+    #[gpui::test]
+    fn click_toggles_via_handler(cx: &mut TestAppContext) {
+        use std::cell::Cell;
+        use std::rc::Rc;
+        let seen = Rc::new(Cell::new(None::<bool>));
+        let captured = seen.clone();
+        let handler: TestBoolHandler = Rc::new(move |value, _w, _cx| {
+            captured.set(Some(value));
+        });
+        let (_root, cx) = cx.add_window_view(|_window, _cx| ClickRoot(handler));
+        cx.simulate_click(point(px(12.0), px(12.0)), gpui::Modifiers::default());
+        assert_eq!(seen.get(), Some(true));
+        let _ = CheckboxState::new(true);
+    }
+}

@@ -1,0 +1,414 @@
+//! Slider: a draggable (and keyboard-adjustable) value track.
+//!
+//! The track/fill/thumb are painted by a small custom element; pointer
+//! handling reads the element bounds the paint step recorded, so drag
+//! fractions are exact. Controlled `value` in `[min, max]` with
+//! optional step snapping.
+
+use crate::semantic::SemanticColor;
+use crate::theme::Theme;
+use gpui::{
+    App, Bounds, Div, Edges, Element as GpuiElement, ElementId, FocusHandle, GlobalElementId, Hsla,
+    InspectorElementId, InteractiveElement, IntoElement, KeyDownEvent, LayoutId, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Stateful, Style, Styled,
+    Window, div, point, px, relative, size,
+};
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
+/// Slider change handler receiving the new value.
+pub type SliderHandler = Rc<dyn Fn(f32, &mut Window, &mut App) + 'static>;
+
+/// Draggable slider.
+pub struct Slider {
+    id: ElementId,
+    theme: Theme,
+    min: f32,
+    max: f32,
+    value: f32,
+    step: Option<f32>,
+    disabled: bool,
+    focus_handle: Option<FocusHandle>,
+    cursor: Option<gpui::CursorStyle>,
+    on_change: Option<SliderHandler>,
+}
+
+impl std::fmt::Debug for Slider {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Slider")
+            .field("min", &self.min)
+            .field("max", &self.max)
+            .field("value", &self.value)
+            .field("step", &self.step)
+            .field("disabled", &self.disabled)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Slider {
+    /// New slider over `[min, max]` at `value` (clamped/sanitised).
+    #[must_use]
+    pub fn new(id: impl Into<ElementId>, min: f32, max: f32, value: f32) -> Slider {
+        let (min, max) = if max > min {
+            (min, max)
+        } else {
+            (min, min + 1.0)
+        };
+        Slider {
+            id: id.into(),
+            theme: Theme::light(),
+            min,
+            max,
+            value: value.clamp(min, max),
+            step: None,
+            disabled: false,
+            focus_handle: None,
+            cursor: None,
+            on_change: None,
+        }
+    }
+
+    /// Theme.
+    #[must_use]
+    pub fn theme(mut self, theme: Theme) -> Slider {
+        self.theme = theme;
+        self
+    }
+
+    /// Snap values to multiples of `step` from `min` (must be > 0).
+    #[must_use]
+    pub fn step(mut self, step: f32) -> Slider {
+        self.step = Some(step).filter(|step| *step > 0.0);
+        self
+    }
+
+    /// Disabled state.
+    #[must_use]
+    pub fn disabled(mut self, disabled: bool) -> Slider {
+        self.disabled = disabled;
+        self
+    }
+
+    /// Focus handle: enables keyboard arrows/Home/End adjustment.
+    #[must_use]
+    pub fn focus_handle(mut self, handle: FocusHandle) -> Slider {
+        self.focus_handle = Some(handle);
+        self
+    }
+
+    /// Cursor override.
+    #[must_use]
+    pub fn cursor(mut self, cursor: gpui::CursorStyle) -> Slider {
+        self.cursor = Some(cursor);
+        self
+    }
+
+    /// Change handler (pointer drags and keyboard adjustments).
+    #[must_use]
+    pub fn on_change(mut self, handler: impl Fn(f32, &mut Window, &mut App) + 'static) -> Slider {
+        self.on_change = Some(Rc::new(handler));
+        self
+    }
+
+    fn fraction(&self) -> f32 {
+        ((self.value - self.min) / (self.max - self.min)).clamp(0.0, 1.0)
+    }
+
+    /// Value at a normalised `0.0..=1.0` track fraction (step-snapped).
+    #[must_use]
+    pub fn value_at_fraction(&self, fraction: f32) -> f32 {
+        snap_value(self.min, self.max, self.step, fraction)
+    }
+
+    fn keyboard_step(&self) -> f32 {
+        self.step.unwrap_or((self.max - self.min) / 100.0)
+    }
+}
+
+fn snap_value(min: f32, max: f32, step: Option<f32>, fraction: f32) -> f32 {
+    let raw = min + fraction.clamp(0.0, 1.0) * (max - min);
+    let snapped = match step {
+        Some(step) => min + ((raw - min) / step).round() * step,
+        None => raw,
+    };
+    snapped.clamp(min, max)
+}
+
+#[derive(Clone)]
+struct SliderValueAt {
+    sink: Rc<RefCell<Option<Bounds<Pixels>>>>,
+    min: f32,
+    max: f32,
+    step: Option<f32>,
+}
+
+impl SliderValueAt {
+    fn compute(&self, x: Pixels) -> Option<f32> {
+        let bounds = (*self.sink.borrow())?;
+        if bounds.size.width <= px(0.0) {
+            return None;
+        }
+        let fraction =
+            (f32::from(x - bounds.left()) / f32::from(bounds.size.width)).clamp(0.0, 1.0);
+        Some(snap_value(self.min, self.max, self.step, fraction))
+    }
+}
+
+struct SliderPaint {
+    theme: Theme,
+    fraction: f32,
+    disabled: bool,
+    bounds_sink: Rc<RefCell<Option<Bounds<Pixels>>>>,
+}
+
+impl IntoElement for SliderPaint {
+    type Element = Self;
+
+    fn into_element(self) -> Self {
+        self
+    }
+}
+
+impl GpuiElement for SliderPaint {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        let mut style = Style::default();
+        style.size.width = relative(1.0).into();
+        style.size.height = relative(1.0).into();
+        (window.request_layout(style, [], cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        _bounds: Bounds<Pixels>,
+        _request_layout: &mut (),
+        _window: &mut Window,
+        _cx: &mut App,
+    ) {
+    }
+
+    fn paint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _request_layout: &mut (),
+        _prepaint: &mut (),
+        window: &mut Window,
+        _cx: &mut App,
+    ) {
+        *self.bounds_sink.borrow_mut() = Some(bounds);
+        let colors = &self.theme.colors;
+        let track_colour: Hsla = if self.disabled {
+            colors.get(SemanticColor::Disabled)
+        } else {
+            colors.get(SemanticColor::Muted)
+        };
+        let fill_colour: Hsla = if self.disabled {
+            colors.get(SemanticColor::DisabledForeground)
+        } else {
+            colors.primary
+        };
+        let thumb_bg: Hsla = colors.get(SemanticColor::Surface);
+        let thumb_border: Hsla = if self.disabled {
+            colors.get(SemanticColor::Border)
+        } else {
+            colors.primary
+        };
+        let centre_y = bounds.top() + bounds.size.height * 0.5;
+        let track_h = px(4.0);
+        let track_bounds = Bounds::new(
+            point(bounds.left(), centre_y - track_h * 0.5),
+            size(bounds.size.width, track_h),
+        );
+        window.paint_quad(gpui::fill(track_bounds, track_colour).corner_radii(px(2.0)));
+        let fill_bounds = Bounds::new(
+            track_bounds.origin,
+            size(track_bounds.size.width * self.fraction, track_h),
+        );
+        if fill_bounds.size.width > px(0.0) {
+            window.paint_quad(gpui::fill(fill_bounds, fill_colour).corner_radii(px(2.0)));
+        }
+        let thumb_d = px(16.0);
+        let thumb_x = bounds.left() + track_bounds.size.width * self.fraction - thumb_d * 0.5;
+        let thumb_bounds = Bounds::new(
+            point(
+                thumb_x.clamp(bounds.left(), (bounds.right() - thumb_d).max(bounds.left())),
+                centre_y - thumb_d * 0.5,
+            ),
+            size(thumb_d, thumb_d),
+        );
+        let mut quad = gpui::fill(thumb_bounds, thumb_bg).corner_radii(px(8.0));
+        quad.border_widths = Edges::all(px(2.0));
+        quad.border_color = thumb_border;
+        window.paint_quad(quad);
+    }
+}
+
+impl IntoElement for Slider {
+    type Element = Stateful<Div>;
+
+    #[allow(clippy::too_many_lines)] // paint wiring + pointer/keyboard handlers
+    fn into_element(self) -> Stateful<Div> {
+        let bounds_sink: Rc<RefCell<Option<Bounds<Pixels>>>> = Rc::new(RefCell::new(None));
+        let dragging = Rc::new(Cell::new(false));
+        let hit_height = self
+            .theme
+            .tokens
+            .control_height(crate::tokens::ControlSize::Sm);
+        let paint = SliderPaint {
+            theme: self.theme.clone(),
+            fraction: self.fraction(),
+            disabled: self.disabled,
+            bounds_sink: bounds_sink.clone(),
+        };
+        let mut element = div()
+            .id(self.id.clone())
+            .relative()
+            .w_full()
+            .h(hit_height)
+            .cursor(match self.cursor {
+                Some(cursor) if !self.disabled => cursor,
+                _ if self.disabled => gpui::CursorStyle::OperationNotAllowed,
+                _ => gpui::CursorStyle::PointingHand,
+            })
+            .child(paint);
+        if let Some(handle) = &self.focus_handle {
+            element = element.track_focus(handle).tab_stop(true);
+            let ring = self.theme.colors.focus_ring;
+            element = element.focus(move |style| style.border_color(ring));
+            let (min, max, value, step, handler) = (
+                self.min,
+                self.max,
+                self.value,
+                self.keyboard_step(),
+                self.on_change.clone(),
+            );
+            if !self.disabled {
+                element = element.on_key_down(move |event: &KeyDownEvent, window, cx| {
+                    let Some(handler) = &handler else { return };
+                    let key = event.keystroke.key.as_str();
+                    let next = match key {
+                        "left" | "down" => Some(value - step),
+                        "right" | "up" => Some(value + step),
+                        "home" => Some(min),
+                        "end" => Some(max),
+                        _ => None,
+                    };
+                    if let Some(next) = next {
+                        handler(next.clamp(min, max), window, cx);
+                    }
+                });
+            }
+        }
+        if !self.disabled
+            && let Some(handler) = &self.on_change
+        {
+            let handler = handler.clone();
+            let sink = bounds_sink.clone();
+            let drag = dragging.clone();
+            let (min, max, step) = (self.min, self.max, self.step);
+            let value_at = SliderValueAt {
+                sink: sink.clone(),
+                min,
+                max,
+                step,
+            };
+            element = element
+                .on_mouse_down(MouseButton::Left, {
+                    let handler = handler.clone();
+                    let value_at = value_at.clone();
+                    let drag = drag.clone();
+                    move |event: &MouseDownEvent, window, cx| {
+                        drag.set(true);
+                        if let Some(value) = value_at.compute(event.position.x) {
+                            handler(value, window, cx);
+                        }
+                    }
+                })
+                .on_mouse_move({
+                    let handler = handler.clone();
+                    let value_at = value_at.clone();
+                    let drag = dragging.clone();
+                    move |event: &MouseMoveEvent, window, cx| {
+                        if drag.get()
+                            && let Some(value) = value_at.compute(event.position.x)
+                        {
+                            handler(value, window, cx);
+                        }
+                    }
+                })
+                .on_mouse_up(MouseButton::Left, {
+                    let drag = dragging.clone();
+                    move |_event: &MouseUpEvent, _window, _cx| {
+                        drag.set(false);
+                    }
+                });
+        }
+        element
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used, clippy::float_cmp)]
+mod tests {
+    use super::*;
+    use gpui::{Context, ParentElement, Render, TestAppContext, point};
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    struct Root {
+        seen: Rc<Cell<Option<f32>>>,
+    }
+
+    impl Render for Root {
+        fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+            let seen = self.seen.clone();
+            div().size_full().child(div().w(px(200.0)).child(
+                Slider::new("vol", 0.0, 100.0, 25.0).on_change(move |value, _w, _cx| {
+                    seen.set(Some(value));
+                }),
+            ))
+        }
+    }
+
+    #[gpui::test]
+    fn drag_reports_value_at_position(cx: &mut TestAppContext) {
+        let seen = Rc::new(Cell::new(None));
+        let (_root, cx) = cx.add_window_view(|_window, _cx| Root { seen: seen.clone() });
+        cx.simulate_mouse_down(
+            point(px(150.0), px(12.0)),
+            gpui::MouseButton::Left,
+            gpui::Modifiers::default(),
+        );
+        let value = seen.get().expect("slider should report a value");
+        assert!((70.0..=80.0).contains(&value), "value {value} near 75");
+    }
+
+    #[test]
+    fn fraction_and_snapping() {
+        let slider = Slider::new("s", 0.0, 100.0, 25.0).step(10.0);
+        assert_eq!(slider.fraction(), 0.25);
+        assert_eq!(slider.value_at_fraction(0.74), 70.0);
+        assert_eq!(slider.value_at_fraction(0.76), 80.0);
+        assert_eq!(slider.value_at_fraction(2.0), 100.0);
+    }
+}

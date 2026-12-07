@@ -1,0 +1,314 @@
+//! Radio button and radio group (controlled selection).
+
+use crate::semantic::SemanticColor;
+use crate::styling::TokenStyleExt;
+use crate::theme::Theme;
+use crate::tokens::{LineHeight, Radius, TextSize, Weight};
+use gpui::{
+    App, ClickEvent, CursorStyle, Div, ElementId, FocusHandle, Hsla, InteractiveElement,
+    IntoElement, ParentElement, Stateful, StatefulInteractiveElement, Styled, Window, div,
+};
+use std::rc::Rc;
+
+/// Change handler receiving the newly selected value.
+pub type ValueChangeHandler<V> = Rc<dyn Fn(V, &mut Window, &mut App) + 'static>;
+
+/// A single radio option: outer ring + inner dot when selected.
+pub struct RadioButton<V> {
+    id: ElementId,
+    theme: Theme,
+    value: V,
+    selected: bool,
+    label: Option<gpui::SharedString>,
+    disabled: bool,
+    focus_handle: Option<FocusHandle>,
+    on_select: Option<ValueChangeHandler<V>>,
+}
+
+impl<V> std::fmt::Debug for RadioButton<V>
+where
+    V: std::fmt::Debug,
+{
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RadioButton")
+            .field("value", &self.value)
+            .field("selected", &self.selected)
+            .field("disabled", &self.disabled)
+            .finish_non_exhaustive()
+    }
+}
+
+impl<V> RadioButton<V> {
+    /// New radio button with the given value identity.
+    #[must_use]
+    pub fn new(id: impl Into<ElementId>, value: V, selected: bool) -> RadioButton<V> {
+        RadioButton {
+            id: id.into(),
+            theme: Theme::light(),
+            value,
+            selected,
+            label: None,
+            disabled: false,
+            focus_handle: None,
+            on_select: None,
+        }
+    }
+
+    /// Theme.
+    #[must_use]
+    pub fn theme(mut self, theme: Theme) -> RadioButton<V> {
+        self.theme = theme;
+        self
+    }
+
+    /// Adjacent label.
+    #[must_use]
+    pub fn label(mut self, label: impl Into<gpui::SharedString>) -> RadioButton<V> {
+        self.label = Some(label.into());
+        self
+    }
+
+    /// Disabled state.
+    #[must_use]
+    pub fn disabled(mut self, disabled: bool) -> RadioButton<V> {
+        self.disabled = disabled;
+        self
+    }
+
+    /// Focus handle (keyboard activation via GPUI keyboard clicks).
+    #[must_use]
+    pub fn focus_handle(mut self, handle: FocusHandle) -> RadioButton<V> {
+        self.focus_handle = Some(handle);
+        self
+    }
+
+    /// Selection handler receiving this option's value.
+    #[must_use]
+    pub fn on_select(
+        mut self,
+        handler: impl Fn(V, &mut Window, &mut App) + 'static,
+    ) -> RadioButton<V>
+    where
+        V: Clone,
+    {
+        self.on_select = Some(Rc::new(handler));
+        self
+    }
+}
+
+impl<V> IntoElement for RadioButton<V>
+where
+    V: Clone + 'static,
+{
+    type Element = Stateful<Div>;
+
+    fn into_element(self) -> Stateful<Div> {
+        let theme = self.theme.clone();
+        let tokens = &theme.tokens;
+        let colors = &theme.colors;
+        let outer: Hsla = if self.disabled {
+            colors.get(SemanticColor::Border)
+        } else if self.selected {
+            colors.primary
+        } else {
+            colors.input_border
+        };
+        let dot_bg: Hsla = if self.disabled {
+            colors.get(SemanticColor::DisabledForeground)
+        } else {
+            colors.primary
+        };
+        let ring_px = tokens.icon_size(crate::tokens::IconSize::Lg);
+        let dot_px = ring_px * 0.5;
+        let value = self.value.clone();
+        let on_select = self.on_select.clone();
+
+        let mut element = div()
+            .id(self.id.clone())
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(tokens.spacing(2.0))
+            .cursor(if self.disabled {
+                CursorStyle::OperationNotAllowed
+            } else {
+                CursorStyle::PointingHand
+            })
+            .child(
+                div()
+                    .size(ring_px)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_token(tokens, Radius::Full)
+                    .border_2()
+                    .border_color(outer)
+                    .bg(colors.get(SemanticColor::Input))
+                    .child(div().size(dot_px).rounded_token(tokens, Radius::Full).bg(
+                        if self.selected {
+                            dot_bg
+                        } else {
+                            Hsla { a: 0.0, ..dot_bg }
+                        },
+                    )),
+            );
+        if let Some(label) = &self.label {
+            element = element.child(
+                div()
+                    .typography_token(tokens, TextSize::Base, Weight::Normal, LineHeight::Snug)
+                    .text_theme(
+                        &theme,
+                        if self.disabled {
+                            SemanticColor::DisabledForeground
+                        } else {
+                            SemanticColor::Foreground
+                        },
+                    )
+                    .child(label.clone()),
+            );
+        }
+        if !self.disabled {
+            if let Some(handle) = &self.focus_handle {
+                element = element.track_focus(handle).tab_stop(true);
+                let ring = colors.focus_ring;
+                element = element.focus(move |style| style.border_color(ring));
+            }
+            if let Some(handler) = on_select {
+                let value = value.clone();
+                element = element.on_click(move |_event: &ClickEvent, window, cx| {
+                    handler(value.clone(), window, cx);
+                });
+            }
+        }
+        element
+    }
+}
+
+/// A vertical group of radio options sharing one controlled value.
+pub struct RadioGroup<V> {
+    theme: Theme,
+    selected: V,
+    options: Vec<(ElementId, V, gpui::SharedString)>,
+    disabled: bool,
+    on_change: Option<ValueChangeHandler<V>>,
+}
+
+impl<V> RadioGroup<V> {
+    /// New group with the currently selected value.
+    #[must_use]
+    pub fn new(selected: V) -> RadioGroup<V> {
+        RadioGroup {
+            theme: Theme::light(),
+            selected,
+            options: Vec::new(),
+            disabled: false,
+            on_change: None,
+        }
+    }
+
+    /// Theme.
+    #[must_use]
+    pub fn theme(mut self, theme: Theme) -> RadioGroup<V> {
+        self.theme = theme;
+        self
+    }
+
+    /// Add an option. `id` must be unique among interactive siblings.
+    #[must_use]
+    pub fn option(
+        mut self,
+        id: impl Into<ElementId>,
+        value: V,
+        label: impl Into<gpui::SharedString>,
+    ) -> RadioGroup<V> {
+        self.options.push((id.into(), value, label.into()));
+        self
+    }
+
+    /// Disable the whole group.
+    #[must_use]
+    pub fn disabled(mut self, disabled: bool) -> RadioGroup<V> {
+        self.disabled = disabled;
+        self
+    }
+
+    /// Change handler receiving the newly selected value.
+    #[must_use]
+    pub fn on_change(
+        mut self,
+        handler: impl Fn(V, &mut Window, &mut App) + 'static,
+    ) -> RadioGroup<V> {
+        self.on_change = Some(Rc::new(handler));
+        self
+    }
+}
+
+impl<V> IntoElement for RadioGroup<V>
+where
+    V: PartialEq + Clone + 'static,
+{
+    type Element = Div;
+
+    fn into_element(self) -> Div {
+        let mut column = div().flex().flex_col().gap(self.theme.tokens.spacing(2.0));
+        for (id, value, label) in self.options {
+            let selected = value == self.selected;
+            let mut radio = RadioButton::new(id, value, selected)
+                .theme(self.theme.clone())
+                .label(label)
+                .disabled(self.disabled);
+            if let Some(handler) = &self.on_change {
+                let handler = handler.clone();
+                radio = radio.on_select(move |value, window, cx| {
+                    handler(value, window, cx);
+                });
+            }
+            column = column.child(radio);
+        }
+        column
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::{ParentElement, TestAppContext, point, px};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    struct Root {
+        chosen: Rc<RefCell<Option<&'static str>>>,
+    }
+
+    impl gpui::Render for Root {
+        fn render(
+            &mut self,
+            _window: &mut Window,
+            _cx: &mut gpui::Context<Self>,
+        ) -> impl IntoElement {
+            let chosen = self.chosen.clone();
+            div().size_full().child(
+                RadioGroup::new("a")
+                    .option("ra", "a", "Alpha")
+                    .option("rb", "b", "Beta")
+                    .on_change(move |value, _window, _cx| {
+                        *chosen.borrow_mut() = Some(match value {
+                            "a" => "a",
+                            _ => "b",
+                        });
+                    }),
+            )
+        }
+    }
+
+    #[gpui::test]
+    fn selecting_second_option_reports_value(cx: &mut TestAppContext) {
+        let chosen = Rc::new(RefCell::new(None));
+        let (_root, cx) = cx.add_window_view(|_window, _cx| Root {
+            chosen: chosen.clone(),
+        });
+        // Second option is below the first (24px ring + 8px gap).
+        cx.simulate_click(point(px(12.0), px(44.0)), gpui::Modifiers::default());
+        assert_eq!(*chosen.borrow(), Some("b"));
+    }
+}

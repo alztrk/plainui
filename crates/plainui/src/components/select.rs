@@ -1,0 +1,412 @@
+//! Select: controlled dropdown over a typed option list.
+//!
+//! The open/closed state is controlled (`open` + `on_open_change`);
+//! selection is controlled (`value` + `on_change`). The panel is a
+//! GPUI deferred + anchored element below the trigger. Keyboard:
+//! with a focus handle, ArrowUp/Down move the highlight, Enter
+//! selects, Escape closes.
+
+use crate::semantic::SemanticColor;
+use crate::styling::TokenStyleExt;
+use crate::theme::Theme;
+use crate::tokens::{LineHeight, Radius, TextSize, Weight};
+use gpui::{
+    App, ClickEvent, Corner, CursorStyle, Div, ElementId, FocusHandle, Hsla, InteractiveElement,
+    IntoElement, KeyDownEvent, ParentElement, StatefulInteractiveElement, Styled, Window, div,
+    point, px,
+};
+use std::rc::Rc;
+
+/// Select change handler receiving the newly selected value.
+pub type SelectHandler<V> = Rc<dyn Fn(V, &mut Window, &mut App) + 'static>;
+/// Open-state handler receiving the new open value.
+pub type OpenHandler = Rc<dyn Fn(bool, &mut Window, &mut App) + 'static>;
+/// Highlight-change handler receiving the new highlight index.
+pub type HighlightHandler = Rc<dyn Fn(usize, &mut Window, &mut App) + 'static>;
+
+/// Controlled select dropdown.
+pub struct Select<V> {
+    id: ElementId,
+    theme: Theme,
+    value: Option<V>,
+    placeholder: gpui::SharedString,
+    options: Vec<(V, gpui::SharedString)>,
+    open: bool,
+    disabled: bool,
+    focus_handle: Option<FocusHandle>,
+    on_change: Option<SelectHandler<V>>,
+    on_open_change: Option<OpenHandler>,
+    highlighted: Option<usize>,
+    on_highlight_change: Option<HighlightHandler>,
+}
+
+impl<V> std::fmt::Debug for Select<V>
+where
+    V: std::fmt::Debug,
+{
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Select")
+            .field("value", &self.value)
+            .field("options", &self.options.len())
+            .field("open", &self.open)
+            .field("disabled", &self.disabled)
+            .finish_non_exhaustive()
+    }
+}
+
+impl<V> Select<V> {
+    /// New select. `value` is the current selection (or `None`).
+    #[must_use]
+    pub fn new(id: impl Into<ElementId>, value: Option<V>) -> Select<V> {
+        Select {
+            id: id.into(),
+            theme: Theme::light(),
+            value,
+            placeholder: "Select…".into(),
+            options: Vec::new(),
+            open: false,
+            disabled: false,
+            focus_handle: None,
+            on_change: None,
+            on_open_change: None,
+            highlighted: None,
+            on_highlight_change: None,
+        }
+    }
+
+    /// Theme.
+    #[must_use]
+    pub fn theme(mut self, theme: Theme) -> Select<V> {
+        self.theme = theme;
+        self
+    }
+
+    /// Placeholder shown with no selection.
+    #[must_use]
+    pub fn placeholder(mut self, placeholder: impl Into<gpui::SharedString>) -> Select<V> {
+        self.placeholder = placeholder.into();
+        self
+    }
+
+    /// Add an option.
+    #[must_use]
+    pub fn option(mut self, value: V, label: impl Into<gpui::SharedString>) -> Select<V> {
+        self.options.push((value, label.into()));
+        self
+    }
+
+    /// Controlled open state.
+    #[must_use]
+    pub fn open(mut self, open: bool) -> Select<V> {
+        self.open = open;
+        self
+    }
+
+    /// Disabled state.
+    #[must_use]
+    pub fn disabled(mut self, disabled: bool) -> Select<V> {
+        self.disabled = disabled;
+        self
+    }
+
+    /// Focus handle enabling keyboard open/navigation/selection.
+    #[must_use]
+    pub fn focus_handle(mut self, handle: FocusHandle) -> Select<V> {
+        self.focus_handle = Some(handle);
+        self
+    }
+
+    /// Selection handler.
+    #[must_use]
+    pub fn on_change(mut self, handler: impl Fn(V, &mut Window, &mut App) + 'static) -> Select<V> {
+        self.on_change = Some(Rc::new(handler));
+        self
+    }
+
+    /// Controlled keyboard highlight index (`None` = selected option).
+    #[must_use]
+    pub fn highlighted(mut self, highlighted: Option<usize>) -> Select<V> {
+        self.highlighted = highlighted;
+        self
+    }
+
+    /// Highlight-change handler (keyboard navigation).
+    #[must_use]
+    pub fn on_highlight_change(
+        mut self,
+        handler: impl Fn(usize, &mut Window, &mut App) + 'static,
+    ) -> Select<V> {
+        self.on_highlight_change = Some(Rc::new(handler));
+        self
+    }
+
+    /// Open-state handler (controlled `open`).
+    #[must_use]
+    pub fn on_open_change(
+        mut self,
+        handler: impl Fn(bool, &mut Window, &mut App) + 'static,
+    ) -> Select<V> {
+        self.on_open_change = Some(Rc::new(handler));
+        self
+    }
+}
+
+impl<V> IntoElement for Select<V>
+where
+    V: PartialEq + Clone + 'static,
+{
+    type Element = Div;
+
+    #[allow(clippy::too_many_lines)] // trigger + panel assembly in one pass
+    fn into_element(self) -> Div {
+        let theme = self.theme.clone();
+        let tokens = &theme.tokens;
+        let colors = &theme.colors;
+        let selected_label = self
+            .options
+            .iter()
+            .find(|(value, _label)| Some(value) == self.value.as_ref())
+            .map_or_else(|| self.placeholder.clone(), |(_value, label)| label.clone());
+        let sel_idx = self
+            .options
+            .iter()
+            .position(|(value, _label)| Some(value) == self.value.as_ref())
+            .unwrap_or(0);
+        let hi_idx = self.highlighted.unwrap_or(sel_idx);
+
+        let background: Hsla = if self.disabled {
+            colors.get(SemanticColor::Disabled)
+        } else {
+            colors.get(SemanticColor::Input)
+        };
+        let foreground: Hsla = if self.disabled {
+            colors.get(SemanticColor::DisabledForeground)
+        } else if self.value.is_none() {
+            colors.get(SemanticColor::MutedForeground)
+        } else {
+            colors.get(SemanticColor::InputForeground)
+        };
+        let open = self.open;
+        let on_open_change = self.on_open_change.clone();
+
+        let mut trigger = div()
+            .id(self.id.clone())
+            .flex()
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .h(tokens.control_height(crate::tokens::ControlSize::Md))
+            .px(tokens.spacing(3.0))
+            .rounded_token(tokens, Radius::Md)
+            .border_1()
+            .border_color(colors.input_border)
+            .bg(background)
+            .text_color(foreground)
+            .typography_token(tokens, TextSize::Base, Weight::Normal, LineHeight::Snug)
+            .cursor(if self.disabled {
+                CursorStyle::OperationNotAllowed
+            } else {
+                CursorStyle::PointingHand
+            })
+            .child(div().child(selected_label))
+            .child(
+                div()
+                    .typography_token(tokens, TextSize::Sm, Weight::Normal, LineHeight::Snug)
+                    .child(if open { "▴" } else { "▾" }),
+            );
+
+        if !self.disabled {
+            if let Some(handle) = &self.focus_handle {
+                trigger = trigger.track_focus(handle).tab_stop(true);
+                let ring = colors.focus_ring;
+                trigger = trigger.focus(move |style| style.border_color(ring));
+                // Keyboard navigation on the focused trigger.
+                let options_snapshot: Vec<V> = self
+                    .options
+                    .iter()
+                    .map(|(value, _)| value.clone())
+                    .collect();
+                let highlight_key = hi_idx;
+                let on_highlight_key = self.on_highlight_change.clone();
+                let on_change_key = self.on_change.clone();
+                let on_open_key = self.on_open_change.clone();
+                trigger = trigger.on_key_down(move |event: &KeyDownEvent, window, cx| {
+                    let count = options_snapshot.len();
+                    if count == 0 {
+                        return;
+                    }
+                    match event.keystroke.key.as_str() {
+                        "down" => {
+                            let next = (highlight_key + 1).min(count - 1);
+                            if let Some(handler) = &on_highlight_key {
+                                handler(next, window, cx);
+                            }
+                            if let Some(handler) = &on_open_key {
+                                handler(true, window, cx);
+                            }
+                        }
+                        "up" => {
+                            let next = highlight_key.saturating_sub(1);
+                            if let Some(handler) = &on_highlight_key {
+                                handler(next, window, cx);
+                            }
+                            if let Some(handler) = &on_open_key {
+                                handler(true, window, cx);
+                            }
+                        }
+                        "enter" if open => {
+                            let index = highlight_key.min(count - 1);
+                            if let Some(handler) = &on_change_key {
+                                handler(options_snapshot[index].clone(), window, cx);
+                            }
+                            if let Some(handler) = &on_open_key {
+                                handler(false, window, cx);
+                            }
+                        }
+                        "escape" => {
+                            if let Some(handler) = &on_open_key {
+                                handler(false, window, cx);
+                            }
+                        }
+                        _ => {}
+                    }
+                });
+            }
+            if let Some(handler) = on_open_change.clone() {
+                trigger = trigger.on_click(move |_event: &ClickEvent, window, cx| {
+                    handler(!open, window, cx);
+                });
+            }
+        }
+
+        let mut root = div().relative().flex().flex_col().child(trigger);
+        if open && !self.disabled {
+            let mut panel = div()
+                .id((self.id.clone(), "panel"))
+                .flex()
+                .flex_col()
+                .min_w(tokens.control_height(crate::tokens::ControlSize::Md) * 4.0)
+                .max_h(tokens.spacing(64.0))
+                .overflow_y_scroll()
+                .rounded_token(tokens, Radius::Md)
+                .border_1()
+                .border_color(colors.get(SemanticColor::Border))
+                .bg(colors.get(SemanticColor::SurfaceElevated))
+                .shadow_theme(&theme, crate::tokens::ShadowLevel::Lg)
+                .p(tokens.spacing(1.0));
+            for (index, (value, label)) in self.options.iter().enumerate() {
+                let is_selected = Some(value) == self.value.as_ref();
+                let option_value = value.clone();
+                let on_change_row = self.on_change.clone();
+                let on_open_row = on_open_change.clone();
+                let row = div()
+                    .id((self.id.clone(), index.to_string()))
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .gap(tokens.spacing(2.0))
+                    .px(tokens.spacing(2.0))
+                    .py(tokens.spacing(1.5))
+                    .rounded_token(tokens, Radius::Sm)
+                    .typography_token(tokens, TextSize::Base, Weight::Normal, LineHeight::Snug)
+                    .text_theme(
+                        &theme,
+                        if is_selected {
+                            SemanticColor::Primary
+                        } else {
+                            SemanticColor::SurfaceElevatedForeground
+                        },
+                    )
+                    .cursor(CursorStyle::PointingHand)
+                    .hover(|style| style.bg(colors.get(SemanticColor::Muted)))
+                    .child(div().child(label.clone()))
+                    .child(div().child(if is_selected { "✓" } else { "" }));
+                let row = if let Some(handler) = on_change_row {
+                    let option_value = option_value.clone();
+                    row.on_click(move |_event: &ClickEvent, window, cx| {
+                        handler(option_value.clone(), window, cx);
+                        if let Some(open_handler) = &on_open_row {
+                            open_handler(false, window, cx);
+                        }
+                    })
+                } else {
+                    row
+                };
+                panel = panel.child(row);
+            }
+            root = root.child(
+                gpui::deferred(
+                    gpui::anchored()
+                        .anchor(Corner::TopLeft)
+                        .offset(point(
+                            px(0.0),
+                            tokens.control_height(crate::tokens::ControlSize::Md)
+                                + tokens.spacing(1.0),
+                        ))
+                        .child(panel),
+                )
+                .with_priority(1),
+            );
+        }
+        root
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::{ParentElement, TestAppContext, point};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    struct Root {
+        state: Rc<RefCell<(Option<&'static str>, bool)>>,
+    }
+
+    impl gpui::Render for Root {
+        fn render(
+            &mut self,
+            _window: &mut Window,
+            cx: &mut gpui::Context<Self>,
+        ) -> impl IntoElement {
+            let (value, open) = *self.state.borrow();
+            let state = self.state.clone();
+            let state_open = self.state.clone();
+            let weak_change = cx.entity().downgrade();
+            let weak_open = cx.entity().downgrade();
+            div().size_full().child(
+                Select::new("fruit", value)
+                    .option("apple", "Apple")
+                    .option("pear", "Pear")
+                    .open(open)
+                    .on_change(move |value, _window, cx| {
+                        state.borrow_mut().0 = Some(value);
+                        let _ = weak_change.update(cx, |_root, cx| cx.notify());
+                    })
+                    .on_open_change(move |open, _window, cx| {
+                        state_open.borrow_mut().1 = open;
+                        let _ = weak_open.update(cx, |_root, cx| cx.notify());
+                    }),
+            )
+        }
+    }
+
+    #[gpui::test]
+    fn trigger_opens_and_option_selects(cx: &mut TestAppContext) {
+        let state = Rc::new(RefCell::new((None, false)));
+        let (_root, cx) = cx.add_window_view(|_window, _cx| Root {
+            state: state.clone(),
+        });
+        // Open the dropdown via its trigger.
+        cx.simulate_click(point(px(30.0), px(18.0)), gpui::Modifiers::default());
+        assert!(state.borrow().1, "trigger should request open");
+        // Force open state through the controlled value, then click the
+        // second option row (below the trigger).
+        state.borrow_mut().1 = true;
+        cx.run_until_parked();
+        cx.simulate_click(point(px(30.0), px(90.0)), gpui::Modifiers::default());
+        assert_eq!(state.borrow().0, Some("pear"));
+        assert!(!state.borrow().1, "selection should close the panel");
+    }
+}

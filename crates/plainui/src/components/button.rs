@@ -1234,8 +1234,12 @@ impl IntoElement for SplitButton {
             root = root.child(
                 gpui::deferred(
                     gpui::anchored()
-                        .anchor(gpui::Corner::BottomLeft)
-                        .offset(gpui::point(px(0.0), theme.tokens.spacing(1.5)))
+                        .anchor(gpui::Corner::TopLeft)
+                        .offset(gpui::point(
+                            px(0.0),
+                            theme.tokens.control_height(main_size.control_size())
+                                + theme.tokens.spacing(1.5),
+                        ))
                         .child(panel),
                 )
                 .with_priority(1),

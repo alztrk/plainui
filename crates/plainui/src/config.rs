@@ -360,6 +360,10 @@ pub struct PlainUIConfig {
     pub glasses: Vec<(String, crate::effects::GlassConfig)>,
     /// Rendering engine limits ([rendering]).
     pub rendering: crate::rendering::RenderingConfig,
+    /// Accessibility defaults ([accessibility]).
+    pub accessibility: crate::accessibility::AccessibilityConfig,
+    /// Focus behaviour defaults ([focus]).
+    pub focus: crate::focus::FocusConfig,
 }
 
 impl PlainUIConfig {
@@ -987,6 +991,12 @@ impl PlainUIConfig {
         merge_vec(&mut self.glasses, overrides.glasses);
         if overrides.rendering != crate::rendering::RenderingConfig::default() {
             self.rendering = overrides.rendering;
+        }
+        if overrides.accessibility != crate::accessibility::AccessibilityConfig::new() {
+            self.accessibility = overrides.accessibility;
+        }
+        if overrides.focus != crate::focus::FocusConfig::new() {
+            self.focus = overrides.focus;
         }
         if overrides.spacing_unit.is_some() {
             self.spacing_unit = overrides.spacing_unit;

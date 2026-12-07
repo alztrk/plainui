@@ -35,6 +35,8 @@ pub struct SeparatorConfig {
     pub motion_trigger: crate::motion::AnimationTrigger,
     /// Surface effect applied to the whole component.
     pub effect: Option<crate::effects::EffectConfig>,
+    /// Accessibility defaults.
+    pub accessibility: crate::accessibility::AccessibilityConfig,
 }
 
 impl SeparatorConfig {
@@ -45,6 +47,7 @@ impl SeparatorConfig {
             decorative: None,
             role: None,
             styles: StyleProps::new(),
+            accessibility: crate::accessibility::AccessibilityConfig::new(),
             motion: None,
             motion_trigger: crate::motion::AnimationTrigger::Mount,
             effect: None,
@@ -150,6 +153,7 @@ pub struct Separator {
         crate::motion::AnimationTrigger,
     )>,
     effect: Option<crate::effects::EffectConfig>,
+    accessibility: crate::accessibility::AccessibilityInfo,
 }
 
 impl Separator {
@@ -158,6 +162,7 @@ impl Separator {
     pub fn new() -> Separator {
         let mut separator = Separator {
             styles: StyleProps::default(),
+            accessibility: crate::accessibility::AccessibilityInfo::for_role(crate::accessibility::SemanticRole::Separator).decorative(true),
             theme: None,
             orientation: Orientation::Horizontal,
             decorative: true,
@@ -255,6 +260,7 @@ impl Separator {
             self.role = v;
         }
         self.styles = self.styles.merge(config.styles);
+        self.accessibility.merge_config(&config.accessibility);
         if let Some(motion) = config.motion {
             self.motion = Some((motion, config.motion_trigger));
         }
@@ -267,6 +273,33 @@ impl Separator {
     #[must_use]
     pub fn theme(mut self, theme: Theme) -> Separator {
         self.theme = Some(theme);
+        self
+    }
+    /// Accessibility semantics (role/name/state + tree registration).
+    #[must_use]
+    pub fn accessibility(mut self, config: crate::accessibility::AccessibilityConfig) -> Separator {
+        self.accessibility.merge_config(&config);
+        self
+    }
+
+    /// Accessible name (independent of visible text and tooltip).
+    #[must_use]
+    pub fn accessible_label(mut self, label: impl Into<gpui::SharedString>) -> Separator {
+        self.accessibility.name = Some(label.into());
+        self
+    }
+
+    /// Accessible description.
+    #[must_use]
+    pub fn accessible_description(mut self, description: impl Into<gpui::SharedString>) -> Separator {
+        self.accessibility.description = Some(description.into());
+        self
+    }
+
+    /// Focus-visible indicator style (keyboard focus only).
+    #[must_use]
+    pub fn focus_visible(mut self, build: impl FnOnce(crate::style::Style) -> crate::style::Style) -> Separator {
+        self.accessibility.focus_visible_style = Some(build(crate::style::Style::new()));
         self
     }
 
@@ -326,6 +359,8 @@ impl IntoElement for Separator {
 
     fn into_element(self) -> AnyElement {
         let comp_id = self.identity.clone();
+        let a11y_info = self.accessibility.clone();
+        let a11y_focus = None;
         let motion_cfg = self.motion;
         let effect_cfg = self.effect;
         let comp_theme = self.theme.clone();
@@ -335,7 +370,7 @@ impl IntoElement for Separator {
             Orientation::Horizontal => div().w_full().h(px(1.0)).bg(colour),
             Orientation::Vertical => div().h_full().w(px(1.0)).bg(colour),
         };
-        crate::motion::wrap_config_motion_effect(
+        crate::accessibility::wrap_accessible(crate::motion::wrap_config_motion_effect(
             self.styles
                 .apply_all(element, &theme, false)
                 .into_any_element(),
@@ -343,7 +378,13 @@ impl IntoElement for Separator {
             motion_cfg,
             effect_cfg,
             comp_theme,
-        )
+        ), a11y_info, a11y_focus)
+    }
+}
+
+impl crate::accessibility::ComponentAccessibilityConfig for SeparatorConfig {
+    fn accessibility_field(&mut self) -> &mut crate::accessibility::AccessibilityConfig {
+        &mut self.accessibility
     }
 }
 
@@ -354,6 +395,7 @@ impl crate::config::ComponentConfigMerge for SeparatorConfig {
             decorative: other.decorative.or(self.decorative),
             role: other.role.or(self.role),
             styles: self.styles.merge(other.styles),
+            accessibility: self.accessibility.merged(other.accessibility),
             motion: other.motion.or(self.motion),
             motion_trigger: if other.motion.is_some() {
                 other.motion_trigger

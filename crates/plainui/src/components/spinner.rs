@@ -35,6 +35,8 @@ pub struct SpinnerConfig {
     pub motion_trigger: crate::motion::AnimationTrigger,
     /// Surface effect applied to the whole component.
     pub effect: Option<crate::effects::EffectConfig>,
+    /// Accessibility defaults.
+    pub accessibility: crate::accessibility::AccessibilityConfig,
 }
 
 impl SpinnerConfig {
@@ -45,6 +47,7 @@ impl SpinnerConfig {
             duration_ms: None,
             color: None,
             styles: StyleProps::new(),
+            accessibility: crate::accessibility::AccessibilityConfig::new(),
             motion: None,
             motion_trigger: crate::motion::AnimationTrigger::Mount,
             effect: None,
@@ -122,6 +125,7 @@ pub struct Spinner {
         crate::motion::AnimationTrigger,
     )>,
     effect: Option<crate::effects::EffectConfig>,
+    accessibility: crate::accessibility::AccessibilityInfo,
 }
 
 impl Spinner {
@@ -131,6 +135,7 @@ impl Spinner {
     pub fn new(id: impl Into<ElementId>) -> Spinner {
         Spinner {
             styles: StyleProps::default(),
+            accessibility: crate::accessibility::AccessibilityInfo::for_role(crate::accessibility::SemanticRole::Status),
             color_style: None,
             id: id.into(),
             theme: None,
@@ -214,6 +219,7 @@ impl Spinner {
             self.color_style = Some(v);
         }
         self.styles = self.styles.merge(config.styles);
+        self.accessibility.merge_config(&config.accessibility);
         if let Some(motion) = config.motion {
             self.motion = Some((motion, config.motion_trigger));
         }
@@ -226,6 +232,33 @@ impl Spinner {
     #[must_use]
     pub fn theme(mut self, theme: Theme) -> Spinner {
         self.theme = Some(theme);
+        self
+    }
+    /// Accessibility semantics (role/name/state + tree registration).
+    #[must_use]
+    pub fn accessibility(mut self, config: crate::accessibility::AccessibilityConfig) -> Spinner {
+        self.accessibility.merge_config(&config);
+        self
+    }
+
+    /// Accessible name (independent of visible text and tooltip).
+    #[must_use]
+    pub fn accessible_label(mut self, label: impl Into<gpui::SharedString>) -> Spinner {
+        self.accessibility.name = Some(label.into());
+        self
+    }
+
+    /// Accessible description.
+    #[must_use]
+    pub fn accessible_description(mut self, description: impl Into<gpui::SharedString>) -> Spinner {
+        self.accessibility.description = Some(description.into());
+        self
+    }
+
+    /// Focus-visible indicator style (keyboard focus only).
+    #[must_use]
+    pub fn focus_visible(mut self, build: impl FnOnce(crate::style::Style) -> crate::style::Style) -> Spinner {
+        self.accessibility.focus_visible_style = Some(build(crate::style::Style::new()));
         self
     }
 
@@ -286,6 +319,8 @@ impl IntoElement for Spinner {
 
     fn into_element(self) -> AnyElement {
         let comp_id = self.id.clone();
+        let a11y_info = self.accessibility.clone();
+        let a11y_focus = None;
         let comp_theme = self.theme.clone();
         let motion_cfg = self.motion;
         let effect_cfg = self.effect;
@@ -313,7 +348,7 @@ impl IntoElement for Spinner {
             .styles
             .apply_all(div().child(animated), &theme, false)
             .into_any_element();
-        crate::motion::wrap_config_motion_effect(root, Some(&comp_id), motion_cfg, effect_cfg, comp_theme)
+        crate::accessibility::wrap_accessible(crate::motion::wrap_config_motion_effect(root, Some(&comp_id), motion_cfg, effect_cfg, comp_theme), a11y_info, a11y_focus)
     }
 }
 
@@ -413,6 +448,12 @@ impl Element for SpinnerElement {
     }
 }
 
+impl crate::accessibility::ComponentAccessibilityConfig for SpinnerConfig {
+    fn accessibility_field(&mut self) -> &mut crate::accessibility::AccessibilityConfig {
+        &mut self.accessibility
+    }
+}
+
 impl crate::config::ComponentConfigMerge for SpinnerConfig {
     fn merged(self, other: SpinnerConfig) -> SpinnerConfig {
         SpinnerConfig {
@@ -420,6 +461,7 @@ impl crate::config::ComponentConfigMerge for SpinnerConfig {
             duration_ms: other.duration_ms.or(self.duration_ms),
             color: other.color.or(self.color),
             styles: self.styles.merge(other.styles),
+            accessibility: self.accessibility.merged(other.accessibility),
             motion: other.motion.or(self.motion),
             motion_trigger: other.motion_trigger,
             effect: other.effect.or(self.effect),

@@ -308,6 +308,8 @@ unsafe extern "system" {
 pub struct AccessibilityConfig {
     /// Master switch for registration (default `true`).
     pub enabled: bool,
+    /// High-contrast preference (default follows the OS).
+    pub high_contrast: HighContrastPreference,
     /// Semantic role override.
     pub role: Option<SemanticRole>,
     /// Accessible name (static).
@@ -352,6 +354,7 @@ impl AccessibilityConfig {
     pub const fn new() -> AccessibilityConfig {
         AccessibilityConfig {
             enabled: true,
+            high_contrast: HighContrastPreference::System,
             role: None,
             label: None,
             description: None,
@@ -375,6 +378,19 @@ impl AccessibilityConfig {
     pub const fn enabled(mut self, value: bool) -> AccessibilityConfig {
         self.enabled = value;
         self
+    }
+
+    /// High-contrast preference.
+    #[must_use]
+    pub const fn high_contrast(mut self, value: HighContrastPreference) -> AccessibilityConfig {
+        self.high_contrast = value;
+        self
+    }
+
+    /// Effective high-contrast state right now.
+    #[must_use]
+    pub fn effective_high_contrast(&self) -> bool {
+        self.high_contrast.effective()
     }
 
     /// Semantic role override.
@@ -597,6 +613,75 @@ impl AccessibilityInfo {
     #[must_use]
     pub fn should_register(&self) -> bool {
         !self.hidden && !self.decorative
+    }
+
+    /// Mark decorative (excluded from the tree).
+    #[must_use]
+    pub fn decorative(mut self, value: bool) -> AccessibilityInfo {
+        self.decorative = value;
+        self
+    }
+
+    /// Hide from the accessibility tree.
+    #[must_use]
+    pub fn hidden(mut self, value: bool) -> AccessibilityInfo {
+        self.hidden = value;
+        self
+    }
+
+    /// Set required state.
+    #[must_use]
+    pub fn required(mut self, value: bool) -> AccessibilityInfo {
+        self.required = value;
+        self
+    }
+
+    /// Set disabled state.
+    #[must_use]
+    pub fn disabled(mut self, value: bool) -> AccessibilityInfo {
+        self.disabled = value;
+        self
+    }
+}
+
+impl AccessibilityConfig {
+    /// Merge `other` over `self` (set fields win; boolean state
+    /// flags OR together; `enabled` requires both).
+    #[must_use]
+    pub fn merged(self, other: AccessibilityConfig) -> AccessibilityConfig {
+        AccessibilityConfig {
+            enabled: self.enabled && other.enabled,
+            high_contrast: other.high_contrast,
+            role: other.role.or(self.role),
+            label: other.label.or(self.label),
+            description: other.description.or(self.description),
+            labelled_by: other.labelled_by.or(self.labelled_by),
+            described_by: other.described_by.or(self.described_by),
+            error_description: other.error_description.or(self.error_description),
+            hidden: self.hidden || other.hidden,
+            decorative: self.decorative || other.decorative,
+            required: self.required || other.required,
+            invalid: self.invalid || other.invalid,
+            read_only: self.read_only || other.read_only,
+            expanded: other.expanded.or(self.expanded),
+            selected: other.selected.or(self.selected),
+            checked: other.checked.or(self.checked),
+            focus_visible_style: other.focus_visible_style.or(self.focus_visible_style),
+        }
+    }
+}
+
+/// Shared accessor so every component config exposes the same
+/// `.accessibility(..)` builder without repeating bodies.
+pub trait ComponentAccessibilityConfig: Sized {
+    /// The accessibility defaults field.
+    fn accessibility_field(&mut self) -> &mut AccessibilityConfig;
+
+    /// Set accessibility defaults (merged over any previous).
+    fn accessibility(mut self, config: AccessibilityConfig) -> Self {
+        let field = self.accessibility_field();
+        *field = field.merged(config);
+        self
     }
 }
 

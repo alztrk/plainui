@@ -42,6 +42,8 @@ pub struct TabsConfig {
     pub motion_trigger: crate::motion::AnimationTrigger,
     /// Surface effect applied to the whole component.
     pub effect: Option<crate::effects::EffectConfig>,
+    /// Accessibility defaults.
+    pub accessibility: crate::accessibility::AccessibilityConfig,
 }
 
 impl TabsConfig {
@@ -51,6 +53,7 @@ impl TabsConfig {
             variant: None,
             custom_variant: None,
             styles: StyleProps::new(),
+            accessibility: crate::accessibility::AccessibilityConfig::new(),
             motion: None,
             motion_trigger: crate::motion::AnimationTrigger::Mount,
             effect: None,
@@ -145,6 +148,7 @@ pub struct Tabs {
         crate::motion::AnimationTrigger,
     )>,
     effect: Option<crate::effects::EffectConfig>,
+    accessibility: crate::accessibility::AccessibilityInfo,
 }
 
 impl std::fmt::Debug for Tabs {
@@ -163,6 +167,7 @@ impl Tabs {
     pub fn new(selected: usize) -> Tabs {
         let mut tabs = Tabs {
             styles: StyleProps::default(),
+            accessibility: crate::accessibility::AccessibilityInfo::for_role(crate::accessibility::SemanticRole::TabList),
             custom_variant_style: None,
             theme: None,
             variant: TabsVariant::Underline,
@@ -259,6 +264,7 @@ impl Tabs {
             self.custom_variant_style = Some(v);
         }
         self.styles = self.styles.merge(config.styles);
+        self.accessibility.merge_config(&config.accessibility);
         if let Some(motion) = config.motion {
             self.motion = Some((motion, config.motion_trigger));
         }
@@ -279,6 +285,33 @@ impl Tabs {
     #[must_use]
     pub fn theme(mut self, theme: Theme) -> Tabs {
         self.theme = Some(theme);
+        self
+    }
+    /// Accessibility semantics (role/name/state + tree registration).
+    #[must_use]
+    pub fn accessibility(mut self, config: crate::accessibility::AccessibilityConfig) -> Tabs {
+        self.accessibility.merge_config(&config);
+        self
+    }
+
+    /// Accessible name (independent of visible text and tooltip).
+    #[must_use]
+    pub fn accessible_label(mut self, label: impl Into<gpui::SharedString>) -> Tabs {
+        self.accessibility.name = Some(label.into());
+        self
+    }
+
+    /// Accessible description.
+    #[must_use]
+    pub fn accessible_description(mut self, description: impl Into<gpui::SharedString>) -> Tabs {
+        self.accessibility.description = Some(description.into());
+        self
+    }
+
+    /// Focus-visible indicator style (keyboard focus only).
+    #[must_use]
+    pub fn focus_visible(mut self, build: impl FnOnce(crate::style::Style) -> crate::style::Style) -> Tabs {
+        self.accessibility.focus_visible_style = Some(build(crate::style::Style::new()));
         self
     }
 
@@ -349,6 +382,8 @@ impl IntoElement for Tabs {
     #[allow(clippy::too_many_lines)] // header assembly + keyboard wiring
     fn into_element(self) -> AnyElement {
         let comp_id = self.identity.clone();
+        let a11y_info = self.accessibility.clone();
+        let a11y_focus = self.focus_handle.clone();
         let motion_cfg = self.motion;
         let effect_cfg = self.effect;
         let comp_theme = self.theme.clone();
@@ -479,13 +514,19 @@ impl IntoElement for Tabs {
             ..self.styles
         }
         .apply_all(root, &theme, false);
-        crate::motion::wrap_config_motion_effect(
+        crate::accessibility::wrap_accessible(crate::motion::wrap_config_motion_effect(
             styled.into_any_element(),
             comp_id.as_ref(),
             motion_cfg,
             effect_cfg,
             comp_theme,
-        )
+        ), a11y_info, a11y_focus)
+    }
+}
+
+impl crate::accessibility::ComponentAccessibilityConfig for TabsConfig {
+    fn accessibility_field(&mut self) -> &mut crate::accessibility::AccessibilityConfig {
+        &mut self.accessibility
     }
 }
 
@@ -495,6 +536,7 @@ impl crate::config::ComponentConfigMerge for TabsConfig {
             variant: other.variant.or(self.variant),
             custom_variant: other.custom_variant.or(self.custom_variant),
             styles: self.styles.merge(other.styles),
+            accessibility: self.accessibility.merged(other.accessibility),
             motion: other.motion.or(self.motion),
             motion_trigger: if other.motion.is_some() {
                 other.motion_trigger

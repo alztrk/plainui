@@ -58,6 +58,8 @@ pub struct AvatarConfig {
     pub motion_trigger: crate::motion::AnimationTrigger,
     /// Surface effect applied to the whole component.
     pub effect: Option<crate::effects::EffectConfig>,
+    /// Accessibility defaults.
+    pub accessibility: crate::accessibility::AccessibilityConfig,
 }
 
 impl AvatarConfig {
@@ -66,6 +68,7 @@ impl AvatarConfig {
         AvatarConfig {
             size: None,
             styles: StyleProps::new(),
+            accessibility: crate::accessibility::AccessibilityConfig::new(),
             motion: None,
             motion_trigger: crate::motion::AnimationTrigger::Mount,
             effect: None,
@@ -149,6 +152,7 @@ pub struct Avatar {
         crate::motion::AnimationTrigger,
     )>,
     effect: Option<crate::effects::EffectConfig>,
+    accessibility: crate::accessibility::AccessibilityInfo,
 }
 
 impl std::fmt::Debug for Avatar {
@@ -168,6 +172,7 @@ impl Avatar {
     pub fn new(initials: impl Into<gpui::SharedString>) -> Avatar {
         let mut avatar = Avatar {
             styles: StyleProps::default(),
+            accessibility: crate::accessibility::AccessibilityInfo::for_role(crate::accessibility::SemanticRole::Image),
             theme: None,
             size: AvatarSize::Md,
             initials: initials.into(),
@@ -254,6 +259,7 @@ impl Avatar {
             self.size = v;
         }
         self.styles = self.styles.merge(config.styles);
+        self.accessibility.merge_config(&config.accessibility);
         if let Some(motion) = config.motion {
             self.motion = Some((motion, config.motion_trigger));
         }
@@ -266,6 +272,33 @@ impl Avatar {
     #[must_use]
     pub fn theme(mut self, theme: Theme) -> Avatar {
         self.theme = Some(theme);
+        self
+    }
+    /// Accessibility semantics (role/name/state + tree registration).
+    #[must_use]
+    pub fn accessibility(mut self, config: crate::accessibility::AccessibilityConfig) -> Avatar {
+        self.accessibility.merge_config(&config);
+        self
+    }
+
+    /// Accessible name (independent of visible text and tooltip).
+    #[must_use]
+    pub fn accessible_label(mut self, label: impl Into<gpui::SharedString>) -> Avatar {
+        self.accessibility.name = Some(label.into());
+        self
+    }
+
+    /// Accessible description.
+    #[must_use]
+    pub fn accessible_description(mut self, description: impl Into<gpui::SharedString>) -> Avatar {
+        self.accessibility.description = Some(description.into());
+        self
+    }
+
+    /// Focus-visible indicator style (keyboard focus only).
+    #[must_use]
+    pub fn focus_visible(mut self, build: impl FnOnce(crate::style::Style) -> crate::style::Style) -> Avatar {
+        self.accessibility.focus_visible_style = Some(build(crate::style::Style::new()));
         self
     }
 
@@ -340,6 +373,9 @@ impl IntoElement for Avatar {
 
     fn into_element(self) -> AnyElement {
         let comp_id = self.identity.clone();
+        let mut a11y_info = self.accessibility.clone();
+        if a11y_info.name.is_none() { a11y_info.name = Some(self.initials.clone()); }
+        let a11y_focus = None;
         let motion_cfg = self.motion;
         let effect_cfg = self.effect;
         let comp_theme = self.theme.clone();
@@ -375,7 +411,7 @@ impl IntoElement for Avatar {
                     .child(self.derived_initials()),
             );
         }
-        crate::motion::wrap_config_motion_effect(
+        crate::accessibility::wrap_accessible(crate::motion::wrap_config_motion_effect(
             self.styles
                 .apply_all(element, &theme, false)
                 .into_any_element(),
@@ -383,7 +419,13 @@ impl IntoElement for Avatar {
             motion_cfg,
             effect_cfg,
             comp_theme,
-        )
+        ), a11y_info, a11y_focus)
+    }
+}
+
+impl crate::accessibility::ComponentAccessibilityConfig for AvatarConfig {
+    fn accessibility_field(&mut self) -> &mut crate::accessibility::AccessibilityConfig {
+        &mut self.accessibility
     }
 }
 
@@ -392,6 +434,7 @@ impl crate::config::ComponentConfigMerge for AvatarConfig {
         AvatarConfig {
             size: other.size.or(self.size),
             styles: self.styles.merge(other.styles),
+            accessibility: self.accessibility.merged(other.accessibility),
             motion: other.motion.or(self.motion),
             motion_trigger: if other.motion.is_some() {
                 other.motion_trigger

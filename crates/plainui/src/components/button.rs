@@ -888,6 +888,14 @@ pub struct ButtonConfig {
     /// Surface effect stack (gradient/shadows/border/radius/
     /// opacity/translate; see `EFFECTS.md`).
     pub effect: Option<EffectConfig>,
+    /// Accessibility defaults.
+    pub accessibility: crate::accessibility::AccessibilityConfig,
+}
+
+impl crate::accessibility::ComponentAccessibilityConfig for ButtonConfig {
+    fn accessibility_field(&mut self) -> &mut crate::accessibility::AccessibilityConfig {
+        &mut self.accessibility
+    }
 }
 
 impl ButtonConfig {
@@ -897,6 +905,7 @@ impl ButtonConfig {
             variant: None,
             size: None,
             styles: StyleProps::new(),
+            accessibility: crate::accessibility::AccessibilityConfig::new(),
             custom_variant: None,
             radius: None,
             tooltip: None,
@@ -1117,6 +1126,7 @@ pub struct Button {
     loading_indicator: Option<AnyElement>,
     motion: Option<(AnimationConfig, AnimationTrigger)>,
     effect: Option<EffectConfig>,
+    accessibility: crate::accessibility::AccessibilityInfo,
 }
 
 impl std::fmt::Debug for Button {
@@ -1171,6 +1181,7 @@ impl Button {
             color_role: None,
             tooltip: None,
             styles: StyleProps::default(),
+            accessibility: crate::accessibility::AccessibilityInfo::for_role(crate::accessibility::SemanticRole::Button),
             loading_indicator: None,
             on_focus: None,
             on_blur: None,
@@ -1264,6 +1275,7 @@ impl Button {
             self.size = size;
         }
         self.styles = self.styles.merge(config.styles);
+        self.accessibility.merge_config(&config.accessibility);
         if let Some(style) = config.custom_variant {
             self.custom_variant_style = Some(style);
         }
@@ -1487,6 +1499,33 @@ impl Button {
         self.theme = Some(theme);
         self
     }
+    /// Accessibility semantics (role/name/state + tree registration).
+    #[must_use]
+    pub fn accessibility(mut self, config: crate::accessibility::AccessibilityConfig) -> Button {
+        self.accessibility.merge_config(&config);
+        self
+    }
+
+    /// Accessible name (independent of visible text and tooltip).
+    #[must_use]
+    pub fn accessible_label(mut self, label: impl Into<gpui::SharedString>) -> Button {
+        self.accessibility.name = Some(label.into());
+        self
+    }
+
+    /// Accessible description.
+    #[must_use]
+    pub fn accessible_description(mut self, description: impl Into<gpui::SharedString>) -> Button {
+        self.accessibility.description = Some(description.into());
+        self
+    }
+
+    /// Focus-visible indicator style (keyboard focus only).
+    #[must_use]
+    pub fn focus_visible(mut self, build: impl FnOnce(crate::style::Style) -> crate::style::Style) -> Button {
+        self.accessibility.focus_visible_style = Some(build(crate::style::Style::new()));
+        self
+    }
 
     /// Visual variant.
     #[must_use]
@@ -1661,6 +1700,11 @@ impl IntoElement for Button {
         let is_disabled = self.disabled;
         let motion_focus = self.focus_handle.clone();
         let fx_theme = resolve_theme(self.theme.clone());
+        let mut a11y_info = self.accessibility.clone();
+        if a11y_info.name.is_none() {
+            a11y_info.name = self.label.clone();
+        }
+        let a11y_focus = self.focus_handle.clone();
         let main = match self.content {
             Some(content) => content,
             None => label_element(
@@ -1757,7 +1801,7 @@ impl IntoElement for Button {
                 element = view.into_any_element();
             }
         }
-        element
+        crate::accessibility::wrap_accessible(element, a11y_info, a11y_focus)
     }
 }
 
@@ -1785,6 +1829,7 @@ pub struct IconButton {
     on_key_down: Option<KeyDownHandler>,
     on_key_up: Option<KeyUpHandler>,
     on_mouse_move: Option<MouseMoveHandler>,
+    accessibility: crate::accessibility::AccessibilityInfo,
 }
 
 impl std::fmt::Debug for IconButton {
@@ -1817,6 +1862,7 @@ impl IconButton {
             on_click: None,
             tooltip: None,
             styles: StyleProps::default(),
+            accessibility: crate::accessibility::AccessibilityInfo::for_role(crate::accessibility::SemanticRole::Button),
             loading_indicator: None,
             on_focus: None,
             on_blur: None,
@@ -1989,6 +2035,33 @@ impl IconButton {
         self.theme = Some(theme);
         self
     }
+    /// Accessibility semantics (role/name/state + tree registration).
+    #[must_use]
+    pub fn accessibility(mut self, config: crate::accessibility::AccessibilityConfig) -> IconButton {
+        self.accessibility.merge_config(&config);
+        self
+    }
+
+    /// Accessible name (independent of visible text and tooltip).
+    #[must_use]
+    pub fn accessible_label(mut self, label: impl Into<gpui::SharedString>) -> IconButton {
+        self.accessibility.name = Some(label.into());
+        self
+    }
+
+    /// Accessible description.
+    #[must_use]
+    pub fn accessible_description(mut self, description: impl Into<gpui::SharedString>) -> IconButton {
+        self.accessibility.description = Some(description.into());
+        self
+    }
+
+    /// Focus-visible indicator style (keyboard focus only).
+    #[must_use]
+    pub fn focus_visible(mut self, build: impl FnOnce(crate::style::Style) -> crate::style::Style) -> IconButton {
+        self.accessibility.focus_visible_style = Some(build(crate::style::Style::new()));
+        self
+    }
 
     /// Visual variant.
     #[must_use]
@@ -2051,10 +2124,15 @@ impl IconButton {
 }
 
 impl IntoElement for IconButton {
-    type Element = Stateful<Div>;
+    type Element = AnyElement;
 
-    fn into_element(self) -> Stateful<Div> {
+    fn into_element(self) -> AnyElement {
         let tooltip_focus_handle = self.focus_handle.clone();
+        let mut a11y_info = self.accessibility.clone();
+        if a11y_info.name.is_none() {
+            a11y_info.name = self.label.clone();
+        }
+        let a11y_focus = self.focus_handle.clone();
         let params = CoreParams {
             id: self.id.clone(),
             theme: resolve_theme(self.theme.clone()),
@@ -2099,16 +2177,18 @@ impl IntoElement for IconButton {
             .tokens
             .control_height(params.size.control_size());
         let core = render_button_core(params).w(height);
-        match self.tooltip {
+        let wrapped = match self.tooltip {
             Some(spec) => crate::components::tooltip::wrap_trigger(
                 (self.id.clone(), "tooltip").into(),
                 self.theme.clone(),
                 tooltip_focus_handle,
                 spec,
                 core.into_any_element(),
-            ),
-            None => core,
-        }
+            )
+            .into_any_element(),
+            None => core.into_any_element(),
+        };
+        crate::accessibility::wrap_accessible(wrapped, a11y_info, a11y_focus)
     }
 }
 

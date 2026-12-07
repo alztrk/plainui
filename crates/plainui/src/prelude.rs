@@ -15,6 +15,11 @@
 //! let switch = Switch::uncontrolled("notifications", toggle).label("Notifications");
 //! ```
 
+pub use crate::accessibility::{
+    AccessibilityConfig, AccessibilityInfo, AccessibilityNode, AccessibilityPlatform,
+    ComponentAccessibilityConfig, ContrastLevel, HighContrastPreference, SemanticRole,
+    accessibility_tree, contrast_ratio, meets_contrast, system_high_contrast,
+};
 pub use crate::components::{
     Avatar, AvatarConfig, AvatarSize, Badge, BadgeConfig, BadgeSize, BadgeVariant, Button,
     ButtonConfig, ButtonGroup, ButtonSize, ButtonStyleOverride, ButtonVariant, Card, CardConfig,
@@ -33,6 +38,7 @@ pub use crate::config::{
     TypographyPreset,
 };
 pub use crate::connected::{ConnectedGeometry, GroupOrientation, GroupPosition, GroupSeparator};
+pub use crate::focus::{FocusConfig, FocusTrapConfig};
 pub use crate::effects::{
     AdvancedGradientConfig, BlurQuality, ColorFilterConfig, Effect, EffectCapabilities,
     EffectConfig, EffectExt, EffectView, GlassConfig, GradientConfig, GradientDirection,

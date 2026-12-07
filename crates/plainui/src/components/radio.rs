@@ -29,6 +29,8 @@ pub struct RadioConfig {
     pub motion_trigger: crate::motion::AnimationTrigger,
     /// Surface effect applied to the whole component.
     pub effect: Option<crate::effects::EffectConfig>,
+    /// Accessibility defaults.
+    pub accessibility: crate::accessibility::AccessibilityConfig,
 }
 
 impl RadioConfig {
@@ -37,6 +39,7 @@ impl RadioConfig {
         RadioConfig {
             disabled: None,
             styles: StyleProps::new(),
+            accessibility: crate::accessibility::AccessibilityConfig::new(),
             motion: None,
             motion_trigger: crate::motion::AnimationTrigger::Mount,
             effect: None,
@@ -124,6 +127,7 @@ pub struct RadioButton<V> {
         crate::motion::AnimationTrigger,
     )>,
     effect: Option<crate::effects::EffectConfig>,
+    accessibility: crate::accessibility::AccessibilityInfo,
 }
 
 impl<V> std::fmt::Debug for RadioButton<V>
@@ -145,6 +149,7 @@ impl<V> RadioButton<V> {
     pub fn new(id: impl Into<ElementId>, value: V, selected: bool) -> RadioButton<V> {
         let mut radio = RadioButton {
             styles: StyleProps::default(),
+            accessibility: crate::accessibility::AccessibilityInfo::for_role(crate::accessibility::SemanticRole::RadioButton),
             leading_slot: None,
             trailing_slot: None,
             id: id.into(),
@@ -235,6 +240,7 @@ impl<V> RadioButton<V> {
             self.disabled = v;
         }
         self.styles = self.styles.merge(config.styles);
+        self.accessibility.merge_config(&config.accessibility);
         if let Some(motion) = config.motion {
             self.motion = Some((motion, config.motion_trigger));
         }
@@ -247,6 +253,33 @@ impl<V> RadioButton<V> {
     #[must_use]
     pub fn theme(mut self, theme: Theme) -> RadioButton<V> {
         self.theme = Some(theme);
+        self
+    }
+    /// Accessibility semantics (role/name/state + tree registration).
+    #[must_use]
+    pub fn accessibility(mut self, config: crate::accessibility::AccessibilityConfig) -> RadioButton<V> {
+        self.accessibility.merge_config(&config);
+        self
+    }
+
+    /// Accessible name (independent of visible text and tooltip).
+    #[must_use]
+    pub fn accessible_label(mut self, label: impl Into<gpui::SharedString>) -> RadioButton<V> {
+        self.accessibility.name = Some(label.into());
+        self
+    }
+
+    /// Accessible description.
+    #[must_use]
+    pub fn accessible_description(mut self, description: impl Into<gpui::SharedString>) -> RadioButton<V> {
+        self.accessibility.description = Some(description.into());
+        self
+    }
+
+    /// Focus-visible indicator style (keyboard focus only).
+    #[must_use]
+    pub fn focus_visible(mut self, build: impl FnOnce(crate::style::Style) -> crate::style::Style) -> RadioButton<V> {
+        self.accessibility.focus_visible_style = Some(build(crate::style::Style::new()));
         self
     }
 
@@ -293,6 +326,8 @@ where
 
     fn into_element(mut self) -> AnyElement {
         let comp_id = self.id.clone();
+        let a11y_info = self.accessibility.clone();
+        let a11y_focus = self.focus_handle.clone();
         let motion_cfg = self.motion;
         let effect_cfg = self.effect;
         let comp_theme = self.theme.clone();
@@ -382,7 +417,7 @@ where
             }
         }
         let element = self.styles.apply_all(element, &theme, self.disabled);
-        crate::motion::wrap_config_motion_effect(
+        crate::accessibility::wrap_accessible(crate::motion::wrap_config_motion_effect(
             self.styles
                 .apply_active(element, &theme, self.disabled)
                 .into_any_element(),
@@ -390,7 +425,7 @@ where
             motion_cfg,
             effect_cfg,
             comp_theme,
-        )
+        ), a11y_info, a11y_focus)
     }
 }
 
@@ -408,6 +443,7 @@ pub struct RadioGroup<V> {
         crate::motion::AnimationTrigger,
     )>,
     effect: Option<crate::effects::EffectConfig>,
+    accessibility: crate::accessibility::AccessibilityInfo,
 }
 
 impl<V> RadioGroup<V> {
@@ -416,6 +452,7 @@ impl<V> RadioGroup<V> {
     pub fn new(selected: V) -> RadioGroup<V> {
         let mut group = RadioGroup {
             styles: StyleProps::default(),
+            accessibility: crate::accessibility::AccessibilityInfo::for_role(crate::accessibility::SemanticRole::RadioGroup),
             theme: None,
             selected,
             options: Vec::new(),
@@ -502,6 +539,7 @@ impl<V> RadioGroup<V> {
             self.disabled = v;
         }
         self.styles = self.styles.merge(config.styles);
+        self.accessibility.merge_config(&config.accessibility);
         if let Some(motion) = config.motion {
             self.motion = Some((motion, config.motion_trigger));
         }
@@ -514,6 +552,33 @@ impl<V> RadioGroup<V> {
     #[must_use]
     pub fn theme(mut self, theme: Theme) -> RadioGroup<V> {
         self.theme = Some(theme);
+        self
+    }
+    /// Accessibility semantics (role/name/state + tree registration).
+    #[must_use]
+    pub fn accessibility(mut self, config: crate::accessibility::AccessibilityConfig) -> RadioGroup<V> {
+        self.accessibility.merge_config(&config);
+        self
+    }
+
+    /// Accessible name (independent of visible text and tooltip).
+    #[must_use]
+    pub fn accessible_label(mut self, label: impl Into<gpui::SharedString>) -> RadioGroup<V> {
+        self.accessibility.name = Some(label.into());
+        self
+    }
+
+    /// Accessible description.
+    #[must_use]
+    pub fn accessible_description(mut self, description: impl Into<gpui::SharedString>) -> RadioGroup<V> {
+        self.accessibility.description = Some(description.into());
+        self
+    }
+
+    /// Focus-visible indicator style (keyboard focus only).
+    #[must_use]
+    pub fn focus_visible(mut self, build: impl FnOnce(crate::style::Style) -> crate::style::Style) -> RadioGroup<V> {
+        self.accessibility.focus_visible_style = Some(build(crate::style::Style::new()));
         self
     }
 
@@ -572,6 +637,8 @@ where
 
     fn into_element(self) -> AnyElement {
         let comp_id = self.identity.clone();
+        let a11y_info = self.accessibility.clone();
+        let a11y_focus: Option<gpui::FocusHandle> = None;
         let motion_cfg = self.motion;
         let effect_cfg = self.effect;
         let comp_theme = self.theme.clone();
@@ -591,7 +658,7 @@ where
             }
             column = column.child(radio);
         }
-        crate::motion::wrap_config_motion_effect(
+        crate::accessibility::wrap_accessible(crate::motion::wrap_config_motion_effect(
             self.styles
                 .apply_all(column, &theme, self.disabled)
                 .into_any_element(),
@@ -599,7 +666,13 @@ where
             motion_cfg,
             effect_cfg,
             comp_theme,
-        )
+        ), a11y_info, a11y_focus)
+    }
+}
+
+impl crate::accessibility::ComponentAccessibilityConfig for RadioConfig {
+    fn accessibility_field(&mut self) -> &mut crate::accessibility::AccessibilityConfig {
+        &mut self.accessibility
     }
 }
 
@@ -608,6 +681,7 @@ impl crate::config::ComponentConfigMerge for RadioConfig {
         RadioConfig {
             disabled: other.disabled.or(self.disabled),
             styles: self.styles.merge(other.styles),
+            accessibility: self.accessibility.merged(other.accessibility),
             motion: other.motion.or(self.motion),
             motion_trigger: if other.motion.is_some() {
                 other.motion_trigger

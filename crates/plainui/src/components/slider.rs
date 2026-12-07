@@ -62,6 +62,8 @@ pub struct SliderConfig {
     pub motion_trigger: crate::motion::AnimationTrigger,
     /// Surface effect applied to the whole component.
     pub effect: Option<crate::effects::EffectConfig>,
+    /// Accessibility defaults.
+    pub accessibility: crate::accessibility::AccessibilityConfig,
 }
 
 impl SliderConfig {
@@ -71,6 +73,7 @@ impl SliderConfig {
             disabled: None,
             step: None,
             styles: StyleProps::new(),
+            accessibility: crate::accessibility::AccessibilityConfig::new(),
             motion: None,
             motion_trigger: crate::motion::AnimationTrigger::Mount,
             effect: None,
@@ -171,6 +174,7 @@ pub struct Slider {
         crate::motion::AnimationTrigger,
     )>,
     effect: Option<crate::effects::EffectConfig>,
+    accessibility: crate::accessibility::AccessibilityInfo,
 }
 
 impl std::fmt::Debug for Slider {
@@ -208,6 +212,7 @@ impl Slider {
             handle: None,
             tooltip: None,
             styles: StyleProps::default(),
+            accessibility: crate::accessibility::AccessibilityInfo::for_role(crate::accessibility::SemanticRole::Slider),
             on_focus: None,
             on_blur: None,
             on_mouse_enter: None,
@@ -360,6 +365,7 @@ impl Slider {
             self.step = Some(v).filter(|step| *step > 0.0);
         }
         self.styles = self.styles.merge(config.styles);
+        self.accessibility.merge_config(&config.accessibility);
         if let Some(motion) = config.motion {
             self.motion = Some((motion, config.motion_trigger));
         }
@@ -372,6 +378,33 @@ impl Slider {
     #[must_use]
     pub fn theme(mut self, theme: Theme) -> Slider {
         self.theme = Some(theme);
+        self
+    }
+    /// Accessibility semantics (role/name/state + tree registration).
+    #[must_use]
+    pub fn accessibility(mut self, config: crate::accessibility::AccessibilityConfig) -> Slider {
+        self.accessibility.merge_config(&config);
+        self
+    }
+
+    /// Accessible name (independent of visible text and tooltip).
+    #[must_use]
+    pub fn accessible_label(mut self, label: impl Into<gpui::SharedString>) -> Slider {
+        self.accessibility.name = Some(label.into());
+        self
+    }
+
+    /// Accessible description.
+    #[must_use]
+    pub fn accessible_description(mut self, description: impl Into<gpui::SharedString>) -> Slider {
+        self.accessibility.description = Some(description.into());
+        self
+    }
+
+    /// Focus-visible indicator style (keyboard focus only).
+    #[must_use]
+    pub fn focus_visible(mut self, build: impl FnOnce(crate::style::Style) -> crate::style::Style) -> Slider {
+        self.accessibility.focus_visible_style = Some(build(crate::style::Style::new()));
         self
     }
 
@@ -584,6 +617,8 @@ impl IntoElement for Slider {
     #[allow(clippy::too_many_lines)] // paint wiring + pointer/keyboard handlers
     fn into_element(self) -> AnyElement {
         let comp_id = self.id.clone();
+        let a11y_info = self.accessibility.clone();
+        let a11y_focus = self.focus_handle.clone();
         let motion_cfg = self.motion;
         let effect_cfg = self.effect;
         let comp_theme = self.theme.clone();
@@ -731,9 +766,15 @@ impl IntoElement for Slider {
             .into_any_element(),
             None => element.into_any_element(),
         };
-        crate::motion::wrap_config_motion_effect(
+        crate::accessibility::wrap_accessible(crate::motion::wrap_config_motion_effect(
             wrapped, Some(&comp_id), motion_cfg, effect_cfg, comp_theme,
-        )
+        ), a11y_info, a11y_focus)
+    }
+}
+
+impl crate::accessibility::ComponentAccessibilityConfig for SliderConfig {
+    fn accessibility_field(&mut self) -> &mut crate::accessibility::AccessibilityConfig {
+        &mut self.accessibility
     }
 }
 
@@ -743,6 +784,7 @@ impl crate::config::ComponentConfigMerge for SliderConfig {
             disabled: other.disabled.or(self.disabled),
             step: other.step.or(self.step),
             styles: self.styles.merge(other.styles),
+            accessibility: self.accessibility.merged(other.accessibility),
             motion: other.motion.or(self.motion),
             motion_trigger: if other.motion.is_some() {
                 other.motion_trigger

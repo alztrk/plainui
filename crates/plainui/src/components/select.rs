@@ -46,6 +46,8 @@ pub struct SelectConfig {
     pub motion_trigger: crate::motion::AnimationTrigger,
     /// Surface effect applied to the whole component.
     pub effect: Option<crate::effects::EffectConfig>,
+    /// Accessibility defaults.
+    pub accessibility: crate::accessibility::AccessibilityConfig,
 }
 
 impl SelectConfig {
@@ -56,6 +58,7 @@ impl SelectConfig {
             disabled: None,
             tooltip: None,
             styles: StyleProps::new(),
+            accessibility: crate::accessibility::AccessibilityConfig::new(),
             motion: None,
             motion_trigger: crate::motion::AnimationTrigger::Mount,
             effect: None,
@@ -169,6 +172,7 @@ pub struct Select<V> {
         crate::motion::AnimationTrigger,
     )>,
     effect: Option<crate::effects::EffectConfig>,
+    accessibility: crate::accessibility::AccessibilityInfo,
 }
 
 impl<V> std::fmt::Debug for Select<V>
@@ -204,6 +208,7 @@ impl<V> Select<V> {
             on_highlight_change: None,
             tooltip: None,
             styles: StyleProps::default(),
+            accessibility: crate::accessibility::AccessibilityInfo::for_role(crate::accessibility::SemanticRole::ComboBox),
             leading_slot: None,
             trailing_slot: None,
             on_focus: None,
@@ -341,6 +346,7 @@ impl<V> Select<V> {
             self.tooltip = Some(crate::components::tooltip::TooltipSpec::from_static(v));
         }
         self.styles = self.styles.merge(config.styles);
+        self.accessibility.merge_config(&config.accessibility);
         if let Some(motion) = config.motion {
             self.motion = Some((motion, config.motion_trigger));
         }
@@ -367,6 +373,33 @@ impl<V> Select<V> {
     #[must_use]
     pub fn theme(mut self, theme: Theme) -> Select<V> {
         self.theme = Some(theme);
+        self
+    }
+    /// Accessibility semantics (role/name/state + tree registration).
+    #[must_use]
+    pub fn accessibility(mut self, config: crate::accessibility::AccessibilityConfig) -> Select<V> {
+        self.accessibility.merge_config(&config);
+        self
+    }
+
+    /// Accessible name (independent of visible text and tooltip).
+    #[must_use]
+    pub fn accessible_label(mut self, label: impl Into<gpui::SharedString>) -> Select<V> {
+        self.accessibility.name = Some(label.into());
+        self
+    }
+
+    /// Accessible description.
+    #[must_use]
+    pub fn accessible_description(mut self, description: impl Into<gpui::SharedString>) -> Select<V> {
+        self.accessibility.description = Some(description.into());
+        self
+    }
+
+    /// Focus-visible indicator style (keyboard focus only).
+    #[must_use]
+    pub fn focus_visible(mut self, build: impl FnOnce(crate::style::Style) -> crate::style::Style) -> Select<V> {
+        self.accessibility.focus_visible_style = Some(build(crate::style::Style::new()));
         self
     }
 
@@ -449,6 +482,8 @@ where
     #[allow(clippy::too_many_lines)] // trigger + panel assembly in one pass
     fn into_element(mut self) -> AnyElement {
         let comp_id = self.id.clone();
+        let a11y_info = self.accessibility.clone();
+        let a11y_focus = self.focus_handle.clone();
         let motion_cfg = self.motion;
         let effect_cfg = self.effect;
         let comp_theme = self.theme.clone();
@@ -696,9 +731,15 @@ where
             .into_any_element(),
             None => root.into_any_element(),
         };
-        crate::motion::wrap_config_motion_effect(
+        crate::accessibility::wrap_accessible(crate::motion::wrap_config_motion_effect(
             wrapped, Some(&comp_id), motion_cfg, effect_cfg, comp_theme,
-        )
+        ), a11y_info, a11y_focus)
+    }
+}
+
+impl crate::accessibility::ComponentAccessibilityConfig for SelectConfig {
+    fn accessibility_field(&mut self) -> &mut crate::accessibility::AccessibilityConfig {
+        &mut self.accessibility
     }
 }
 
@@ -709,6 +750,7 @@ impl crate::config::ComponentConfigMerge for SelectConfig {
             disabled: other.disabled.or(self.disabled),
             tooltip: other.tooltip.or(self.tooltip),
             styles: self.styles.merge(other.styles),
+            accessibility: self.accessibility.merged(other.accessibility),
             motion: other.motion.or(self.motion),
             motion_trigger: if other.motion.is_some() {
                 other.motion_trigger

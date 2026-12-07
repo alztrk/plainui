@@ -382,6 +382,54 @@ fn set_component_effect(
     }
 }
 
+fn set_component_accessible_label(config: &mut PlainUIConfig, name: &str, label: &'static str) {
+    let slot = match name {
+        "badge" => &mut config.badge.accessibility.label,
+        "card" => &mut config.card.accessibility.label,
+        "checkbox" => &mut config.checkbox.accessibility.label,
+        "switch" => &mut config.switch.accessibility.label,
+        "slider" => &mut config.slider.accessibility.label,
+        "separator" => &mut config.separator.accessibility.label,
+        "progress" => &mut config.progress.accessibility.label,
+        "label" => &mut config.label.accessibility.label,
+        "avatar" => &mut config.avatar.accessibility.label,
+        "spinner" => &mut config.spinner.accessibility.label,
+        "skeleton" => &mut config.skeleton.accessibility.label,
+        "tabs" => &mut config.tabs.accessibility.label,
+        "select" => &mut config.select.accessibility.label,
+        "radio" => &mut config.radio.accessibility.label,
+        "input" => &mut config.input.accessibility.label,
+        _ => return,
+    };
+    *slot = Some(label);
+}
+
+fn set_component_accessible_description(
+    config: &mut PlainUIConfig,
+    name: &str,
+    description: &'static str,
+) {
+    let slot = match name {
+        "badge" => &mut config.badge.accessibility.description,
+        "card" => &mut config.card.accessibility.description,
+        "checkbox" => &mut config.checkbox.accessibility.description,
+        "switch" => &mut config.switch.accessibility.description,
+        "slider" => &mut config.slider.accessibility.description,
+        "separator" => &mut config.separator.accessibility.description,
+        "progress" => &mut config.progress.accessibility.description,
+        "label" => &mut config.label.accessibility.description,
+        "avatar" => &mut config.avatar.accessibility.description,
+        "spinner" => &mut config.spinner.accessibility.description,
+        "skeleton" => &mut config.skeleton.accessibility.description,
+        "tabs" => &mut config.tabs.accessibility.description,
+        "select" => &mut config.select.accessibility.description,
+        "radio" => &mut config.radio.accessibility.description,
+        "input" => &mut config.input.accessibility.description,
+        _ => return,
+    };
+    *slot = Some(description);
+}
+
 fn parse_track_parts(
     values: &mut HashMap<String, TomlValue>,
     path: &str,
@@ -1114,6 +1162,22 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
             if let Some(raw) = want_str(&mut values, &format!("components.{name}.effect"))? {
                 component_effect_refs.push((name.to_string(), raw));
             }
+            if let Some(raw) = want_str(&mut values, &format!("components.{name}.accessible_label"))? {
+                set_component_accessible_label(
+                    &mut config,
+                    name,
+                    Box::leak(raw.into_boxed_str()) as &'static str,
+                );
+            }
+            if let Some(raw) =
+                want_str(&mut values, &format!("components.{name}.accessible_description"))?
+            {
+                set_component_accessible_description(
+                    &mut config,
+                    name,
+                    Box::leak(raw.into_boxed_str()) as &'static str,
+                );
+            }
         }
     }
 
@@ -1293,6 +1357,50 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
             })?;
         }
         config.motion = motion;
+
+        // Accessibility + focus defaults.
+        {
+            use crate::accessibility::{AccessibilityConfig, HighContrastPreference};
+            use crate::focus::FocusConfig;
+            let mut accessibility = AccessibilityConfig::new();
+            if let Some(v) = want_bool(&mut values, "accessibility.enabled")? {
+                accessibility.enabled = v;
+            }
+            if let Some(raw) = want_str(&mut values, "accessibility.high_contrast")? {
+                accessibility.high_contrast =
+                    HighContrastPreference::from_name(&raw).ok_or_else(|| {
+                        validation(format!(
+                            "accessibility.high_contrast: unknown value {raw:?} (expected system, on, or off)"
+                        ))
+                    })?;
+            }
+            if let Some(raw) = want_str(&mut values, "accessibility.reduced_motion")? {
+                config.motion.preference = match raw.trim().to_lowercase().as_str() {
+                    "system" | "auto" => MotionPreference::System,
+                    "full" | "on" => MotionPreference::Full,
+                    "reduced" => MotionPreference::Reduced,
+                    "disabled" | "off" => MotionPreference::Disabled,
+                    other => {
+                        return Err(validation(format!(
+                            "accessibility.reduced_motion: unknown value {other:?} (expected system, full, reduced, or disabled)"
+                        )));
+                    }
+                };
+            }
+            config.accessibility = accessibility;
+
+            let mut focus = FocusConfig::new();
+            if let Some(v) = want_bool(&mut values, "focus.restore_on_close")? {
+                focus.restore_on_close = v;
+            }
+            if let Some(v) = want_bool(&mut values, "focus.keyboard_navigation")? {
+                focus.keyboard_navigation = v;
+            }
+            if let Some(v) = want_bool(&mut values, "focus.focus_visible")? {
+                focus.focus_visible = v;
+            }
+            config.focus = focus;
+        }
 
         // Rendering engine limits.
         let mut rendering = crate::rendering::RenderingConfig::default();

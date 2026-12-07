@@ -245,6 +245,8 @@ pub struct TextInputConfig {
     pub motion_trigger: crate::motion::AnimationTrigger,
     /// Surface effect applied to the whole component.
     pub effect: Option<crate::effects::EffectConfig>,
+    /// Accessibility defaults.
+    pub accessibility: crate::accessibility::AccessibilityConfig,
 }
 
 impl TextInputConfig {
@@ -257,6 +259,7 @@ impl TextInputConfig {
             password: None,
             font_size: None,
             styles: StyleProps::new(),
+            accessibility: crate::accessibility::AccessibilityConfig::new(),
             motion: None,
             motion_trigger: crate::motion::AnimationTrigger::Mount,
             effect: None,
@@ -404,6 +407,7 @@ pub struct TextInputState {
         crate::motion::AnimationTrigger,
     )>,
     effect: Option<crate::effects::EffectConfig>,
+    accessibility: crate::accessibility::AccessibilityInfo,
 }
 
 /// Single-line text input (entity type alias).
@@ -452,6 +456,7 @@ impl TextInputState {
             scroll_handle: ScrollHandle::new(),
             leading: None,
             styles: StyleProps::default(),
+            accessibility: crate::accessibility::AccessibilityInfo::for_role(crate::accessibility::SemanticRole::TextInput),
             trailing: None,
             identity: None,
             motion: None,
@@ -487,6 +492,7 @@ impl TextInputState {
     pub fn multiline(cx: &mut Context<Self>, rows: usize) -> TextInputState {
         let mut state = TextInputState::new(cx);
         state.multiline = true;
+        state.accessibility.role = crate::accessibility::SemanticRole::TextArea;
         state.rows = rows.max(1);
         state
     }
@@ -501,6 +507,33 @@ impl TextInputState {
     #[must_use]
     pub fn theme(mut self, theme: Theme) -> TextInputState {
         self.theme = Some(theme);
+        self
+    }
+    /// Accessibility semantics (role/name/state + tree registration).
+    #[must_use]
+    pub fn accessibility(mut self, config: crate::accessibility::AccessibilityConfig) -> TextInputState {
+        self.accessibility.merge_config(&config);
+        self
+    }
+
+    /// Accessible name (independent of visible text and tooltip).
+    #[must_use]
+    pub fn accessible_label(mut self, label: impl Into<gpui::SharedString>) -> TextInputState {
+        self.accessibility.name = Some(label.into());
+        self
+    }
+
+    /// Accessible description.
+    #[must_use]
+    pub fn accessible_description(mut self, description: impl Into<gpui::SharedString>) -> TextInputState {
+        self.accessibility.description = Some(description.into());
+        self
+    }
+
+    /// Focus-visible indicator style (keyboard focus only).
+    #[must_use]
+    pub fn focus_visible(mut self, build: impl FnOnce(crate::style::Style) -> crate::style::Style) -> TextInputState {
+        self.accessibility.focus_visible_style = Some(build(crate::style::Style::new()));
         self
     }
 
@@ -603,6 +636,7 @@ impl TextInputState {
             self.font_size = v;
         }
         self.styles = self.styles.merge(config.styles);
+        self.accessibility.merge_config(&config.accessibility);
         if let Some(motion) = config.motion {
             self.motion = Some((motion, config.motion_trigger));
         }
@@ -1908,7 +1942,7 @@ impl Render for TextInputState {
         } else {
             element.child(text_element)
         };
-        crate::motion::wrap_config_motion_effect(
+        crate::accessibility::wrap_accessible(crate::motion::wrap_config_motion_effect(
             self.styles
                 .apply_all(element, &theme, self.disabled)
                 .into_any_element(),
@@ -1916,7 +1950,13 @@ impl Render for TextInputState {
             self.motion,
             self.effect,
             self.theme.clone(),
-        )
+        ), self.accessibility.clone(), Some(self.focus_handle.clone()))
+    }
+}
+
+impl crate::accessibility::ComponentAccessibilityConfig for TextInputConfig {
+    fn accessibility_field(&mut self) -> &mut crate::accessibility::AccessibilityConfig {
+        &mut self.accessibility
     }
 }
 
@@ -1929,6 +1969,7 @@ impl crate::config::ComponentConfigMerge for TextInputConfig {
             password: other.password.or(self.password),
             font_size: other.font_size.or(self.font_size),
             styles: self.styles.merge(other.styles),
+            accessibility: self.accessibility.merged(other.accessibility),
             motion: other.motion.or(self.motion),
             motion_trigger: if other.motion.is_some() {
                 other.motion_trigger

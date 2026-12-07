@@ -87,7 +87,10 @@ pub use crate::responsive::{
     ContainerCondition, Responsive, ResponsiveCondition, ResponsiveOrientation,
 };
 pub use crate::semantic::SemanticColor;
-pub use crate::shaders::{ShaderConfig, ShaderError};
+pub use crate::shaders::{
+    SamplerAddressMode, SamplerConfig, SamplerFilter, SamplerMipFilter, ShaderConfig,
+    ShaderError, ShaderTextureBinding, register_shader_texture,
+};
 pub use crate::slots::Slot;
 pub use crate::style::{Color, PlainStyleExt, Style, StyleColor, StyleLength};
 pub use crate::theme::{Theme, ThemeMode};

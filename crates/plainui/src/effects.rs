@@ -1216,6 +1216,10 @@ pub struct EffectConfig {
     /// When supported it replaces the fx composite shader for both
     /// captured content and backdrop paths.
     pub custom_shader: Option<crate::shaders::ShaderConfig>,
+    /// User texture bound at `t_user`/`s_user` for the custom
+    /// shader (requires `custom_shader`; validated by
+    /// [`Self::validate_shader_resources`]).
+    pub shader_texture: Option<crate::shaders::ShaderTextureBinding>,
     /// Opacity multiplier (0..1, clamped at resolve).
     pub opacity: Option<f32>,
     /// Uniform corner radius (logical px).
@@ -1251,6 +1255,7 @@ impl EffectConfig {
             inner_shadow: None,
             inner_glow: None,
             custom_shader: None,
+            shader_texture: None,
             opacity: None,
             radius: None,
             border_color: None,
@@ -1326,6 +1331,34 @@ impl EffectConfig {
     pub const fn custom_shader(mut self, shader: crate::shaders::ShaderConfig) -> EffectConfig {
         self.custom_shader = Some(shader);
         self
+    }
+
+    /// User texture for the custom shader (`t_user`/`s_user`).
+    #[must_use]
+    pub fn custom_shader_texture(
+        mut self,
+        texture: crate::shaders::ShaderTextureBinding,
+    ) -> EffectConfig {
+        self.shader_texture = Some(texture);
+        self
+    }
+
+    /// Validate the custom-shader resources of this config:
+    /// static shader checks + texture budget checks against a
+    /// window (compile diagnostics included).
+    pub fn validate_shader_resources(
+        &self,
+        window: &gpui::Window,
+    ) -> Result<(), crate::shaders::ShaderError> {
+        match (&self.custom_shader, &self.shader_texture) {
+            (None, Some(_)) => Err(crate::shaders::ShaderError::TextureWithoutShader),
+            (Some(shader), Some(texture)) => {
+                shader.validate_with(window)?;
+                texture.validate()
+            }
+            (Some(shader), None) => shader.validate_with(window),
+            (None, None) => Ok(()),
+        }
     }
 
     /// Named custom shader from the active config (`[shaders.<name>]`,
@@ -1495,6 +1528,9 @@ impl EffectConfig {
         if other.custom_shader.is_some() {
             out.custom_shader = other.custom_shader;
         }
+        if other.shader_texture.is_some() {
+            out.shader_texture = other.shader_texture.clone();
+        }
         if other.gradient.is_some() {
             out.gradient = other.gradient;
         }
@@ -1536,6 +1572,7 @@ impl EffectConfig {
             && self.inner_shadow.is_none()
             && self.inner_glow.is_none()
             && self.custom_shader.is_none()
+            && self.shader_texture.is_none()
             && self.gradient.is_none()
             && self.background.is_none()
             && self.shadows.iter().all(Option::is_none)
@@ -1985,6 +2022,16 @@ impl Element for EffectView {
                         opacity: 1.0,
                         fragment_source: std::borrow::Cow::Owned(shader.full_source()),
                         uniforms: shader.resolved_uniforms(),
+                        texture: self
+                            .config
+                            .shader_texture
+                            .as_ref()
+                            .and_then(|binding| binding.resolve()),
+                        sampler_packed: self
+                            .config
+                            .shader_texture
+                            .as_ref()
+                            .map_or(0, |binding| binding.sampler.packed()),
                     });
                     self.paint_child_with_offset(window, cx);
                     return;
@@ -2042,6 +2089,14 @@ impl Element for EffectView {
                     &shader.full_source(),
                     shader.resolved_uniforms(),
                     1.0,
+                    self.config
+                        .shader_texture
+                        .as_ref()
+                        .and_then(|binding| binding.resolve()),
+                    self.config
+                        .shader_texture
+                        .as_ref()
+                        .map_or(0, |binding| binding.sampler.packed()),
                 );
                 return;
             }
@@ -2443,6 +2498,11 @@ pub fn interpolate_effect(
         from.custom_shader
     } else {
         to.custom_shader
+    };
+    out.shader_texture = if transition_progress(transition, Property::Opacity, elapsed) < 0.5 {
+        from.shader_texture
+    } else {
+        to.shader_texture
     };
     let inner_lerp = |a: &InnerShadowConfig, b: &InnerShadowConfig, t: f32| InnerShadowConfig {
         color: a.color.interpolate(b.color, t),

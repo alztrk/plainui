@@ -37,6 +37,8 @@ cbuffer GlobalParams : register(b0) {
 };
 Texture2D<float4> t_sprite : register(t0);
 SamplerState s_sprite : register(s0);
+Texture2D<float4> t_user : register(t2);
+SamplerState s_user : register(s1);
 struct Bounds { float2 origin; float2 size; };
 struct Corners { float top_left; float top_right; float bottom_right; float bottom_left; };
 struct TransformationMatrix { float2x2 rotation_scale; float2 translation; };
@@ -46,7 +48,7 @@ struct CustomQuad {
     uint shader_hash_hi;
     uint uniform_count;
     uint uniform_offset;
-    uint pad0; uint pad1; uint pad2;
+    uint texture_hash_lo; uint texture_hash_hi; uint sampler_packed;
     Bounds bounds;
     Bounds content_mask;
     Bounds source_bounds;
@@ -86,6 +88,17 @@ pub enum ShaderError {
     },
     /// HLSL compile diagnostic from the platform compiler.
     Compile(String),
+    /// User texture dimensions exceed the renderer budget.
+    TextureTooLarge {
+        /// Width in pixels.
+        width: u32,
+        /// Height in pixels.
+        height: u32,
+    },
+    /// User texture data is missing/truncated for its dimensions.
+    UnsupportedTextureFormat,
+    /// A texture binding was supplied without a custom shader.
+    TextureWithoutShader,
     /// Custom shaders are not supported on this window's renderer.
     Unsupported,
 }
@@ -105,6 +118,15 @@ impl core::fmt::Display for ShaderError {
                 write!(f, "uniform slot {index} out of range (max {MAX_UNIFORMS})")
             }
             ShaderError::Compile(message) => write!(f, "HLSL compile failed: {message}"),
+            ShaderError::TextureTooLarge { width, height } => {
+                write!(f, "shader texture {width}x{height} exceeds the 16384px budget")
+            }
+            ShaderError::UnsupportedTextureFormat => {
+                write!(f, "shader texture data missing or truncated")
+            }
+            ShaderError::TextureWithoutShader => {
+                write!(f, "shader texture binding requires a custom shader")
+            }
             ShaderError::Unsupported => {
                 write!(f, "custom shaders unsupported on this platform")
             }
@@ -113,6 +135,194 @@ impl core::fmt::Display for ShaderError {
 }
 
 impl std::error::Error for ShaderError {}
+
+/// Sampler filter mode (mag/min).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum SamplerFilter {
+    /// Nearest neighbour.
+    Nearest,
+    /// Linear interpolation (default).
+    #[default]
+    Linear,
+}
+
+/// Sampler mip filter mode.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum SamplerMipFilter {
+    /// No mip sampling (textures are uploaded without mips).
+    #[default]
+    None,
+    /// Linear mip sampling (clamped to level 0 without mips).
+    Linear,
+}
+
+/// Sampler address mode.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum SamplerAddressMode {
+    /// Clamp to edge (default).
+    #[default]
+    Clamp,
+    /// Wrap (repeat).
+    Wrap,
+    /// Mirror repeat.
+    Mirror,
+}
+
+/// Typed sampler configuration for user texture bindings
+/// (immutable config; GPU sampler states are cached by value).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub struct SamplerConfig {
+    /// Mag/min filter.
+    pub filter: SamplerFilter,
+    /// Mip filter.
+    pub mip_filter: SamplerMipFilter,
+    /// Address mode.
+    pub address: SamplerAddressMode,
+}
+
+impl SamplerConfig {
+    /// Default sampler: linear, no mips, clamp.
+    #[must_use]
+    pub const fn new() -> SamplerConfig {
+        SamplerConfig {
+            filter: SamplerFilter::Linear,
+            mip_filter: SamplerMipFilter::None,
+            address: SamplerAddressMode::Clamp,
+        }
+    }
+
+    /// Nearest-neighbour filtering.
+    #[must_use]
+    pub const fn nearest(mut self) -> SamplerConfig {
+        self.filter = SamplerFilter::Nearest;
+        self
+    }
+
+    /// Linear filtering.
+    #[must_use]
+    pub const fn linear(mut self) -> SamplerConfig {
+        self.filter = SamplerFilter::Linear;
+        self
+    }
+
+    /// Wrap addressing.
+    #[must_use]
+    pub const fn wrap(mut self) -> SamplerConfig {
+        self.address = SamplerAddressMode::Wrap;
+        self
+    }
+
+    /// Mirror addressing.
+    #[must_use]
+    pub const fn mirror(mut self) -> SamplerConfig {
+        self.address = SamplerAddressMode::Mirror;
+        self
+    }
+
+    /// Packed form consumed by the renderer (bits 0-1 filter,
+    /// 2-3 mip, 4-5 address).
+    #[must_use]
+    pub const fn packed(self) -> u32 {
+        let filter = match self.filter {
+            SamplerFilter::Nearest => 0,
+            SamplerFilter::Linear => 1,
+        };
+        let mip = match self.mip_filter {
+            SamplerMipFilter::None => 0,
+            SamplerMipFilter::Linear => 1,
+        };
+        let address = match self.address {
+            SamplerAddressMode::Clamp => 0,
+            SamplerAddressMode::Wrap => 1,
+            SamplerAddressMode::Mirror => 2,
+        };
+        filter | (mip << 2) | (address << 4)
+    }
+}
+
+/// Maximum user-texture dimension (logical device pixels).
+pub const MAX_SHADER_TEXTURE_DIMENSION: u32 = 16384;
+
+thread_local! {
+    /// Live user textures by image id (bounded at 16, cleared
+    /// wholesale beyond — re-register after eviction).
+    static TEXTURE_REGISTRY: std::cell::RefCell<
+        std::collections::HashMap<u64, std::sync::Arc<gpui::RenderImage>>,
+    > = std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+/// Register a user texture for shader binding and return its
+/// (Copy) binding handle. The registry keeps the image alive;
+/// at most 16 images are retained (cleared wholesale beyond).
+pub fn register_shader_texture(
+    image: std::sync::Arc<gpui::RenderImage>,
+) -> ShaderTextureBinding {
+    ShaderTextureBinding::with_sampler(image, SamplerConfig::new())
+}
+
+/// A user texture bound to `t_user`/`s_user` in a custom shader.
+/// Copy config: the image itself lives in a bounded registry
+/// (see [`register_shader_texture`]); the binding carries its id
+/// plus the sampler. The image is GPU-copied once per renderer
+/// (cache keyed by image id).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub struct ShaderTextureBinding {
+    /// Registered image id (`RenderImage::id`).
+    pub image_id: u64,
+    /// Sampler state for the binding.
+    pub sampler: SamplerConfig,
+}
+
+impl ShaderTextureBinding {
+    /// Bind an image with the default sampler (registers it).
+    #[must_use]
+    pub fn new(image: std::sync::Arc<gpui::RenderImage>) -> ShaderTextureBinding {
+        Self::with_sampler(image, SamplerConfig::new())
+    }
+
+    /// Bind an image with an explicit sampler (registers it).
+    #[must_use]
+    pub fn with_sampler(
+        image: std::sync::Arc<gpui::RenderImage>,
+        sampler: SamplerConfig,
+    ) -> ShaderTextureBinding {
+        let image_id = image.id.0 as u64;
+        TEXTURE_REGISTRY.with(|registry| {
+            let mut registry = registry.borrow_mut();
+            if registry.len() >= 16 && !registry.contains_key(&image_id) {
+                registry.clear();
+            }
+            registry.insert(image_id, image);
+        });
+        ShaderTextureBinding { image_id, sampler }
+    }
+
+    /// Resolve the registered image, if still retained.
+    #[must_use]
+    pub fn resolve(&self) -> Option<std::sync::Arc<gpui::RenderImage>> {
+        TEXTURE_REGISTRY.with(|registry| registry.borrow().get(&self.image_id).cloned())
+    }
+
+    /// Validate dimensions/data against the renderer budget.
+    pub fn validate(&self) -> Result<(), ShaderError> {
+        let Some(image) = self.resolve() else {
+            return Err(ShaderError::UnsupportedTextureFormat);
+        };
+        let size = image.size(0);
+        let width = size.width.0.max(0) as u32;
+        let height = size.height.0.max(0) as u32;
+        if width == 0 || height == 0 {
+            return Err(ShaderError::UnsupportedTextureFormat);
+        }
+        if width > MAX_SHADER_TEXTURE_DIMENSION || height > MAX_SHADER_TEXTURE_DIMENSION {
+            return Err(ShaderError::TextureTooLarge { width, height });
+        }
+        match image.as_bytes(0) {
+            Some(bytes) if bytes.len() >= (width * height * 4) as usize => Ok(()),
+            _ => Err(ShaderError::UnsupportedTextureFormat),
+        }
+    }
+}
 
 /// Reusable user-shader configuration (const-friendly; attach via
 /// `EffectConfig::custom_shader`).

@@ -82,6 +82,35 @@ switch to `AnyElement`; builder chains (`.child(..)`) are
 unaffected. Id-less components gained label/text-derived wrapper
 identity plus explicit `.id(..)` overrides.
 
+## IconButton element type + overlay element identity (`Stateful<Div>` → `AnyElement`)
+
+`IconButton`'s `IntoElement::Element` changed from `Stateful<Div>`
+to `gpui::AnyElement` for the same reason as Button's (accessibility
+wrapping). Id-less components (Badge, Card, Separator, Label,
+Avatar, Tabs, RadioGroup, TextInput) now use **structural**
+(positional) identity for config-level motion/effects instead of
+identity derived from label/text content: duplicate labels are
+independent, content changes don't move identity, and dynamic
+lists should set `.key(..)`/`.id(..)`. See `COMPONENT_IDENTITY.md`.
+
+## Custom variants everywhere (additive)
+
+Every component config gained `custom_variant` (visual style merged
+under explicit styles) plus `.custom_variant(..)` builders, and
+`[variants.<component>.<name>]` TOML registries with
+`[components.<name>] variant = "…"` selection. Existing files are
+unaffected. EffectConfig shadow capacity is now 16 stored layers
+(see above) with `rendering.max_shadow_layers` truncation.
+
+## Accessibility + overlays (additive)
+
+`[accessibility]`, `[focus]`, `[overlays]`, `[notifications]`,
+`[popovers.*]`, `[dialogs.*]`, `[drawers.*]`, `[menus.*]`,
+`[hover_cards.*]`, `[shaders.*]`, and `[components.*] preset` are
+additive schema-v1 sections. `EffectConfig` gained
+`custom_shader` (DirectX). `RenderingConfig` gained
+`texture_budget_mb`. See `CONFIGURATION.md`.
+
 ## Vendored GPUI (path dependency)
 
 PlainUI now consumes GPUI from `vendor/gpui` (a pristine

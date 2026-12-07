@@ -220,7 +220,8 @@ per-view `.preference(..)` override → `[motion]` config → system.
   every platform, and non-Windows targets without the env var
   resolve to `Full`. Config (`[motion] preference`) still wins
   over both when explicitly set. This is documented behaviour,
-  not a silent gap.
+  not a silent gap. Keyboard-vs-pointer modality for
+  focus-visible indicators is tracked separately (see `FOCUS.md`).
 
 Disabled/loading components: where a component applies motion
 itself (Button, see Integration), motion is suppressed while

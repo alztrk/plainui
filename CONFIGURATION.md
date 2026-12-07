@@ -108,6 +108,18 @@ Top-level optional `schema = 1` (other versions are an error).
 | `variants.button.<name>` | style keys | Custom button variant payloads. |
 | `layouts.<name>` | `direction`, `wrap`, `align_items`, `justify`, `align_content`, `gap`, `row_gap`, `column_gap`, `padding` | Named `LayoutConfig` presets. |
 | `grids.<name>` | `cols`, `rows`, `column_template`/`row_template` (track-string arrays), `auto_columns`/`auto_rows`, `auto_flow`, `gap`, `row_gap`, `column_gap` | Named `GridConfig` presets; track strings are CSS-like (`"120px"`, `"1fr"`, `"25%"`, `"minmax(120px, 1fr)"`, `"repeat(auto-fit, minmax(180px, 1fr))"`). |
+| `accessibility` | `enabled`, `high_contrast` (`system\|on\|off`), `reduced_motion` | Global accessibility defaults; `reduced_motion` feeds `[motion] preference`. |
+| `focus` | `restore_on_close`, `keyboard_navigation`, `focus_visible` | Focus behaviour defaults. |
+| `overlays` / `overlays.defaults` | `viewport_padding`, `anchor_gap` / `placement`, `collision` (`flip-shift\|flip\|shift\|none`), `dismiss_on_escape` | Global overlay placement/collision defaults. |
+| `popovers.<name>` | `placement`, `gap`, `dismiss_on_escape`, `dismiss_on_outside_click` | Named `PopoverConfig` presets. |
+| `dialogs.<name>` | `modal`, `focus_trap`, `restore_focus`, `backdrop_alpha`, `backdrop_blur`, `backdrop_effect` (effect preset), `enter_animation`/`exit_animation`, `max_width`, `max_height` | Named `DialogConfig` presets. |
+| `drawers.<name>` | `side`, `width`, `height`, `modal` | Named `DrawerConfig` presets. |
+| `menus.<name>` | `placement`, `gap`, `dismiss_on_escape`, `dismiss_on_outside_click`, `typeahead`, `close_on_select` | Named `MenuConfig` presets. |
+| `hover_cards.<name>` | `placement`, `gap`, `show_delay_ms`, `hide_delay_ms` | Named `HoverCardConfig` presets. |
+| `notifications` | `position`, `duration_ms` (0 = persistent), `max_visible`, `pause_on_hover` | Toast defaults. |
+| `shaders.<name>` | `source` (required HLSL), `uniforms` (array of `[x,y,z,w]`, max 8) | Named `ShaderConfig` presets (DirectX). |
+| `components.popover/dialog/drawer/dropdown_menu/hover_card` | `preset` | Default overlay preset per component kind. |
+| `variants.<component>.<name>` | style keys | Generic custom variants (checkbox/switch/slider/separator/progress/label/avatar/spinner/skeleton/select/radio/input); `[components.<name>] variant = "…"` selects one. |
 | `breakpoints` | `<name>` = px > 0 | Built-ins: sm 640, md 768, lg 1024, xl 1280, 2xl 1536. |
 
 Style keys (TOML): `background`, `foreground`/`text_color`,
@@ -222,6 +234,7 @@ gradient_cache_max_bytes = 67108864  # bounded LRU texture cache (bytes, 64 MiB)
 gradient_texture_max = 256           # longest-side texel cap (GPU scales up)
 max_shadow_layers = 12               # shadow layers resolved per effect
 blur_quality = "auto"                # auto|low|medium|high (default blur algorithm)
+texture_budget_mb = 64               # optional MiB cap (0 = bytes-only derivation)
 
 [effects.lifted]
 gradient = "brand"                   # reference into [gradients.*]

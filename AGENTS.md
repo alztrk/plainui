@@ -8,16 +8,19 @@ picking silently.
 ## Project in one paragraph
 
 PlainUI is an original, native Rust UI library built **on GPUI** (pinned
-`gpui = "=0.2.2"`), inspired by Tailwind CSS utilities/responsive design,
+`gpui = "=0.2.2"`, vendored at `vendor/gpui` with minimal separately-committed
+renderer patches), inspired by Tailwind CSS utilities/responsive design,
 shadcn/ui's customisable components, and modern animation libraries —
 with no HTML/CSS/JS, no WebView/browser engine, no runtime CSS parser, and
-no dependence on other UI component libraries. Phase 1 (Design System
-Foundation) is complete: colour system, tokens, semantic colours, theme
-engine, styling bridge, and a native showcase binary exist; components,
-responsive/animation/event engines do not yet. Phase 2 (owner-revised) is
-complete: core components exist and the showcase is a sade docs-style
-gallery; grid/flex/responsive/container/utility/animation engines stay
-deferred. Component builders are exported via `plainui::prelude`;
+no dependence on other UI component libraries. The design system
+(tokens/semantic colours/theme/styling bridge), core components, layout/
+responsive/container engines, Motion and Effects engines, the Native GPU
+Renderer (fx capture/composite, procedural gradients, custom shaders on
+DirectX), the Accessibility Engine (semantic tree metadata; native
+screen-reader bridges pending), and the Advanced Overlay Engine
+(popover/menus/dialog/drawer/toast/hover-card on one shared layer) all
+exist; the showcase is a sade docs-style gallery exercising the public
+API. Component builders are exported via `plainui::prelude`;
 keep simple construction 1–3 lines (label-only `Button::new`,
 uncontrolled handles) and preserve explicit escape hatches. Read
 `README.md`,
@@ -26,12 +29,11 @@ uncontrolled handles) and preserve explicit escape hatches. Read
 
 ## Hard scope rules
 
-1. **Stay in the assigned phase.** Do not implement later-phase systems
-   (components, responsive/animation/event engines, text editing) beyond
-   the current phase's scope, and never create placeholder/stub versions
-   of them. No empty module files, no dummy APIs, no dead code presented
-   as working. Phase 2 must not start grid/flex/responsive/container-query/
-   utility/animation-engine work — those are deferred roadmap tasks.
+1. **Stay in the assigned package.** Do not implement later-phase systems
+   beyond the current package's scope, and never create placeholder/stub
+   versions of them. No empty module files, no dummy APIs, no dead code
+   presented as working. Unsupported capabilities must be reported as
+   such (capability flags, docs), never faked.
 2. **No subagents** unless the user explicitly asks for them in the
    current task.
 3. **No external publication actions** without explicit user approval:

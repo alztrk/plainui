@@ -94,13 +94,16 @@ long-term support obligation for a library.
 ## 8. Accessibility and reduced motion are inputs, not patches
 
 Keyboard operability, visible focus (including `:focus-visible`-style
-keyboard-only indication), sensible tab order, and reduced-motion
-respect are designed into primitives from the start. Where the pinned
-GPUI cannot yet deliver (screen-reader tree, native reduced-motion
-flag — both GPUI-`main`-only today, verified in `GPUI_CAPABILITIES.md`),
-PlainUI designs the API so support becomes additive after the GPUI
-upgrade instead of a breaking retrofit, and documents the gap honestly
-rather than claiming support that does not exist.
+keyboard-only indication, via vendored input-modality tracking),
+sensible tab order, semantic roles/names/states with a live
+accessibility tree, and reduced-motion respect (Windows native query +
+env/config fallback) are designed into primitives from the start.
+Where the pinned GPUI cannot yet deliver (native screen-reader
+bridging — GPUI-`main`-only AccessKit today, verified in
+`GPUI_CAPABILITIES.md`), PlainUI designs the API so support becomes
+additive instead of a breaking retrofit, and documents the gap
+honestly rather than claiming support that does not exist (see
+`ACCESSIBILITY.md`, `PLATFORM_SUPPORT.md`).
 
 ## 9. Ergonomics: one crate, one fluent language
 
@@ -126,8 +129,10 @@ animation, effects, responsive, layout, and event systems. The
 Motion and Effects engines landed in exactly this shape
 (`MotionExt`/`EffectExt` + const configs + element-state runtime),
 including the honest-capability rule: GPUI-0.2.2-missing primitives
-(scale/rotate transforms, blur, filters) are modelled, computed,
-and reported — never fake-rendered (see `RENDERING_CAPABILITIES.md`).
+(scale/rotate transforms, blur, filters, procedural gradients,
+custom shaders) render for real via the vendored patch where the
+renderer supports them and are otherwise modelled, computed, and
+reported — never fake-rendered (see `RENDERING_CAPABILITIES.md`).
 
 ## 10. Evolve in verified phases; never ship placeholders
 

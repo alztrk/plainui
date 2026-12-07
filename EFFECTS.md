@@ -26,6 +26,7 @@ The full matrix is in [`RENDERING_CAPABILITIES.md`](RENDERING_CAPABILITIES.md).
 | Blur / backdrop blur | Yes (fx capture) | subtree/backdrop captured offscreen and gaussian-blurred in the composite shader (Windows/Linux); quality modes: Low 5-tap, Medium 13-tap, High separable two-pass (Auto picks by radius; `rendering.blur_quality` sets the default); skipped on Metal |
 | Colour filters | Yes (fx capture) | 4x4 colour matrix in the composite shader (deterministic order, see `ColorFilterConfig`); skipped on Metal |
 | Inner shadow / inner glow | Yes (fx capture) | SDF falloff inside the element bounds composited over captured content (`InnerShadowConfig`: colour/blur/offset/intensity); shadow wins when both are set; skipped on Metal |
+| Custom fragment shader | Yes (DirectX) | user HLSL compiled at runtime, cached by source hash (`ShaderConfig` + `EffectConfig::custom_shader`); skipped on Blade/Metal — see `SHADERS.md` |
 
 ## Quick API
 

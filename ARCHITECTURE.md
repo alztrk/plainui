@@ -322,6 +322,45 @@ custom shaders — 0.2.2 has no public registration/readback
 point and the patch adds fixed pipelines only, so
 `RendererCapabilities::custom_shader` stays `false`.
 
+### Accessibility Engine (`accessibility` + `focus`)
+
+Semantic model separated from visual structure: typed `SemanticRole`s,
+accessible name/description/relationships, and live state on every
+component (merged from reusable `AccessibilityConfig`s + component
+semantics), registered during paint into a window-scoped tree keyed by
+element path with transformed bounds (`accessibility_tree(window_id)`
+snapshot API; generation-swept lifecycle). Registration is
+allocation-free when unchanged. `focus` adds window-scoped scopes,
+history, trap cycling, and roving-index math on top of GPUI
+`FocusHandle` (no parallel focus state); focus-visible uses vendored
+input-modality tracking (`Window::shows_focus_visible`). System
+preferences: Windows high-contrast (`SPI_GETHIGHCONTRAST`) and
+reduced-motion (`SPI_GETCLIENTAREAANIMATION`) queries with env/config
+fallbacks. **Native screen-reader bridges are not implemented**
+(`AccessibilityPlatform::current() == MetadataOnly`): the tree is the
+provider-ready input for a future Windows UIA fragment provider in the
+vendored platform layer; metadata is never reported as screen-reader
+support (see `ACCESSIBILITY.md`, `PLATFORM_SUPPORT.md`).
+
+### Advanced Overlay Engine (`overlay` + `components::overlay_layer`)
+
+One anchored-layer element powers Popover, Dropdown/Context menus,
+Dialog, AlertDialog, Drawer/Sheet, HoverCard, Toast, and Tooltip:
+deferred painting clipped to engine-computed frames (parent clipping
+cannot affect overlays), a window-scoped stack manager (topmost-only
+Escape/outside dismissal, nested ownership), adaptive collision
+placement from the shared `compute_overlay` geometry, typed dismissal
+reasons, modal backdrop hit-testing (tint + fx backdrop blur), focus
+trap/restore via the focus manager, and enter/exit transitions through
+the existing Motion/Presence machinery (no second animation engine).
+Content builders receive a `LayerContext` (theme + close/open/menu
+actions) during layout, so interactive content rebuilds with fresh
+handlers per frame while state lives in GPUI element state. Tooltip
+was integrated in place (public API unchanged; deferred-bubble
+prepaint drive fixed during audit). `Select` still uses its original
+anchored popup — migration to the layer is tracked partial work
+(`OVERLAYS.md`).
+
 ### Phase 1 status of the map above
 
 - **Implemented:** `colors` (+ compile-time palette data), `tokens`,

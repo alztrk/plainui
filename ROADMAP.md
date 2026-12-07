@@ -266,9 +266,32 @@ presets with responsive rules, a coalesced frame scheduler with
 frame-generation lifecycle sweeps, FLIP measurement, component
 motion/effect config completion for every component, and the
 Windows native reduced-motion query — see
-`RENDERING_CAPABILITIES.md` for the per-capability matrix
-(custom shaders and CPU scene readback remain assessed-absent,
-never faked).
+`RENDERING_CAPABILITIES.md` for the per-capability matrix.
+
+**Core Architecture Finalization + Accessibility + Advanced Overlay
+Engine (delivered):** structural component identity (vendored
+generated element ids; positional default, `.key(..)` for dynamic
+lists) ending label-derived collisions; ComponentConfig completion
+(motion/effect/accessibility on every component config, global
+defaults at construction); custom visual variants for all remaining
+components with TOML registries; unified `InteractionHandlers` +
+`Slot` factory APIs; transformed-input pointer localization via
+captured paint transforms; Accessibility Engine (typed roles,
+window-scoped live tree + inspector, focus-visible via vendored
+input-modality tracking, focus manager/scopes/trap, high-contrast
+queries) with native screen-reader bridges explicitly **blocked**
+(UIA provider is the next step — metadata is never reported as
+screen-reader support); Advanced Overlay Engine (shared anchored
+layer + stack manager + adaptive collision placement + typed
+dismissal) powering Popover, Dropdown/Context menus, Dialog,
+AlertDialog, Drawer/Sheet, HoverCard, Toast/Notification manager,
+with Tooltip integrated and Select migration to the layer tracked
+as partial; user custom fragment shaders on DirectX (runtime HLSL
+compile + pipeline cache, capability-gated elsewhere); GPU pooling
+already in place (window-sized pooled fx targets, LRU gradient
+cache + `texture_budget_mb`). See `OVERLAYS.md`, `ACCESSIBILITY.md`,
+`FOCUS.md`, `COMPONENT_IDENTITY.md`, `SHADERS.md`,
+`PLATFORM_SUPPORT.md` for per-feature status and coverage matrices.
 
 ## Phase 7 — Accessibility completion & icons
 

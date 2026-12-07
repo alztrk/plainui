@@ -92,6 +92,19 @@ Implemented today (Phase 0 foundation + Phase 1):
   (compose/inverse/origin), bounded paint-resource caches, and
   shared connected-component geometry (SplitButton/ButtonGroup:
   square junctions, one shared border).
+- Accessibility Engine (`accessibility` + `focus`): typed semantic
+  roles, accessible names/states, a live window-scoped tree with
+  inspector API, keyboard-modality focus-visible indicators, focus
+  scopes/trapping/restoration, high-contrast + reduced-motion
+  system queries, and WCAG contrast helpers. Native screen-reader
+  bridges are tracked work (metadata/tree implemented today; see
+  `ACCESSIBILITY.md`).
+- Advanced Overlay Engine (`overlay` + `components::overlays`/
+  `menus`/`toast`): Popover, Dropdown/Context menus, Dialog,
+  AlertDialog, Drawer/Sheet, Toast notifications, HoverCard, and
+  Tooltip sharing one layer (stack manager, adaptive collision
+  placement, typed dismissal, focus traps, portal-style deferred
+  painting). See `OVERLAYS.md`.
 - The native showcase: `cargo run -p plainui-showcase`.
 - GPUI pinned exactly (`gpui = "=0.2.2"`) with a committed `Cargo.lock` —
   see “GPUI version” below for why, and what current GPUI `main` adds.
@@ -103,6 +116,10 @@ Implemented today (Phase 0 foundation + Phase 1):
   [`GPUI_CAPABILITIES.md`](GPUI_CAPABILITIES.md), [`ROADMAP.md`](ROADMAP.md),
   [`CONFIGURATION.md`](CONFIGURATION.md), [`MOTION.md`](MOTION.md),
   [`EFFECTS.md`](EFFECTS.md), [`RENDERING_CAPABILITIES.md`](RENDERING_CAPABILITIES.md),
+  [`ACCESSIBILITY.md`](ACCESSIBILITY.md), [`OVERLAYS.md`](OVERLAYS.md),
+  [`FOCUS.md`](FOCUS.md), [`COMPONENT_IDENTITY.md`](COMPONENT_IDENTITY.md),
+  [`CUSTOM_VARIANTS.md`](CUSTOM_VARIANTS.md), [`SLOTS.md`](SLOTS.md),
+  [`SHADERS.md`](SHADERS.md), [`PLATFORM_SUPPORT.md`](PLATFORM_SUPPORT.md),
   [`CONTRIBUTING.md`](CONTRIBUTING.md), [`AGENTS.md`](AGENTS.md).
 
 ## Project structure

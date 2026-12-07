@@ -8,6 +8,7 @@
 
 use super::tooltip::{IntoTooltipSpec, TooltipSpec};
 use crate::semantic::SemanticColor;
+use crate::style::{Style, StyleProps};
 use crate::styling::TokenStyleExt;
 use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{LineHeight, Radius, TextSize, Weight};
@@ -40,6 +41,7 @@ pub struct Select<V> {
     highlighted: Option<usize>,
     on_highlight_change: Option<HighlightHandler>,
     tooltip: Option<TooltipSpec>,
+    styles: StyleProps,
 }
 
 impl<V> std::fmt::Debug for Select<V>
@@ -74,6 +76,7 @@ impl<V> Select<V> {
             highlighted: None,
             on_highlight_change: None,
             tooltip: None,
+            styles: StyleProps::default(),
         }
     }
 
@@ -82,6 +85,62 @@ impl<V> Select<V> {
     #[must_use]
     pub fn tooltip(mut self, spec: impl IntoTooltipSpec) -> Select<V> {
         self.tooltip = Some(spec.into_tooltip_spec());
+        self
+    }
+
+    /// Reusable style overrides (merged over the component variant).
+    #[must_use]
+    pub fn style(mut self, style: Style) -> Select<V> {
+        self.styles.style = self.styles.style.merge(style);
+        self
+    }
+
+    /// Hover-state style overrides.
+    #[must_use]
+    pub fn hover_style(mut self, style: Style) -> Select<V> {
+        self.styles.hover = self.styles.hover.merge(style);
+        self
+    }
+
+    /// Focus-state style overrides.
+    #[must_use]
+    pub fn focus_style(mut self, style: Style) -> Select<V> {
+        self.styles.focus = self.styles.focus.merge(style);
+        self
+    }
+
+    /// Active/pressed-state style overrides.
+    #[must_use]
+    pub fn active_style(mut self, style: Style) -> Select<V> {
+        self.styles.active = self.styles.active.merge(style);
+        self
+    }
+
+    /// Hover-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn hover(mut self, build: impl FnOnce(Style) -> Style) -> Select<V> {
+        self.styles.hover = build(Style::new());
+        self
+    }
+
+    /// Focus-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn focus(mut self, build: impl FnOnce(Style) -> Style) -> Select<V> {
+        self.styles.focus = build(Style::new());
+        self
+    }
+
+    /// Active-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn active(mut self, build: impl FnOnce(Style) -> Style) -> Select<V> {
+        self.styles.active = build(Style::new());
+        self
+    }
+
+    /// Disabled-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn disabled_style(mut self, build: impl FnOnce(Style) -> Style) -> Select<V> {
+        self.styles.disabled = build(Style::new());
         self
     }
 
@@ -360,6 +419,7 @@ where
                 .with_priority(1),
             );
         }
+        let root = self.styles.apply_all(root, &theme, self.disabled);
         match self.tooltip {
             Some(spec) => crate::components::tooltip::wrap_trigger_div(
                 (self.id.clone(), "tooltip").into(),

@@ -7,6 +7,7 @@
 
 use super::tooltip::{IntoTooltipSpec, TooltipSpec};
 use crate::semantic::SemanticColor;
+use crate::style::{Style as PlainStyle, StyleProps};
 use crate::theme::{Theme, resolve_theme};
 use gpui::{
     App, AppContext, Bounds, Context, Div, DragMoveEvent, Edges, Element as GpuiElement, ElementId,
@@ -57,6 +58,7 @@ pub struct Slider {
     on_change: Option<SliderHandler>,
     handle: Option<SliderHandle>,
     tooltip: Option<TooltipSpec>,
+    styles: StyleProps,
 }
 
 impl std::fmt::Debug for Slider {
@@ -93,6 +95,7 @@ impl Slider {
             on_change: None,
             handle: None,
             tooltip: None,
+            styles: StyleProps::default(),
         }
     }
 
@@ -124,6 +127,64 @@ impl Slider {
             .as_ref()
             .map_or(self.value, SliderHandle::get)
             .clamp(self.min, self.max)
+    }
+
+    /// Reusable style overrides (merged over the component variant; see
+    /// `plainui::style::Style`). May be called repeatedly; later calls win.
+    #[must_use]
+    pub fn style(mut self, style: PlainStyle) -> Slider {
+        self.styles.style = self.styles.style.merge(style);
+        self
+    }
+
+    /// Hover-state style overrides.
+    #[must_use]
+    pub fn hover_style(mut self, style: PlainStyle) -> Slider {
+        self.styles.hover = self.styles.hover.merge(style);
+        self
+    }
+
+    /// Focus-state style overrides.
+    #[must_use]
+    pub fn focus_style(mut self, style: PlainStyle) -> Slider {
+        self.styles.focus = self.styles.focus.merge(style);
+        self
+    }
+
+    /// Active/pressed-state style overrides.
+    #[must_use]
+    pub fn active_style(mut self, style: PlainStyle) -> Slider {
+        self.styles.active = self.styles.active.merge(style);
+        self
+    }
+
+    /// Hover-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn hover(mut self, build: impl FnOnce(PlainStyle) -> PlainStyle) -> Slider {
+        self.styles.hover = build(PlainStyle::new());
+        self
+    }
+
+    /// Focus-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn focus(mut self, build: impl FnOnce(PlainStyle) -> PlainStyle) -> Slider {
+        self.styles.focus = build(PlainStyle::new());
+        self
+    }
+
+    /// Active-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn active(mut self, build: impl FnOnce(PlainStyle) -> PlainStyle) -> Slider {
+        self.styles.active = build(PlainStyle::new());
+        self
+    }
+
+    /// Disabled-state style built by a closure over an empty [`Style`]
+    /// (merged over the base style while disabled).
+    #[must_use]
+    pub fn disabled_style(mut self, build: impl FnOnce(PlainStyle) -> PlainStyle) -> Slider {
+        self.styles.disabled = build(PlainStyle::new());
+        self
     }
 
     /// Theme.
@@ -444,6 +505,12 @@ impl IntoElement for Slider {
                     }
                 });
         }
+        let element =
+            self.styles
+                .apply_all(element, &resolve_theme(self.theme.clone()), self.disabled);
+        let element = self
+            .styles
+            .apply_active(element, &resolve_theme(self.theme.clone()));
         match self.tooltip {
             Some(spec) => crate::components::tooltip::wrap_trigger(
                 (self.id.clone(), "tooltip").into(),

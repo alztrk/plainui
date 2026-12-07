@@ -1,6 +1,7 @@
 //! Badge: small status pill.
 
 use crate::semantic::SemanticColor;
+use crate::style::{Style, StyleProps};
 use crate::styling::TokenStyleExt;
 use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{LineHeight, Radius, TextSize, Weight};
@@ -44,6 +45,7 @@ pub struct Badge {
     label: gpui::SharedString,
     dot: bool,
     icon: Option<AnyElement>,
+    styles: StyleProps,
 }
 
 impl std::fmt::Debug for Badge {
@@ -66,7 +68,64 @@ impl Badge {
             label: label.into(),
             dot: false,
             icon: None,
+            styles: StyleProps::default(),
         }
+    }
+
+    /// Reusable style overrides (merged over the component variant).
+    #[must_use]
+    pub fn style(mut self, style: Style) -> Badge {
+        self.styles.style = self.styles.style.merge(style);
+        self
+    }
+
+    /// Hover-state style overrides.
+    #[must_use]
+    pub fn hover_style(mut self, style: Style) -> Badge {
+        self.styles.hover = self.styles.hover.merge(style);
+        self
+    }
+
+    /// Focus-state style overrides.
+    #[must_use]
+    pub fn focus_style(mut self, style: Style) -> Badge {
+        self.styles.focus = self.styles.focus.merge(style);
+        self
+    }
+
+    /// Active/pressed-state style overrides.
+    #[must_use]
+    pub fn active_style(mut self, style: Style) -> Badge {
+        self.styles.active = self.styles.active.merge(style);
+        self
+    }
+
+    /// Hover-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn hover(mut self, build: impl FnOnce(Style) -> Style) -> Badge {
+        self.styles.hover = build(Style::new());
+        self
+    }
+
+    /// Focus-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn focus(mut self, build: impl FnOnce(Style) -> Style) -> Badge {
+        self.styles.focus = build(Style::new());
+        self
+    }
+
+    /// Active-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn active(mut self, build: impl FnOnce(Style) -> Style) -> Badge {
+        self.styles.active = build(Style::new());
+        self
+    }
+
+    /// Disabled-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn disabled_style(mut self, build: impl FnOnce(Style) -> Style) -> Badge {
+        self.styles.disabled = build(Style::new());
+        self
     }
 
     /// Theme.
@@ -184,7 +243,8 @@ impl IntoElement for Badge {
                     .child(icon),
             );
         }
-        row.child(div().child(self.label))
+        let row = row.child(div().child(self.label));
+        self.styles.apply_all(row, theme, false)
     }
 }
 

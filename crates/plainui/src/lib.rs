@@ -49,6 +49,9 @@ pub mod overlay;
 pub mod prelude;
 /// Semantic colour roles separated from the raw palette.
 pub mod semantic;
+/// Unified reusable styling: const-friendly `Style` bags shared by
+/// every component (see module docs).
+pub mod style;
 /// Styling bridge from PlainUI tokens/themes onto GPUI `Styled` elements.
 pub mod styling;
 /// Theme engine: light/dark/system/custom themes, overrides, density.

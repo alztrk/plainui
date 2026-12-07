@@ -19,15 +19,16 @@ pub use crate::components::{
     Avatar, AvatarSize, Badge, BadgeSize, BadgeVariant, Button, ButtonGroup, ButtonSize,
     ButtonStyleOverride, ButtonVariant, Card, Checkbox, CheckboxHandle, CheckboxState, IconButton,
     Input, Label, Orientation, ProgressBar, RadioButton, RadioGroup, ScrollArea, ScrollOrientation,
-    Scrollbar, ScrollbarVisibility, Select, SelectableTextState, Separator, Skeleton,
-    SkeletonShape, Slider, Spinner, SplitButton, Switch, SwitchHandle, Tabs, TabsVariant,
-    TextInputState, Textarea, ToggleButton, ToggleHandle, Tooltip, TooltipConfig, TooltipExt,
-    TooltipLayer, TooltipPlacement, ValidationState, WithTooltip,
+    Scrollbar, ScrollbarStyle, ScrollbarVisibility, Select, SelectableTextState, Separator,
+    Skeleton, SkeletonShape, Slider, SliderHandle, Spinner, SplitButton, Switch, SwitchHandle,
+    Tabs, TabsVariant, TextInputState, Textarea, ToggleButton, ToggleHandle, Tooltip,
+    TooltipConfig, TooltipExt, TooltipLayer, TooltipPlacement, ValidationState, WithTooltip,
 };
 pub use crate::gpui;
 pub use crate::overlay::{
     OverlayAlignment, OverlayConfig, OverlayFrame, OverlayMode, OverlayPlacement, OverlaySide,
 };
 pub use crate::semantic::SemanticColor;
+pub use crate::style::{Color, PlainStyleExt, Style, StyleColor, StyleLength};
 pub use crate::theme::{Theme, ThemeMode};
 pub use crate::tokens::{ControlSize, IconSize, Radius, TextSize, Weight};

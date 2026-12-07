@@ -18,6 +18,7 @@
 
 use super::spinner::Spinner;
 use super::tooltip::{IntoTooltipSpec, TooltipSpec};
+use crate::style::{Style, StyleColor, StyleProps};
 use crate::styling::TokenStyleExt;
 use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{ControlSize, IconSize, Radius, TextSize};
@@ -255,6 +256,10 @@ struct CoreParams {
     on_mouse_down: Option<MouseDownHandler>,
     on_mouse_up: Option<MouseUpHandler>,
     on_hover: Option<HoverHandler>,
+    plain_style: Style,
+    hover_plain_style: Style,
+    focus_plain_style: Style,
+    active_plain_style: Style,
 }
 
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)] // shared core for the whole button family
@@ -429,16 +434,45 @@ fn render_button_core(params: CoreParams) -> Stateful<Div> {
     if interactive {
         let hover_bg = resolved.hover;
         let active_bg = resolved.active;
+        let hover_plain = params.hover_plain_style;
+        let active_plain = params.active_plain_style;
+        let theme_hover = theme.clone();
+        let theme_active = theme.clone();
         element = element
-            .hover(move |style| style.bg(hover_bg))
-            .active(move |style| style.bg(active_bg));
+            .hover(move |style| {
+                let style = style.bg(hover_bg);
+                if hover_plain.is_empty() {
+                    style
+                } else {
+                    hover_plain.apply(style, &theme_hover)
+                }
+            })
+            .active(move |style| {
+                let style = style.bg(active_bg);
+                if active_plain.is_empty() {
+                    style
+                } else {
+                    active_plain.apply(style, &theme_active)
+                }
+            });
     }
 
     if let Some(handle) = &params.focus_handle {
         element = element.track_focus(handle).tab_stop(true);
         let ring = colors.focus_ring;
-        element = element.focus(move |style| style.border_color(ring));
+        let focus_plain = params.focus_plain_style;
+        let theme_focus = theme.clone();
+        element = element.focus(move |style| {
+            let style = style.border_color(ring);
+            if focus_plain.is_empty() {
+                style
+            } else {
+                focus_plain.apply(style, &theme_focus)
+            }
+        });
     }
+
+    element = params.plain_style.apply(element, theme);
 
     if let Some(customize) = &params.customize {
         element = customize(element);
@@ -571,6 +605,7 @@ pub struct Button {
     on_hover: Option<HoverHandler>,
     color_role: Option<crate::semantic::SemanticColor>,
     tooltip: Option<TooltipSpec>,
+    styles: StyleProps,
 }
 
 impl std::fmt::Debug for Button {
@@ -622,6 +657,7 @@ impl Button {
             on_hover: None,
             color_role: None,
             tooltip: None,
+            styles: StyleProps::default(),
         }
     }
 
@@ -631,6 +667,96 @@ impl Button {
     pub fn tooltip(mut self, spec: impl IntoTooltipSpec) -> Button {
         self.tooltip = Some(spec.into_tooltip_spec());
         self
+    }
+
+    /// Reusable style overrides (merged over the component variant; see
+    /// `plainui::style::Style`). May be called repeatedly; later calls win.
+    #[must_use]
+    pub fn style(mut self, style: Style) -> Button {
+        self.styles.style = self.styles.style.merge(style);
+        self
+    }
+
+    /// Hover-state style overrides.
+    #[must_use]
+    pub fn hover_style(mut self, style: Style) -> Button {
+        self.styles.hover = self.styles.hover.merge(style);
+        self
+    }
+
+    /// Focus-state style overrides.
+    #[must_use]
+    pub fn focus_style(mut self, style: Style) -> Button {
+        self.styles.focus = self.styles.focus.merge(style);
+        self
+    }
+
+    /// Active/pressed-state style overrides.
+    #[must_use]
+    pub fn active_style(mut self, style: Style) -> Button {
+        self.styles.active = self.styles.active.merge(style);
+        self
+    }
+
+    /// Hover-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn hover(mut self, build: impl FnOnce(Style) -> Style) -> Button {
+        self.styles.hover = build(Style::new());
+        self
+    }
+
+    /// Focus-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn focus(mut self, build: impl FnOnce(Style) -> Style) -> Button {
+        self.styles.focus = build(Style::new());
+        self
+    }
+
+    /// Active-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn active(mut self, build: impl FnOnce(Style) -> Style) -> Button {
+        self.styles.active = build(Style::new());
+        self
+    }
+
+    /// Disabled-state style built by a closure over an empty [`Style`]
+    /// (merged over the base style while disabled).
+    #[must_use]
+    pub fn disabled_style(mut self, build: impl FnOnce(Style) -> Style) -> Button {
+        self.styles.disabled = build(Style::new());
+        self
+    }
+
+    /// Background colour shortcut (delegates to `.style(..)`).
+    #[must_use]
+    pub fn bg(mut self, color: StyleColor) -> Button {
+        self.styles.style = self.styles.style.merge(Style::new().bg(color));
+        self
+    }
+
+    /// Text colour shortcut (delegates to `.style(..)`).
+    #[must_use]
+    pub fn text_color(mut self, color: StyleColor) -> Button {
+        self.styles.style = self.styles.style.merge(Style::new().text_color(color));
+        self
+    }
+
+    /// Corner radius shortcut in logical px (delegates to `.style(..)`).
+    #[must_use]
+    pub fn rounded_px(self, value: f32) -> Button {
+        self.style(Style::new().rounded(value))
+    }
+
+    /// Horizontal padding shortcut in logical px (delegates to `.style(..)`).
+    #[must_use]
+    pub fn px(self, value: f32) -> Button {
+        self.style(Style::new().px(value))
+    }
+
+    /// Vertical padding shortcut in logical px (delegates to `.style(..)`).
+    #[must_use]
+    pub fn py(self, value: f32) -> Button {
+        self.style(Style::new().py(value))
     }
 
     /// Semantic colour role for background/foreground (shortcut for a
@@ -838,6 +964,10 @@ impl IntoElement for Button {
             on_mouse_down: self.on_mouse_down,
             on_mouse_up: self.on_mouse_up,
             on_hover: self.on_hover,
+            plain_style: self.styles.effective(self.disabled),
+            hover_plain_style: self.styles.hover,
+            focus_plain_style: self.styles.focus,
+            active_plain_style: self.styles.active,
         });
         match self.tooltip {
             Some(spec) => crate::components::tooltip::wrap_trigger(
@@ -867,6 +997,7 @@ pub struct IconButton {
     style_override: ButtonStyleOverride,
     on_click: Option<ClickHandler>,
     tooltip: Option<TooltipSpec>,
+    styles: StyleProps,
 }
 
 impl std::fmt::Debug for IconButton {
@@ -898,6 +1029,7 @@ impl IconButton {
             style_override: ButtonStyleOverride::default(),
             on_click: None,
             tooltip: None,
+            styles: StyleProps::default(),
         }
     }
 
@@ -906,6 +1038,64 @@ impl IconButton {
     #[must_use]
     pub fn tooltip(mut self, spec: impl IntoTooltipSpec) -> IconButton {
         self.tooltip = Some(spec.into_tooltip_spec());
+        self
+    }
+
+    /// Reusable style overrides (merged over the component variant; see
+    /// `plainui::style::Style`). May be called repeatedly; later calls win.
+    #[must_use]
+    pub fn style(mut self, style: Style) -> IconButton {
+        self.styles.style = self.styles.style.merge(style);
+        self
+    }
+
+    /// Hover-state style overrides.
+    #[must_use]
+    pub fn hover_style(mut self, style: Style) -> IconButton {
+        self.styles.hover = self.styles.hover.merge(style);
+        self
+    }
+
+    /// Focus-state style overrides.
+    #[must_use]
+    pub fn focus_style(mut self, style: Style) -> IconButton {
+        self.styles.focus = self.styles.focus.merge(style);
+        self
+    }
+
+    /// Active/pressed-state style overrides.
+    #[must_use]
+    pub fn active_style(mut self, style: Style) -> IconButton {
+        self.styles.active = self.styles.active.merge(style);
+        self
+    }
+
+    /// Hover-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn hover(mut self, build: impl FnOnce(Style) -> Style) -> IconButton {
+        self.styles.hover = build(Style::new());
+        self
+    }
+
+    /// Focus-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn focus(mut self, build: impl FnOnce(Style) -> Style) -> IconButton {
+        self.styles.focus = build(Style::new());
+        self
+    }
+
+    /// Active-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn active(mut self, build: impl FnOnce(Style) -> Style) -> IconButton {
+        self.styles.active = build(Style::new());
+        self
+    }
+
+    /// Disabled-state style built by a closure over an empty [`Style`]
+    /// (merged over the base style while disabled).
+    #[must_use]
+    pub fn disabled_style(mut self, build: impl FnOnce(Style) -> Style) -> IconButton {
+        self.styles.disabled = build(Style::new());
         self
     }
 
@@ -1017,6 +1207,10 @@ impl IntoElement for IconButton {
             on_mouse_down: None,
             on_mouse_up: None,
             on_hover: None,
+            plain_style: self.styles.effective(self.disabled),
+            hover_plain_style: self.styles.hover,
+            focus_plain_style: self.styles.focus,
+            active_plain_style: self.styles.active,
         };
         // Square button: width equals the control height for this size.
         let height = params
@@ -1131,6 +1325,7 @@ pub struct ToggleButton {
     on_change: Option<ToggleHandler>,
     on_click: Option<ClickHandler>,
     tooltip: Option<TooltipSpec>,
+    styles: StyleProps,
     handle: Option<ToggleHandle>,
 }
 
@@ -1166,6 +1361,7 @@ impl ToggleButton {
             on_click: None,
             handle: None,
             tooltip: None,
+            styles: StyleProps::default(),
         }
     }
 
@@ -1187,6 +1383,64 @@ impl ToggleButton {
     #[must_use]
     pub fn tooltip(mut self, spec: impl IntoTooltipSpec) -> ToggleButton {
         self.tooltip = Some(spec.into_tooltip_spec());
+        self
+    }
+
+    /// Reusable style overrides (merged over the component variant; see
+    /// `plainui::style::Style`). May be called repeatedly; later calls win.
+    #[must_use]
+    pub fn style(mut self, style: Style) -> ToggleButton {
+        self.styles.style = self.styles.style.merge(style);
+        self
+    }
+
+    /// Hover-state style overrides.
+    #[must_use]
+    pub fn hover_style(mut self, style: Style) -> ToggleButton {
+        self.styles.hover = self.styles.hover.merge(style);
+        self
+    }
+
+    /// Focus-state style overrides.
+    #[must_use]
+    pub fn focus_style(mut self, style: Style) -> ToggleButton {
+        self.styles.focus = self.styles.focus.merge(style);
+        self
+    }
+
+    /// Active/pressed-state style overrides.
+    #[must_use]
+    pub fn active_style(mut self, style: Style) -> ToggleButton {
+        self.styles.active = self.styles.active.merge(style);
+        self
+    }
+
+    /// Hover-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn hover(mut self, build: impl FnOnce(Style) -> Style) -> ToggleButton {
+        self.styles.hover = build(Style::new());
+        self
+    }
+
+    /// Focus-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn focus(mut self, build: impl FnOnce(Style) -> Style) -> ToggleButton {
+        self.styles.focus = build(Style::new());
+        self
+    }
+
+    /// Active-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn active(mut self, build: impl FnOnce(Style) -> Style) -> ToggleButton {
+        self.styles.active = build(Style::new());
+        self
+    }
+
+    /// Disabled-state style built by a closure over an empty [`Style`]
+    /// (merged over the base style while disabled).
+    #[must_use]
+    pub fn disabled_style(mut self, build: impl FnOnce(Style) -> Style) -> ToggleButton {
+        self.styles.disabled = build(Style::new());
         self
     }
 
@@ -1313,6 +1567,10 @@ impl IntoElement for ToggleButton {
             on_mouse_down: None,
             on_mouse_up: None,
             on_hover: None,
+            plain_style: self.styles.effective(self.disabled),
+            hover_plain_style: self.styles.hover,
+            focus_plain_style: self.styles.focus,
+            active_plain_style: self.styles.active,
         });
         match self.tooltip {
             Some(spec) => crate::components::tooltip::wrap_trigger(
@@ -1334,6 +1592,7 @@ pub struct SplitButton {
     menu: Option<AnyElement>,
     on_open_change: Option<ToggleHandler>,
     tooltip: Option<TooltipSpec>,
+    styles: StyleProps,
 }
 
 impl std::fmt::Debug for SplitButton {
@@ -1356,7 +1615,64 @@ impl SplitButton {
             menu: None,
             on_open_change: None,
             tooltip: None,
+            styles: StyleProps::default(),
         }
+    }
+
+    /// Reusable style overrides (merged over the component variant).
+    #[must_use]
+    pub fn style(mut self, style: Style) -> SplitButton {
+        self.styles.style = self.styles.style.merge(style);
+        self
+    }
+
+    /// Hover-state style overrides.
+    #[must_use]
+    pub fn hover_style(mut self, style: Style) -> SplitButton {
+        self.styles.hover = self.styles.hover.merge(style);
+        self
+    }
+
+    /// Focus-state style overrides.
+    #[must_use]
+    pub fn focus_style(mut self, style: Style) -> SplitButton {
+        self.styles.focus = self.styles.focus.merge(style);
+        self
+    }
+
+    /// Active/pressed-state style overrides.
+    #[must_use]
+    pub fn active_style(mut self, style: Style) -> SplitButton {
+        self.styles.active = self.styles.active.merge(style);
+        self
+    }
+
+    /// Hover-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn hover(mut self, build: impl FnOnce(Style) -> Style) -> SplitButton {
+        self.styles.hover = build(Style::new());
+        self
+    }
+
+    /// Focus-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn focus(mut self, build: impl FnOnce(Style) -> Style) -> SplitButton {
+        self.styles.focus = build(Style::new());
+        self
+    }
+
+    /// Active-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn active(mut self, build: impl FnOnce(Style) -> Style) -> SplitButton {
+        self.styles.active = build(Style::new());
+        self
+    }
+
+    /// Disabled-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn disabled_style(mut self, build: impl FnOnce(Style) -> Style) -> SplitButton {
+        self.styles.disabled = build(Style::new());
+        self
     }
 
     /// Dropdown panel content (rendered deferred, anchored below the
@@ -1397,6 +1713,7 @@ impl IntoElement for SplitButton {
         let on_open_change = self.on_open_change.clone();
         let main_button = self.main.joined(Join::First);
         let main_size = main_button.size;
+        let split_disabled = main_button.disabled;
         let chevron_id: ElementId = (main_id.clone(), "chevron").into();
         let mut chevron = IconButton::new(chevron_id, div().child("▾"))
             .theme(theme.clone())
@@ -1448,6 +1765,7 @@ impl IntoElement for SplitButton {
                 .with_priority(1),
             );
         }
+        let root = self.styles.apply_all(root, &theme, split_disabled);
         match self.tooltip {
             Some(spec) => crate::components::tooltip::wrap_trigger_div(
                 (main_id.clone(), "tooltip").into(),

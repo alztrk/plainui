@@ -2,6 +2,7 @@
 
 use super::tooltip::{IntoTooltipSpec, TooltipSpec};
 use crate::semantic::SemanticColor;
+use crate::style::{Style, StyleProps};
 use crate::styling::TokenStyleExt;
 use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{Radius, TextSize, Weight};
@@ -116,6 +117,7 @@ pub struct Checkbox {
     on_change: Option<CheckedHandler>,
     handle: Option<CheckboxHandle>,
     tooltip: Option<TooltipSpec>,
+    styles: StyleProps,
 }
 
 impl std::fmt::Debug for Checkbox {
@@ -144,6 +146,7 @@ impl Checkbox {
             on_change: None,
             handle: None,
             tooltip: None,
+            styles: StyleProps::default(),
         }
     }
 
@@ -162,6 +165,64 @@ impl Checkbox {
     #[must_use]
     pub fn tooltip(mut self, spec: impl IntoTooltipSpec) -> Checkbox {
         self.tooltip = Some(spec.into_tooltip_spec());
+        self
+    }
+
+    /// Reusable style overrides (merged over the component variant; see
+    /// `plainui::style::Style`). May be called repeatedly; later calls win.
+    #[must_use]
+    pub fn style(mut self, style: Style) -> Checkbox {
+        self.styles.style = self.styles.style.merge(style);
+        self
+    }
+
+    /// Hover-state style overrides.
+    #[must_use]
+    pub fn hover_style(mut self, style: Style) -> Checkbox {
+        self.styles.hover = self.styles.hover.merge(style);
+        self
+    }
+
+    /// Focus-state style overrides.
+    #[must_use]
+    pub fn focus_style(mut self, style: Style) -> Checkbox {
+        self.styles.focus = self.styles.focus.merge(style);
+        self
+    }
+
+    /// Active/pressed-state style overrides.
+    #[must_use]
+    pub fn active_style(mut self, style: Style) -> Checkbox {
+        self.styles.active = self.styles.active.merge(style);
+        self
+    }
+
+    /// Hover-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn hover(mut self, build: impl FnOnce(Style) -> Style) -> Checkbox {
+        self.styles.hover = build(Style::new());
+        self
+    }
+
+    /// Focus-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn focus(mut self, build: impl FnOnce(Style) -> Style) -> Checkbox {
+        self.styles.focus = build(Style::new());
+        self
+    }
+
+    /// Active-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn active(mut self, build: impl FnOnce(Style) -> Style) -> Checkbox {
+        self.styles.active = build(Style::new());
+        self
+    }
+
+    /// Disabled-state style built by a closure over an empty [`Style`]
+    /// (merged over the base style while disabled).
+    #[must_use]
+    pub fn disabled_style(mut self, build: impl FnOnce(Style) -> Style) -> Checkbox {
+        self.styles.disabled = build(Style::new());
         self
     }
 
@@ -333,6 +394,8 @@ impl IntoElement for Checkbox {
                 });
             }
         }
+        let element = self.styles.apply_all(element, &theme, self.disabled);
+        let element = self.styles.apply_active(element, &theme);
         match self.tooltip {
             Some(spec) => crate::components::tooltip::wrap_trigger(
                 (self.id.clone(), "tooltip").into(),

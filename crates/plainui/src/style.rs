@@ -1,0 +1,1601 @@
+//! Unified styling engine: one reusable, const-friendly, type-safe
+//! [`Style`] bag shared by every PlainUI component.
+//!
+//! A `Style` is plain data — all fields `Copy`, every builder a
+//! `const fn` — so styles are defined once as `const`s and reused
+//! across components and projects:
+//!
+//! ```text
+//! const PRIMARY_STYLE: Style = Style::new()
+//!     .bg(Color::AZURE_600)
+//!     .text_color(Color::WHITE)
+//!     .rounded(8.0)
+//!     .px(16.0)
+//!     .py(8.0);
+//! ```
+//!
+//! (Shown as text, not a doctest: examples are compiled as part of
+//! the library build via the showcase and owner-run checks.)
+//!
+//! Composition is field-wise: [`Style::merge`] (or `+`) lets later
+//! styles override only the fields they actually set; unset fields
+//! inherit. Colour fields store *references* — semantic roles or
+//! palette entries — resolved against the active theme at apply
+//! time, so a shared const follows theme switches instead of baking
+//! in stale colours.
+//!
+//! Application goes through GPUI's own `Styled`/`StyleRefinement`
+//! machinery and components' interactive-state refinements
+//! (hover/focus/active), so PlainUI styling composes with raw GPUI
+//! styling instead of replacing it. Unsupported GPUI features are
+//! never faked (e.g. letter-spacing has no setter in GPUI 0.2.2 and
+//! is intentionally absent here).
+
+use crate::colors::{ColorFamily, Shade};
+use crate::semantic::SemanticColor;
+use crate::theme::Theme;
+use crate::tokens::{ShadowLevel, Weight};
+use gpui::{
+    AbsoluteLength, CursorStyle, DefiniteLength, Display, Hsla, Overflow, Pixels, StyleRefinement,
+    Styled, TextAlign, px,
+};
+
+/// A palette colour reference: one of the original PlainUI OKLCH
+/// families at one perceptual shade step. Resolve against the raw
+/// palette (theme-independent) with [`Color::resolve`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Color {
+    /// Palette family.
+    pub family: ColorFamily,
+    /// Perceptual shade step (50–950).
+    pub shade: Shade,
+}
+
+impl Color {
+    /// New palette reference.
+    pub const fn new(family: ColorFamily, shade: Shade) -> Color {
+        Color { family, shade }
+    }
+
+    /// Resolve to a concrete colour from the raw palette.
+    #[must_use]
+    pub fn resolve(self) -> Hsla {
+        self.family.get(self.shade).into()
+    }
+}
+
+impl Color {
+    /// Palette colour mist 50.
+    pub const MIST_50: Color = Color::new(crate::colors::palette::MIST, crate::colors::Shade::S50);
+    /// Palette colour mist 100.
+    pub const MIST_100: Color =
+        Color::new(crate::colors::palette::MIST, crate::colors::Shade::S100);
+    /// Palette colour mist 200.
+    pub const MIST_200: Color =
+        Color::new(crate::colors::palette::MIST, crate::colors::Shade::S200);
+    /// Palette colour mist 300.
+    pub const MIST_300: Color =
+        Color::new(crate::colors::palette::MIST, crate::colors::Shade::S300);
+    /// Palette colour mist 400.
+    pub const MIST_400: Color =
+        Color::new(crate::colors::palette::MIST, crate::colors::Shade::S400);
+    /// Palette colour mist 500.
+    pub const MIST_500: Color =
+        Color::new(crate::colors::palette::MIST, crate::colors::Shade::S500);
+    /// Palette colour mist 600.
+    pub const MIST_600: Color =
+        Color::new(crate::colors::palette::MIST, crate::colors::Shade::S600);
+    /// Palette colour mist 700.
+    pub const MIST_700: Color =
+        Color::new(crate::colors::palette::MIST, crate::colors::Shade::S700);
+    /// Palette colour mist 800.
+    pub const MIST_800: Color =
+        Color::new(crate::colors::palette::MIST, crate::colors::Shade::S800);
+    /// Palette colour mist 900.
+    pub const MIST_900: Color =
+        Color::new(crate::colors::palette::MIST, crate::colors::Shade::S900);
+    /// Palette colour mist 950.
+    pub const MIST_950: Color =
+        Color::new(crate::colors::palette::MIST, crate::colors::Shade::S950);
+    /// Palette colour ink 50.
+    pub const INK_50: Color = Color::new(crate::colors::palette::INK, crate::colors::Shade::S50);
+    /// Palette colour ink 100.
+    pub const INK_100: Color = Color::new(crate::colors::palette::INK, crate::colors::Shade::S100);
+    /// Palette colour ink 200.
+    pub const INK_200: Color = Color::new(crate::colors::palette::INK, crate::colors::Shade::S200);
+    /// Palette colour ink 300.
+    pub const INK_300: Color = Color::new(crate::colors::palette::INK, crate::colors::Shade::S300);
+    /// Palette colour ink 400.
+    pub const INK_400: Color = Color::new(crate::colors::palette::INK, crate::colors::Shade::S400);
+    /// Palette colour ink 500.
+    pub const INK_500: Color = Color::new(crate::colors::palette::INK, crate::colors::Shade::S500);
+    /// Palette colour ink 600.
+    pub const INK_600: Color = Color::new(crate::colors::palette::INK, crate::colors::Shade::S600);
+    /// Palette colour ink 700.
+    pub const INK_700: Color = Color::new(crate::colors::palette::INK, crate::colors::Shade::S700);
+    /// Palette colour ink 800.
+    pub const INK_800: Color = Color::new(crate::colors::palette::INK, crate::colors::Shade::S800);
+    /// Palette colour ink 900.
+    pub const INK_900: Color = Color::new(crate::colors::palette::INK, crate::colors::Shade::S900);
+    /// Palette colour ink 950.
+    pub const INK_950: Color = Color::new(crate::colors::palette::INK, crate::colors::Shade::S950);
+    /// Palette colour stone 50.
+    pub const STONE_50: Color =
+        Color::new(crate::colors::palette::STONE, crate::colors::Shade::S50);
+    /// Palette colour stone 100.
+    pub const STONE_100: Color =
+        Color::new(crate::colors::palette::STONE, crate::colors::Shade::S100);
+    /// Palette colour stone 200.
+    pub const STONE_200: Color =
+        Color::new(crate::colors::palette::STONE, crate::colors::Shade::S200);
+    /// Palette colour stone 300.
+    pub const STONE_300: Color =
+        Color::new(crate::colors::palette::STONE, crate::colors::Shade::S300);
+    /// Palette colour stone 400.
+    pub const STONE_400: Color =
+        Color::new(crate::colors::palette::STONE, crate::colors::Shade::S400);
+    /// Palette colour stone 500.
+    pub const STONE_500: Color =
+        Color::new(crate::colors::palette::STONE, crate::colors::Shade::S500);
+    /// Palette colour stone 600.
+    pub const STONE_600: Color =
+        Color::new(crate::colors::palette::STONE, crate::colors::Shade::S600);
+    /// Palette colour stone 700.
+    pub const STONE_700: Color =
+        Color::new(crate::colors::palette::STONE, crate::colors::Shade::S700);
+    /// Palette colour stone 800.
+    pub const STONE_800: Color =
+        Color::new(crate::colors::palette::STONE, crate::colors::Shade::S800);
+    /// Palette colour stone 900.
+    pub const STONE_900: Color =
+        Color::new(crate::colors::palette::STONE, crate::colors::Shade::S900);
+    /// Palette colour stone 950.
+    pub const STONE_950: Color =
+        Color::new(crate::colors::palette::STONE, crate::colors::Shade::S950);
+    /// Palette colour scarlet 50.
+    pub const SCARLET_50: Color =
+        Color::new(crate::colors::palette::SCARLET, crate::colors::Shade::S50);
+    /// Palette colour scarlet 100.
+    pub const SCARLET_100: Color =
+        Color::new(crate::colors::palette::SCARLET, crate::colors::Shade::S100);
+    /// Palette colour scarlet 200.
+    pub const SCARLET_200: Color =
+        Color::new(crate::colors::palette::SCARLET, crate::colors::Shade::S200);
+    /// Palette colour scarlet 300.
+    pub const SCARLET_300: Color =
+        Color::new(crate::colors::palette::SCARLET, crate::colors::Shade::S300);
+    /// Palette colour scarlet 400.
+    pub const SCARLET_400: Color =
+        Color::new(crate::colors::palette::SCARLET, crate::colors::Shade::S400);
+    /// Palette colour scarlet 500.
+    pub const SCARLET_500: Color =
+        Color::new(crate::colors::palette::SCARLET, crate::colors::Shade::S500);
+    /// Palette colour scarlet 600.
+    pub const SCARLET_600: Color =
+        Color::new(crate::colors::palette::SCARLET, crate::colors::Shade::S600);
+    /// Palette colour scarlet 700.
+    pub const SCARLET_700: Color =
+        Color::new(crate::colors::palette::SCARLET, crate::colors::Shade::S700);
+    /// Palette colour scarlet 800.
+    pub const SCARLET_800: Color =
+        Color::new(crate::colors::palette::SCARLET, crate::colors::Shade::S800);
+    /// Palette colour scarlet 900.
+    pub const SCARLET_900: Color =
+        Color::new(crate::colors::palette::SCARLET, crate::colors::Shade::S900);
+    /// Palette colour scarlet 950.
+    pub const SCARLET_950: Color =
+        Color::new(crate::colors::palette::SCARLET, crate::colors::Shade::S950);
+    /// Palette colour ember 50.
+    pub const EMBER_50: Color =
+        Color::new(crate::colors::palette::EMBER, crate::colors::Shade::S50);
+    /// Palette colour ember 100.
+    pub const EMBER_100: Color =
+        Color::new(crate::colors::palette::EMBER, crate::colors::Shade::S100);
+    /// Palette colour ember 200.
+    pub const EMBER_200: Color =
+        Color::new(crate::colors::palette::EMBER, crate::colors::Shade::S200);
+    /// Palette colour ember 300.
+    pub const EMBER_300: Color =
+        Color::new(crate::colors::palette::EMBER, crate::colors::Shade::S300);
+    /// Palette colour ember 400.
+    pub const EMBER_400: Color =
+        Color::new(crate::colors::palette::EMBER, crate::colors::Shade::S400);
+    /// Palette colour ember 500.
+    pub const EMBER_500: Color =
+        Color::new(crate::colors::palette::EMBER, crate::colors::Shade::S500);
+    /// Palette colour ember 600.
+    pub const EMBER_600: Color =
+        Color::new(crate::colors::palette::EMBER, crate::colors::Shade::S600);
+    /// Palette colour ember 700.
+    pub const EMBER_700: Color =
+        Color::new(crate::colors::palette::EMBER, crate::colors::Shade::S700);
+    /// Palette colour ember 800.
+    pub const EMBER_800: Color =
+        Color::new(crate::colors::palette::EMBER, crate::colors::Shade::S800);
+    /// Palette colour ember 900.
+    pub const EMBER_900: Color =
+        Color::new(crate::colors::palette::EMBER, crate::colors::Shade::S900);
+    /// Palette colour ember 950.
+    pub const EMBER_950: Color =
+        Color::new(crate::colors::palette::EMBER, crate::colors::Shade::S950);
+    /// Palette colour amber 50.
+    pub const AMBER_50: Color =
+        Color::new(crate::colors::palette::AMBER, crate::colors::Shade::S50);
+    /// Palette colour amber 100.
+    pub const AMBER_100: Color =
+        Color::new(crate::colors::palette::AMBER, crate::colors::Shade::S100);
+    /// Palette colour amber 200.
+    pub const AMBER_200: Color =
+        Color::new(crate::colors::palette::AMBER, crate::colors::Shade::S200);
+    /// Palette colour amber 300.
+    pub const AMBER_300: Color =
+        Color::new(crate::colors::palette::AMBER, crate::colors::Shade::S300);
+    /// Palette colour amber 400.
+    pub const AMBER_400: Color =
+        Color::new(crate::colors::palette::AMBER, crate::colors::Shade::S400);
+    /// Palette colour amber 500.
+    pub const AMBER_500: Color =
+        Color::new(crate::colors::palette::AMBER, crate::colors::Shade::S500);
+    /// Palette colour amber 600.
+    pub const AMBER_600: Color =
+        Color::new(crate::colors::palette::AMBER, crate::colors::Shade::S600);
+    /// Palette colour amber 700.
+    pub const AMBER_700: Color =
+        Color::new(crate::colors::palette::AMBER, crate::colors::Shade::S700);
+    /// Palette colour amber 800.
+    pub const AMBER_800: Color =
+        Color::new(crate::colors::palette::AMBER, crate::colors::Shade::S800);
+    /// Palette colour amber 900.
+    pub const AMBER_900: Color =
+        Color::new(crate::colors::palette::AMBER, crate::colors::Shade::S900);
+    /// Palette colour amber 950.
+    pub const AMBER_950: Color =
+        Color::new(crate::colors::palette::AMBER, crate::colors::Shade::S950);
+    /// Palette colour solar 50.
+    pub const SOLAR_50: Color =
+        Color::new(crate::colors::palette::SOLAR, crate::colors::Shade::S50);
+    /// Palette colour solar 100.
+    pub const SOLAR_100: Color =
+        Color::new(crate::colors::palette::SOLAR, crate::colors::Shade::S100);
+    /// Palette colour solar 200.
+    pub const SOLAR_200: Color =
+        Color::new(crate::colors::palette::SOLAR, crate::colors::Shade::S200);
+    /// Palette colour solar 300.
+    pub const SOLAR_300: Color =
+        Color::new(crate::colors::palette::SOLAR, crate::colors::Shade::S300);
+    /// Palette colour solar 400.
+    pub const SOLAR_400: Color =
+        Color::new(crate::colors::palette::SOLAR, crate::colors::Shade::S400);
+    /// Palette colour solar 500.
+    pub const SOLAR_500: Color =
+        Color::new(crate::colors::palette::SOLAR, crate::colors::Shade::S500);
+    /// Palette colour solar 600.
+    pub const SOLAR_600: Color =
+        Color::new(crate::colors::palette::SOLAR, crate::colors::Shade::S600);
+    /// Palette colour solar 700.
+    pub const SOLAR_700: Color =
+        Color::new(crate::colors::palette::SOLAR, crate::colors::Shade::S700);
+    /// Palette colour solar 800.
+    pub const SOLAR_800: Color =
+        Color::new(crate::colors::palette::SOLAR, crate::colors::Shade::S800);
+    /// Palette colour solar 900.
+    pub const SOLAR_900: Color =
+        Color::new(crate::colors::palette::SOLAR, crate::colors::Shade::S900);
+    /// Palette colour solar 950.
+    pub const SOLAR_950: Color =
+        Color::new(crate::colors::palette::SOLAR, crate::colors::Shade::S950);
+    /// Palette colour meadow 50.
+    pub const MEADOW_50: Color =
+        Color::new(crate::colors::palette::MEADOW, crate::colors::Shade::S50);
+    /// Palette colour meadow 100.
+    pub const MEADOW_100: Color =
+        Color::new(crate::colors::palette::MEADOW, crate::colors::Shade::S100);
+    /// Palette colour meadow 200.
+    pub const MEADOW_200: Color =
+        Color::new(crate::colors::palette::MEADOW, crate::colors::Shade::S200);
+    /// Palette colour meadow 300.
+    pub const MEADOW_300: Color =
+        Color::new(crate::colors::palette::MEADOW, crate::colors::Shade::S300);
+    /// Palette colour meadow 400.
+    pub const MEADOW_400: Color =
+        Color::new(crate::colors::palette::MEADOW, crate::colors::Shade::S400);
+    /// Palette colour meadow 500.
+    pub const MEADOW_500: Color =
+        Color::new(crate::colors::palette::MEADOW, crate::colors::Shade::S500);
+    /// Palette colour meadow 600.
+    pub const MEADOW_600: Color =
+        Color::new(crate::colors::palette::MEADOW, crate::colors::Shade::S600);
+    /// Palette colour meadow 700.
+    pub const MEADOW_700: Color =
+        Color::new(crate::colors::palette::MEADOW, crate::colors::Shade::S700);
+    /// Palette colour meadow 800.
+    pub const MEADOW_800: Color =
+        Color::new(crate::colors::palette::MEADOW, crate::colors::Shade::S800);
+    /// Palette colour meadow 900.
+    pub const MEADOW_900: Color =
+        Color::new(crate::colors::palette::MEADOW, crate::colors::Shade::S900);
+    /// Palette colour meadow 950.
+    pub const MEADOW_950: Color =
+        Color::new(crate::colors::palette::MEADOW, crate::colors::Shade::S950);
+    /// Palette colour jade 50.
+    pub const JADE_50: Color = Color::new(crate::colors::palette::JADE, crate::colors::Shade::S50);
+    /// Palette colour jade 100.
+    pub const JADE_100: Color =
+        Color::new(crate::colors::palette::JADE, crate::colors::Shade::S100);
+    /// Palette colour jade 200.
+    pub const JADE_200: Color =
+        Color::new(crate::colors::palette::JADE, crate::colors::Shade::S200);
+    /// Palette colour jade 300.
+    pub const JADE_300: Color =
+        Color::new(crate::colors::palette::JADE, crate::colors::Shade::S300);
+    /// Palette colour jade 400.
+    pub const JADE_400: Color =
+        Color::new(crate::colors::palette::JADE, crate::colors::Shade::S400);
+    /// Palette colour jade 500.
+    pub const JADE_500: Color =
+        Color::new(crate::colors::palette::JADE, crate::colors::Shade::S500);
+    /// Palette colour jade 600.
+    pub const JADE_600: Color =
+        Color::new(crate::colors::palette::JADE, crate::colors::Shade::S600);
+    /// Palette colour jade 700.
+    pub const JADE_700: Color =
+        Color::new(crate::colors::palette::JADE, crate::colors::Shade::S700);
+    /// Palette colour jade 800.
+    pub const JADE_800: Color =
+        Color::new(crate::colors::palette::JADE, crate::colors::Shade::S800);
+    /// Palette colour jade 900.
+    pub const JADE_900: Color =
+        Color::new(crate::colors::palette::JADE, crate::colors::Shade::S900);
+    /// Palette colour jade 950.
+    pub const JADE_950: Color =
+        Color::new(crate::colors::palette::JADE, crate::colors::Shade::S950);
+    /// Palette colour lagoon 50.
+    pub const LAGOON_50: Color =
+        Color::new(crate::colors::palette::LAGOON, crate::colors::Shade::S50);
+    /// Palette colour lagoon 100.
+    pub const LAGOON_100: Color =
+        Color::new(crate::colors::palette::LAGOON, crate::colors::Shade::S100);
+    /// Palette colour lagoon 200.
+    pub const LAGOON_200: Color =
+        Color::new(crate::colors::palette::LAGOON, crate::colors::Shade::S200);
+    /// Palette colour lagoon 300.
+    pub const LAGOON_300: Color =
+        Color::new(crate::colors::palette::LAGOON, crate::colors::Shade::S300);
+    /// Palette colour lagoon 400.
+    pub const LAGOON_400: Color =
+        Color::new(crate::colors::palette::LAGOON, crate::colors::Shade::S400);
+    /// Palette colour lagoon 500.
+    pub const LAGOON_500: Color =
+        Color::new(crate::colors::palette::LAGOON, crate::colors::Shade::S500);
+    /// Palette colour lagoon 600.
+    pub const LAGOON_600: Color =
+        Color::new(crate::colors::palette::LAGOON, crate::colors::Shade::S600);
+    /// Palette colour lagoon 700.
+    pub const LAGOON_700: Color =
+        Color::new(crate::colors::palette::LAGOON, crate::colors::Shade::S700);
+    /// Palette colour lagoon 800.
+    pub const LAGOON_800: Color =
+        Color::new(crate::colors::palette::LAGOON, crate::colors::Shade::S800);
+    /// Palette colour lagoon 900.
+    pub const LAGOON_900: Color =
+        Color::new(crate::colors::palette::LAGOON, crate::colors::Shade::S900);
+    /// Palette colour lagoon 950.
+    pub const LAGOON_950: Color =
+        Color::new(crate::colors::palette::LAGOON, crate::colors::Shade::S950);
+    /// Palette colour azure 50.
+    pub const AZURE_50: Color =
+        Color::new(crate::colors::palette::AZURE, crate::colors::Shade::S50);
+    /// Palette colour azure 100.
+    pub const AZURE_100: Color =
+        Color::new(crate::colors::palette::AZURE, crate::colors::Shade::S100);
+    /// Palette colour azure 200.
+    pub const AZURE_200: Color =
+        Color::new(crate::colors::palette::AZURE, crate::colors::Shade::S200);
+    /// Palette colour azure 300.
+    pub const AZURE_300: Color =
+        Color::new(crate::colors::palette::AZURE, crate::colors::Shade::S300);
+    /// Palette colour azure 400.
+    pub const AZURE_400: Color =
+        Color::new(crate::colors::palette::AZURE, crate::colors::Shade::S400);
+    /// Palette colour azure 500.
+    pub const AZURE_500: Color =
+        Color::new(crate::colors::palette::AZURE, crate::colors::Shade::S500);
+    /// Palette colour azure 600.
+    pub const AZURE_600: Color =
+        Color::new(crate::colors::palette::AZURE, crate::colors::Shade::S600);
+    /// Palette colour azure 700.
+    pub const AZURE_700: Color =
+        Color::new(crate::colors::palette::AZURE, crate::colors::Shade::S700);
+    /// Palette colour azure 800.
+    pub const AZURE_800: Color =
+        Color::new(crate::colors::palette::AZURE, crate::colors::Shade::S800);
+    /// Palette colour azure 900.
+    pub const AZURE_900: Color =
+        Color::new(crate::colors::palette::AZURE, crate::colors::Shade::S900);
+    /// Palette colour azure 950.
+    pub const AZURE_950: Color =
+        Color::new(crate::colors::palette::AZURE, crate::colors::Shade::S950);
+    /// Palette colour violet 50.
+    pub const VIOLET_50: Color =
+        Color::new(crate::colors::palette::VIOLET, crate::colors::Shade::S50);
+    /// Palette colour violet 100.
+    pub const VIOLET_100: Color =
+        Color::new(crate::colors::palette::VIOLET, crate::colors::Shade::S100);
+    /// Palette colour violet 200.
+    pub const VIOLET_200: Color =
+        Color::new(crate::colors::palette::VIOLET, crate::colors::Shade::S200);
+    /// Palette colour violet 300.
+    pub const VIOLET_300: Color =
+        Color::new(crate::colors::palette::VIOLET, crate::colors::Shade::S300);
+    /// Palette colour violet 400.
+    pub const VIOLET_400: Color =
+        Color::new(crate::colors::palette::VIOLET, crate::colors::Shade::S400);
+    /// Palette colour violet 500.
+    pub const VIOLET_500: Color =
+        Color::new(crate::colors::palette::VIOLET, crate::colors::Shade::S500);
+    /// Palette colour violet 600.
+    pub const VIOLET_600: Color =
+        Color::new(crate::colors::palette::VIOLET, crate::colors::Shade::S600);
+    /// Palette colour violet 700.
+    pub const VIOLET_700: Color =
+        Color::new(crate::colors::palette::VIOLET, crate::colors::Shade::S700);
+    /// Palette colour violet 800.
+    pub const VIOLET_800: Color =
+        Color::new(crate::colors::palette::VIOLET, crate::colors::Shade::S800);
+    /// Palette colour violet 900.
+    pub const VIOLET_900: Color =
+        Color::new(crate::colors::palette::VIOLET, crate::colors::Shade::S900);
+    /// Palette colour violet 950.
+    pub const VIOLET_950: Color =
+        Color::new(crate::colors::palette::VIOLET, crate::colors::Shade::S950);
+    /// Palette colour plum 50.
+    pub const PLUM_50: Color = Color::new(crate::colors::palette::PLUM, crate::colors::Shade::S50);
+    /// Palette colour plum 100.
+    pub const PLUM_100: Color =
+        Color::new(crate::colors::palette::PLUM, crate::colors::Shade::S100);
+    /// Palette colour plum 200.
+    pub const PLUM_200: Color =
+        Color::new(crate::colors::palette::PLUM, crate::colors::Shade::S200);
+    /// Palette colour plum 300.
+    pub const PLUM_300: Color =
+        Color::new(crate::colors::palette::PLUM, crate::colors::Shade::S300);
+    /// Palette colour plum 400.
+    pub const PLUM_400: Color =
+        Color::new(crate::colors::palette::PLUM, crate::colors::Shade::S400);
+    /// Palette colour plum 500.
+    pub const PLUM_500: Color =
+        Color::new(crate::colors::palette::PLUM, crate::colors::Shade::S500);
+    /// Palette colour plum 600.
+    pub const PLUM_600: Color =
+        Color::new(crate::colors::palette::PLUM, crate::colors::Shade::S600);
+    /// Palette colour plum 700.
+    pub const PLUM_700: Color =
+        Color::new(crate::colors::palette::PLUM, crate::colors::Shade::S700);
+    /// Palette colour plum 800.
+    pub const PLUM_800: Color =
+        Color::new(crate::colors::palette::PLUM, crate::colors::Shade::S800);
+    /// Palette colour plum 900.
+    pub const PLUM_900: Color =
+        Color::new(crate::colors::palette::PLUM, crate::colors::Shade::S900);
+    /// Palette colour plum 950.
+    pub const PLUM_950: Color =
+        Color::new(crate::colors::palette::PLUM, crate::colors::Shade::S950);
+    /// Palette colour berry 50.
+    pub const BERRY_50: Color =
+        Color::new(crate::colors::palette::BERRY, crate::colors::Shade::S50);
+    /// Palette colour berry 100.
+    pub const BERRY_100: Color =
+        Color::new(crate::colors::palette::BERRY, crate::colors::Shade::S100);
+    /// Palette colour berry 200.
+    pub const BERRY_200: Color =
+        Color::new(crate::colors::palette::BERRY, crate::colors::Shade::S200);
+    /// Palette colour berry 300.
+    pub const BERRY_300: Color =
+        Color::new(crate::colors::palette::BERRY, crate::colors::Shade::S300);
+    /// Palette colour berry 400.
+    pub const BERRY_400: Color =
+        Color::new(crate::colors::palette::BERRY, crate::colors::Shade::S400);
+    /// Palette colour berry 500.
+    pub const BERRY_500: Color =
+        Color::new(crate::colors::palette::BERRY, crate::colors::Shade::S500);
+    /// Palette colour berry 600.
+    pub const BERRY_600: Color =
+        Color::new(crate::colors::palette::BERRY, crate::colors::Shade::S600);
+    /// Palette colour berry 700.
+    pub const BERRY_700: Color =
+        Color::new(crate::colors::palette::BERRY, crate::colors::Shade::S700);
+    /// Palette colour berry 800.
+    pub const BERRY_800: Color =
+        Color::new(crate::colors::palette::BERRY, crate::colors::Shade::S800);
+    /// Palette colour berry 900.
+    pub const BERRY_900: Color =
+        Color::new(crate::colors::palette::BERRY, crate::colors::Shade::S900);
+    /// Palette colour berry 950.
+    pub const BERRY_950: Color =
+        Color::new(crate::colors::palette::BERRY, crate::colors::Shade::S950);
+    /// Palette colour bloom 50.
+    pub const BLOOM_50: Color =
+        Color::new(crate::colors::palette::BLOOM, crate::colors::Shade::S50);
+    /// Palette colour bloom 100.
+    pub const BLOOM_100: Color =
+        Color::new(crate::colors::palette::BLOOM, crate::colors::Shade::S100);
+    /// Palette colour bloom 200.
+    pub const BLOOM_200: Color =
+        Color::new(crate::colors::palette::BLOOM, crate::colors::Shade::S200);
+    /// Palette colour bloom 300.
+    pub const BLOOM_300: Color =
+        Color::new(crate::colors::palette::BLOOM, crate::colors::Shade::S300);
+    /// Palette colour bloom 400.
+    pub const BLOOM_400: Color =
+        Color::new(crate::colors::palette::BLOOM, crate::colors::Shade::S400);
+    /// Palette colour bloom 500.
+    pub const BLOOM_500: Color =
+        Color::new(crate::colors::palette::BLOOM, crate::colors::Shade::S500);
+    /// Palette colour bloom 600.
+    pub const BLOOM_600: Color =
+        Color::new(crate::colors::palette::BLOOM, crate::colors::Shade::S600);
+    /// Palette colour bloom 700.
+    pub const BLOOM_700: Color =
+        Color::new(crate::colors::palette::BLOOM, crate::colors::Shade::S700);
+    /// Palette colour bloom 800.
+    pub const BLOOM_800: Color =
+        Color::new(crate::colors::palette::BLOOM, crate::colors::Shade::S800);
+    /// Palette colour bloom 900.
+    pub const BLOOM_900: Color =
+        Color::new(crate::colors::palette::BLOOM, crate::colors::Shade::S900);
+    /// Palette colour bloom 950.
+    pub const BLOOM_950: Color =
+        Color::new(crate::colors::palette::BLOOM, crate::colors::Shade::S950);
+}
+
+/// A colour reference usable in a [`Style`]: semantic role (theme-
+/// resolved), palette entry, or a concrete custom colour.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum StyleColor {
+    /// Semantic role, resolved against the active theme at apply time.
+    Semantic(SemanticColor),
+    /// Raw palette entry.
+    Palette(ColorFamily, Shade),
+    /// Concrete custom colour.
+    Custom(Hsla),
+}
+
+impl StyleColor {
+    /// Resolve against `theme`.
+    #[must_use]
+    pub fn resolve(self, theme: &Theme) -> Hsla {
+        match self {
+            StyleColor::Semantic(role) => theme.colors.get(role),
+            StyleColor::Palette(family, shade) => family.get(shade).into(),
+            StyleColor::Custom(color) => color,
+        }
+    }
+}
+
+impl From<SemanticColor> for StyleColor {
+    fn from(role: SemanticColor) -> StyleColor {
+        StyleColor::Semantic(role)
+    }
+}
+
+impl From<Color> for StyleColor {
+    fn from(color: Color) -> StyleColor {
+        StyleColor::Palette(color.family, color.shade)
+    }
+}
+
+impl From<Hsla> for StyleColor {
+    fn from(color: Hsla) -> StyleColor {
+        StyleColor::Custom(color)
+    }
+}
+
+/// A length usable in a [`Style`]: logical px, a fraction of the
+/// parent (`Percent(1.0)` is full), or auto (unset at apply time).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum StyleLength {
+    /// Logical pixels.
+    Px(Pixels),
+    /// Fraction of the parent size (0.0–1.0+).
+    Percent(f32),
+    /// Automatic (the refinement field is left unset).
+    Auto,
+}
+
+impl StyleLength {
+    /// Resolve to GPUI definite length (`Auto` resolves to `None`).
+    #[must_use]
+    pub const fn resolve(self) -> Option<DefiniteLength> {
+        match self {
+            StyleLength::Px(value) => Some(DefiniteLength::Absolute(AbsoluteLength::Pixels(value))),
+            StyleLength::Percent(fraction) => Some(DefiniteLength::Fraction(fraction)),
+            StyleLength::Auto => None,
+        }
+    }
+}
+
+impl From<Pixels> for StyleLength {
+    fn from(value: Pixels) -> StyleLength {
+        StyleLength::Px(value)
+    }
+}
+
+impl From<f32> for StyleLength {
+    /// Logical pixels from a raw value.
+    fn from(value: f32) -> StyleLength {
+        StyleLength::Px(px(value))
+    }
+}
+
+/// Overflow behaviour for one axis (maps to GPUI `Overflow`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+pub enum StyleOverflow {
+    /// Content may paint outside the bounds.
+    #[default]
+    Visible,
+    /// Content is clipped.
+    Hidden,
+    /// Scrollable axis.
+    Scroll,
+}
+
+impl StyleOverflow {
+    fn to_gpui(self) -> Overflow {
+        match self {
+            StyleOverflow::Visible => Overflow::Visible,
+            StyleOverflow::Hidden => Overflow::Hidden,
+            StyleOverflow::Scroll => Overflow::Scroll,
+        }
+    }
+}
+
+/// Font style (GPUI has no setter beyond italic/normal).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+pub enum StyleFontStyle {
+    /// Upright.
+    #[default]
+    Normal,
+    /// Italic/oblique.
+    Italic,
+}
+
+/// One reusable bag of style overrides. Every field is optional:
+/// unset means "inherit whatever was there" (component variant,
+/// theme, or a previously merged style); set means "override".
+/// All builders are `const fn` taking logical pixel `f32`s where
+/// noted, so styles work in `const` items.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Style {
+    /// Background colour.
+    pub background: Option<StyleColor>,
+    /// Foreground (text) colour.
+    pub foreground: Option<StyleColor>,
+    /// Border colour.
+    pub border_color: Option<StyleColor>,
+    /// Uniform border width (logical px).
+    pub border_width: Option<Pixels>,
+    /// Top border width.
+    pub border_top: Option<Pixels>,
+    /// Right border width.
+    pub border_right: Option<Pixels>,
+    /// Bottom border width.
+    pub border_bottom: Option<Pixels>,
+    /// Left border width.
+    pub border_left: Option<Pixels>,
+    /// Uniform corner radius (logical px).
+    pub radius: Option<Pixels>,
+    /// Top-left corner radius.
+    pub radius_tl: Option<Pixels>,
+    /// Top-right corner radius.
+    pub radius_tr: Option<Pixels>,
+    /// Bottom-right corner radius.
+    pub radius_br: Option<Pixels>,
+    /// Bottom-left corner radius.
+    pub radius_bl: Option<Pixels>,
+    /// Padding on all sides (logical px).
+    pub padding: Option<Pixels>,
+    /// Horizontal padding.
+    pub padding_x: Option<Pixels>,
+    /// Vertical padding.
+    pub padding_y: Option<Pixels>,
+    /// Top padding.
+    pub padding_top: Option<Pixels>,
+    /// Right padding.
+    pub padding_right: Option<Pixels>,
+    /// Bottom padding.
+    pub padding_bottom: Option<Pixels>,
+    /// Left padding.
+    pub padding_left: Option<Pixels>,
+    /// Margin on all sides (logical px).
+    pub margin: Option<Pixels>,
+    /// Horizontal margin.
+    pub margin_x: Option<Pixels>,
+    /// Vertical margin.
+    pub margin_y: Option<Pixels>,
+    /// Top margin.
+    pub margin_top: Option<Pixels>,
+    /// Right margin.
+    pub margin_right: Option<Pixels>,
+    /// Bottom margin.
+    pub margin_bottom: Option<Pixels>,
+    /// Left margin.
+    pub margin_left: Option<Pixels>,
+    /// Gap between items (both axes).
+    pub gap: Option<Pixels>,
+    /// Row gap.
+    pub row_gap: Option<Pixels>,
+    /// Column gap.
+    pub column_gap: Option<Pixels>,
+    /// Width.
+    pub width: Option<StyleLength>,
+    /// Height.
+    pub height: Option<StyleLength>,
+    /// Minimum width.
+    pub min_width: Option<StyleLength>,
+    /// Minimum height.
+    pub min_height: Option<StyleLength>,
+    /// Maximum width.
+    pub max_width: Option<StyleLength>,
+    /// Maximum height.
+    pub max_height: Option<StyleLength>,
+    /// Aspect ratio (width / height).
+    pub aspect_ratio: Option<f32>,
+    /// Font family name (static; theme fonts are the usual path).
+    pub font_family: Option<&'static str>,
+    /// Font size (logical px).
+    pub font_size: Option<Pixels>,
+    /// Font weight.
+    pub font_weight: Option<Weight>,
+    /// Font style.
+    pub font_style: Option<StyleFontStyle>,
+    /// Line height (logical px).
+    pub line_height: Option<Pixels>,
+    /// Text alignment.
+    pub text_align: Option<TextAlign>,
+    /// Underline decoration (`Some(false)` explicitly clears it).
+    pub underline: Option<bool>,
+    /// Strikethrough decoration.
+    pub strikethrough: Option<bool>,
+    /// Opacity multiplier (0.0–1.0, clamped at apply time).
+    pub opacity: Option<f32>,
+    /// Horizontal overflow behaviour.
+    pub overflow_x: Option<StyleOverflow>,
+    /// Vertical overflow behaviour.
+    pub overflow_y: Option<StyleOverflow>,
+    /// Mouse cursor.
+    pub cursor: Option<CursorStyle>,
+    /// Shadow token level (colour from the theme's shadow role).
+    pub shadow: Option<ShadowLevel>,
+    /// Visibility: `Some(false)` hides (display none); `Some(true)`
+    /// leaves display untouched.
+    pub visible: Option<bool>,
+}
+
+impl Style {
+    /// Empty style (no overrides).
+    pub const fn new() -> Style {
+        Style {
+            background: None,
+            foreground: None,
+            border_color: None,
+            border_width: None,
+            border_top: None,
+            border_right: None,
+            border_bottom: None,
+            border_left: None,
+            radius: None,
+            radius_tl: None,
+            radius_tr: None,
+            radius_br: None,
+            radius_bl: None,
+            padding: None,
+            padding_x: None,
+            padding_y: None,
+            padding_top: None,
+            padding_right: None,
+            padding_bottom: None,
+            padding_left: None,
+            margin: None,
+            margin_x: None,
+            margin_y: None,
+            margin_top: None,
+            margin_right: None,
+            margin_bottom: None,
+            margin_left: None,
+            gap: None,
+            row_gap: None,
+            column_gap: None,
+            width: None,
+            height: None,
+            min_width: None,
+            min_height: None,
+            max_width: None,
+            max_height: None,
+            aspect_ratio: None,
+            font_family: None,
+            font_size: None,
+            font_weight: None,
+            font_style: None,
+            line_height: None,
+            text_align: None,
+            underline: None,
+            strikethrough: None,
+            opacity: None,
+            overflow_x: None,
+            overflow_y: None,
+            cursor: None,
+            shadow: None,
+            visible: None,
+        }
+    }
+
+    /// Merge `other` over `self`: fields set in `other` win, fields
+    /// unset in `other` keep `self`'s values.
+    #[must_use]
+    pub fn merge(self, other: Style) -> Style {
+        Style {
+            background: other.background.or(self.background),
+            foreground: other.foreground.or(self.foreground),
+            border_color: other.border_color.or(self.border_color),
+            border_width: other.border_width.or(self.border_width),
+            border_top: other.border_top.or(self.border_top),
+            border_right: other.border_right.or(self.border_right),
+            border_bottom: other.border_bottom.or(self.border_bottom),
+            border_left: other.border_left.or(self.border_left),
+            radius: other.radius.or(self.radius),
+            radius_tl: other.radius_tl.or(self.radius_tl),
+            radius_tr: other.radius_tr.or(self.radius_tr),
+            radius_br: other.radius_br.or(self.radius_br),
+            radius_bl: other.radius_bl.or(self.radius_bl),
+            padding: other.padding.or(self.padding),
+            padding_x: other.padding_x.or(self.padding_x),
+            padding_y: other.padding_y.or(self.padding_y),
+            padding_top: other.padding_top.or(self.padding_top),
+            padding_right: other.padding_right.or(self.padding_right),
+            padding_bottom: other.padding_bottom.or(self.padding_bottom),
+            padding_left: other.padding_left.or(self.padding_left),
+            margin: other.margin.or(self.margin),
+            margin_x: other.margin_x.or(self.margin_x),
+            margin_y: other.margin_y.or(self.margin_y),
+            margin_top: other.margin_top.or(self.margin_top),
+            margin_right: other.margin_right.or(self.margin_right),
+            margin_bottom: other.margin_bottom.or(self.margin_bottom),
+            margin_left: other.margin_left.or(self.margin_left),
+            gap: other.gap.or(self.gap),
+            row_gap: other.row_gap.or(self.row_gap),
+            column_gap: other.column_gap.or(self.column_gap),
+            width: other.width.or(self.width),
+            height: other.height.or(self.height),
+            min_width: other.min_width.or(self.min_width),
+            min_height: other.min_height.or(self.min_height),
+            max_width: other.max_width.or(self.max_width),
+            max_height: other.max_height.or(self.max_height),
+            aspect_ratio: other.aspect_ratio.or(self.aspect_ratio),
+            font_family: other.font_family.or(self.font_family),
+            font_size: other.font_size.or(self.font_size),
+            font_weight: other.font_weight.or(self.font_weight),
+            font_style: other.font_style.or(self.font_style),
+            line_height: other.line_height.or(self.line_height),
+            text_align: other.text_align.or(self.text_align),
+            underline: other.underline.or(self.underline),
+            strikethrough: other.strikethrough.or(self.strikethrough),
+            opacity: other.opacity.or(self.opacity),
+            overflow_x: other.overflow_x.or(self.overflow_x),
+            overflow_y: other.overflow_y.or(self.overflow_y),
+            cursor: other.cursor.or(self.cursor),
+            shadow: other.shadow.or(self.shadow),
+            visible: other.visible.or(self.visible),
+        }
+    }
+
+    /// Whether no field is set.
+    #[must_use]
+    pub const fn is_empty(self) -> bool {
+        self.background.is_none()
+            && self.foreground.is_none()
+            && self.border_color.is_none()
+            && self.border_width.is_none()
+            && self.border_top.is_none()
+            && self.border_right.is_none()
+            && self.border_bottom.is_none()
+            && self.border_left.is_none()
+            && self.radius.is_none()
+            && self.radius_tl.is_none()
+            && self.radius_tr.is_none()
+            && self.radius_br.is_none()
+            && self.radius_bl.is_none()
+            && self.padding.is_none()
+            && self.padding_x.is_none()
+            && self.padding_y.is_none()
+            && self.padding_top.is_none()
+            && self.padding_right.is_none()
+            && self.padding_bottom.is_none()
+            && self.padding_left.is_none()
+            && self.margin.is_none()
+            && self.margin_x.is_none()
+            && self.margin_y.is_none()
+            && self.margin_top.is_none()
+            && self.margin_right.is_none()
+            && self.margin_bottom.is_none()
+            && self.margin_left.is_none()
+            && self.gap.is_none()
+            && self.row_gap.is_none()
+            && self.column_gap.is_none()
+            && self.width.is_none()
+            && self.height.is_none()
+            && self.min_width.is_none()
+            && self.min_height.is_none()
+            && self.max_width.is_none()
+            && self.max_height.is_none()
+            && self.aspect_ratio.is_none()
+            && self.font_family.is_none()
+            && self.font_size.is_none()
+            && self.font_weight.is_none()
+            && self.font_style.is_none()
+            && self.line_height.is_none()
+            && self.text_align.is_none()
+            && self.underline.is_none()
+            && self.strikethrough.is_none()
+            && self.opacity.is_none()
+            && self.overflow_x.is_none()
+            && self.overflow_y.is_none()
+            && self.cursor.is_none()
+            && self.shadow.is_none()
+            && self.visible.is_none()
+    }
+
+    /// Background colour.
+    #[must_use]
+    pub const fn bg(mut self, color: StyleColor) -> Style {
+        self.background = Some(color);
+        self
+    }
+
+    /// Foreground (text) colour.
+    #[must_use]
+    pub const fn text_color(mut self, color: StyleColor) -> Style {
+        self.foreground = Some(color);
+        self
+    }
+
+    /// Foreground alias matching GPUI naming.
+    #[must_use]
+    pub const fn foreground(self, color: StyleColor) -> Style {
+        self.text_color(color)
+    }
+
+    /// Focus-style ring: border width + colour (GPUI 0.2.2 has no
+    /// separate ring property; this is the border-based equivalent).
+    #[must_use]
+    pub const fn ring(mut self, width: f32, color: StyleColor) -> Style {
+        self.border_width = Some(px(width));
+        self.border_color = Some(color);
+        self
+    }
+
+    /// Border colour.
+    #[must_use]
+    pub const fn border_color(mut self, color: StyleColor) -> Style {
+        self.border_color = Some(color);
+        self
+    }
+
+    /// Uniform border width (logical px).
+    #[must_use]
+    pub const fn border_width(mut self, value: f32) -> Style {
+        self.border_width = Some(px(value));
+        self
+    }
+
+    /// Uniform corner radius (logical px).
+    #[must_use]
+    pub const fn rounded(mut self, value: f32) -> Style {
+        self.radius = Some(px(value));
+        self
+    }
+
+    /// Top-left corner radius (logical px).
+    #[must_use]
+    pub const fn rounded_tl(mut self, value: f32) -> Style {
+        self.radius_tl = Some(px(value));
+        self
+    }
+
+    /// Top-right corner radius (logical px).
+    #[must_use]
+    pub const fn rounded_tr(mut self, value: f32) -> Style {
+        self.radius_tr = Some(px(value));
+        self
+    }
+
+    /// Bottom-right corner radius (logical px).
+    #[must_use]
+    pub const fn rounded_br(mut self, value: f32) -> Style {
+        self.radius_br = Some(px(value));
+        self
+    }
+
+    /// Bottom-left corner radius (logical px).
+    #[must_use]
+    pub const fn rounded_bl(mut self, value: f32) -> Style {
+        self.radius_bl = Some(px(value));
+        self
+    }
+
+    /// Padding on all sides (logical px).
+    #[must_use]
+    pub const fn p(mut self, value: f32) -> Style {
+        self.padding = Some(px(value));
+        self
+    }
+
+    /// Horizontal padding (logical px).
+    #[must_use]
+    pub const fn px(mut self, value: f32) -> Style {
+        self.padding_x = Some(px(value));
+        self
+    }
+
+    /// Vertical padding (logical px).
+    #[must_use]
+    pub const fn py(mut self, value: f32) -> Style {
+        self.padding_y = Some(px(value));
+        self
+    }
+
+    /// Top padding (logical px).
+    #[must_use]
+    pub const fn pt(mut self, value: f32) -> Style {
+        self.padding_top = Some(px(value));
+        self
+    }
+
+    /// Right padding (logical px).
+    #[must_use]
+    pub const fn pr(mut self, value: f32) -> Style {
+        self.padding_right = Some(px(value));
+        self
+    }
+
+    /// Bottom padding (logical px).
+    #[must_use]
+    pub const fn pb(mut self, value: f32) -> Style {
+        self.padding_bottom = Some(px(value));
+        self
+    }
+
+    /// Left padding (logical px).
+    #[must_use]
+    pub const fn pl(mut self, value: f32) -> Style {
+        self.padding_left = Some(px(value));
+        self
+    }
+
+    /// Margin on all sides (logical px).
+    #[must_use]
+    pub const fn m(mut self, value: f32) -> Style {
+        self.margin = Some(px(value));
+        self
+    }
+
+    /// Horizontal margin (logical px).
+    #[must_use]
+    pub const fn mx(mut self, value: f32) -> Style {
+        self.margin_x = Some(px(value));
+        self
+    }
+
+    /// Vertical margin (logical px).
+    #[must_use]
+    pub const fn my(mut self, value: f32) -> Style {
+        self.margin_y = Some(px(value));
+        self
+    }
+
+    /// Top margin (logical px).
+    #[must_use]
+    pub const fn mt(mut self, value: f32) -> Style {
+        self.margin_top = Some(px(value));
+        self
+    }
+
+    /// Right margin (logical px).
+    #[must_use]
+    pub const fn mr(mut self, value: f32) -> Style {
+        self.margin_right = Some(px(value));
+        self
+    }
+
+    /// Bottom margin (logical px).
+    #[must_use]
+    pub const fn mb(mut self, value: f32) -> Style {
+        self.margin_bottom = Some(px(value));
+        self
+    }
+
+    /// Left margin (logical px).
+    #[must_use]
+    pub const fn ml(mut self, value: f32) -> Style {
+        self.margin_left = Some(px(value));
+        self
+    }
+
+    /// Gap between items on both axes (logical px).
+    #[must_use]
+    pub const fn gap(mut self, value: f32) -> Style {
+        self.gap = Some(px(value));
+        self
+    }
+
+    /// Row gap (logical px).
+    #[must_use]
+    pub const fn row_gap(mut self, value: f32) -> Style {
+        self.row_gap = Some(px(value));
+        self
+    }
+
+    /// Column gap (logical px).
+    #[must_use]
+    pub const fn column_gap(mut self, value: f32) -> Style {
+        self.column_gap = Some(px(value));
+        self
+    }
+
+    /// Width (logical px).
+    #[must_use]
+    pub const fn w(mut self, value: f32) -> Style {
+        self.width = Some(StyleLength::Px(px(value)));
+        self
+    }
+
+    /// Height (logical px).
+    #[must_use]
+    pub const fn h(mut self, value: f32) -> Style {
+        self.height = Some(StyleLength::Px(px(value)));
+        self
+    }
+
+    /// Width as a fraction of the parent (1.0 = full).
+    #[must_use]
+    pub const fn w_percent(mut self, fraction: f32) -> Style {
+        self.width = Some(StyleLength::Percent(fraction));
+        self
+    }
+
+    /// Height as a fraction of the parent (1.0 = full).
+    #[must_use]
+    pub const fn h_percent(mut self, fraction: f32) -> Style {
+        self.height = Some(StyleLength::Percent(fraction));
+        self
+    }
+
+    /// Full size (100% × 100%).
+    #[must_use]
+    pub const fn size_full(self) -> Style {
+        self.w_percent(1.0).h_percent(1.0)
+    }
+
+    /// Minimum width (logical px).
+    #[must_use]
+    pub const fn min_w(mut self, value: f32) -> Style {
+        self.min_width = Some(StyleLength::Px(px(value)));
+        self
+    }
+
+    /// Minimum height (logical px).
+    #[must_use]
+    pub const fn min_h(mut self, value: f32) -> Style {
+        self.min_height = Some(StyleLength::Px(px(value)));
+        self
+    }
+
+    /// Maximum width (logical px).
+    #[must_use]
+    pub const fn max_w(mut self, value: f32) -> Style {
+        self.max_width = Some(StyleLength::Px(px(value)));
+        self
+    }
+
+    /// Maximum height (logical px).
+    #[must_use]
+    pub const fn max_h(mut self, value: f32) -> Style {
+        self.max_height = Some(StyleLength::Px(px(value)));
+        self
+    }
+
+    /// Aspect ratio (width / height).
+    #[must_use]
+    pub const fn aspect_ratio(mut self, ratio: f32) -> Style {
+        self.aspect_ratio = Some(ratio);
+        self
+    }
+
+    /// Font family name.
+    #[must_use]
+    pub const fn font_family(mut self, family: &'static str) -> Style {
+        self.font_family = Some(family);
+        self
+    }
+
+    /// Font size (logical px).
+    #[must_use]
+    pub const fn font_size(mut self, value: f32) -> Style {
+        self.font_size = Some(px(value));
+        self
+    }
+
+    /// Font weight.
+    #[must_use]
+    pub const fn font_weight(mut self, weight: Weight) -> Style {
+        self.font_weight = Some(weight);
+        self
+    }
+
+    /// Font style.
+    #[must_use]
+    pub const fn font_style(mut self, style: StyleFontStyle) -> Style {
+        self.font_style = Some(style);
+        self
+    }
+
+    /// Line height (logical px).
+    #[must_use]
+    pub const fn line_height(mut self, value: f32) -> Style {
+        self.line_height = Some(px(value));
+        self
+    }
+
+    /// Text alignment.
+    #[must_use]
+    pub const fn text_align(mut self, align: TextAlign) -> Style {
+        self.text_align = Some(align);
+        self
+    }
+
+    /// Underline decoration on/off.
+    #[must_use]
+    pub const fn underline(mut self, enabled: bool) -> Style {
+        self.underline = Some(enabled);
+        self
+    }
+
+    /// Strikethrough decoration on/off.
+    #[must_use]
+    pub const fn strikethrough(mut self, enabled: bool) -> Style {
+        self.strikethrough = Some(enabled);
+        self
+    }
+
+    /// Opacity multiplier (clamped to 0.0–1.0 at apply time).
+    #[must_use]
+    pub const fn opacity(mut self, value: f32) -> Style {
+        self.opacity = Some(value);
+        self
+    }
+
+    /// Horizontal overflow behaviour.
+    #[must_use]
+    pub const fn overflow_x(mut self, overflow: StyleOverflow) -> Style {
+        self.overflow_x = Some(overflow);
+        self
+    }
+
+    /// Vertical overflow behaviour.
+    #[must_use]
+    pub const fn overflow_y(mut self, overflow: StyleOverflow) -> Style {
+        self.overflow_y = Some(overflow);
+        self
+    }
+
+    /// Mouse cursor.
+    #[must_use]
+    pub const fn cursor(mut self, cursor: CursorStyle) -> Style {
+        self.cursor = Some(cursor);
+        self
+    }
+
+    /// Shadow token level.
+    #[must_use]
+    pub const fn shadow(mut self, level: ShadowLevel) -> Style {
+        self.shadow = Some(level);
+        self
+    }
+
+    /// Visibility flag (`false` hides the element).
+    #[must_use]
+    pub const fn visible(mut self, visible: bool) -> Style {
+        self.visible = Some(visible);
+        self
+    }
+
+    /// Apply this style onto a GPUI `Styled` element (or a
+    /// `StyleRefinement`, which also implements `Styled`), resolving
+    /// colours against `theme`. Only set fields are written.
+    pub fn apply<E: Styled>(self, mut element: E, theme: &Theme) -> E {
+        if let Some(color) = self.background {
+            element = element.bg(color.resolve(theme));
+        }
+        if let Some(color) = self.foreground {
+            element = element.text_color(color.resolve(theme));
+        }
+        if let Some(color) = self.border_color {
+            element = element.border_color(color.resolve(theme));
+        }
+        if let Some(family) = self.font_family {
+            element = element.font_family(family.to_owned());
+        }
+        if let Some(size) = self.font_size {
+            element = element.text_size(size);
+        }
+        if let Some(weight) = self.font_weight {
+            element = element.font_weight(weight.to_gpui());
+        }
+        if self.font_style == Some(StyleFontStyle::Italic) {
+            element = element.italic();
+        }
+        if let Some(height) = self.line_height {
+            element = element.line_height(height);
+        }
+        if let Some(align) = self.text_align {
+            element = element.text_align(align);
+        }
+        match self.underline {
+            Some(true) => element = element.underline(),
+            Some(false) => element = element.text_decoration_none(),
+            None => {}
+        }
+        if self.strikethrough == Some(true) {
+            element.text_style().get_or_insert_default().strikethrough =
+                Some(gpui::StrikethroughStyle {
+                    thickness: px(1.0),
+                    color: None,
+                });
+        }
+        if let Some(opacity) = self.opacity {
+            element.style().opacity = Some(opacity.clamp(0.0, 1.0));
+        }
+        if let Some(cursor) = self.cursor {
+            element = element.cursor(cursor);
+        }
+        if let Some(level) = self.shadow {
+            element = element.shadow(theme.tokens.shadow(level, theme.colors.shadow));
+        }
+        if self.visible == Some(false) {
+            element.style().display = Some(Display::None);
+        }
+
+        let style = element.style();
+        // Corner radii, border widths, padding, margins, gaps, sizes:
+        // set refinement fields directly (side-specific wins over
+        // axis wins over uniform).
+        if self.radius.is_some()
+            || self.radius_tl.is_some()
+            || self.radius_tr.is_some()
+            || self.radius_br.is_some()
+            || self.radius_bl.is_some()
+        {
+            let pick =
+                |specific: Option<Pixels>| specific.or(self.radius).map(AbsoluteLength::Pixels);
+            style.corner_radii.top_left = pick(self.radius_tl);
+            style.corner_radii.top_right = pick(self.radius_tr);
+            style.corner_radii.bottom_right = pick(self.radius_br);
+            style.corner_radii.bottom_left = pick(self.radius_bl);
+        }
+        if self.border_width.is_some()
+            || self.border_top.is_some()
+            || self.border_right.is_some()
+            || self.border_bottom.is_some()
+            || self.border_left.is_some()
+        {
+            let pick = |specific: Option<Pixels>| {
+                specific.or(self.border_width).map(AbsoluteLength::Pixels)
+            };
+            style.border_widths.top = pick(self.border_top);
+            style.border_widths.right = pick(self.border_right);
+            style.border_widths.bottom = pick(self.border_bottom);
+            style.border_widths.left = pick(self.border_left);
+        }
+        let padding_pick = |specific: Option<Pixels>, axis: Option<Pixels>| {
+            specific
+                .or(axis)
+                .or(self.padding)
+                .map(|value| DefiniteLength::Absolute(AbsoluteLength::Pixels(value)))
+        };
+        if self.padding.is_some()
+            || self.padding_x.is_some()
+            || self.padding_y.is_some()
+            || self.padding_top.is_some()
+            || self.padding_right.is_some()
+            || self.padding_bottom.is_some()
+            || self.padding_left.is_some()
+        {
+            style.padding = gpui::EdgesRefinement {
+                top: padding_pick(self.padding_top, self.padding_y),
+                right: padding_pick(self.padding_right, self.padding_x),
+                bottom: padding_pick(self.padding_bottom, self.padding_y),
+                left: padding_pick(self.padding_left, self.padding_x),
+            };
+        }
+        let margin_pick = |specific: Option<Pixels>, axis: Option<Pixels>| {
+            specific
+                .or(axis)
+                .or(self.margin)
+                .map(|value| DefiniteLength::Absolute(AbsoluteLength::Pixels(value)).into())
+        };
+        if self.margin.is_some()
+            || self.margin_x.is_some()
+            || self.margin_y.is_some()
+            || self.margin_top.is_some()
+            || self.margin_right.is_some()
+            || self.margin_bottom.is_some()
+            || self.margin_left.is_some()
+        {
+            style.margin = gpui::EdgesRefinement {
+                top: margin_pick(self.margin_top, self.margin_y),
+                right: margin_pick(self.margin_right, self.margin_x),
+                bottom: margin_pick(self.margin_bottom, self.margin_y),
+                left: margin_pick(self.margin_left, self.margin_x),
+            };
+        }
+        if self.gap.is_some() || self.row_gap.is_some() || self.column_gap.is_some() {
+            style.gap = gpui::SizeRefinement {
+                width: self
+                    .column_gap
+                    .or(self.gap)
+                    .map(|value| DefiniteLength::Absolute(AbsoluteLength::Pixels(value))),
+                height: self
+                    .row_gap
+                    .or(self.gap)
+                    .map(|value| DefiniteLength::Absolute(AbsoluteLength::Pixels(value))),
+            };
+        }
+        if let Some(width) = self.width.and_then(StyleLength::resolve) {
+            style.size.width = Some(width.into());
+        }
+        if let Some(height) = self.height.and_then(StyleLength::resolve) {
+            style.size.height = Some(height.into());
+        }
+        if let Some(min_width) = self.min_width.and_then(StyleLength::resolve) {
+            style.min_size.width = Some(min_width.into());
+        }
+        if let Some(min_height) = self.min_height.and_then(StyleLength::resolve) {
+            style.min_size.height = Some(min_height.into());
+        }
+        if let Some(max_width) = self.max_width.and_then(StyleLength::resolve) {
+            style.max_size.width = Some(max_width.into());
+        }
+        if let Some(max_height) = self.max_height.and_then(StyleLength::resolve) {
+            style.max_size.height = Some(max_height.into());
+        }
+        if let Some(ratio) = self.aspect_ratio {
+            style.aspect_ratio = Some(ratio);
+        }
+        if self.overflow_x.is_some() || self.overflow_y.is_some() {
+            style.overflow = gpui::PointRefinement {
+                x: self.overflow_x.map(StyleOverflow::to_gpui),
+                y: self.overflow_y.map(StyleOverflow::to_gpui),
+            };
+        }
+        element
+    }
+
+    /// Build a standalone `StyleRefinement` from this style.
+    #[must_use]
+    pub fn to_refinement(self, theme: &Theme) -> StyleRefinement {
+        self.apply(StyleRefinement::default(), theme)
+    }
+}
+
+impl std::ops::Add for Style {
+    type Output = Style;
+
+    fn add(self, rhs: Style) -> Style {
+        self.merge(rhs)
+    }
+}
+
+/// Base + conditional style set carried by interactive components.
+///
+/// Precedence (deterministic, lowest to highest): component variant
+/// (built-in) → `style` (with `disabled` merged in when disabled) →
+/// focus style → hover style → active style. This mirrors GPUI's own
+/// refinement order (base → focus → hover → active), so simultaneous
+/// states resolve exactly like native GPUI elements.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct StyleProps {
+    /// Base overrides.
+    pub style: Style,
+    /// Hover overrides.
+    pub hover: Style,
+    /// Focus overrides.
+    pub focus: Style,
+    /// Active/pressed overrides.
+    pub active: Style,
+    /// Disabled overrides (merged over `style` when disabled).
+    pub disabled: Style,
+}
+
+impl StyleProps {
+    /// Empty props.
+    pub const fn new() -> StyleProps {
+        StyleProps {
+            style: Style::new(),
+            hover: Style::new(),
+            focus: Style::new(),
+            active: Style::new(),
+            disabled: Style::new(),
+        }
+    }
+
+    /// Effective base style for the given disabled state.
+    #[must_use]
+    pub fn effective(self, disabled: bool) -> Style {
+        if disabled {
+            self.style.merge(self.disabled)
+        } else {
+            self.style
+        }
+    }
+
+    /// Apply base (+ disabled merge) and conditional focus/hover
+    /// refinements to an interactive element.
+    pub fn apply_all<E>(self, element: E, theme: &Theme, disabled: bool) -> E
+    where
+        E: Styled + gpui::InteractiveElement,
+    {
+        let element = self.effective(disabled).apply(element, theme);
+        let element = if self.focus.is_empty() {
+            element
+        } else {
+            let focus = self.focus;
+            let theme = theme.clone();
+            element.focus(move |style| focus.apply(style, &theme))
+        };
+        if self.hover.is_empty() {
+            element
+        } else {
+            let hover = self.hover;
+            let theme = theme.clone();
+            element.hover(move |style| hover.apply(style, &theme))
+        }
+    }
+
+    /// Apply the active/pressed refinement (stateful elements only —
+    /// GPUI 0.2.2 exposes `active` on `StatefulInteractiveElement`).
+    pub fn apply_active<E>(self, element: E, theme: &Theme) -> E
+    where
+        E: Styled + gpui::StatefulInteractiveElement,
+    {
+        if self.active.is_empty() {
+            element
+        } else {
+            let active = self.active;
+            let theme = theme.clone();
+            element.active(move |style| active.apply(style, &theme))
+        }
+    }
+}
+
+/// Extension trait giving every GPUI `Styled` element a
+/// `plain_style` entry point:
+///
+/// ```text
+/// div().plain_style(&PRIMARY_STYLE, &theme)
+/// ```
+pub trait PlainStyleExt: Styled + Sized {
+    /// Apply a reusable [`Style`] resolved against `theme`.
+    fn plain_style(self, style: &Style, theme: &Theme) -> Self {
+        style.apply_to(self, theme)
+    }
+}
+
+impl<T: Styled> PlainStyleExt for T {}
+
+/// Apply helper used by [`PlainStyleExt`] (separate name avoids
+/// clashing with GPUI's own `Styled::style` accessor).
+impl Style {
+    /// Apply by reference (see [`Style::apply`]).
+    pub fn apply_to<E: Styled>(self, element: E, theme: &Theme) -> E {
+        self.apply(element, theme)
+    }
+}

@@ -1,6 +1,7 @@
 //! Card: a composited surface container with optional header/footer.
 
 use crate::semantic::SemanticColor;
+use crate::style::{Style, StyleProps};
 use crate::styling::TokenStyleExt;
 use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{LineHeight, Radius, ShadowLevel, TextSize, Weight};
@@ -17,6 +18,7 @@ pub struct Card {
     elevated: bool,
     padding_steps: f32,
     background: Option<Hsla>,
+    styles: StyleProps,
 }
 
 impl std::fmt::Debug for Card {
@@ -43,7 +45,64 @@ impl Card {
             elevated: false,
             padding_steps: 4.0,
             background: None,
+            styles: StyleProps::default(),
         }
+    }
+
+    /// Reusable style overrides (merged over the component variant).
+    #[must_use]
+    pub fn style(mut self, style: Style) -> Card {
+        self.styles.style = self.styles.style.merge(style);
+        self
+    }
+
+    /// Hover-state style overrides.
+    #[must_use]
+    pub fn hover_style(mut self, style: Style) -> Card {
+        self.styles.hover = self.styles.hover.merge(style);
+        self
+    }
+
+    /// Focus-state style overrides.
+    #[must_use]
+    pub fn focus_style(mut self, style: Style) -> Card {
+        self.styles.focus = self.styles.focus.merge(style);
+        self
+    }
+
+    /// Active/pressed-state style overrides.
+    #[must_use]
+    pub fn active_style(mut self, style: Style) -> Card {
+        self.styles.active = self.styles.active.merge(style);
+        self
+    }
+
+    /// Hover-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn hover(mut self, build: impl FnOnce(Style) -> Style) -> Card {
+        self.styles.hover = build(Style::new());
+        self
+    }
+
+    /// Focus-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn focus(mut self, build: impl FnOnce(Style) -> Style) -> Card {
+        self.styles.focus = build(Style::new());
+        self
+    }
+
+    /// Active-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn active(mut self, build: impl FnOnce(Style) -> Style) -> Card {
+        self.styles.active = build(Style::new());
+        self
+    }
+
+    /// Disabled-state style built by a closure over an empty [`Style`].
+    #[must_use]
+    pub fn disabled_style(mut self, build: impl FnOnce(Style) -> Style) -> Card {
+        self.styles.disabled = build(Style::new());
+        self
     }
 
     /// Theme.
@@ -181,6 +240,6 @@ impl IntoElement for Card {
         if let Some(footer) = self.footer {
             card = card.child(footer);
         }
-        card
+        self.styles.apply_all(card, &theme, false)
     }
 }

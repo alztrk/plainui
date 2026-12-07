@@ -2511,6 +2511,10 @@ impl Element for AnimatedView {
                 px(0.0),
                 gpui::Window::FX_IDENTITY_COLOR_MATRIX,
                 1.0,
+                1,
+                0,
+                [0.0; 4],
+                [0.0; 4],
             );
         } else if offset.x != px(0.0) || offset.y != px(0.0) {
             window.with_element_offset(offset, |window| {

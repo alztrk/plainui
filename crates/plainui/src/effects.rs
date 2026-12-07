@@ -212,12 +212,12 @@ pub enum GradientShape {
     },
 }
 
-/// Multi-stop / radial / elliptical / conic gradient, rendered by
-/// the Native Rendering Engine as a cached texture (see
-/// `RENDERING_CAPABILITIES.md`): rasterized once per
-/// (definition, size bucket) through GPUI's image pipeline and
-/// GPU-scaled — real pixels, bilinear by the sprite sampler, in
-/// OKLCH-interpolated colour space. Up to 8 stops.
+/// Multi-stop / radial / elliptical / conic gradient. On
+/// fx-supported renderers this is a procedural GPU gradient
+/// (stops evaluated in-shader, no texture upload); elsewhere it
+/// falls back to the Native Rendering Engine's cached texture
+/// rasterizer. Interpolation is in OKLCH colour space. Up to
+/// 8 stops.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AdvancedGradientConfig {
     /// Gradient shape.
@@ -1074,10 +1074,114 @@ impl EffectCapabilities {
     }
 }
 
+/// Blur algorithm quality (real GPU behaviour differs per mode):
+/// `Low` = 5-tap cross, `Medium` = 13-tap gaussian cross,
+/// `High` = separable two-pass gaussian (ping-pong textures),
+/// `Auto` = radius-based selection (≤4px low, ≤16px medium, else high).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum BlurQuality {
+    /// Radius-based selection.
+    #[default]
+    Auto,
+    /// Cheap 5-tap cross.
+    Low,
+    /// 13-tap gaussian cross.
+    Medium,
+    /// Separable two-pass gaussian (best quality/cost for large radii).
+    High,
+}
+
+impl BlurQuality {
+    /// Resolve to a GPU blur mode: 0 low, 1 medium, 2 high.
+    #[must_use]
+    pub fn resolved(self, radius_px: f32) -> u32 {
+        let r = sanitize(radius_px).max(0.0);
+        match self {
+            BlurQuality::Low => 0,
+            BlurQuality::Medium => 1,
+            BlurQuality::High => 2,
+            BlurQuality::Auto => {
+                if r <= 4.0 {
+                    0
+                } else if r <= 16.0 {
+                    1
+                } else {
+                    2
+                }
+            }
+        }
+    }
+
+    /// Parse a config name (`auto|low|medium|high`).
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<BlurQuality> {
+        Some(match name.trim().to_lowercase().as_str() {
+            "auto" => BlurQuality::Auto,
+            "low" => BlurQuality::Low,
+            "medium" => BlurQuality::Medium,
+            "high" => BlurQuality::High,
+            _ => return None,
+        })
+    }
+}
+
+/// Inner shadow / inner glow parameters (SDF-based, applied in
+/// the fx composite shader over the captured content).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct InnerShadowConfig {
+    /// Shadow/glow colour (straight alpha).
+    pub color: StyleColor,
+    /// Falloff distance in logical px.
+    pub blur: f32,
+    /// Offset (logical px); shifts the falloff (shadow only
+    /// meaningful directionally, glow uses magnitude via shift).
+    pub offset_x: f32,
+    /// Offset Y (logical px).
+    pub offset_y: f32,
+    /// Strength 0..=1 (clamped at resolve).
+    pub intensity: f32,
+}
+
+impl InnerShadowConfig {
+    /// New inner effect.
+    #[must_use]
+    pub const fn new(color: StyleColor) -> InnerShadowConfig {
+        InnerShadowConfig {
+            color,
+            blur: 8.0,
+            offset_x: 0.0,
+            offset_y: 2.0,
+            intensity: 1.0,
+        }
+    }
+
+    /// Falloff distance (logical px).
+    #[must_use]
+    pub const fn blur(mut self, value: f32) -> InnerShadowConfig {
+        self.blur = value;
+        self
+    }
+
+    /// Offset (logical px).
+    #[must_use]
+    pub const fn offset(mut self, x: f32, y: f32) -> InnerShadowConfig {
+        self.offset_x = x;
+        self.offset_y = y;
+        self
+    }
+
+    /// Strength (0..=1).
+    #[must_use]
+    pub const fn intensity(mut self, value: f32) -> InnerShadowConfig {
+        self.intensity = value;
+        self
+    }
+}
+
 /// Reusable surface-effect stack (static data, `Copy` friendly:
-/// at most eight shadow layers — each layer is one shadow
-/// primitive draw in GPUI's scene, so the cap is a documented
-/// paint-cost policy, not an arbitrary limit).
+/// shadow capacity is 16 layers — each layer is one shadow
+/// primitive draw in GPUI's scene, and resolve truncates to the
+/// configurable `RenderingConfig::max_shadow_layers` budget).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EffectConfig {
     /// Advanced gradient texture background (wins over
@@ -1087,18 +1191,27 @@ pub struct EffectConfig {
     pub gradient: Option<GradientConfig>,
     /// Solid background colour.
     pub background: Option<StyleColor>,
-    /// Shadow layers (max 8; extras ignored by the builder).
-    pub shadows: [Option<ShadowConfig>; 8],
-    /// Content blur radius (logical px). **Capability-gated**:
-    /// GPUI 0.2.2 cannot blur rendered subtrees; stored and
-    /// reported, skipped at render (see EFFECTS.md).
+    /// Shadow layers (capacity 16; resolve truncates to the
+    /// configurable `RenderingConfig::max_shadow_layers` budget).
+    pub shadows: [Option<ShadowConfig>; 16],
+    /// Content blur radius (logical px). Applied through the
+    /// fx capture/composite pass where the platform renderer
+    /// supports it; skipped (never faked) elsewhere.
     pub blur: Option<f32>,
-    /// Backdrop blur radius (logical px). **Capability-gated**
-    /// for the same reason (no scene readback in GPUI 0.2.2).
+    /// Backdrop blur radius (logical px). Applied through the
+    /// fx backdrop pass where supported; skipped elsewhere.
     pub backdrop_blur: Option<f32>,
     /// Colour filter applied by the fx composite pass
     /// (capability-gated like blur on the `Styled` path).
     pub color_filter: Option<ColorFilterConfig>,
+    /// Blur quality (defaults to the rendering config default).
+    pub blur_quality: Option<BlurQuality>,
+    /// Inner shadow (SDF falloff inside the element bounds).
+    pub inner_shadow: Option<InnerShadowConfig>,
+    /// Inner glow (SDF falloff additively tinted inside bounds).
+    /// If both inner shadow and glow are set, shadow wins (v1
+    /// single-inner-effect shader contract).
+    pub inner_glow: Option<InnerShadowConfig>,
     /// Opacity multiplier (0..1, clamped at resolve).
     pub opacity: Option<f32>,
     /// Uniform corner radius (logical px).
@@ -1126,10 +1239,13 @@ impl EffectConfig {
             advanced_gradient: None,
             gradient: None,
             background: None,
-            shadows: [None; 8],
+            shadows: [None; 16],
             blur: None,
             backdrop_blur: None,
             color_filter: None,
+            blur_quality: None,
+            inner_shadow: None,
+            inner_glow: None,
             opacity: None,
             radius: None,
             border_color: None,
@@ -1179,6 +1295,27 @@ impl EffectConfig {
         self
     }
 
+    /// Blur quality override.
+    #[must_use]
+    pub const fn blur_quality(mut self, quality: BlurQuality) -> EffectConfig {
+        self.blur_quality = Some(quality);
+        self
+    }
+
+    /// Inner shadow.
+    #[must_use]
+    pub const fn inner_shadow(mut self, shadow: InnerShadowConfig) -> EffectConfig {
+        self.inner_shadow = Some(shadow);
+        self
+    }
+
+    /// Inner glow (applies when no inner shadow is set).
+    #[must_use]
+    pub const fn inner_glow(mut self, glow: InnerShadowConfig) -> EffectConfig {
+        self.inner_glow = Some(glow);
+        self
+    }
+
     /// Solid background colour.
     #[must_use]
     pub const fn background(mut self, color: StyleColor) -> EffectConfig {
@@ -1186,11 +1323,12 @@ impl EffectConfig {
         self
     }
 
-    /// Add a shadow layer (max 8; see struct docs for the cap policy).
+    /// Add a shadow layer (capacity 16; the render budget
+    /// `RenderingConfig::max_shadow_layers` truncates at resolve).
     #[must_use]
     pub const fn shadow(mut self, shadow: ShadowConfig) -> EffectConfig {
         let mut i = 0;
-        while i < 8 {
+        while i < 16 {
             if self.shadows[i].is_none() {
                 self.shadows[i] = Some(shadow);
                 break;
@@ -1323,6 +1461,15 @@ impl EffectConfig {
         if other.color_filter.is_some() {
             out.color_filter = other.color_filter;
         }
+        if other.blur_quality.is_some() {
+            out.blur_quality = other.blur_quality;
+        }
+        if other.inner_shadow.is_some() {
+            out.inner_shadow = other.inner_shadow;
+        }
+        if other.inner_glow.is_some() {
+            out.inner_glow = other.inner_glow;
+        }
         if other.gradient.is_some() {
             out.gradient = other.gradient;
         }
@@ -1360,6 +1507,9 @@ impl EffectConfig {
             && self.blur.is_none()
             && self.backdrop_blur.is_none()
             && self.color_filter.is_none()
+            && self.blur_quality.is_none()
+            && self.inner_shadow.is_none()
+            && self.inner_glow.is_none()
             && self.gradient.is_none()
             && self.background.is_none()
             && self.shadows.iter().all(Option::is_none)
@@ -1383,8 +1533,9 @@ impl EffectConfig {
     /// Resolved shadow layers.
     #[must_use]
     pub fn resolved_shadows(self, theme: &Theme) -> Vec<BoxShadow> {
+        let budget = crate::rendering::rendering_config().max_shadow_layers.max(1);
         let mut out = Vec::new();
-        for shadow in self.shadows.iter().flatten() {
+        for shadow in self.shadows.iter().flatten().take(budget) {
             out.extend(shadow.resolve(theme));
         }
         out
@@ -1475,6 +1626,44 @@ pub(crate) fn transformed_bounds(
         gpui::point(px(min_x), px(min_y)),
         gpui::size(px((max_x - min_x).max(0.0)), px((max_y - min_y).max(0.0))),
     )
+}
+
+/// Resolved blur quality mode (0 low, 1 medium, 2 high) for an
+/// effect config against the rendering defaults.
+fn resolved_blur_quality(config: &EffectConfig) -> u32 {
+    let quality = config
+        .blur_quality
+        .unwrap_or_else(|| crate::rendering::rendering_config().blur_quality);
+    let radius = config
+        .blur
+        .unwrap_or(0.0)
+        .max(config.backdrop_blur.unwrap_or(0.0));
+    quality.resolved(radius)
+}
+
+/// (kind, colour RGBA straight, params) for inner shadow/glow.
+fn inner_fields(config: &EffectConfig, theme: &Theme) -> (u32, [f32; 4], [f32; 4]) {
+    let pick = |inner: &InnerShadowConfig| {
+        let rgba = crate::rendering::hsla_to_rgba8(inner.color.resolve(theme));
+        (
+            [
+                rgba[0] as f32 / 255.0,
+                rgba[1] as f32 / 255.0,
+                rgba[2] as f32 / 255.0,
+                rgba[3] as f32 / 255.0,
+            ],
+            [inner.blur, inner.offset_x, inner.offset_y, inner.intensity],
+        )
+    };
+    if let Some(shadow) = &config.inner_shadow {
+        let (color, params) = pick(shadow);
+        (1, color, params)
+    } else if let Some(glow) = &config.inner_glow {
+        let (color, params) = pick(glow);
+        (2, color, params)
+    } else {
+        (0, [0.0; 4], [0.0; 4])
+    }
 }
 
 /// Custom element backing [`EffectExt`]: applies the effect stack
@@ -1642,13 +1831,63 @@ impl Element for EffectView {
         cx: &mut App,
     ) {
         let theme = crate::theme::resolve_theme(self.theme.clone());
-        // Advanced gradient: cached texture painted under the
-        // child (GPU-scaled by GPUI's sprite atlas, clipped to
-        // the effect radius). First frames may miss while GPUI's
-        // asset pipeline decodes/uploads; the cached Arc makes
-        // this a single atlas lookup afterwards.
+        let radii = {
+            let r = px(sanitize(self.config.radius.unwrap_or(0.0)).max(0.0));
+            Corners {
+                top_left: r,
+                top_right: r,
+                bottom_right: r,
+                bottom_left: r,
+            }
+        };
+        // Advanced gradient painted under the child, clipped to
+        // the effect radius: procedural GPU gradient where the
+        // renderer supports fx, otherwise the cached texture
+        // fallback (GPU-scaled by GPUI's sprite atlas; first
+        // frames may miss while GPUI decodes/uploads, after
+        // which the cached Arc is a single atlas lookup).
         if let Some(advanced) = &self.config.advanced_gradient {
-            if bounds.size.width > px(0.0) && bounds.size.height > px(0.0) {
+            if window.fx_supported()
+                && bounds.size.width > px(0.0)
+                && bounds.size.height > px(0.0)
+            {
+                // Procedural GPU gradient (no texture upload; stops
+                // resolved to OKLCH here, interpolated in-shader).
+                let stops = advanced.sorted_resolved_stops(&theme);
+                let mut stops_color = [[0.0f32; 4]; 8];
+                let mut stops_pos = [0.0f32; 8];
+                for (i, (color, position)) in stops.iter().take(8).enumerate() {
+                    let oklch = crate::colors::Oklch::from(*color);
+                    stops_color[i] = [oklch.l, oklch.c.max(0.0), oklch.h, oklch.alpha];
+                    stops_pos[i] = *position;
+                }
+                let (shape_kind, params) = match advanced.shape {
+                    GradientShape::Linear { angle_deg } => (0, [angle_deg, 0.0, 0.0, 0.0]),
+                    GradientShape::Radial { center, radius } => {
+                        (1, [center.0, center.1, radius, 0.0])
+                    }
+                    GradientShape::Elliptical {
+                        center,
+                        radius_x,
+                        radius_y,
+                    } => (2, [center.0, center.1, radius_x, radius_y]),
+                    GradientShape::Conic {
+                        center,
+                        start_angle_deg,
+                    } => (3, [center.0, center.1, start_angle_deg, 0.0]),
+                };
+                window.paint_gradient_quad(gpui::GradientQuadInput {
+                    bounds,
+                    corner_radii: radii,
+                    shape_kind,
+                    params,
+                    stops_color,
+                    stops_pos,
+                    stop_count: (stops.len().min(8)) as u32,
+                    repeating: advanced.repeating,
+                    opacity: 1.0,
+                });
+            } else if bounds.size.width > px(0.0) && bounds.size.height > px(0.0) {
                 let limits = crate::rendering::rendering_config();
                 let (bw, bh) = crate::rendering::bucket_size(
                     f32::from(bounds.size.width),
@@ -1678,15 +1917,6 @@ impl Element for EffectView {
             .config
             .color_filter
             .map(|filter| filter.to_matrix(&theme));
-        let radii = {
-            let r = px(sanitize(self.config.radius.unwrap_or(0.0)).max(0.0));
-            Corners {
-                top_left: r,
-                top_right: r,
-                bottom_right: r,
-                bottom_left: r,
-            }
-        };
         let fx_supported = window.fx_supported();
 
         // Backdrop path: sample the already-drawn frame behind us
@@ -1707,6 +1937,7 @@ impl Element for EffectView {
                             .min(viewport.height - (bounds.origin.y - px(grow)).max(px(0.0))),
                     ),
                 );
+                let (inner_kind, inner_color, inner_params) = inner_fields(&self.config, &theme);
                 window.paint_fx_quad(gpui::FxQuadInput {
                     bounds,
                     source_bounds: grown,
@@ -1714,6 +1945,10 @@ impl Element for EffectView {
                     transform: gpui::TransformationMatrix::unit(),
                     color_matrix: filter_matrix.unwrap_or(gpui::Window::FX_IDENTITY_COLOR_MATRIX),
                     blur_radius: px(sanitize(blur).max(0.0)),
+                    blur_quality: resolved_blur_quality(&self.config),
+                    inner_kind,
+                    inner_color,
+                    inner_params,
                     opacity: 1.0,
                 });
                 self.paint_child_with_offset(window, cx);
@@ -1726,7 +1961,11 @@ impl Element for EffectView {
         let transform_matrix = self.transform.to_matrix(Some(bounds.center()));
         let transform_nontrivial = !transform_matrix.is_identity();
         let capture_content = fx_supported
-            && (self.config.blur.is_some() || filter_matrix.is_some() || transform_nontrivial);
+            && (self.config.blur.is_some()
+                || filter_matrix.is_some()
+                || transform_nontrivial
+                || self.config.inner_shadow.is_some()
+                || self.config.inner_glow.is_some());
         if capture_content {
             // Matrix (below) carries translation, so paint the
             // child without the offset wrapper inside the capture.
@@ -1737,6 +1976,7 @@ impl Element for EffectView {
             } else {
                 bounds
             };
+            let (inner_kind, inner_color, inner_params) = inner_fields(&self.config, &theme);
             window.fx_end_capture(
                 token,
                 dest,
@@ -1745,6 +1985,10 @@ impl Element for EffectView {
                 px(sanitize(self.config.blur.unwrap_or(0.0)).max(0.0)),
                 filter_matrix.unwrap_or(gpui::Window::FX_IDENTITY_COLOR_MATRIX),
                 1.0,
+                resolved_blur_quality(&self.config),
+                inner_kind,
+                inner_color,
+                inner_params,
             );
         } else {
             self.paint_child_with_offset(window, cx);
@@ -2121,10 +2365,38 @@ pub fn interpolate_effect(
         (None, None) => None,
     };
 
+    // Blur quality / inner effects (discrete quality, lerped inner).
+    out.blur_quality = if transition_progress(transition, Property::Opacity, elapsed) < 0.5 {
+        from.blur_quality
+    } else {
+        to.blur_quality
+    };
+    let inner_lerp = |a: &InnerShadowConfig, b: &InnerShadowConfig, t: f32| {
+        InnerShadowConfig {
+            color: a.color.interpolate(b.color, t),
+            blur: a.blur.interpolate(b.blur, t),
+            offset_x: a.offset_x.interpolate(b.offset_x, t),
+            offset_y: a.offset_y.interpolate(b.offset_y, t),
+            intensity: a.intensity.interpolate(b.intensity, t),
+        }
+    };
+    let t_inner = transition_progress(transition, Property::Opacity, elapsed);
+    out.inner_shadow = match (from.inner_shadow, to.inner_shadow) {
+        (Some(a), Some(b)) => Some(inner_lerp(&a, &b, t_inner)),
+        (Some(a), None) => Some(a),
+        (None, Some(b)) => Some(b),
+        (None, None) => None,
+    };
+    out.inner_glow = match (from.inner_glow, to.inner_glow) {
+        (Some(a), Some(b)) => Some(inner_lerp(&a, &b, t_inner)),
+        (Some(a), None) => Some(a),
+        (None, Some(b)) => Some(b),
+        (None, None) => None,
+    };
     // Shadow layers interpolate pairwise (missing = zero layer in
     // the other's colour family, fading in/out).
     let t_shadow = transition_progress(transition, Property::Shadow, elapsed);
-    for i in 0..8 {
+    for i in 0..16 {
         let (a, b) = (from.shadows[i], to.shadows[i]);
         let layer = match (a, b) {
             (Some(x), Some(y)) => {

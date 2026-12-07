@@ -32,9 +32,10 @@ pub use crate::config::{
 };
 pub use crate::connected::{ConnectedGeometry, GroupOrientation, GroupPosition, GroupSeparator};
 pub use crate::effects::{
-    AdvancedGradientConfig, ColorFilterConfig, Effect, EffectCapabilities, EffectConfig, EffectExt,
-    EffectView, GlassConfig, GradientConfig, GradientDirection, GradientShape, GradientStop,
-    ShadowConfig, TransformConfig, TransitionView, apply_effect, interpolate_effect,
+    AdvancedGradientConfig, BlurQuality, ColorFilterConfig, Effect, EffectCapabilities,
+    EffectConfig, EffectExt, EffectView, GlassConfig, GradientConfig, GradientDirection,
+    GradientShape, GradientStop, InnerShadowConfig, ShadowConfig, TransformConfig, TransitionView,
+    apply_effect, interpolate_effect,
 };
 pub use crate::gpui;
 pub use crate::icons::{CombinedAssets, Icon, IconConfig, IconKind, PlainUiAssets};

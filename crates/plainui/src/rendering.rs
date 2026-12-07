@@ -50,6 +50,12 @@ pub struct RenderingConfig {
     /// BMP payload estimate); eviction respects whichever bound
     /// (count or bytes) is hit first. Default 64 MiB.
     pub gradient_cache_max_bytes: usize,
+    /// Maximum shadow layers resolved per effect (configurable
+    /// resource budget; default 12). Layers beyond the budget are
+    /// dropped at resolve time (documented truncation).
+    pub max_shadow_layers: usize,
+    /// Default blur quality when an effect doesn't specify one.
+    pub blur_quality: crate::effects::BlurQuality,
 }
 
 impl Default for RenderingConfig {
@@ -58,6 +64,8 @@ impl Default for RenderingConfig {
             gradient_cache_entries: 32,
             gradient_texture_max_px: 256,
             gradient_cache_max_bytes: 64 * 1024 * 1024,
+            max_shadow_layers: 12,
+            blur_quality: crate::effects::BlurQuality::Auto,
         }
     }
 }

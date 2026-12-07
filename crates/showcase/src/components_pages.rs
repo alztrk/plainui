@@ -339,41 +339,43 @@ impl Showcase {
                     ),
                 ),
             )
-            .child(self.section(
-                "Sizes, variants, radius, disabled",
-                self.preview(
-                    row(&theme)
-                        .child(
-                            SplitButton::new(
-                                Button::with_id("split-sm", "Small")
-                                    .size(ButtonSize::Sm)
-                                    .variant(ButtonVariant::Secondary),
-                                false,
+            .child(
+                self.section(
+                    "Sizes, variants, radius, disabled",
+                    self.preview(
+                        row(&theme)
+                            .child(
+                                SplitButton::new(
+                                    Button::with_id("split-sm", "Small")
+                                        .size(ButtonSize::Sm)
+                                        .variant(ButtonVariant::Secondary),
+                                    false,
+                                )
+                                .on_open_change({
+                                    let weak = Self::weak(cx);
+                                    move |open, _window, app| {
+                                        let _ = weak.update(app, |this, cx| {
+                                            this.last_event =
+                                                format!("Split small chevron: menu {open}");
+                                            cx.notify();
+                                        });
+                                    }
+                                }),
                             )
-                            .on_open_change({
-                                let weak = Self::weak(cx);
-                                move |open, _window, app| {
-                                    let _ = weak.update(app, |this, cx| {
-                                        this.last_event =
-                                            format!("Split small chevron: menu {open}");
-                                        cx.notify();
-                                    });
-                                }
-                            }),
-                        )
-                        .child(SplitButton::new(
-                            Button::with_id("split-lg", "Large")
-                                .size(ButtonSize::Lg)
-                                .variant(ButtonVariant::Destructive)
-                                .radius_token(Radius::Lg),
-                            false,
-                        ))
-                        .child(SplitButton::new(
-                            Button::with_id("split-off", "Disabled").disabled(true),
-                            false,
-                        )),
+                            .child(SplitButton::new(
+                                Button::with_id("split-lg", "Large")
+                                    .size(ButtonSize::Lg)
+                                    .variant(ButtonVariant::Destructive)
+                                    .radius_token(Radius::Lg),
+                                false,
+                            ))
+                            .child(SplitButton::new(
+                                Button::with_id("split-off", "Disabled").disabled(true),
+                                false,
+                            )),
+                    ),
                 ),
-            ))
+            )
     }
 
     fn menu_item(

@@ -214,8 +214,14 @@ direction = "to-right"               # to-bottom|to-bottom-right|to-right|
 # angle = 45                         # free degrees (wins over direction)
 # from_stop = 0 / to_stop = 1        # 0..=1
 
+[rendering]
+gradient_cache_entries = 32          # bounded FIFO texture cache
+gradient_texture_max = 256           # longest-side texel cap (GPU scales up)
+
 [effects.lifted]
 gradient = "brand"                   # reference into [gradients.*]
+# blur = 8                           # capability-gated on GPUI 0.2.2 (reported, not rendered)
+# backdrop_blur = 20                 # capability-gated on GPUI 0.2.2
 # background = "surface"             # solid alternative
 radius = 10
 opacity = 0.95                       # 0..=1

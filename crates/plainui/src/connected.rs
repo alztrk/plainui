@@ -103,7 +103,11 @@ pub struct ConnectedGeometry {
 impl ConnectedGeometry {
     /// Geometry for one segment.
     #[must_use]
-    pub const fn new(radius: Pixels, position: GroupPosition, orientation: GroupOrientation) -> ConnectedGeometry {
+    pub const fn new(
+        radius: Pixels,
+        position: GroupPosition,
+        orientation: GroupOrientation,
+    ) -> ConnectedGeometry {
         ConnectedGeometry {
             radius,
             position,

@@ -75,12 +75,20 @@ Implemented today (Phase 0 foundation + Phase 1):
   `AnimationHandle`s, stagger, enter/exit presence, and
   reduced-motion policy. Time is monotonic elapsed time; frames are
   requested only while animating. See [`MOTION.md`](MOTION.md).
-- Visual Effects Engine (`effects`): linear gradients, up-to-4-layer
-  shadows, glass/glow/elevation compositions, borders/radii/opacity/
-  translation for any element, with capability-gated transform/filter
-  types reported honestly via `EffectCapabilities` (GPUI 0.2.2 has no
-  scale/rotate/blur/filter primitives). See [`EFFECTS.md`](EFFECTS.md)
+- Visual Effects Engine (`effects`): two-stop linear gradients plus
+  advanced multi-stop/radial/elliptical/conic gradient textures,
+  up-to-8-layer shadows, glass/glow/elevation compositions,
+  borders/radii/opacity/translation, and animated effect
+  transitions (`TransitionView`) for any element, with
+  capability-gated transform/blur/filter types reported honestly
+  via `EffectCapabilities`/`RendererCapabilities` (GPUI 0.2.2 has
+  no scale/rotate/blur/filter primitives). See [`EFFECTS.md`](EFFECTS.md)
   and [`RENDERING_CAPABILITIES.md`](RENDERING_CAPABILITIES.md).
+- Native Rendering Engine layer (`rendering` + `connected`):
+  renderer capability registry, affine `Transform2D` math
+  (compose/inverse/origin), bounded paint-resource caches, and
+  shared connected-component geometry (SplitButton/ButtonGroup:
+  square junctions, one shared border).
 - The native showcase: `cargo run -p plainui-showcase`.
 - GPUI pinned exactly (`gpui = "=0.2.2"`) with a committed `Cargo.lock` —
   see “GPUI version” below for why, and what current GPUI `main` adds.

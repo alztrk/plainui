@@ -32,9 +32,13 @@ not fake-render them. The full matrix is in
   and a slow frame does not stretch the animation.
 - Per-frame delta is clamped to 250 ms so a hidden/backgrounded
   window does not teleport animations on return.
-- Frames are requested (`Window::refresh`) **only while an animation
-  is actually running** (or during its delay). Idle components cost
-  nothing: no timers, no idle frames.
+- Frames are requested (`Window::request_animation_frame`) **only
+  while an animation is actually running** (or during its delay).
+  Idle components cost nothing: no timers, no idle frames. (GPUI
+  0.2.2's `Window::refresh()` is a no-op *while drawing* — in-draw
+  scheduling must use `request_animation_frame`, the mechanism
+  GPUI's own `AnimationElement` uses; relying on `refresh()` from
+  prepaint silently freezes state flips on idle windows.)
 - Opacity is applied at layout time, which runs before the current
   frame's sample exists, so it uses the **previous frame's** sample
   (converges next frame). Translation is applied at paint/prepaint
@@ -187,6 +191,15 @@ GPUI's pipeline). `TransitionDriver` is for components/owners that
 compute a style per frame from their own state; `MotionExt` hover
 scrubbing is the built-in animated state transition for
 opacity/translation. Neither pretends the other exists.
+
+For *effects*, `TransitionView`/`interpolate_effect`
+(`EFFECTS.md`) is the integrated path: gradient (incl. advanced
+shape/stop interpolation), shadow geometry, opacity, radius,
+border, and translation animate as real renders, with mid-flight
+retargeting and the same reduced-motion rules (callers gate
+`active` by preference; the view itself is preference-agnostic
+data). Blur/backdrop-blur/filter values interpolate as data and
+stay capability-gated at render.
 
 ## Reduced motion & disabled
 

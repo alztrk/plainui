@@ -253,6 +253,47 @@ there is no one-frame-late size budget.
   `[filters.*]` and `[components.button]` motion/effect references
   feed the same registries (`PlainUIConfig`).
 
+### Native Rendering Engine (`rendering` + `connected`)
+
+Decision record for where GPUI ends and PlainUI begins (full
+matrix: `RENDERING_CAPABILITIES.md`). Alternatives assessed
+against GPUI 0.2.2 sources: (1) public paint API — quads, paths,
+text, images, content masks, element offset, element state:
+**sufficient for gradients-as-textures, shadows, opacity,
+translation, masks**; (2) custom Element/paint — same ceiling
+(the paint callbacks emit into GPUI's scene; no readback);
+(3) Scene integration — `Scene` is crate-internal in 0.2.2
+(`src/scene.rs` primitives are pub(crate)-consumed via `Window`
+methods only); (4) renderer extension / custom shaders —
+`blade`/D3D11/Metal pipelines are internal modules, no public
+registration point in 0.2.2; (5) GPU textures/surfaces —
+drawable only via `paint_image` of decoded assets, no
+render-to-texture of scene content; (6) offscreen passes —
+none public; (7) isolated GPU backend — would mean a second
+device/context fighting GPUI's present loop (rejected);
+(8) backporting main-only features — main needs rustc 1.100
+(upgrade gate, §12 of GPUI_CAPABILITIES); (9) minimal GPUI
+renderer patch (scene readback + transform stack + blur pass)
+— **the identified path for backdrop blur / subtree transforms,
+requires explicit owner approval** (fork/patch policy), scoped
+in `GPU_EXTENSION_PROPOSAL` terms below; (10) full fork —
+rejected.
+
+Shipped on the public API: `rendering` module (capability
+registry, `Transform2D` affine math incl. inverse hit-testing,
+bounded FIFO texture/paint caches keyed by immutable config
+hashes, BMP gradient rasterizer feeding GPUI's image pipeline),
+advanced gradients (multi-stop/radial/elliptical/conic) as
+cached textures, `TransitionView` animated effects, and
+`connected` geometry (shared outer shape for grouped segments;
+SplitButton/ButtonGroup consume it). **GPUI extension proposal
+(approval-gated, not implemented):** a minimal, upstream-shaped
+patch adding (a) scene capture of a bounds region to a texture
+handle consumable by `paint_image`, (b) an optional blur pass
+flag on that capture, (c) a paint-time transform stack with
+inverse hit-testing. Until then those capabilities are
+modelled, animatable as data, and reported — never faked.
+
 ### Phase 1 status of the map above
 
 - **Implemented:** `colors` (+ compile-time palette data), `tokens`,

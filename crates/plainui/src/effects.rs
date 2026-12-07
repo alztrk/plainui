@@ -245,7 +245,11 @@ impl AdvancedGradientConfig {
 
     /// Two-stop linear convenience.
     #[must_use]
-    pub const fn linear(angle_deg: f32, from: StyleColor, to: StyleColor) -> AdvancedGradientConfig {
+    pub const fn linear(
+        angle_deg: f32,
+        from: StyleColor,
+        to: StyleColor,
+    ) -> AdvancedGradientConfig {
         AdvancedGradientConfig::new(GradientShape::Linear { angle_deg })
             .stop(from, 0.0)
             .stop(to, 1.0)
@@ -253,7 +257,12 @@ impl AdvancedGradientConfig {
 
     /// Two-stop radial convenience.
     #[must_use]
-    pub const fn radial(center: (f32, f32), radius: f32, from: StyleColor, to: StyleColor) -> AdvancedGradientConfig {
+    pub const fn radial(
+        center: (f32, f32),
+        radius: f32,
+        from: StyleColor,
+        to: StyleColor,
+    ) -> AdvancedGradientConfig {
         AdvancedGradientConfig::new(GradientShape::Radial { center, radius })
             .stop(from, 0.0)
             .stop(to, 1.0)
@@ -261,7 +270,12 @@ impl AdvancedGradientConfig {
 
     /// Two-stop conic convenience.
     #[must_use]
-    pub const fn conic(center: (f32, f32), start_angle_deg: f32, from: StyleColor, to: StyleColor) -> AdvancedGradientConfig {
+    pub const fn conic(
+        center: (f32, f32),
+        start_angle_deg: f32,
+        from: StyleColor,
+        to: StyleColor,
+    ) -> AdvancedGradientConfig {
         AdvancedGradientConfig::new(GradientShape::Conic {
             center,
             start_angle_deg,
@@ -386,7 +400,9 @@ impl AdvancedGradientConfig {
                 let ny = (v - cy) / sanitize(radius_y).max(0.001);
                 (nx * nx + ny * ny).sqrt()
             }
-            GradientShape::Conic { start_angle_deg, .. } => {
+            GradientShape::Conic {
+                start_angle_deg, ..
+            } => {
                 let dx = u - cx;
                 let dy = v - cy;
                 // Clockwise from top (CSS conic convention):
@@ -465,7 +481,9 @@ impl AdvancedGradientConfig {
         };
         let angle = match self.shape {
             GradientShape::Linear { angle_deg } => sanitize(angle_deg),
-            GradientShape::Conic { start_angle_deg, .. } => sanitize(start_angle_deg),
+            GradientShape::Conic {
+                start_angle_deg, ..
+            } => sanitize(start_angle_deg),
             _ => 90.0,
         };
         linear_gradient(
@@ -700,19 +718,17 @@ impl TransformConfig {
     #[must_use]
     pub fn to_matrix(self, origin: Option<Point<Pixels>>) -> crate::rendering::Transform2D {
         use crate::rendering::Transform2D;
-        let matrix = Transform2D::translation(
-            sanitize(self.translate_x),
-            sanitize(self.translate_y),
-        )
-        .compose(Transform2D::rotate_degrees(sanitize(self.rotate_deg)))
-        .compose(Transform2D::skew(
-            sanitize(self.skew_x_deg),
-            sanitize(self.skew_y_deg),
-        ))
-        .compose(Transform2D::scale(
-            sanitize(self.scale),
-            sanitize(self.scale),
-        ));
+        let matrix =
+            Transform2D::translation(sanitize(self.translate_x), sanitize(self.translate_y))
+                .compose(Transform2D::rotate_degrees(sanitize(self.rotate_deg)))
+                .compose(Transform2D::skew(
+                    sanitize(self.skew_x_deg),
+                    sanitize(self.skew_y_deg),
+                ))
+                .compose(Transform2D::scale(
+                    sanitize(self.scale),
+                    sanitize(self.scale),
+                ));
         match origin {
             Some(origin) => matrix.with_origin(origin),
             None => matrix,
@@ -1506,8 +1522,8 @@ fn transition_progress(transition: Transition, property: Property, elapsed: Dura
     if duration.is_zero() {
         return 1.0;
     }
-    let t = ((elapsed.as_secs_f32() - delay.as_secs_f32()) / duration.as_secs_f32())
-        .clamp(0.0, 1.0);
+    let t =
+        ((elapsed.as_secs_f32() - delay.as_secs_f32()) / duration.as_secs_f32()).clamp(0.0, 1.0);
     easing.eval(t)
 }
 
@@ -1530,12 +1546,11 @@ fn interpolate_advanced(
     let shape = if std::mem::discriminant(&from.shape) == std::mem::discriminant(&to.shape) {
         let lerp = |a: f32, b: f32| a.interpolate(b, t);
         match (from.shape, to.shape) {
-            (
-                GradientShape::Linear { angle_deg: a },
-                GradientShape::Linear { angle_deg: b },
-            ) => GradientShape::Linear {
-                angle_deg: lerp_angle_deg(a, b, t),
-            },
+            (GradientShape::Linear { angle_deg: a }, GradientShape::Linear { angle_deg: b }) => {
+                GradientShape::Linear {
+                    angle_deg: lerp_angle_deg(a, b, t),
+                }
+            }
             (
                 GradientShape::Radial {
                     center: ca,
@@ -1619,7 +1634,10 @@ fn interpolate_advanced(
         let a = pick(&from_stops, &la);
         let b = pick(&to_stops, &lb);
         let _ = (fa, fb);
-        out = out.stop(a.color.interpolate(b.color, t), a.position.interpolate(b.position, t));
+        out = out.stop(
+            a.color.interpolate(b.color, t),
+            a.position.interpolate(b.position, t),
+        );
     }
     out
 }
@@ -1640,29 +1658,34 @@ pub fn interpolate_effect(
     transition: Transition,
     elapsed: Duration,
 ) -> EffectConfig {
-    let opt_f32 = |property: Property,
-                   a: Option<f32>,
-                   b: Option<f32>,
-                   present_default: f32|
-     -> Option<f32> {
-        match (a, b) {
-            (Some(x), Some(y)) => Some(x.interpolate(y, transition_progress(transition, property, elapsed))),
-            (Some(x), None) => Some(x.interpolate(present_default, transition_progress(transition, property, elapsed))),
-            (None, Some(y)) => Some(present_default.interpolate(y, transition_progress(transition, property, elapsed))),
-            (None, None) => None,
-        }
-    };
-    let opt_color = |property: Property,
-                     a: Option<StyleColor>,
-                     b: Option<StyleColor>|
-     -> Option<StyleColor> {
-        match (a, b) {
-            (Some(x), Some(y)) => Some(x.interpolate(y, transition_progress(transition, property, elapsed))),
-            (Some(x), None) => Some(x),
-            (None, Some(y)) => Some(y),
-            (None, None) => None,
-        }
-    };
+    let opt_f32 =
+        |property: Property, a: Option<f32>, b: Option<f32>, present_default: f32| -> Option<f32> {
+            match (a, b) {
+                (Some(x), Some(y)) => {
+                    Some(x.interpolate(y, transition_progress(transition, property, elapsed)))
+                }
+                (Some(x), None) => Some(x.interpolate(
+                    present_default,
+                    transition_progress(transition, property, elapsed),
+                )),
+                (None, Some(y)) => Some(
+                    present_default
+                        .interpolate(y, transition_progress(transition, property, elapsed)),
+                ),
+                (None, None) => None,
+            }
+        };
+    let opt_color =
+        |property: Property, a: Option<StyleColor>, b: Option<StyleColor>| -> Option<StyleColor> {
+            match (a, b) {
+                (Some(x), Some(y)) => {
+                    Some(x.interpolate(y, transition_progress(transition, property, elapsed)))
+                }
+                (Some(x), None) => Some(x),
+                (None, Some(y)) => Some(y),
+                (None, None) => None,
+            }
+        };
 
     let mut out = EffectConfig::new();
     out.advanced_gradient = match (from.advanced_gradient, to.advanced_gradient) {
@@ -1679,17 +1702,14 @@ pub fn interpolate_effect(
         (Some(a), Some(b)) => {
             let t = transition_progress(transition, Property::Background, elapsed);
             Some(
-                GradientConfig::new(
-                    a.from.interpolate(b.from, t),
-                    a.to.interpolate(b.to, t),
-                )
-                .direction(GradientDirection::Angle(lerp_angle_deg(
-                    a.direction.degrees(),
-                    b.direction.degrees(),
-                    t,
-                )))
-                .from_stop(a.from_stop.interpolate(b.from_stop, t))
-                .to_stop(a.to_stop.interpolate(b.to_stop, t)),
+                GradientConfig::new(a.from.interpolate(b.from, t), a.to.interpolate(b.to, t))
+                    .direction(GradientDirection::Angle(lerp_angle_deg(
+                        a.direction.degrees(),
+                        b.direction.degrees(),
+                        t,
+                    )))
+                    .from_stop(a.from_stop.interpolate(b.from_stop, t))
+                    .to_stop(a.to_stop.interpolate(b.to_stop, t)),
             )
         }
         (Some(a), None) => Some(a),
@@ -1697,9 +1717,15 @@ pub fn interpolate_effect(
         (None, None) => None,
     };
     out.background = opt_color(Property::Background, from.background, to.background);
-    out.opacity = opt_f32(Property::Opacity, from.opacity, to.opacity, 1.0).map(|v| v.clamp(0.0, 1.0));
+    out.opacity =
+        opt_f32(Property::Opacity, from.opacity, to.opacity, 1.0).map(|v| v.clamp(0.0, 1.0));
     out.radius = opt_f32(Property::BorderRadius, from.radius, to.radius, 0.0);
-    out.border_width = opt_f32(Property::BorderWidth, from.border_width, to.border_width, 0.0);
+    out.border_width = opt_f32(
+        Property::BorderWidth,
+        from.border_width,
+        to.border_width,
+        0.0,
+    );
     out.border_color = opt_color(Property::BorderColor, from.border_color, to.border_color);
     let tt = transition_progress(transition, Property::TranslateX, elapsed);
     out.translate_x = from.translate_x.interpolate(to.translate_x, tt);
@@ -1733,10 +1759,18 @@ pub fn interpolate_effect(
                 Some(mixed)
             }
             (Some(x), None) => {
-                if t_shadow < 0.5 { Some(x) } else { None }
+                if t_shadow < 0.5 {
+                    Some(x)
+                } else {
+                    None
+                }
             }
             (None, Some(y)) => {
-                if t_shadow >= 0.5 { Some(y) } else { None }
+                if t_shadow >= 0.5 {
+                    Some(y)
+                } else {
+                    None
+                }
             }
             (None, None) => None,
         };
@@ -1844,46 +1878,42 @@ impl Element for TransitionView {
         let transition = self.transition;
         let target_for = |a: bool| if a { active_effect } else { inactive };
         let (effect, finished) = match id {
-            Some(global_id) => window.with_element_state::<TransitionRuntime, (EffectConfig, bool)>(
-                global_id,
-                |state, _window| {
-                    let mut state = state.unwrap_or_default();
-                    if !state.initialized {
-                        state.initialized = true;
-                        state.target_active = active;
-                        state.from = target_for(active);
-                        state.started = Some(now);
-                        return ((state.from, true), state);
-                    }
-                    if active != state.target_active {
+            Some(global_id) => window
+                .with_element_state::<TransitionRuntime, (EffectConfig, bool)>(
+                    global_id,
+                    |state, _window| {
+                        let mut state = state.unwrap_or_default();
+                        if !state.initialized {
+                            state.initialized = true;
+                            state.target_active = active;
+                            state.from = target_for(active);
+                            state.started = Some(now);
+                            return ((state.from, true), state);
+                        }
+                        if active != state.target_active {
+                            let started = state.started.unwrap_or(now);
+                            state.from = interpolate_effect(
+                                state.from,
+                                target_for(state.target_active),
+                                transition,
+                                now.duration_since(started),
+                            );
+                            state.started = Some(now);
+                            state.target_active = active;
+                        }
                         let started = state.started.unwrap_or(now);
-                        state.from = interpolate_effect(
-                            state.from,
-                            target_for(state.target_active),
-                            transition,
-                            now.duration_since(started),
-                        );
-                        state.started = Some(now);
-                        state.target_active = active;
-                    }
-                    let started = state.started.unwrap_or(now);
-                    let elapsed = now.duration_since(started);
-                    let progress = transition_progress(transition, Property::Opacity, elapsed);
-                    let effect = interpolate_effect(
-                        state.from,
-                        target_for(active),
-                        transition,
-                        elapsed,
-                    );
-                    let finished = progress >= 1.0
-                        && transition.spring.is_none_or(|spring| {
-                            let (pos, vel) =
-                                spring.eval(0.0, 0.0, 1.0, elapsed.as_secs_f32());
-                            spring.is_at_rest(pos, vel, 1.0)
-                        });
-                    ((effect, finished), state)
-                },
-            ),
+                        let elapsed = now.duration_since(started);
+                        let progress = transition_progress(transition, Property::Opacity, elapsed);
+                        let effect =
+                            interpolate_effect(state.from, target_for(active), transition, elapsed);
+                        let finished = progress >= 1.0
+                            && transition.spring.is_none_or(|spring| {
+                                let (pos, vel) = spring.eval(0.0, 0.0, 1.0, elapsed.as_secs_f32());
+                                spring.is_at_rest(pos, vel, 1.0)
+                            });
+                        ((effect, finished), state)
+                    },
+                ),
             None => {
                 // Stateless fallback: instant target (no persistence).
                 (target_for(active), true)
@@ -1920,9 +1950,14 @@ impl Element for TransitionView {
         window: &mut Window,
         cx: &mut App,
     ) {
-        request_layout
-            .view
-            .prepaint(None, None, bounds, &mut request_layout.view_layout, window, cx);
+        request_layout.view.prepaint(
+            None,
+            None,
+            bounds,
+            &mut request_layout.view_layout,
+            window,
+            cx,
+        );
         if !request_layout.finished {
             window.request_animation_frame();
         }
@@ -1938,9 +1973,15 @@ impl Element for TransitionView {
         window: &mut Window,
         cx: &mut App,
     ) {
-        request_layout
-            .view
-            .paint(None, None, bounds, &mut request_layout.view_layout, &mut (), window, cx);
+        request_layout.view.paint(
+            None,
+            None,
+            bounds,
+            &mut request_layout.view_layout,
+            &mut (),
+            window,
+            cx,
+        );
     }
 }
 

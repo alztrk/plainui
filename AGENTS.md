@@ -87,6 +87,17 @@ uncontrolled handles) and preserve explicit escape hatches. Read
 - **Performance**: GPUI rebuilds the element tree each frame. No
   needless allocation/cloning/formatting in render paths, no idle
   timers/frames, no full-surface repaint effects without justification.
+  Scheduling follow-up frames from inside draw (`prepaint`/
+  `request_layout`) must use `Window::request_animation_frame` —
+  GPUI 0.2.2's `Window::refresh()` is a no-op while drawing
+  (verified in `window.rs`), which silently freezes state flips
+  on idle windows. Wrapper elements (motion/effects/tooltip/
+  presence) must preserve child hover, hit-testing, event
+  propagation, and element-state identity; verify by reading the
+  GPUI phase rules before adding layout-skip optimizations —
+  hidden-subtree layout skips need a same-frame activity check
+  plus a stateless-trigger fallback (see tooltip/scrollbar P0
+  fixes in git history).
 - **`unsafe` is denied** workspace-wide (`unsafe_code = "deny"`). Do not
   add blanket allows. A narrow, commented exception needs explicit
   justification in the change description.

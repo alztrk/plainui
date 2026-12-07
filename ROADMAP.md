@@ -247,6 +247,20 @@ blur, radial gradients, colour filters, and FLIP layout animation
 (paint translation only) — see `RENDERING_CAPABILITIES.md`.
 Runtime feel is owner-verified in the showcase.
 
+**Follow-up (P0 fixes + Native Rendering Engine):** owner manual
+checks found scrollbar/tooltip regressions whose root cause was
+frame scheduling from inside draw (`Window::refresh()` is a no-op
+while drawing in GPUI 0.2.2) plus a stateless-trigger layout-skip
+dead end — fixed at the root (request_animation_frame, layout-time
+activity checks, AutoHide scrollbar mode, definite ScrollArea
+sizing). SplitButton junction notches were fixed properly via the
+new shared `connected` geometry (chevron rebuilt as a joined
+button-core segment). The `rendering` module adds the capability
+registry, affine transform math, bounded texture caches, and
+advanced gradient textures; subtree transforms/blur/backdrop
+sampling remain capability-gated pending an approval-gated GPUI
+renderer extension (see ARCHITECTURE.md decision record).
+
 ## Phase 7 — Accessibility completion & icons
 
 Goal: close the gaps the pinned GPUI leaves open.

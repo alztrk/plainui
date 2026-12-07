@@ -17,13 +17,13 @@ The full matrix is in [`RENDERING_CAPABILITIES.md`](RENDERING_CAPABILITIES.md).
 | Capability | Rendered? | Notes |
 | --- | --- | --- |
 | Linear gradient (2-stop) | Yes | GPUI `linear_gradient(angle_deg, stop, stop)`; angle clockwise from top |
-| Multiple box shadows | Yes | GPUI `box_shadow` list; PlainUI cap: 4 layers per effect |
+| Advanced gradients (multi-stop linear, radial, elliptical, conic, repeating) | Yes (texture path) | PlainUI rasterizes to a bounded cached texture (≤256px longest side by default, GPU bilinear upscale, OKLCH stops); wrapper path only — `apply_effect` on `Styled` uses a documented two-stop fallback |
+| Multiple box shadows | Yes | GPUI `box_shadow` list; PlainUI cap: 8 layers per effect (paint-cost policy: one scene primitive per layer) |
 | Solid background / border / radius | Yes | theme-resolved `StyleColor`s |
 | Opacity | Yes | clamped 0..1 at resolve |
 | Paint translation | Yes | element offset at prepaint |
-| Scale / rotation | **No** (computed only) | no public transform API in GPUI 0.2.2 |
-| Blur / backdrop blur | **No** | no blur primitive in GPUI 0.2.2 public API |
-| Radial gradient | **No** | only linear gradients exist (`BackgroundTag`) |
+| Scale / rotation / skew | **No** (computed only) | no public transform API in GPUI 0.2.2; affine math (`Transform2D`) is real for composition/inverse hit-testing |
+| Blur / backdrop blur | **No** (gated data) | no subtree snapshot/readback in GPUI 0.2.2 public API; values stored, animatable, reported — skipped at render |
 | Colour filters | **No** (stored data) | no filter primitives in GPUI 0.2.2 |
 
 ## Quick API
@@ -75,6 +75,47 @@ EffectConfig::new()
   component-config effects, and explicit effects layer.
 - Gradient wins over solid `background` when both are set.
 
+## Advanced gradients (texture engine)
+
+```rust
+AdvancedGradientConfig::radial((0.5, 0.5), 0.7, from, to)
+AdvancedGradientConfig::new(GradientShape::Conic {
+        center: (0.5, 0.5), start_angle_deg: 0.0 })
+    .stop(from, 0.0).stop(mid, 0.5).stop(to, 1.0)
+    .repeating(false)
+```
+
+Shapes: `Linear { angle_deg }`, `Radial { center, radius }`,
+`Elliptical { center, radius_x, radius_y }`,
+`Conic { center, start_angle_deg }`; up to 8 stops, positions
+0..1, interpolated in OKLCH (shortest-path hue). Rendering: the
+Native Rendering Engine rasterizes the gradient once per
+(definition, size bucket) into a bounded thread-local texture
+cache (FIFO, `rendering.gradient_cache_entries`) and paints it
+through GPUI's image pipeline with the effect's corner radius —
+GPU bilinear scaling covers bounds larger than the texture cap
+(`rendering.gradient_texture_max`, default 256px). This is a
+texture, not per-frame rectangle strips. Animated gradient
+parameters re-rasterize per frame *while animating* (cache churn
+bounded by the same cap); see `TransitionView` below.
+
+## Animated effects: TransitionView
+
+`TransitionView` animates an `EffectConfig` between two states
+with a `Transition` (retargets mid-flight from the current
+interpolated effect — no jump; frames only while running):
+
+```rust
+TransitionView::new("card-fx", card, rest_effect, hover_effect,
+        Transition::new().duration(300).easing(Easing::EaseOut))
+    .active(hovered)
+```
+
+`interpolate_effect(from, to, transition, elapsed)` is the pure
+function behind it (also exported for owners computing effects
+per frame). Blur/backdrop-blur values interpolate as data and
+remain capability-gated at render.
+
 ## Presets: glass, glow, elevation
 
 - **`EffectConfig::glass()`** — translucent surface
@@ -83,6 +124,12 @@ EffectConfig::new()
   blur or backdrop-blur, so content behind a glass surface stays
   sharp. Naming it "glass" describes the surface treatment, and
   the docs/showcase say so explicitly.
+- **`GlassConfig`** — the structured glass intent (backdrop blur
+  radius + saturation are capability-gated data; tint/opacity/
+  radius/border/highlight/shadow render for real today).
+  `GlassConfig::new().backdrop_blur(20.0).to_effect()` maps to an
+  `EffectConfig` whose gated fields activate unchanged if a
+  future renderer extension provides backdrop sampling.
 - **`EffectConfig::glow(color)`** — three layered same-colour
   shadows (tight/medium/wide blur). The halo is ordinary GPUI
   box-shadow blur, which is real; there is no separate glow pass.
@@ -194,8 +241,11 @@ explicit).
 
 ## Known limitations (owner-verification notes)
 
-- Gradients are two-stop linear only (GPUI `Background` shape);
-  multi-stop/radial/conic are not expressible — reported, not faked.
+- GPUI's native `Background` gradient stays two-stop linear;
+  multi-stop/radial/elliptical/conic go through the texture
+  engine (wrapper path). On the `Styled` path (`apply_effect`)
+  advanced gradients reduce to a two-stop linear fallback
+  (documented at the call site).
 - A wrapper-applied gradient paints the *wrapper's* surface;
   if the wrapped child is fully opaque it covers the gradient
   (the gradient shows at the wrapper's edges/padding and behind

@@ -73,6 +73,11 @@ PlainUI sits in that hot path. Therefore:
 - Idle means idle: no timers, polls, or animation frames when nothing is
   changing (caret blink and running animations are the honourable,
   user-visible exceptions — and they stop when unfocused/finished).
+- Frame scheduling from inside draw uses `request_animation_frame`:
+  GPUI 0.2.2's `Window::refresh()` is a deliberate no-op while
+  drawing (invalidator gate, `window.rs`), so in-prepaint follow-up
+  frames must use the animation-frame path — relying on `refresh()`
+  there silently freezes state flips on idle windows.
 - Effects must justify their paint cost; a beautiful effect that forces
   full-surface repaints needs a measurable reason to exist.
 - Measure before optimising, and keep the simple design until a profile

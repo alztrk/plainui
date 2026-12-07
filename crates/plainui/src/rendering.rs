@@ -34,7 +34,7 @@
 //! references it (plus `Window::drop_image` on window teardown
 //! paths in GPUI itself).
 
-use gpui::{Hsla, Image, ImageFormat, Point, Pixels, point, px};
+use gpui::{Hsla, Image, ImageFormat, Pixels, Point, point, px};
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
@@ -332,8 +332,16 @@ pub fn gradient_cache_len() -> usize {
 #[must_use]
 pub fn bucket_size(width: f32, height: f32, max_px: u32) -> (u32, u32) {
     let max_px = max_px.max(1) as f32;
-    let w = if width.is_finite() && width > 0.0 { width } else { 1.0 };
-    let h = if height.is_finite() && height > 0.0 { height } else { 1.0 };
+    let w = if width.is_finite() && width > 0.0 {
+        width
+    } else {
+        1.0
+    };
+    let h = if height.is_finite() && height > 0.0 {
+        height
+    } else {
+        1.0
+    };
     let scale = (max_px / w.max(h)).min(1.0);
     (
         ((w * scale).round() as u32).max(1),
@@ -390,9 +398,8 @@ pub fn encode_bmp_bgra(rgba_top_down: &[u8], width: u32, height: u32) -> Vec<u8>
 /// Convert an HSLA colour to RGBA8 via GPUI's colour conversion.
 pub fn hsla_to_rgba8(color: Hsla) -> [u8; 4] {
     let rgba: gpui::Rgba = color.into();
-    let to_byte = |v: f32| -> u8 {
-        (crate::motion::sanitize(v).clamp(0.0, 1.0) * 255.0).round() as u8
-    };
+    let to_byte =
+        |v: f32| -> u8 { (crate::motion::sanitize(v).clamp(0.0, 1.0) * 255.0).round() as u8 };
     [
         to_byte(rgba.r),
         to_byte(rgba.g),

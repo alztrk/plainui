@@ -121,9 +121,10 @@ fn shared_for(id: &Option<ElementId>) -> Rc<RefCell<TooltipShared>> {
                 registry.insert(id.clone(), Rc::new(RefCell::new(TooltipShared::default())));
                 SHARED_ORDER.with(|order| order.borrow_mut().push_back(id.clone()));
             }
-            registry.get(id).cloned().unwrap_or_else(|| {
-                Rc::new(RefCell::new(TooltipShared::default()))
-            })
+            registry
+                .get(id)
+                .cloned()
+                .unwrap_or_else(|| Rc::new(RefCell::new(TooltipShared::default())))
         }),
         None => Rc::new(RefCell::new(TooltipShared::default())),
     }

@@ -30,16 +30,14 @@ pub use crate::config::{
     PlainUIConfig, ScrollbarDefaults, ShadowPreset, StylePreset, ThemeDefault, TooltipDefaults,
     TypographyPreset,
 };
+pub use crate::connected::{ConnectedGeometry, GroupOrientation, GroupPosition, GroupSeparator};
 pub use crate::effects::{
-    AdvancedGradientConfig, ColorFilterConfig, Effect, EffectCapabilities, EffectConfig,
-    EffectExt, EffectView, GlassConfig, GradientConfig, GradientDirection, GradientShape,
-    GradientStop, ShadowConfig, TransformConfig, TransitionView, apply_effect, interpolate_effect,
+    AdvancedGradientConfig, ColorFilterConfig, Effect, EffectCapabilities, EffectConfig, EffectExt,
+    EffectView, GlassConfig, GradientConfig, GradientDirection, GradientShape, GradientStop,
+    ShadowConfig, TransformConfig, TransitionView, apply_effect, interpolate_effect,
 };
 pub use crate::gpui;
 pub use crate::icons::{CombinedAssets, Icon, IconConfig, IconKind, PlainUiAssets};
-pub use crate::connected::{
-    ConnectedGeometry, GroupOrientation, GroupPosition, GroupSeparator,
-};
 pub use crate::layout::{
     Box as PlainBox, Center, Container, Flex, Grid, HStack, LayoutAlignContent, LayoutAlignItems,
     LayoutConfig, LayoutDirection, LayoutJustify, Spacer, Split, Stack, VStack, Wrap,
@@ -51,10 +49,10 @@ pub use crate::motion::{
     PropertyTransition, SpringConfig, StaggerConfig, StaggerOrder, Transition, TransitionDriver,
     interpolate_style, sanitize, staggered_animation,
 };
-pub use crate::rendering::{RendererCapabilities, RenderingConfig, Transform2D};
 pub use crate::overlay::{
     OverlayAlignment, OverlayConfig, OverlayFrame, OverlayMode, OverlayPlacement, OverlaySide,
 };
+pub use crate::rendering::{RendererCapabilities, RenderingConfig, Transform2D};
 pub use crate::responsive::{
     ContainerCondition, Responsive, ResponsiveCondition, ResponsiveOrientation,
 };

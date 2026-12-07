@@ -46,11 +46,11 @@ pub mod components;
 /// Configuration engine: zero-config defaults, optional
 /// `plainui.toml` discovery, programmatic overrides, atomic reload.
 pub mod config;
+#[cfg(feature = "toml-config")]
+mod config_schema;
 /// Connected-component geometry: shared outer shape (radius,
 /// shared border, square junctions) for grouped segments.
 pub mod connected;
-#[cfg(feature = "toml-config")]
-mod config_schema;
 /// Visual Effects Engine: gradients, layered shadows,
 /// glass/glow compositions, transforms, and colour filters
 /// (see module documentation for capability truth).

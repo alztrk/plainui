@@ -666,7 +666,6 @@ impl Showcase {
     }
 }
 
-
 fn plain_box(theme: &Theme, label: &str) -> Div {
     div()
         .flex()
@@ -687,7 +686,8 @@ impl Showcase {
             let weak = weak.clone();
             move |open: bool, _window: &mut plainui::gpui::Window, app: &mut plainui::gpui::App| {
                 let _ = weak.update(app, |this, cx| {
-                    this.last_event = format!("{label}: menu {}", if open { "opened" } else { "closed" });
+                    this.last_event =
+                        format!("{label}: menu {}", if open { "opened" } else { "closed" });
                     cx.notify();
                 });
             }
@@ -1020,7 +1020,9 @@ impl Showcase {
                             LineHeight::Normal,
                         )
                         .text_theme(theme, SemanticColor::Foreground)
-                        .child(format!("Scrollable row {i} — wheel, drag the thumb, or use track clicks."))
+                        .child(format!(
+                            "Scrollable row {i} — wheel, drag the thumb, or use track clicks."
+                        ))
                 })
                 .collect();
             div()
@@ -1142,4 +1144,3 @@ impl Showcase {
             ))
     }
 }
-

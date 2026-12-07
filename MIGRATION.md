@@ -53,6 +53,22 @@ naming it — `.child(Button::new(..))` and friends are unaffected).
 motion/effect` are additive schema-v1 additions: existing files
 remain valid unchanged. See `CONFIGURATION.md`.
 
+## Scrollbar `auto_hide` semantics + `AutoHide` visibility
+
+`scrollbar.auto_hide = true` now maps to the new
+`ScrollbarVisibility::AutoHide` (visible while scrolling/hovered,
+fades after ~0.8s idle) instead of `Auto`. `visibility =
+"auto-hide"` is also accepted. Matching exhaustively on
+`ScrollbarVisibility` needs the new variant arm. `Hidden` now
+actually hides (it previously fell through and painted).
+
+## EffectConfig shadow layers (4 → 8)
+
+`EffectConfig.shadows` widened from `[Option<ShadowConfig>; 4]`
+to `[…; 8]` (documented paint-cost policy). Code constructing
+the array literally must update the length; TOML validation now
+allows up to 8 `[[effects.*.shadows]]` entries.
+
 ## Style colours
 
 `Style::bg(..)` takes a `StyleColor` (semantic role, palette entry,

@@ -774,7 +774,10 @@ impl PlainUIConfig {
     /// Look up a named glass configuration.
     #[must_use]
     pub fn glass_named(&self, name: &str) -> Option<crate::effects::GlassConfig> {
-        self.glasses.iter().find(|(n, _)| n == name).map(|(_, v)| *v)
+        self.glasses
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| *v)
     }
 
     /// Set rendering engine limits (whole-struct override).

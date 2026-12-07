@@ -7,8 +7,7 @@ use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{LineHeight, Radius, TextSize, Weight};
 use gpui::{
     AnyElement, App, ClickEvent, CursorStyle, ElementId, FocusHandle, Hsla, InteractiveElement,
-    IntoElement, ParentElement, StatefulInteractiveElement, Styled,
-    Window, div,
+    IntoElement, ParentElement, StatefulInteractiveElement, Styled, Window, div,
 };
 use std::rc::Rc;
 
@@ -120,7 +119,10 @@ pub struct RadioButton<V> {
     styles: StyleProps,
     leading_slot: Option<AnyElement>,
     trailing_slot: Option<AnyElement>,
-    motion: Option<(crate::motion::AnimationConfig, crate::motion::AnimationTrigger)>,
+    motion: Option<(
+        crate::motion::AnimationConfig,
+        crate::motion::AnimationTrigger,
+    )>,
     effect: Option<crate::effects::EffectConfig>,
 }
 
@@ -401,7 +403,10 @@ pub struct RadioGroup<V> {
     on_change: Option<ValueChangeHandler<V>>,
     styles: StyleProps,
     identity: Option<ElementId>,
-    motion: Option<(crate::motion::AnimationConfig, crate::motion::AnimationTrigger)>,
+    motion: Option<(
+        crate::motion::AnimationConfig,
+        crate::motion::AnimationTrigger,
+    )>,
     effect: Option<crate::effects::EffectConfig>,
 }
 
@@ -521,7 +526,6 @@ impl<V> RadioGroup<V> {
         self
     }
 
-
     /// Add an option. `id` must be unique among interactive siblings.
     #[must_use]
     pub fn option(
@@ -559,9 +563,10 @@ where
     type Element = AnyElement;
 
     fn into_element(self) -> AnyElement {
-        let comp_id = self.identity.clone().unwrap_or_else(|| {
-            ElementId::Name(gpui::SharedString::from("plainui-radio-group"))
-        });
+        let comp_id = self
+            .identity
+            .clone()
+            .unwrap_or_else(|| ElementId::Name(gpui::SharedString::from("plainui-radio-group")));
         let motion_cfg = self.motion;
         let effect_cfg = self.effect;
         let comp_theme = self.theme.clone();
@@ -582,7 +587,9 @@ where
             column = column.child(radio);
         }
         crate::motion::wrap_config_motion_effect(
-            self.styles.apply_all(column, &theme, self.disabled).into_any_element(),
+            self.styles
+                .apply_all(column, &theme, self.disabled)
+                .into_any_element(),
             &comp_id,
             motion_cfg,
             effect_cfg,

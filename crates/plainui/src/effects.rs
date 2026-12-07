@@ -1533,7 +1533,9 @@ impl EffectConfig {
     /// Resolved shadow layers.
     #[must_use]
     pub fn resolved_shadows(self, theme: &Theme) -> Vec<BoxShadow> {
-        let budget = crate::rendering::rendering_config().max_shadow_layers.max(1);
+        let budget = crate::rendering::rendering_config()
+            .max_shadow_layers
+            .max(1);
         let mut out = Vec::new();
         for shadow in self.shadows.iter().flatten().take(budget) {
             out.extend(shadow.resolve(theme));
@@ -1805,12 +1807,9 @@ impl Element for EffectView {
             // so no separate element-offset wrap here).
             let combined = crate::rendering::Transform2D::translation(tx + ox, ty + oy)
                 .compose(transform_matrix);
-            window.with_transformed_hitbox(
-                to_gpui_matrix(combined),
-                |window| {
-                    self.child.prepaint(window, cx);
-                },
-            );
+            window.with_transformed_hitbox(to_gpui_matrix(combined), |window| {
+                self.child.prepaint(window, cx);
+            });
         } else if offset.x != px(0.0) || offset.y != px(0.0) {
             window.with_element_offset(offset, |window| {
                 self.child.prepaint(window, cx);
@@ -1847,9 +1846,7 @@ impl Element for EffectView {
         // frames may miss while GPUI decodes/uploads, after
         // which the cached Arc is a single atlas lookup).
         if let Some(advanced) = &self.config.advanced_gradient {
-            if window.fx_supported()
-                && bounds.size.width > px(0.0)
-                && bounds.size.height > px(0.0)
+            if window.fx_supported() && bounds.size.width > px(0.0) && bounds.size.height > px(0.0)
             {
                 // Procedural GPU gradient (no texture upload; stops
                 // resolved to OKLCH here, interpolated in-shader).
@@ -2371,14 +2368,12 @@ pub fn interpolate_effect(
     } else {
         to.blur_quality
     };
-    let inner_lerp = |a: &InnerShadowConfig, b: &InnerShadowConfig, t: f32| {
-        InnerShadowConfig {
-            color: a.color.interpolate(b.color, t),
-            blur: a.blur.interpolate(b.blur, t),
-            offset_x: a.offset_x.interpolate(b.offset_x, t),
-            offset_y: a.offset_y.interpolate(b.offset_y, t),
-            intensity: a.intensity.interpolate(b.intensity, t),
-        }
+    let inner_lerp = |a: &InnerShadowConfig, b: &InnerShadowConfig, t: f32| InnerShadowConfig {
+        color: a.color.interpolate(b.color, t),
+        blur: a.blur.interpolate(b.blur, t),
+        offset_x: a.offset_x.interpolate(b.offset_x, t),
+        offset_y: a.offset_y.interpolate(b.offset_y, t),
+        intensity: a.intensity.interpolate(b.intensity, t),
     };
     let t_inner = transition_progress(transition, Property::Opacity, elapsed);
     out.inner_shadow = match (from.inner_shadow, to.inner_shadow) {

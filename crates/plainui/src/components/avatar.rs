@@ -144,7 +144,10 @@ pub struct Avatar {
     background: Option<Hsla>,
     styles: StyleProps,
     identity: Option<ElementId>,
-    motion: Option<(crate::motion::AnimationConfig, crate::motion::AnimationTrigger)>,
+    motion: Option<(
+        crate::motion::AnimationConfig,
+        crate::motion::AnimationTrigger,
+    )>,
     effect: Option<crate::effects::EffectConfig>,
 }
 
@@ -275,7 +278,6 @@ impl Avatar {
         self
     }
 
-
     /// Diameter step.
     #[must_use]
     pub fn size(mut self, size: AvatarSize) -> Avatar {
@@ -369,7 +371,9 @@ impl IntoElement for Avatar {
             );
         }
         crate::motion::wrap_config_motion_effect(
-            self.styles.apply_all(element, &theme, false).into_any_element(),
+            self.styles
+                .apply_all(element, &theme, false)
+                .into_any_element(),
             &comp_id,
             motion_cfg,
             effect_cfg,

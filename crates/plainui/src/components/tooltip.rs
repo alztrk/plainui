@@ -948,9 +948,9 @@ impl Element for TooltipLayer {
                 trigger_bounds,
             )
         } else {
-            let local_mouse = forward
-                .inverse()
-                .map_or(window.mouse_position(), |inv| inv.apply(window.mouse_position()));
+            let local_mouse = forward.inverse().map_or(window.mouse_position(), |inv| {
+                inv.apply(window.mouse_position())
+            });
             (
                 trigger_bounds.contains(&local_mouse),
                 crate::effects::transformed_bounds(trigger_bounds, forward),

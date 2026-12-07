@@ -7,9 +7,8 @@ use crate::styling::TokenStyleExt;
 use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{Radius, TextSize, Weight};
 use gpui::{
-    AnyElement, App, ClickEvent, CursorStyle, ElementId, FocusHandle, Hsla,
-    InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement, Styled,
-    Window, div, px,
+    AnyElement, App, ClickEvent, CursorStyle, ElementId, FocusHandle, Hsla, InteractiveElement,
+    IntoElement, ParentElement, StatefulInteractiveElement, Styled, Window, div, px,
 };
 use std::rc::Rc;
 
@@ -177,7 +176,10 @@ impl CheckboxConfig {
 
     /// Enter (mount) motion.
     #[must_use]
-    pub const fn enter_animation(mut self, config: crate::motion::AnimationConfig) -> CheckboxConfig {
+    pub const fn enter_animation(
+        mut self,
+        config: crate::motion::AnimationConfig,
+    ) -> CheckboxConfig {
         self.motion = Some(config);
         self.motion_trigger = crate::motion::AnimationTrigger::Mount;
         self
@@ -185,7 +187,10 @@ impl CheckboxConfig {
 
     /// Hover-scrubbed motion.
     #[must_use]
-    pub const fn hover_animation(mut self, config: crate::motion::AnimationConfig) -> CheckboxConfig {
+    pub const fn hover_animation(
+        mut self,
+        config: crate::motion::AnimationConfig,
+    ) -> CheckboxConfig {
         self.motion = Some(config);
         self.motion_trigger = crate::motion::AnimationTrigger::Hover;
         self
@@ -238,7 +243,10 @@ pub struct Checkbox {
     on_blur: Option<crate::components::focus_watcher::FocusHandler>,
     on_mouse_enter: Option<crate::components::focus_watcher::FocusHandler>,
     on_mouse_leave: Option<crate::components::focus_watcher::FocusHandler>,
-    motion: Option<(crate::motion::AnimationConfig, crate::motion::AnimationTrigger)>,
+    motion: Option<(
+        crate::motion::AnimationConfig,
+        crate::motion::AnimationTrigger,
+    )>,
     effect: Option<crate::effects::EffectConfig>,
 }
 
@@ -657,11 +665,7 @@ impl IntoElement for Checkbox {
             None => element.into_any_element(),
         };
         crate::motion::wrap_config_motion_effect(
-            wrapped,
-            &comp_id,
-            motion_cfg,
-            effect_cfg,
-            comp_theme,
+            wrapped, &comp_id, motion_cfg, effect_cfg, comp_theme,
         )
     }
 }

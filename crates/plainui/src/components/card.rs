@@ -133,7 +133,10 @@ pub struct Card {
     styles: StyleProps,
     background_style: Option<StyleColor>,
     identity: Option<ElementId>,
-    motion: Option<(crate::motion::AnimationConfig, crate::motion::AnimationTrigger)>,
+    motion: Option<(
+        crate::motion::AnimationConfig,
+        crate::motion::AnimationTrigger,
+    )>,
     effect: Option<crate::effects::EffectConfig>,
 }
 
@@ -349,12 +352,10 @@ impl IntoElement for Card {
 
     fn into_element(self) -> AnyElement {
         let comp_id = self.identity.clone().unwrap_or_else(|| {
-            self.title
-                .as_ref()
-                .map_or_else(
-                    || ElementId::Name(gpui::SharedString::from("plainui-card")),
-                    |title| ElementId::from(title.clone()),
-                )
+            self.title.as_ref().map_or_else(
+                || ElementId::Name(gpui::SharedString::from("plainui-card")),
+                |title| ElementId::from(title.clone()),
+            )
         });
         let motion_cfg = self.motion;
         let effect_cfg = self.effect;
@@ -421,7 +422,9 @@ impl IntoElement for Card {
             card = card.child(footer);
         }
         crate::motion::wrap_config_motion_effect(
-            self.styles.apply_all(card, &theme, false).into_any_element(),
+            self.styles
+                .apply_all(card, &theme, false)
+                .into_any_element(),
             &comp_id,
             motion_cfg,
             effect_cfg,

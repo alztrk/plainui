@@ -24,8 +24,8 @@ pub use crate::components::{
     SelectableTextState, Separator, SeparatorConfig, Skeleton, SkeletonConfig, SkeletonShape,
     Slider, SliderConfig, SliderHandle, Spinner, SpinnerConfig, SplitButton, Switch, SwitchConfig,
     SwitchHandle, Tabs, TabsConfig, TabsVariant, TextInputConfig, TextInputState, Textarea,
-    ToggleButton, ToggleHandle, Tooltip, TooltipConfig, TooltipExt, TooltipLayer,
-    TooltipPlacement, ValidationState, WithTooltip,
+    ToggleButton, ToggleHandle, Tooltip, TooltipConfig, TooltipExt, TooltipLayer, TooltipPlacement,
+    ValidationState, WithTooltip,
 };
 pub use crate::config::{
     ButtonDefaults, ComponentConfigMerge, ConfigError, PalettePreset, PlainUI, PlainUIBuilder,
@@ -44,8 +44,7 @@ pub use crate::icons::{CombinedAssets, Icon, IconConfig, IconKind, PlainUiAssets
 pub use crate::layout::{
     Box as PlainBox, Center, Container, Flex, Grid, GridConfig, GridFlow, GridRepeat, GridRule,
     GridTemplatePart, GridTrackSize, HStack, LayoutAlignContent, LayoutAlignItems, LayoutConfig,
-    LayoutDirection,
-    LayoutJustify, Spacer, Split, Stack, VStack, Wrap,
+    LayoutDirection, LayoutJustify, Spacer, Split, Stack, VStack, Wrap,
 };
 pub use crate::motion::{
     Animated, AnimatedView, AnimationConfig, AnimationDirection, AnimationFillMode,

@@ -1258,30 +1258,21 @@ impl GridTrackSize {
             ));
         }
         if let Some(v) = lower.strip_suffix("px") {
-            let value: f32 = v
-                .trim()
-                .parse()
-                .map_err(|_| bad("invalid px length"))?;
+            let value: f32 = v.trim().parse().map_err(|_| bad("invalid px length"))?;
             if !value.is_finite() || value < 0.0 {
                 return Err(bad("px length must be finite and >= 0"));
             }
             return Ok(GridTrackSize::Px(value));
         }
         if let Some(v) = lower.strip_suffix('%') {
-            let value: f32 = v
-                .trim()
-                .parse()
-                .map_err(|_| bad("invalid percentage"))?;
+            let value: f32 = v.trim().parse().map_err(|_| bad("invalid percentage"))?;
             if !value.is_finite() || value < 0.0 {
                 return Err(bad("percentage must be finite and >= 0"));
             }
             return Ok(GridTrackSize::Percent(value / 100.0));
         }
         if let Some(v) = lower.strip_suffix("fr") {
-            let value: f32 = v
-                .trim()
-                .parse()
-                .map_err(|_| bad("invalid fr value"))?;
+            let value: f32 = v.trim().parse().map_err(|_| bad("invalid fr value"))?;
             if !value.is_finite() || value < 0.0 {
                 return Err(bad("fr value must be finite and >= 0"));
             }
@@ -1348,9 +1339,9 @@ impl GridTemplatePart {
                 "auto-fit" => GridRepeat::AutoFit,
                 "auto-fill" => GridRepeat::AutoFill,
                 count => {
-                    let n: u16 = count.parse().map_err(|_| {
-                        format!("invalid repeat count {count:?} in {raw:?}")
-                    })?;
+                    let n: u16 = count
+                        .parse()
+                        .map_err(|_| format!("invalid repeat count {count:?} in {raw:?}"))?;
                     GridRepeat::Count(n.max(1))
                 }
             };
@@ -1403,13 +1394,15 @@ impl GridFlow {
     /// `column-dense`; underscores accepted).
     #[must_use]
     pub fn from_name(name: &str) -> Option<GridFlow> {
-        Some(match name.trim().to_lowercase().replace('_', "-").as_str() {
-            "row" => GridFlow::Row,
-            "column" => GridFlow::Column,
-            "row-dense" => GridFlow::RowDense,
-            "column-dense" => GridFlow::ColumnDense,
-            _ => return None,
-        })
+        Some(
+            match name.trim().to_lowercase().replace('_', "-").as_str() {
+                "row" => GridFlow::Row,
+                "column" => GridFlow::Column,
+                "row-dense" => GridFlow::RowDense,
+                "column-dense" => GridFlow::ColumnDense,
+                _ => return None,
+            },
+        )
     }
 
     fn to_gpui(self) -> gpui::GridAutoFlow {
@@ -1498,10 +1491,7 @@ impl GridConfig {
 
     /// Full row template parts (includes repeats).
     #[must_use]
-    pub fn row_template(
-        mut self,
-        parts: impl IntoIterator<Item = GridTemplatePart>,
-    ) -> GridConfig {
+    pub fn row_template(mut self, parts: impl IntoIterator<Item = GridTemplatePart>) -> GridConfig {
         self.row_template = parts.into_iter().collect();
         self
     }
@@ -1634,8 +1624,12 @@ impl GridConfig {
             );
         }
         if !self.auto_columns.is_empty() {
-            style.grid_auto_columns =
-                Some(self.auto_columns.iter().map(GridTrackSize::to_gpui).collect());
+            style.grid_auto_columns = Some(
+                self.auto_columns
+                    .iter()
+                    .map(GridTrackSize::to_gpui)
+                    .collect(),
+            );
         }
         if !self.auto_rows.is_empty() {
             style.grid_auto_rows =

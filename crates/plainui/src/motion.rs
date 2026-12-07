@@ -61,9 +61,7 @@ impl MotionPreference {
     pub fn effective(self) -> MotionPreference {
         match self {
             MotionPreference::System => {
-                if std::env::var_os("PLAINUI_REDUCED_MOTION").is_some()
-                    || native_reduced_motion()
-                {
+                if std::env::var_os("PLAINUI_REDUCED_MOTION").is_some() || native_reduced_motion() {
                     MotionPreference::Reduced
                 } else {
                     MotionPreference::Full
@@ -2236,8 +2234,7 @@ impl AnimatedView {
             let base_scale = sample.scale.unwrap_or(1.0);
             sample.scale = Some(
                 base_scale
-                    * (flip.sx.interpolate(1.0, progress)
-                        + flip.sy.interpolate(1.0, progress))
+                    * (flip.sx.interpolate(1.0, progress) + flip.sy.interpolate(1.0, progress))
                     / 2.0,
             );
             if progress >= 1.0 {
@@ -2393,12 +2390,9 @@ impl AnimatedView {
 }
 
 /// Forward paint matrix for an animation sample about the
-    /// element centre (translate ∘ rotate ∘ scale), shared by
-    /// prepaint hit-testing and paint compositing.
-fn sample_matrix(
-    bounds: Bounds<Pixels>,
-    sample: &AnimSample,
-) -> crate::rendering::Transform2D {
+/// element centre (translate ∘ rotate ∘ scale), shared by
+/// prepaint hit-testing and paint compositing.
+fn sample_matrix(bounds: Bounds<Pixels>, sample: &AnimSample) -> crate::rendering::Transform2D {
     use crate::rendering::Transform2D;
     let center = bounds.center();
     let (ccx, ccy) = (f32::from(center.x), f32::from(center.y));
@@ -2505,12 +2499,9 @@ impl Element for AnimatedView {
             // Transformed hit-testing: hitboxes inserted during
             // child prepaint carry the inverse paint matrix.
             let matrix = sample_matrix(bounds, &sample);
-            window.with_transformed_hitbox(
-                crate::effects::to_gpui_matrix(matrix),
-                |window| {
-                    self.child.prepaint(window, cx);
-                },
-            );
+            window.with_transformed_hitbox(crate::effects::to_gpui_matrix(matrix), |window| {
+                self.child.prepaint(window, cx);
+            });
         } else if offset.x != px(0.0) || offset.y != px(0.0) {
             window.with_element_offset(offset, |window| {
                 self.child.prepaint(window, cx);

@@ -166,7 +166,10 @@ pub struct Slider {
     on_blur: Option<crate::components::focus_watcher::FocusHandler>,
     on_mouse_enter: Option<crate::components::focus_watcher::FocusHandler>,
     on_mouse_leave: Option<crate::components::focus_watcher::FocusHandler>,
-    motion: Option<(crate::motion::AnimationConfig, crate::motion::AnimationTrigger)>,
+    motion: Option<(
+        crate::motion::AnimationConfig,
+        crate::motion::AnimationTrigger,
+    )>,
     effect: Option<crate::effects::EffectConfig>,
 }
 
@@ -729,11 +732,7 @@ impl IntoElement for Slider {
             None => element.into_any_element(),
         };
         crate::motion::wrap_config_motion_effect(
-            wrapped,
-            &comp_id,
-            motion_cfg,
-            effect_cfg,
-            comp_theme,
+            wrapped, &comp_id, motion_cfg, effect_cfg, comp_theme,
         )
     }
 }

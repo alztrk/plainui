@@ -86,7 +86,10 @@ impl SeparatorConfig {
 
     /// Enter (mount) motion.
     #[must_use]
-    pub const fn enter_animation(mut self, config: crate::motion::AnimationConfig) -> SeparatorConfig {
+    pub const fn enter_animation(
+        mut self,
+        config: crate::motion::AnimationConfig,
+    ) -> SeparatorConfig {
         self.motion = Some(config);
         self.motion_trigger = crate::motion::AnimationTrigger::Mount;
         self
@@ -94,7 +97,10 @@ impl SeparatorConfig {
 
     /// Hover-scrubbed motion.
     #[must_use]
-    pub const fn hover_animation(mut self, config: crate::motion::AnimationConfig) -> SeparatorConfig {
+    pub const fn hover_animation(
+        mut self,
+        config: crate::motion::AnimationConfig,
+    ) -> SeparatorConfig {
         self.motion = Some(config);
         self.motion_trigger = crate::motion::AnimationTrigger::Hover;
         self
@@ -139,7 +145,10 @@ pub struct Separator {
     role: SemanticColor,
     styles: StyleProps,
     identity: Option<ElementId>,
-    motion: Option<(crate::motion::AnimationConfig, crate::motion::AnimationTrigger)>,
+    motion: Option<(
+        crate::motion::AnimationConfig,
+        crate::motion::AnimationTrigger,
+    )>,
     effect: Option<crate::effects::EffectConfig>,
 }
 
@@ -270,7 +279,6 @@ impl Separator {
         self
     }
 
-
     /// Orientation.
     #[must_use]
     pub fn orientation(mut self, orientation: Orientation) -> Separator {
@@ -309,9 +317,10 @@ impl IntoElement for Separator {
     type Element = AnyElement;
 
     fn into_element(self) -> AnyElement {
-        let comp_id = self.identity.clone().unwrap_or_else(|| {
-            ElementId::Name(gpui::SharedString::from("plainui-separator"))
-        });
+        let comp_id = self
+            .identity
+            .clone()
+            .unwrap_or_else(|| ElementId::Name(gpui::SharedString::from("plainui-separator")));
         let motion_cfg = self.motion;
         let effect_cfg = self.effect;
         let comp_theme = self.theme.clone();
@@ -322,7 +331,9 @@ impl IntoElement for Separator {
             Orientation::Vertical => div().h_full().w(px(1.0)).bg(colour),
         };
         crate::motion::wrap_config_motion_effect(
-            self.styles.apply_all(element, &theme, false).into_any_element(),
+            self.styles
+                .apply_all(element, &theme, false)
+                .into_any_element(),
             &comp_id,
             motion_cfg,
             effect_cfg,

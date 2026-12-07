@@ -312,7 +312,10 @@ impl TextInputConfig {
 
     /// Enter (mount) motion.
     #[must_use]
-    pub const fn enter_animation(mut self, config: crate::motion::AnimationConfig) -> TextInputConfig {
+    pub const fn enter_animation(
+        mut self,
+        config: crate::motion::AnimationConfig,
+    ) -> TextInputConfig {
         self.motion = Some(config);
         self.motion_trigger = crate::motion::AnimationTrigger::Mount;
         self
@@ -320,7 +323,10 @@ impl TextInputConfig {
 
     /// Hover-scrubbed motion.
     #[must_use]
-    pub const fn hover_animation(mut self, config: crate::motion::AnimationConfig) -> TextInputConfig {
+    pub const fn hover_animation(
+        mut self,
+        config: crate::motion::AnimationConfig,
+    ) -> TextInputConfig {
         self.motion = Some(config);
         self.motion_trigger = crate::motion::AnimationTrigger::Hover;
         self
@@ -393,7 +399,10 @@ pub struct TextInputState {
     leading: Option<AnyView>,
     trailing: Option<AnyView>,
     identity: Option<ElementId>,
-    motion: Option<(crate::motion::AnimationConfig, crate::motion::AnimationTrigger)>,
+    motion: Option<(
+        crate::motion::AnimationConfig,
+        crate::motion::AnimationTrigger,
+    )>,
     effect: Option<crate::effects::EffectConfig>,
 }
 
@@ -1895,9 +1904,10 @@ impl Render for TextInputState {
             self.styles
                 .apply_all(element, &theme, self.disabled)
                 .into_any_element(),
-            &self.identity.clone().unwrap_or_else(|| {
-                ElementId::Name(gpui::SharedString::from("plainui-text-input"))
-            }),
+            &self
+                .identity
+                .clone()
+                .unwrap_or_else(|| ElementId::Name(gpui::SharedString::from("plainui-text-input"))),
             self.motion,
             self.effect,
             self.theme.clone(),

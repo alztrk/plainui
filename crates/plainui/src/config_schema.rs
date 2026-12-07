@@ -332,7 +332,11 @@ fn parse_effect_shadows(
     Ok(())
 }
 
-fn set_component_motion(config: &mut PlainUIConfig, name: &str, motion: crate::motion::AnimationConfig) {
+fn set_component_motion(
+    config: &mut PlainUIConfig,
+    name: &str,
+    motion: crate::motion::AnimationConfig,
+) {
     match name {
         "badge" => config.badge.motion = Some(motion),
         "card" => config.card.motion = Some(motion),
@@ -353,7 +357,11 @@ fn set_component_motion(config: &mut PlainUIConfig, name: &str, motion: crate::m
     }
 }
 
-fn set_component_effect(config: &mut PlainUIConfig, name: &str, effect: crate::effects::EffectConfig) {
+fn set_component_effect(
+    config: &mut PlainUIConfig,
+    name: &str,
+    effect: crate::effects::EffectConfig,
+) {
     match name {
         "badge" => config.badge.effect = Some(effect),
         "card" => config.card.effect = Some(effect),
@@ -389,7 +397,9 @@ fn parse_track_parts(
     let mut out = Vec::new();
     for (index, entry) in entries.iter().enumerate() {
         let TomlValue::String(text) = entry else {
-            return Err(validation(format!("{path}[{index}]: expected a track string")));
+            return Err(validation(format!(
+                "{path}[{index}]: expected a track string"
+            )));
         };
         out.push(
             crate::layout::GridTemplatePart::from_css(text)
@@ -414,7 +424,9 @@ fn parse_track_sizes(
     let mut out = Vec::new();
     for (index, entry) in entries.iter().enumerate() {
         let TomlValue::String(text) = entry else {
-            return Err(validation(format!("{path}[{index}]: expected a track string")));
+            return Err(validation(format!(
+                "{path}[{index}]: expected a track string"
+            )));
         };
         out.push(
             crate::layout::GridTrackSize::from_css(text)
@@ -432,7 +444,10 @@ fn parse_inner_effect(
     let base = format!("{prefix}{field}");
     let color_path = format!("{base}.color");
     let Some(raw_color) = values.remove(&color_path) else {
-        if values.keys().any(|key| key.starts_with(&format!("{base}."))) {
+        if values
+            .keys()
+            .any(|key| key.starts_with(&format!("{base}.")))
+        {
             return Err(validation(format!(
                 "{base}.color: required when {base}.* is set"
             )));
@@ -1077,8 +1092,21 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
         // Motion/effect preset references resolve after the
         // [animations.*]/[effects.*] registries are parsed.
         for name in [
-            "badge", "card", "checkbox", "switch", "slider", "separator", "progress", "label",
-            "avatar", "spinner", "skeleton", "tabs", "select", "radio", "input",
+            "badge",
+            "card",
+            "checkbox",
+            "switch",
+            "slider",
+            "separator",
+            "progress",
+            "label",
+            "avatar",
+            "spinner",
+            "skeleton",
+            "tabs",
+            "select",
+            "radio",
+            "input",
         ] {
             if let Some(raw) = want_str(&mut values, &format!("components.{name}.motion"))? {
                 component_motion_refs.push((name.to_string(), raw));
@@ -1281,12 +1309,13 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
             rendering.max_shadow_layers = usize::try_from(n).unwrap_or(usize::MAX).max(1);
         }
         if let Some(raw) = want_str(&mut values, "rendering.blur_quality")? {
-            rendering.blur_quality = crate::effects::BlurQuality::from_name(&raw).ok_or_else(|| {
-                validation(format!(
-                    "rendering.blur_quality: unknown value {raw:?} \
+            rendering.blur_quality =
+                crate::effects::BlurQuality::from_name(&raw).ok_or_else(|| {
+                    validation(format!(
+                        "rendering.blur_quality: unknown value {raw:?} \
                      (expected auto, low, medium, or high)"
-                ))
-            })?;
+                    ))
+                })?;
         }
         config.rendering = rendering;
 
@@ -1672,14 +1701,13 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
                 effect.backdrop_blur = Some(v);
             }
             if let Some(raw) = want_str(&mut values, &format!("{prefix}blur_quality"))? {
-                effect.blur_quality = Some(
-                    crate::effects::BlurQuality::from_name(&raw).ok_or_else(|| {
+                effect.blur_quality =
+                    Some(crate::effects::BlurQuality::from_name(&raw).ok_or_else(|| {
                         validation(format!(
                             "effects.{name}.blur_quality: unknown value {raw:?} \
                              (expected auto, low, medium, or high)"
                         ))
-                    })?,
-                );
+                    })?);
             }
             if let Some(inner) = parse_inner_effect(&mut values, &prefix, "inner_shadow")? {
                 effect.inner_shadow = Some(inner);

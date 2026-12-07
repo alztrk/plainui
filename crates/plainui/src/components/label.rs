@@ -134,7 +134,10 @@ pub struct Label {
     selectable: Option<Entity<SelectableTextState>>,
     styles: StyleProps,
     identity: Option<ElementId>,
-    motion: Option<(crate::motion::AnimationConfig, crate::motion::AnimationTrigger)>,
+    motion: Option<(
+        crate::motion::AnimationConfig,
+        crate::motion::AnimationTrigger,
+    )>,
     effect: Option<crate::effects::EffectConfig>,
 }
 
@@ -278,7 +281,6 @@ impl Label {
         self.identity = Some(id.into());
         self
     }
-
 
     /// Font size step.
     #[must_use]

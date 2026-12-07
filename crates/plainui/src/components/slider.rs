@@ -8,12 +8,12 @@
 use crate::semantic::SemanticColor;
 use crate::theme::Theme;
 use gpui::{
-    App, Bounds, Div, Edges, Element as GpuiElement, ElementId, FocusHandle, GlobalElementId, Hsla,
-    InspectorElementId, InteractiveElement, IntoElement, KeyDownEvent, LayoutId, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Stateful, Style, Styled,
-    Window, div, point, px, relative, size,
+    App, AppContext, Bounds, Context, Div, DragMoveEvent, Edges, Element as GpuiElement, ElementId,
+    FocusHandle, GlobalElementId, Hsla, InspectorElementId, InteractiveElement, IntoElement,
+    KeyDownEvent, LayoutId, MouseButton, MouseDownEvent, ParentElement, Pixels, Render, Stateful,
+    StatefulInteractiveElement, Style, Styled, Window, div, point, px, relative, size,
 };
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::rc::Rc;
 
 /// Slider change handler receiving the new value.
@@ -154,6 +154,21 @@ impl SliderValueAt {
     }
 }
 
+/// Drag payload for GPUI's drag session (enables pointer capture:
+/// drag-move events keep flowing to this element even when the cursor
+/// leaves the slider's thin hit area — the previous manual
+/// mouse-move tracking stalled outside the element and never reset).
+struct SliderDrag;
+
+/// Invisible drag ghost rendered at the cursor during a slider drag.
+struct SliderDragGhost;
+
+impl Render for SliderDragGhost {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+    }
+}
+
 struct SliderPaint {
     theme: Theme,
     fraction: f32,
@@ -269,7 +284,6 @@ impl IntoElement for Slider {
     #[allow(clippy::too_many_lines)] // paint wiring + pointer/keyboard handlers
     fn into_element(self) -> Stateful<Div> {
         let bounds_sink: Rc<RefCell<Option<Bounds<Pixels>>>> = Rc::new(RefCell::new(None));
-        let dragging = Rc::new(Cell::new(false));
         let hit_height = self
             .theme
             .tokens
@@ -324,7 +338,6 @@ impl IntoElement for Slider {
         {
             let handler = handler.clone();
             let sink = bounds_sink.clone();
-            let drag = dragging.clone();
             let (min, max, step) = (self.min, self.max, self.step);
             let value_at = SliderValueAt {
                 sink: sink.clone(),
@@ -336,30 +349,26 @@ impl IntoElement for Slider {
                 .on_mouse_down(MouseButton::Left, {
                     let handler = handler.clone();
                     let value_at = value_at.clone();
-                    let drag = drag.clone();
                     move |event: &MouseDownEvent, window, cx| {
-                        drag.set(true);
                         if let Some(value) = value_at.compute(event.position.x) {
                             handler(value, window, cx);
                         }
                     }
                 })
-                .on_mouse_move({
-                    let handler = handler.clone();
-                    let value_at = value_at.clone();
-                    let drag = dragging.clone();
-                    move |event: &MouseMoveEvent, window, cx| {
-                        if drag.get()
-                            && let Some(value) = value_at.compute(event.position.x)
-                        {
-                            handler(value, window, cx);
-                        }
-                    }
+                .on_drag(SliderDrag, |_value, _offset, _window, cx| {
+                    cx.new(|_cx| SliderDragGhost)
                 })
-                .on_mouse_up(MouseButton::Left, {
-                    let drag = dragging.clone();
-                    move |_event: &MouseUpEvent, _window, _cx| {
-                        drag.set(false);
+                .on_drag_move::<SliderDrag>({
+                    let handler = handler.clone();
+                    move |event: &DragMoveEvent<SliderDrag>, window, cx| {
+                        let bounds = event.bounds;
+                        if bounds.size.width <= px(0.0) {
+                            return;
+                        }
+                        let fraction = (f32::from(event.event.position.x - bounds.left())
+                            / f32::from(bounds.size.width))
+                        .clamp(0.0, 1.0);
+                        handler(snap_value(min, max, step, fraction), window, cx);
                     }
                 });
         }
@@ -401,6 +410,50 @@ mod tests {
         );
         let value = seen.get().expect("slider should report a value");
         assert!((70.0..=80.0).contains(&value), "value {value} near 75");
+    }
+
+    #[gpui::test]
+    fn drag_outside_element_bounds_continues(cx: &mut TestAppContext) {
+        let seen = Rc::new(Cell::new(None));
+        let (_root, cx) = cx.add_window_view(|_window, _cx| Root { seen: seen.clone() });
+        cx.simulate_mouse_down(
+            point(px(50.0), px(14.0)),
+            gpui::MouseButton::Left,
+            gpui::Modifiers::default(),
+        );
+        // First move inside the element (starts the GPUI drag), then
+        // far below the slider's 28px hit area while pressed: with
+        // pointer capture (GPUI drag) the value must still track.
+        cx.simulate_mouse_move(
+            point(px(70.0), px(14.0)),
+            Some(gpui::MouseButton::Left),
+            gpui::Modifiers::default(),
+        );
+        cx.simulate_mouse_move(
+            point(px(150.0), px(120.0)),
+            Some(gpui::MouseButton::Left),
+            gpui::Modifiers::default(),
+        );
+        let dragged = seen.get().expect("drag should report a value");
+        assert!(
+            (65.0..=85.0).contains(&dragged),
+            "drag outside bounds should track to ~75, got {dragged}"
+        );
+        cx.simulate_mouse_up(
+            point(px(150.0), px(120.0)),
+            gpui::MouseButton::Left,
+            gpui::Modifiers::default(),
+        );
+        cx.simulate_mouse_move(
+            point(px(20.0), px(14.0)),
+            None::<gpui::MouseButton>,
+            gpui::Modifiers::default(),
+        );
+        assert_eq!(
+            seen.get(),
+            Some(dragged),
+            "value must not change after drag ends"
+        );
     }
 
     #[test]

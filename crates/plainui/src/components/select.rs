@@ -6,6 +6,7 @@
 //! with a focus handle, ArrowUp/Down move the highlight, Enter
 //! selects, Escape closes.
 
+use super::tooltip::{IntoTooltipSpec, TooltipSpec};
 use crate::semantic::SemanticColor;
 use crate::styling::TokenStyleExt;
 use crate::theme::{Theme, resolve_theme};
@@ -38,6 +39,7 @@ pub struct Select<V> {
     on_open_change: Option<OpenHandler>,
     highlighted: Option<usize>,
     on_highlight_change: Option<HighlightHandler>,
+    tooltip: Option<TooltipSpec>,
 }
 
 impl<V> std::fmt::Debug for Select<V>
@@ -71,7 +73,16 @@ impl<V> Select<V> {
             on_open_change: None,
             highlighted: None,
             on_highlight_change: None,
+            tooltip: None,
         }
+    }
+
+    /// Hover/focus tooltip: text, a static TooltipConfig, or a Tooltip instance.
+    /// State is keyed by this component's id, fully independent per trigger.
+    #[must_use]
+    pub fn tooltip(mut self, spec: impl IntoTooltipSpec) -> Select<V> {
+        self.tooltip = Some(spec.into_tooltip_spec());
+        self
     }
 
     /// Theme.
@@ -349,7 +360,16 @@ where
                 .with_priority(1),
             );
         }
-        root
+        match self.tooltip {
+            Some(spec) => crate::components::tooltip::wrap_trigger_div(
+                (self.id.clone(), "tooltip").into(),
+                self.theme.clone(),
+                self.focus_handle.clone(),
+                spec,
+                root.into_any_element(),
+            ),
+            None => root,
+        }
     }
 }
 

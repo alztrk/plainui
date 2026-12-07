@@ -1,14 +1,31 @@
-//! Tooltip: hover-revealed bubble placed by the shared overlay
+//! Tooltip: hover/focus-revealed bubble placed by the shared overlay
 //! engine ([`crate::overlay`]).
 //!
 //! Placement is adaptive by default ([`OverlayMode::Auto`]): the
 //! trigger's real bounds, the bubble's real size, and the window
-//! viewport are measured every frame and the best side (top, bottom,
-//! left, right) is chosen with auto-flip and auto-shift collision
-//! handling. The bubble is painted through GPUI's deferred overlay
-//! path at a computed window position, so parent layout and clipping
-//! never affect it, and it is hidden rather than ever painted over
-//! its trigger.
+//! viewport are measured in the same frame the bubble is painted,
+//! and the best side is chosen with auto-flip / auto-shift collision
+//! handling. The bubble paints through GPUI's deferred overlay path
+//! clipped to the computed frame, so parent layout/clipping never
+//! affect it, it never paints before a valid measurement exists, and
+//! it hides rather than ever covering its trigger.
+//!
+//! # Identity & lifecycle
+//!
+//! Runtime state (hover/focus activity, pending show/hide timers)
+//! lives in GPUI's own per-element state (`Window::with_element_state`),
+//! keyed by the layer element's `GlobalElementId` — the path of
+//! element ids GPUI assigns during the draw. GPUI keeps that state
+//! only while the element is rendered in consecutive frames and
+//! drops it (cancelling its timer task) when the element leaves the
+//! tree. No ids are invented per render: the layer's [`Element::id`]
+//! is the trigger's own element id (for `.tooltip(..)` attachments)
+//! or the explicit id from [`Tooltip::new`]. Two triggers therefore
+//! never share state as long as their element ids differ within
+//! their parent, which is GPUI's standard addressing contract.
+//! Stateless triggers without an element id degrade gracefully:
+//! hover still works (bounds are measured every frame), but
+//! delays need persistent state and apply immediately.
 //!
 //! # Three ways to attach one
 //!
@@ -19,23 +36,22 @@
 //! #     .tooltip(TooltipConfig::new("Save changes").fixed(OverlayPlacement::Bottom));
 //! ```
 //!
-//! - **Text** — `.tooltip("Save changes")` on any PlainUI component or
-//!   raw GPUI element (via [`TooltipExt`], or inherent `.tooltip(..)`
-//!   builders on the main interactive components).
-//! - **Static config** — a `const TooltipConfig` (below) shared by
-//!   many triggers. Configuration is immutable data; hover, timing,
-//!   and positioning state are per-trigger runtime values keyed by
-//!   the trigger's element id, never by the config, so triggers
-//!   sharing one config never interfere.
-//! - **Full instance** — `Tooltip::new(..)` / `Tooltip::text(..)`
-//!   builders for dynamic text or custom element content
-//!   ([`Tooltip::content`]), passed to `.tooltip(..)` or used
-//!   directly as a wrapping element with `.child(..)`.
+//! - **Text** — `.tooltip("Save changes")` on any PlainUI component
+//!   or raw GPUI element (inherent builders on the main interactive
+//!   components; [`TooltipExt`] blanket trait everywhere else).
+//! - **Static config** — a `const TooltipConfig` shared by many
+//!   triggers. Configuration is immutable data; all runtime state is
+//!   per-trigger (see above), so triggers sharing one config are
+//!   fully independent.
+//! - **Full instance** — [`Tooltip`] builders for dynamic text or
+//!   custom element content ([`Tooltip::content`]), passed to
+//!   `.tooltip(..)` or used directly with `.child(..)`.
 //!
-//! GPUI 0.2.2 notes: `group_hover` cannot drive a deferred bubble
-//! (group registration ends before deferred paint), and there is no
-//! hover delay or focus trigger in this phase — tooltips appear
-//! immediately on hover.
+//! Delays are configurable (`hover_delay` / `hide_delay`, default
+//! immediate); pending timers are cancelled when the trigger
+//! deactivates, is removed, or its state changes. Keyboard focus
+//! (via the trigger's `FocusHandle`, where the component exposes
+//! one) shows the tooltip exactly like hover.
 
 use crate::overlay::{
     DEFAULT_OVERLAY_GAP, OverlayConfig, OverlayFrame, OverlayMode, OverlayPlacement,
@@ -46,33 +62,24 @@ use crate::styling::TokenStyleExt;
 use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{LineHeight, Radius, TextSize, Weight};
 use gpui::{
-    AnyElement, App, Bounds, Display, Div, Element, ElementId, GlobalElementId, InspectorElementId,
-    InteractiveElement, IntoElement, LayoutId, ParentElement, Pixels, Point, Position, Size,
-    Stateful, StatefulInteractiveElement, Style, Styled, Window, div, point, px,
+    AnyElement, App, Bounds, ContentMask, Display, Div, Element, ElementId, FocusHandle,
+    GlobalElementId, InspectorElementId, InteractiveElement, IntoElement, LayoutId, ParentElement,
+    Pixels, Point, Position, Stateful, Style, Styled, Task, Window, div, point, px,
 };
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
-/// Backward-compatible alias: placements are now the shared overlay
-/// placements (12 side/alignment combinations).
+/// Backward-compatible alias: placements are the shared overlay placements.
 pub type TooltipPlacement = OverlayPlacement;
 
 thread_local! {
-    /// Hover cells keyed by tooltip element id. PlainUI components are
-    /// value elements rebuilt every frame, so a cell created in a
-    /// constructor would be discarded before the next frame could
-    /// render the bubble. Keying by id (the same identity GPUI itself
-    /// uses for element state) keeps hover state alive across frames.
-    /// Limitation: two windows using the same tooltip id on one thread
-    /// share a cell.
+    /// Legacy observer cells keyed by explicit tooltip id. The layer
+    /// writes the current active (hovered-or-focused) state here each
+    /// frame. Positioning itself never reads this registry — it is
+    /// driven by GPUI element state (see module docs).
     static HOVER_CELLS: RefCell<HashMap<ElementId, Rc<Cell<bool>>>> =
-        RefCell::new(HashMap::new());
-
-    /// Per-tooltip measurement sinks, keyed by the same id: trigger
-    /// bounds and viewport size recorded during paint, plus the last
-    /// computed frame size used to constrain the next bubble layout.
-    static TOOLTIP_SINKS: RefCell<HashMap<ElementId, Rc<TooltipSinks>>> =
         RefCell::new(HashMap::new());
 }
 
@@ -82,23 +89,6 @@ fn hover_cell_for(id: &ElementId) -> Rc<Cell<bool>> {
             .borrow_mut()
             .entry(id.clone())
             .or_insert_with(|| Rc::new(Cell::new(false)))
-            .clone()
-    })
-}
-
-#[derive(Default)]
-struct TooltipSinks {
-    trigger_bounds: RefCell<Option<Bounds<Pixels>>>,
-    viewport_size: RefCell<Option<Size<Pixels>>>,
-    frame_size: RefCell<Option<Size<Pixels>>>,
-}
-
-fn sinks_for(id: &ElementId) -> Rc<TooltipSinks> {
-    TOOLTIP_SINKS.with(|sinks| {
-        sinks
-            .borrow_mut()
-            .entry(id.clone())
-            .or_insert_with(|| Rc::new(TooltipSinks::default()))
             .clone()
     })
 }
@@ -117,9 +107,9 @@ fn sinks_for(id: &ElementId) -> Rc<TooltipSinks> {
 /// ```
 ///
 /// Dynamic text and custom element content do not belong here — use
-/// [`Tooltip`] instances for those. Runtime state (hover, position)
-/// is never stored in the config, so triggers sharing one config are
-/// fully independent.
+/// [`Tooltip`] instances for those. Runtime state (hover, timers,
+/// position) is never stored in the config, so triggers sharing one
+/// config are fully independent.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TooltipConfig {
     /// Bubble text.
@@ -138,10 +128,14 @@ pub struct TooltipConfig {
     pub auto_flip: bool,
     /// Clamp the cross axis into the viewport.
     pub auto_shift: bool,
+    /// Show delay in milliseconds once the trigger activates (default 0).
+    pub hover_delay_ms: u64,
+    /// Hide delay in milliseconds once the trigger deactivates (default 0).
+    pub hide_delay_ms: u64,
 }
 
 impl TooltipConfig {
-    /// New adaptive (Auto) config for `text`, 8px gap/padding.
+    /// New adaptive (Auto) config for `text`, 8px gap/padding, no delays.
     pub const fn new(text: &'static str) -> Self {
         TooltipConfig {
             text,
@@ -152,6 +146,8 @@ impl TooltipConfig {
             offset_y: 0.0,
             auto_flip: true,
             auto_shift: true,
+            hover_delay_ms: 0,
+            hide_delay_ms: 0,
         }
     }
 
@@ -224,6 +220,18 @@ impl TooltipConfig {
         self
     }
 
+    /// Delay in milliseconds between activation (hover/focus) and showing.
+    pub const fn hover_delay(mut self, delay_ms: u64) -> TooltipConfig {
+        self.hover_delay_ms = delay_ms;
+        self
+    }
+
+    /// Delay in milliseconds between deactivation and hiding.
+    pub const fn hide_delay(mut self, delay_ms: u64) -> TooltipConfig {
+        self.hide_delay_ms = delay_ms;
+        self
+    }
+
     /// Resolve into the shared overlay engine configuration.
     pub const fn to_overlay_config(self) -> OverlayConfig {
         OverlayConfig {
@@ -233,6 +241,8 @@ impl TooltipConfig {
             offset: point(px(self.offset_x), px(self.offset_y)),
             auto_flip: self.auto_flip,
             auto_shift: self.auto_shift,
+            hover_delay: Duration::from_millis(self.hover_delay_ms),
+            hide_delay: Duration::from_millis(self.hide_delay_ms),
         }
     }
 }
@@ -254,8 +264,9 @@ enum TooltipContent {
 /// for one trigger. Produced by [`IntoTooltipSpec`] conversions;
 /// consumed by the `.tooltip(..)` builders.
 pub struct TooltipSpec {
-    id: ElementId,
+    id: Option<ElementId>,
     theme: Option<Theme>,
+    focus_handle: Option<FocusHandle>,
     content: TooltipContent,
     config: OverlayConfig,
 }
@@ -263,8 +274,9 @@ pub struct TooltipSpec {
 impl TooltipSpec {
     fn from_text(text: gpui::SharedString, config: OverlayConfig) -> TooltipSpec {
         TooltipSpec {
-            id: ElementId::from(text.clone()),
+            id: Some(ElementId::from(text.clone())),
             theme: None,
+            focus_handle: None,
             content: TooltipContent::Text(text),
             config,
         }
@@ -317,6 +329,7 @@ impl IntoTooltipSpec for Tooltip {
         TooltipSpec {
             id: self.id,
             theme: self.theme,
+            focus_handle: self.focus_handle,
             content: self.content,
             config: self.config,
         }
@@ -334,14 +347,16 @@ impl IntoTooltipSpec for Tooltip {
 /// let save = Button::new("Save").tooltip("Save changes");
 /// ```
 ///
-/// The binding id (hover/positioning state key) is derived from the
-/// spec; triggers sharing one spec therefore also share hover state.
-/// For strict per-trigger independence on the main interactive
-/// components, use their inherent `.tooltip(..)` builders
-/// (`Button`, `IconButton`, `ToggleButton`, `Checkbox`, `Switch`,
-/// `Slider`, `Select`), which key state by the component's own id.
+/// Runtime identity comes from the trigger element's own GPUI id
+/// (stateful triggers) — never from the tooltip text/config — so
+/// independent triggers stay independent even with identical specs.
+/// Stateless triggers without an element id still show on hover;
+/// give them an `.id(..)` (or use a PlainUI component) to also get
+/// delay/focus persistence. The main interactive PlainUI components
+/// expose inherent `.tooltip(..)` builders with the same semantics
+/// plus focus support.
 pub trait TooltipExt: Sized {
-    /// Attach `spec` as this element's hover tooltip.
+    /// Attach `spec` as this element's hover/focus tooltip.
     fn tooltip(self, spec: impl IntoTooltipSpec) -> WithTooltip<Self>;
 }
 
@@ -385,14 +400,21 @@ impl<E> IntoElement for WithTooltip<E>
 where
     E: IntoElement + 'static,
 {
-    type Element = Stateful<Div>;
+    type Element = TooltipLayer;
 
-    fn into_element(self) -> Stateful<Div> {
-        Tooltip::from_spec(self.spec, self.trigger.into_any_element()).into_element()
+    fn into_element(self) -> TooltipLayer {
+        let element = self.trigger.into_element();
+        let mut spec = self.spec;
+        // Identity follows the trigger's own GPUI element id, never
+        // the (possibly shared) spec: two triggers with identical
+        // text/config stay fully independent. Stateless triggers
+        // (no element id) get `None` and degrade to stateless hover.
+        spec.id = element.id().map(|id| (id, "tooltip").into());
+        Tooltip::from_spec(spec, element.into_any_element()).into_element()
     }
 }
 
-/// Hover tooltip wrapping a trigger element, or attached to a
+/// Hover/focus tooltip wrapping a trigger element, or attached to a
 /// component via `.tooltip(..)`.
 ///
 /// Minimal:
@@ -411,12 +433,14 @@ where
 /// let tip = Tooltip::new("export-tip", "Export")
 ///     .fixed(OverlayPlacement::Bottom)
 ///     .gap(px(12.0))
+///     .hover_delay(250)
 ///     .content(div().child("Export report"));
 /// let export = Button::new("Export").tooltip(tip);
 /// ```
 pub struct Tooltip {
-    id: ElementId,
+    id: Option<ElementId>,
     theme: Option<Theme>,
+    focus_handle: Option<FocusHandle>,
     content: TooltipContent,
     config: OverlayConfig,
     trigger: AnyElement,
@@ -438,8 +462,9 @@ impl Tooltip {
         let id: ElementId = id.into();
         let hovered = hover_cell_for(&id);
         Tooltip {
-            id,
+            id: Some(id),
             theme: None,
+            focus_handle: None,
             content: TooltipContent::Text(text.into()),
             config: OverlayConfig::default(),
             trigger: div().into_any_element(),
@@ -454,8 +479,9 @@ impl Tooltip {
         let id = ElementId::from(text.clone());
         let hovered = hover_cell_for(&id);
         Tooltip {
-            id,
+            id: Some(id),
             theme: None,
+            focus_handle: None,
             content: TooltipContent::Text(text),
             config: OverlayConfig::default(),
             trigger: div().into_any_element(),
@@ -469,8 +495,9 @@ impl Tooltip {
         let id = ElementId::from(gpui::SharedString::from(config.text));
         let hovered = hover_cell_for(&id);
         Tooltip {
-            id,
+            id: Some(id),
             theme: None,
+            focus_handle: None,
             content: TooltipContent::Text(config.text.into()),
             config: config.to_overlay_config(),
             trigger: div().into_any_element(),
@@ -489,6 +516,15 @@ impl Tooltip {
     #[must_use]
     pub fn theme(mut self, theme: Theme) -> Tooltip {
         self.theme = Some(theme);
+        self
+    }
+
+    /// Focus handle whose focus state also shows the tooltip
+    /// (keyboard accessibility). Components with inherent
+    /// `.tooltip(..)` builders wire their own handle automatically.
+    #[must_use]
+    pub fn focus_handle(mut self, handle: FocusHandle) -> Tooltip {
+        self.focus_handle = Some(handle);
         self
     }
 
@@ -579,6 +615,20 @@ impl Tooltip {
         self
     }
 
+    /// Delay before showing once the trigger activates (hover or focus).
+    #[must_use]
+    pub fn hover_delay(mut self, delay: Duration) -> Tooltip {
+        self.config.hover_delay = delay;
+        self
+    }
+
+    /// Delay before hiding once the trigger deactivates.
+    #[must_use]
+    pub fn hide_delay(mut self, delay: Duration) -> Tooltip {
+        self.config.hide_delay = delay;
+        self
+    }
+
     /// Trigger element wrapped by the tooltip.
     #[must_use]
     pub fn child(mut self, trigger: impl IntoElement) -> Tooltip {
@@ -587,10 +637,14 @@ impl Tooltip {
     }
 
     fn from_spec(spec: TooltipSpec, trigger: AnyElement) -> Tooltip {
-        let hovered = hover_cell_for(&spec.id);
+        let hovered = match &spec.id {
+            Some(id) => hover_cell_for(id),
+            None => Rc::new(Cell::new(false)),
+        };
         Tooltip {
             id: spec.id,
             theme: spec.theme,
+            focus_handle: spec.focus_handle,
             content: spec.content,
             config: spec.config,
             trigger,
@@ -599,43 +653,121 @@ impl Tooltip {
     }
 }
 
-/// Wrap `trigger` with a tooltip `spec`, keying all runtime state
-/// (hover, measurements, positioning) by `id`. Used by the inherent
-/// `.tooltip(..)` builders on PlainUI components, whose own element
-/// id provides strict per-trigger independence.
-pub(crate) fn wrap_trigger(
-    id: ElementId,
-    theme: Option<Theme>,
-    mut spec: TooltipSpec,
-    trigger: AnyElement,
-) -> Stateful<Div> {
-    spec.id = id;
-    if spec.theme.is_none() {
-        spec.theme = theme;
+/// Frame data handed from the layer (main tree) to the deferred
+/// bubble element within the same frame: the layer's prepaint runs
+/// first and writes it, the bubble's prepaint runs later and reads
+/// it. Created per build; carries no cross-frame identity.
+#[derive(Default)]
+struct TooltipShared {
+    trigger_bounds: Option<Bounds<Pixels>>,
+    visible: bool,
+}
+
+/// Per-element runtime state, owned by GPUI's element-state store
+/// keyed by this layer's `GlobalElementId`. GPUI drops the state
+/// (and with it the timer task, cancelling it) as soon as the layer
+/// is not rendered in consecutive frames.
+#[derive(Default)]
+struct TooltipElementState {
+    phase: TooltipPhase,
+    deadline: Option<Instant>,
+    task: Option<Task<()>>,
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum TooltipPhase {
+    #[default]
+    Hidden,
+    PendingShow,
+    Visible,
+    PendingHide,
+}
+
+/// Advance the show/hide state machine. `spawn` schedules a refresh
+/// after the given delay (a GPUI timer task); replacing/clearing the
+/// stored task cancels the pending timer (dropping a GPUI `Task`
+/// cancels it). Returns whether the bubble may be painted now.
+fn advance_tooltip_state(
+    state: &mut TooltipElementState,
+    active: bool,
+    config: &OverlayConfig,
+    mut spawn: impl FnMut(Duration) -> Task<()>,
+) -> bool {
+    let now = Instant::now();
+    match state.phase {
+        TooltipPhase::Hidden if active => {
+            if config.hover_delay.is_zero() {
+                state.phase = TooltipPhase::Visible;
+            } else {
+                state.phase = TooltipPhase::PendingShow;
+                state.deadline = Some(now + config.hover_delay);
+                state.task = Some(spawn(config.hover_delay));
+            }
+        }
+        TooltipPhase::PendingShow => {
+            if !active {
+                state.phase = TooltipPhase::Hidden;
+                state.task = None;
+                state.deadline = None;
+            } else if state.deadline.is_some_and(|deadline| now >= deadline) {
+                state.phase = TooltipPhase::Visible;
+                state.task = None;
+                state.deadline = None;
+            }
+        }
+        TooltipPhase::Visible if !active => {
+            if config.hide_delay.is_zero() {
+                state.phase = TooltipPhase::Hidden;
+            } else {
+                state.phase = TooltipPhase::PendingHide;
+                state.deadline = Some(now + config.hide_delay);
+                state.task = Some(spawn(config.hide_delay));
+            }
+        }
+        TooltipPhase::PendingHide => {
+            if active {
+                state.phase = TooltipPhase::Visible;
+                state.task = None;
+                state.deadline = None;
+            } else if state.deadline.is_some_and(|deadline| now >= deadline) {
+                state.phase = TooltipPhase::Hidden;
+                state.task = None;
+                state.deadline = None;
+            }
+        }
+        _ => {}
     }
-    Tooltip::from_spec(spec, trigger).into_element()
+    state.phase == TooltipPhase::Visible
 }
 
-/// Element wrapper that records its child's laid-out bounds (and the
-/// viewport size) into shared sinks during prepaint, then paints the
-/// child normally. This is how the overlay engine learns the
-/// trigger's real position in the same frame the deferred bubble is
-/// positioned.
-struct BoundsRecorder {
-    child: AnyElement,
-    sinks: Rc<TooltipSinks>,
+/// The tooltip root element: trigger plus deferred bubble.
+///
+/// `id()` returns the trigger-derived element id (or the explicit
+/// tooltip id), so GPUI assigns this layer a stable `GlobalElementId`
+/// and its [`TooltipElementState`] persists across frames for exactly
+/// the lifetime of the trigger's presence in the tree.
+pub struct TooltipLayer {
+    trigger: AnyElement,
+    bubble: AnyElement,
+    config: OverlayConfig,
+    shared: Rc<RefCell<TooltipShared>>,
+    hovered_cell: Rc<Cell<bool>>,
+    focus_handle: Option<FocusHandle>,
+    id_hint: Option<ElementId>,
 }
 
-struct BoundsRecorderState {
-    child_layout: LayoutId,
+/// Layout state for [`TooltipLayer`] (trigger layout id).
+pub struct TooltipLayerState {
+    /// Layout id of the wrapped trigger element.
+    pub trigger_layout: LayoutId,
 }
 
-impl Element for BoundsRecorder {
-    type RequestLayoutState = BoundsRecorderState;
+impl Element for TooltipLayer {
+    type RequestLayoutState = TooltipLayerState;
     type PrepaintState = ();
 
     fn id(&self) -> Option<ElementId> {
-        None
+        self.id_hint.clone()
     }
 
     fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
@@ -648,30 +780,67 @@ impl Element for BoundsRecorder {
         _inspector_id: Option<&InspectorElementId>,
         window: &mut Window,
         cx: &mut App,
-    ) -> (LayoutId, BoundsRecorderState) {
-        let child_layout = self.child.request_layout(window, cx);
+    ) -> (LayoutId, TooltipLayerState) {
+        let trigger_layout = self.trigger.request_layout(window, cx);
+        let _bubble_layout = self.bubble.request_layout(window, cx);
         let style = Style {
             position: Position::Relative,
             display: Display::Flex,
             ..Style::default()
         };
-        let layout_id = window.request_layout(style, std::iter::once(child_layout), cx);
-        (layout_id, BoundsRecorderState { child_layout })
+        let layout_id = window.request_layout(style, [trigger_layout, _bubble_layout], cx);
+        (layout_id, TooltipLayerState { trigger_layout })
     }
 
     fn prepaint(
         &mut self,
-        _id: Option<&GlobalElementId>,
+        id: Option<&GlobalElementId>,
         _inspector_id: Option<&InspectorElementId>,
         _bounds: Bounds<Pixels>,
-        request_layout: &mut BoundsRecorderState,
+        request_layout: &mut TooltipLayerState,
         window: &mut Window,
         cx: &mut App,
     ) {
-        *self.sinks.trigger_bounds.borrow_mut() =
-            Some(window.layout_bounds(request_layout.child_layout));
-        *self.sinks.viewport_size.borrow_mut() = Some(window.viewport_size());
-        self.child.prepaint(window, cx);
+        let trigger_bounds = window.layout_bounds(request_layout.trigger_layout);
+        let hovered = trigger_bounds.contains(&window.mouse_position());
+        let focused = self
+            .focus_handle
+            .as_ref()
+            .is_some_and(|handle| handle.is_focused(window));
+        let active = hovered || focused;
+        self.hovered_cell.set(active);
+
+        let visible = match id {
+            Some(global_id) => {
+                let app: &App = cx;
+                let config = self.config;
+                window.with_element_state::<TooltipElementState, bool>(
+                    global_id,
+                    |state, _window| {
+                        let mut state = state.unwrap_or_default();
+                        let spawn = |delay: Duration| {
+                            app.spawn(async move |acx| {
+                                acx.background_executor().timer(delay).await;
+                                let _ = acx.refresh();
+                            })
+                        };
+                        let visible = advance_tooltip_state(&mut state, active, &config, spawn);
+                        (visible, state)
+                    },
+                )
+            }
+            // Stateless trigger (no element id): no persistent state,
+            // so delays cannot be honoured — hover/focus still works
+            // immediately from this frame's measurements.
+            None => active,
+        };
+
+        {
+            let mut shared = self.shared.borrow_mut();
+            shared.trigger_bounds = Some(trigger_bounds);
+            shared.visible = visible;
+        }
+        self.trigger.prepaint(window, cx);
     }
 
     fn paint(
@@ -679,32 +848,34 @@ impl Element for BoundsRecorder {
         _id: Option<&GlobalElementId>,
         _inspector_id: Option<&InspectorElementId>,
         _bounds: Bounds<Pixels>,
-        _request_layout: &mut BoundsRecorderState,
+        _request_layout: &mut TooltipLayerState,
         _prepaint: &mut (),
         window: &mut Window,
         cx: &mut App,
     ) {
-        self.child.paint(window, cx);
+        self.trigger.paint(window, cx);
+        // The bubble is a deferred child: painted by GPUI after the
+        // main tree, outside parent clipping.
     }
 }
 
-impl IntoElement for BoundsRecorder {
-    type Element = BoundsRecorder;
+impl IntoElement for TooltipLayer {
+    type Element = TooltipLayer;
 
-    fn into_element(self) -> BoundsRecorder {
+    fn into_element(self) -> TooltipLayer {
         self
     }
 }
 
-/// The deferred bubble element: measures its content, asks the
-/// overlay engine where it belongs (using the trigger bounds the
-/// recorder captured earlier in the same frame), records the chosen
-/// size budget for the next frame's layout, and paints at the
-/// computed window position — outside parent layout and clipping.
+/// The deferred bubble: measures its content, asks the overlay
+/// engine for a frame (using the trigger bounds + visibility the
+/// layer computed earlier this frame), and paints the content at
+/// that position clipped to the computed frame. Nothing paints
+/// unless a valid frame was computed from real measurements.
 struct OverlayBubble {
     content: AnyElement,
     config: OverlayConfig,
-    sinks: Rc<TooltipSinks>,
+    shared: Rc<RefCell<TooltipShared>>,
 }
 
 struct OverlayBubbleState {
@@ -712,7 +883,7 @@ struct OverlayBubbleState {
 }
 
 struct OverlayBubblePrepaint {
-    visible: bool,
+    frame: Option<OverlayFrame>,
 }
 
 impl Element for OverlayBubble {
@@ -740,7 +911,7 @@ impl Element for OverlayBubble {
             display: Display::Flex,
             ..Style::default()
         };
-        let layout_id = window.request_layout(style, std::iter::once(content_layout), cx);
+        let layout_id = window.request_layout(style, [content_layout], cx);
         (layout_id, OverlayBubbleState { content_layout })
     }
 
@@ -753,26 +924,34 @@ impl Element for OverlayBubble {
         window: &mut Window,
         cx: &mut App,
     ) -> OverlayBubblePrepaint {
-        let content_size = window.layout_bounds(request_layout.content_layout).size;
-        let viewport = Bounds::new(point(px(0.0), px(0.0)), window.viewport_size());
-        let frame = match *self.sinks.trigger_bounds.borrow() {
-            Some(anchor) => compute_overlay(anchor, content_size, viewport, &self.config),
-            None => OverlayFrame::hidden(),
+        let (trigger_bounds, visible) = {
+            let shared = self.shared.borrow();
+            (shared.trigger_bounds, shared.visible)
         };
-        *self.sinks.frame_size.borrow_mut() = Some(frame.size);
-        if frame.visible {
-            let offset = point(
-                (frame.origin.x - bounds.origin.x).round(),
-                (frame.origin.y - bounds.origin.y).round(),
-            );
-            window.with_element_offset(offset, |window| {
+        let frame = match (visible, trigger_bounds) {
+            (true, Some(anchor)) => {
+                let content_size = window.layout_bounds(request_layout.content_layout).size;
+                let viewport = Bounds::new(point(px(0.0), px(0.0)), window.viewport_size());
+                let frame = compute_overlay(anchor, content_size, viewport, &self.config);
+                frame.visible.then_some(frame)
+            }
+            _ => None,
+        };
+        match frame {
+            Some(frame) => {
+                let offset = point(
+                    (frame.origin.x - bounds.origin.x).round(),
+                    (frame.origin.y - bounds.origin.y).round(),
+                );
+                window.with_element_offset(offset, |window| {
+                    self.content.prepaint(window, cx);
+                });
+                OverlayBubblePrepaint { frame: Some(frame) }
+            }
+            None => {
                 self.content.prepaint(window, cx);
-            });
-        } else {
-            self.content.prepaint(window, cx);
-        }
-        OverlayBubblePrepaint {
-            visible: frame.visible,
+                OverlayBubblePrepaint { frame: None }
+            }
         }
     }
 
@@ -786,8 +965,19 @@ impl Element for OverlayBubble {
         window: &mut Window,
         cx: &mut App,
     ) {
-        if prepaint.visible {
-            self.content.paint(window, cx);
+        if let Some(frame) = prepaint.frame {
+            // Clip to the engine-computed frame: the size budget is
+            // applied in this same frame (no one-frame-late layout
+            // constraint, no overflow past the viewport, and the
+            // engine already guarantees no trigger overlap).
+            window.with_content_mask(
+                Some(ContentMask {
+                    bounds: frame.bounds(),
+                }),
+                |window| {
+                    self.content.paint(window, cx);
+                },
+            );
         }
     }
 }
@@ -801,24 +991,18 @@ impl IntoElement for OverlayBubble {
 }
 
 impl IntoElement for Tooltip {
-    type Element = Stateful<Div>;
+    type Element = TooltipLayer;
 
-    fn into_element(self) -> Stateful<Div> {
+    fn into_element(self) -> TooltipLayer {
         let theme = resolve_theme(self.theme.clone());
         let tokens = &theme.tokens;
-        let sinks = sinks_for(&self.id);
-        let hovered_cell = self.hovered.clone();
-        let frame_size = *sinks.frame_size.borrow();
+        let shared = Rc::new(RefCell::new(TooltipShared::default()));
 
-        let mut bubble = div().debug_selector(|| "plainui-tooltip-bubble".to_string());
-        bubble = if let Some(frame_size) = frame_size {
-            bubble.max_w(frame_size.width).max_h(frame_size.height)
-        } else {
-            bubble.max_w(tokens.spacing(64.0))
-        };
         let bubble: AnyElement = match self.content {
-            TooltipContent::Text(text) => bubble
+            TooltipContent::Text(text) => div()
+                .debug_selector(|| "plainui-tooltip-bubble".to_string())
                 .flex()
+                .max_w(tokens.spacing(64.0))
                 .px(tokens.spacing(2.0))
                 .py(tokens.spacing(1.0))
                 .rounded_token(tokens, Radius::Sm)
@@ -828,35 +1012,79 @@ impl IntoElement for Tooltip {
                 .typography_token(tokens, TextSize::Sm, Weight::Normal, LineHeight::Snug)
                 .child(text)
                 .into_any_element(),
-            TooltipContent::Element(content) => bubble.child(content).into_any_element(),
+            TooltipContent::Element(content) => div()
+                .debug_selector(|| "plainui-tooltip-bubble".to_string())
+                .child(content)
+                .into_any_element(),
         };
+        let bubble = gpui::deferred(OverlayBubble {
+            content: bubble,
+            config: self.config,
+            shared: shared.clone(),
+        })
+        .with_priority(2)
+        .into_any_element();
 
-        let mut root = div()
-            .id(self.id.clone())
-            .relative()
-            .on_hover(move |hovered, window, _cx| {
-                hovered_cell.set(*hovered);
-                // The cell lives outside GPUI's entity system, so ask
-                // for a redraw explicitly: the next frame rebuilds the
-                // tree with the bubble shown/hidden appropriately.
-                window.refresh();
-            })
-            .child(BoundsRecorder {
-                child: self.trigger,
-                sinks: sinks.clone(),
-            });
-        if self.hovered.get() {
-            root = root.child(
-                gpui::deferred(OverlayBubble {
-                    content: bubble,
-                    config: self.config,
-                    sinks: sinks.clone(),
-                })
-                .with_priority(2),
-            );
+        TooltipLayer {
+            trigger: self.trigger,
+            bubble,
+            config: self.config,
+            shared,
+            hovered_cell: self.hovered.clone(),
+            focus_handle: self.focus_handle,
+            id_hint: self.id,
         }
-        root
     }
+}
+
+/// Build the tooltip layer for an attachment whose runtime identity
+/// is `id` (the trigger component's own element id, suffixed).
+fn layer_for(
+    id: ElementId,
+    theme: Option<Theme>,
+    focus_handle: Option<FocusHandle>,
+    mut spec: TooltipSpec,
+    trigger: AnyElement,
+) -> TooltipLayer {
+    spec.id = Some(id);
+    if spec.theme.is_none() {
+        spec.theme = theme;
+    }
+    if spec.focus_handle.is_none() {
+        spec.focus_handle = focus_handle;
+    }
+    Tooltip::from_spec(spec, trigger).into_element()
+}
+
+/// Wrap `trigger` with a tooltip `spec`, keying all runtime state by
+/// `id`. Used by the inherent `.tooltip(..)` builders on PlainUI
+/// components, whose own element id provides strict per-trigger
+/// independence. Returns a stateful root (same shape as the wrapped
+/// components' own roots).
+pub(crate) fn wrap_trigger(
+    id: ElementId,
+    theme: Option<Theme>,
+    focus_handle: Option<FocusHandle>,
+    spec: TooltipSpec,
+    trigger: AnyElement,
+) -> Stateful<Div> {
+    <Div as InteractiveElement>::id(div(), id.clone())
+        .relative()
+        .child(layer_for(id, theme, focus_handle, spec, trigger))
+}
+
+/// Like [`wrap_trigger`], but returns a plain `Div` root (for
+/// components whose element type is `Div`, e.g. `Select`).
+pub(crate) fn wrap_trigger_div(
+    id: ElementId,
+    theme: Option<Theme>,
+    focus_handle: Option<FocusHandle>,
+    spec: TooltipSpec,
+    trigger: AnyElement,
+) -> Div {
+    div()
+        .relative()
+        .child(layer_for(id, theme, focus_handle, spec, trigger))
 }
 
 #[cfg(test)]

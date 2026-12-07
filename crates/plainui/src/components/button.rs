@@ -805,6 +805,7 @@ impl IntoElement for Button {
                 self.variant,
             ),
         };
+        let tooltip_focus_handle = self.focus_handle.clone();
         let mut style_override = self.style_override;
         if let Some(role) = self.color_role {
             let theme = resolve_theme(self.theme.clone());
@@ -842,6 +843,7 @@ impl IntoElement for Button {
             Some(spec) => crate::components::tooltip::wrap_trigger(
                 (self.id.clone(), "tooltip").into(),
                 self.theme.clone(),
+                tooltip_focus_handle,
                 spec,
                 core.into_any_element(),
             ),
@@ -992,6 +994,7 @@ impl IntoElement for IconButton {
     type Element = Stateful<Div>;
 
     fn into_element(self) -> Stateful<Div> {
+        let tooltip_focus_handle = self.focus_handle.clone();
         let params = CoreParams {
             id: self.id.clone(),
             theme: resolve_theme(self.theme.clone()),
@@ -1025,6 +1028,7 @@ impl IntoElement for IconButton {
             Some(spec) => crate::components::tooltip::wrap_trigger(
                 (self.id.clone(), "tooltip").into(),
                 self.theme.clone(),
+                tooltip_focus_handle,
                 spec,
                 core.into_any_element(),
             ),
@@ -1260,6 +1264,7 @@ impl IntoElement for ToggleButton {
         let handle = self.handle.clone();
         let on_change = self.on_change.clone();
         let on_click = self.on_click.clone();
+        let tooltip_focus_handle = self.focus_handle.clone();
         let wrapped: Option<ClickHandler> = if self.disabled {
             None
         } else {
@@ -1313,6 +1318,7 @@ impl IntoElement for ToggleButton {
             Some(spec) => crate::components::tooltip::wrap_trigger(
                 (self.id.clone(), "tooltip").into(),
                 self.theme.clone(),
+                tooltip_focus_handle,
                 spec,
                 core.into_any_element(),
             ),
@@ -1327,6 +1333,7 @@ pub struct SplitButton {
     open: bool,
     menu: Option<AnyElement>,
     on_open_change: Option<ToggleHandler>,
+    tooltip: Option<TooltipSpec>,
 }
 
 impl std::fmt::Debug for SplitButton {
@@ -1348,6 +1355,7 @@ impl SplitButton {
             open,
             menu: None,
             on_open_change: None,
+            tooltip: None,
         }
     }
 
@@ -1368,6 +1376,14 @@ impl SplitButton {
         self.on_open_change = Some(Rc::new(handler));
         self
     }
+
+    /// Hover/focus tooltip: text, a static TooltipConfig, or a Tooltip instance.
+    /// State is keyed by this component's id, fully independent per trigger.
+    #[must_use]
+    pub fn tooltip(mut self, spec: impl IntoTooltipSpec) -> SplitButton {
+        self.tooltip = Some(spec.into_tooltip_spec());
+        self
+    }
 }
 
 impl IntoElement for SplitButton {
@@ -1376,6 +1392,7 @@ impl IntoElement for SplitButton {
     fn into_element(self) -> Div {
         let theme = resolve_theme(self.main.theme.clone());
         let main_id = self.main.id.clone();
+        let tooltip_focus_handle = self.main.focus_handle.clone();
         let open = self.open;
         let on_open_change = self.on_open_change.clone();
         let main_button = self.main.joined(Join::First);
@@ -1431,7 +1448,16 @@ impl IntoElement for SplitButton {
                 .with_priority(1),
             );
         }
-        root
+        match self.tooltip {
+            Some(spec) => crate::components::tooltip::wrap_trigger_div(
+                (main_id.clone(), "tooltip").into(),
+                Some(theme.clone()),
+                tooltip_focus_handle,
+                spec,
+                root.into_any_element(),
+            ),
+            None => root,
+        }
     }
 }
 

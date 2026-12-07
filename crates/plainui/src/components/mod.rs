@@ -73,5 +73,6 @@ pub use text_input::{
     Input, TextInputState, Textarea, ValidationState, bind_keys as bind_text_input_keys,
 };
 pub use tooltip::{
-    IntoTooltipSpec, Tooltip, TooltipConfig, TooltipExt, TooltipPlacement, WithTooltip,
+    IntoTooltipSpec, Tooltip, TooltipConfig, TooltipExt, TooltipLayer, TooltipPlacement,
+    WithTooltip,
 };

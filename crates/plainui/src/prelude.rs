@@ -22,7 +22,7 @@ pub use crate::components::{
     Scrollbar, ScrollbarVisibility, Select, SelectableTextState, Separator, Skeleton,
     SkeletonShape, Slider, Spinner, SplitButton, Switch, SwitchHandle, Tabs, TabsVariant,
     TextInputState, Textarea, ToggleButton, ToggleHandle, Tooltip, TooltipConfig, TooltipExt,
-    TooltipPlacement, ValidationState, WithTooltip,
+    TooltipLayer, TooltipPlacement, ValidationState, WithTooltip,
 };
 pub use crate::gpui;
 pub use crate::overlay::{

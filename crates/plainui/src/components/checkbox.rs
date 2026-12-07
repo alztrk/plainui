@@ -337,6 +337,7 @@ impl IntoElement for Checkbox {
             Some(spec) => crate::components::tooltip::wrap_trigger(
                 (self.id.clone(), "tooltip").into(),
                 self.theme.clone(),
+                self.focus_handle.clone(),
                 spec,
                 element.into_any_element(),
             ),

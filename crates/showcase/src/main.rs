@@ -14,6 +14,7 @@ mod components_pages;
 mod foundation;
 mod guide_pages;
 mod motion_pages;
+mod overlay_pages;
 
 use plainui::gpui::{
     App, AppContext, Application, Bounds, ClickEvent, Context, CursorStyle, Div, Entity,
@@ -75,6 +76,8 @@ pub enum Page {
     Tabs,
     Tooltip,
     ScrollArea,
+    Accessibility,
+    Overlays,
 }
 
 impl Page {
@@ -102,6 +105,8 @@ impl Page {
         Page::Connected,
         Page::NativeRendering,
     ];
+
+    pub const OVERLAYS: [Page; 2] = [Page::Accessibility, Page::Overlays];
 
     pub const COMPONENTS: [Page; 23] = [
         Page::Button,
@@ -174,6 +179,8 @@ impl Page {
             Page::Tabs => "Tabs",
             Page::Tooltip => "Tooltip",
             Page::ScrollArea => "Scroll Area & Scrollbar",
+            Page::Accessibility => "Accessibility",
+            Page::Overlays => "Overlays",
         }
     }
 
@@ -250,6 +257,12 @@ impl Page {
             Page::ScrollArea => {
                 "Scrollable viewport with classic/overlay scrollbars: auto, always, auto-hide, horizontal and both-axis modes."
             }
+            Page::Accessibility => {
+                "Semantic roles, live accessibility tree inspector, accessible names, focus-visible, high contrast, and reduced motion."
+            }
+            Page::Overlays => {
+                "Popover, menus, context menu, dialog, alert dialog, drawer, toast, hover card, nested overlays, and custom shaders."
+            }
         }
     }
 }
@@ -304,6 +317,9 @@ pub struct Showcase {
     pub(crate) motion_handle: AnimationHandle,
     pub(crate) motion_focus: FocusHandle,
     pub(crate) transition_active: bool,
+    pub(crate) dialog_open: bool,
+    pub(crate) alert_open: bool,
+    pub(crate) drawer_open: bool,
 }
 
 /// Small showcase-local view used as a text-input slot (slots are
@@ -432,6 +448,9 @@ impl Showcase {
             motion_handle: AnimationHandle::new(),
             motion_focus: cx.focus_handle(),
             transition_active: false,
+            dialog_open: false,
+            alert_open: false,
+            drawer_open: false,
         }
     }
 
@@ -619,6 +638,7 @@ impl Showcase {
             ("Guide", Page::GUIDE.to_vec()),
             ("Foundation", Page::FOUNDATION.to_vec()),
             ("Components", Page::COMPONENTS.to_vec()),
+            ("Overlays & Accessibility", Page::OVERLAYS.to_vec()),
         ] {
             let visible: Vec<Page> = pages.into_iter().filter(|page| matches(*page)).collect();
             if visible.is_empty() {
@@ -823,6 +843,8 @@ impl Showcase {
             Page::Tabs => self.tabs_page(cx),
             Page::Tooltip => self.tooltip_page(),
             Page::ScrollArea => self.scroll_area_page(),
+            Page::Accessibility => self.accessibility_page(cx),
+            Page::Overlays => self.overlays_page(cx),
         }
     }
 }

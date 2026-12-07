@@ -33,6 +33,7 @@ pub use crate::components::{
     Slider, SliderConfig, SliderHandle, Spinner, SpinnerConfig, SplitButton, Switch, SwitchConfig,
     SwitchHandle, Tabs, TabsConfig, TabsVariant, TextInputConfig, TextInputState, Textarea, Toast,
     ToastConfig, ToastData, ToastHandle, ToastHost, ToastPosition, ToastVariant, ToggleButton,
+    notify_toast,
     ToggleHandle, Tooltip, TooltipConfig, TooltipExt, TooltipLayer, TooltipPlacement, TriggerMode,
     ValidationState, WithTooltip,
 };

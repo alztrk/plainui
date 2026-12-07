@@ -3162,6 +3162,16 @@ impl Window {
         self.next_frame
             .scene
             .register_custom_shader_source(hash, &input.fragment_source);
+        let texture_hash = match &input.texture {
+            Some(image) => {
+                let texture_hash = custom_texture_hash(image);
+                self.next_frame
+                    .scene
+                    .register_custom_shader_texture(texture_hash, image.clone());
+                texture_hash
+            }
+            None => 0,
+        };
         let scale_factor = self.scale_factor();
         let content_mask = self.content_mask();
         let opacity = self.element_opacity() * input.opacity.clamp(0.0, 1.0);
@@ -3176,9 +3186,10 @@ impl Window {
             shader_hash_hi: (hash >> 32) as u32,
             uniform_count: input.uniforms.len().min(8) as u32,
             uniform_offset: 0,
-            pad0: 0,
-            pad1: 0,
-            pad2: 0,
+            // PlainUI patch: pads carry the user-texture binding.
+            pad0: texture_hash as u32,
+            pad1: (texture_hash >> 32) as u32,
+            pad2: input.sampler_packed,
             bounds: input.bounds.scale(scale_factor),
             content_mask: content_mask.scale(scale_factor),
             source_bounds: input.source_bounds.scale(scale_factor),
@@ -3202,6 +3213,7 @@ impl Window {
     ///
     /// This method should only be called as part of the paint phase.
     #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments)]
     pub fn fx_end_capture_custom(
         &mut self,
         token: FxCaptureToken,
@@ -3211,6 +3223,8 @@ impl Window {
         fragment_source: &str,
         uniforms: Vec<[f32; 4]>,
         opacity: f32,
+        texture: Option<std::sync::Arc<RenderImage>>,
+        sampler_packed: u32,
     ) {
         self.invalidator.debug_assert_paint();
         let captured = std::mem::take(&mut self.next_frame.scene);
@@ -3222,6 +3236,16 @@ impl Window {
         self.next_frame
             .scene
             .register_custom_shader_source(hash, fragment_source);
+        let texture_hash = match &texture {
+            Some(image) => {
+                let texture_hash = custom_texture_hash(image);
+                self.next_frame
+                    .scene
+                    .register_custom_shader_texture(texture_hash, image.clone());
+                texture_hash
+            }
+            None => 0,
+        };
         let scale_factor = self.scale_factor();
         let transform_inv = Self::fx_invert_transform(&transform);
         self.next_frame.scene.push_custom_capture(CustomCapture {
@@ -3236,6 +3260,10 @@ impl Window {
             source: fragment_source.to_owned(),
             uniforms,
             opacity: self.element_opacity() * opacity.clamp(0.0, 1.0),
+            texture_hash_lo: texture_hash as u32,
+            texture_hash_hi: (texture_hash >> 32) as u32,
+            sampler_packed: if texture.is_some() { sampler_packed } else { 0 },
+            texture,
         });
     }
 
@@ -5652,6 +5680,19 @@ pub struct CustomQuadInput {
     pub fragment_source: std::borrow::Cow<'static, str>,
     /// Up to 8 uniform values (extras ignored).
     pub uniforms: Vec<[f32; 4]>,
+    /// PlainUI patch: optional user texture bound at `t2`
+    /// (`s1` sampler from `sampler_packed`).
+    pub texture: Option<std::sync::Arc<RenderImage>>,
+    /// PlainUI patch: packed sampler state (bits 0-1 filter,
+    /// 2-3 mip filter, 4-5 address mode; see PlainUI shaders).
+    pub sampler_packed: u32,
+}
+
+/// PlainUI patch: cache key for a user texture (image id is
+/// unique per `RenderImage::new`; identical bytes in different
+/// images upload separately — bounded by the texture caches).
+fn custom_texture_hash(image: &RenderImage) -> u64 {
+    (image.id.0 as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1
 }
 
 /// PlainUI patch: stable content hash for a custom shader source

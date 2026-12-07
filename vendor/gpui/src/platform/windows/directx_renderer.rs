@@ -42,6 +42,10 @@ pub(crate) struct DirectXRenderer {
     // PlainUI patch: custom-shader pipeline cache (hash -> compiled
     // pixel shader; None = compile failed, logged once).
     custom_pipelines: std::collections::HashMap<u64, Option<ID3D11PixelShader>>,
+    // PlainUI patch: user-texture SRV cache (bounded at 16) and
+    // sampler-state cache by packed config (bounded at 16).
+    custom_textures: std::collections::HashMap<u64, ID3D11ShaderResourceView>,
+    custom_samplers: std::collections::HashMap<u32, ID3D11SamplerState>,
     custom_vertex_shader: Option<ID3D11VertexShader>,
     custom_instance_buffer: Option<ID3D11Buffer>,
     custom_instance_view: [Option<ID3D11ShaderResourceView>; 1],
@@ -179,6 +183,8 @@ impl DirectXRenderer {
         Ok(DirectXRenderer {
             capturing: false,
             custom_pipelines: std::collections::HashMap::new(),
+            custom_textures: std::collections::HashMap::new(),
+            custom_samplers: std::collections::HashMap::new(),
             custom_vertex_shader: None,
             custom_instance_buffer: None,
             custom_instance_view: [None],
@@ -383,9 +389,11 @@ impl DirectXRenderer {
                 PrimitiveBatch::GradientQuads(gradient_quads) => {
                     self.draw_gradient_quads(gradient_quads)
                 }
-                PrimitiveBatch::CustomQuads(custom_quads) => {
-                    self.draw_custom_quads(custom_quads, &scene.custom_shader_sources)
-                }
+                PrimitiveBatch::CustomQuads(custom_quads) => self.draw_custom_quads(
+                    custom_quads,
+                    &scene.custom_shader_sources,
+                    &scene.custom_shader_textures,
+                ),
             }.context(format!("scene too large: {} paths, {} shadows, {} quads, {} underlines, {} mono, {} poly, {} surfaces",
                     scene.paths.len(),
                     scene.shadows.len(),
@@ -564,14 +572,144 @@ impl DirectXRenderer {
         &mut self,
         custom_quads: &[CustomQuad],
         sources: &std::collections::HashMap<u64, String>,
+        textures: &std::collections::HashMap<u64, std::sync::Arc<crate::RenderImage>>,
     ) -> Result<()> {
         for quad in custom_quads {
             self.copy_region_to_capture_bounds(&quad.source_bounds)?;
             let hash = ((quad.shader_hash_hi as u64) << 32) | quad.shader_hash_lo as u64;
             let source = sources.get(&hash).map(|text| text.as_str());
-            self.draw_custom_quad_instance(quad, hash, source)?;
+            let texture_hash = ((quad.pad1 as u64) << 32) | quad.pad0 as u64;
+            let texture_image = if texture_hash != 0 {
+                textures.get(&texture_hash).map(|arc| arc.as_ref())
+            } else {
+                None
+            };
+            self.draw_custom_quad_instance(quad, hash, source, texture_image)?;
         }
         Ok(())
+    }
+
+    /// PlainUI patch: GPU SRV for a user texture (created once per
+    /// image, cached; bounded at 16 entries, cleared wholesale).
+    fn custom_texture_srv(
+        &mut self,
+        hash: u64,
+        image: &crate::RenderImage,
+    ) -> Option<ID3D11ShaderResourceView> {
+        if let Some(srv) = self.custom_textures.get(&hash) {
+            return Some(srv.clone());
+        }
+        let size = image.size(0);
+        let (width, height) = (size.width.0.max(0) as u32, size.height.0.max(0) as u32);
+        if width == 0 || height == 0 || width > 16384 || height > 16384 {
+            return None;
+        }
+        let bytes = image.as_bytes(0)?;
+        if bytes.len() < (width * height * 4) as usize {
+            return None;
+        }
+        let desc = D3D11_TEXTURE2D_DESC {
+            Width: width,
+            Height: height,
+            MipLevels: 1,
+            ArraySize: 1,
+            Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+            SampleDesc: DXGI_SAMPLE_DESC {
+                Count: 1,
+                Quality: 0,
+            },
+            Usage: D3D11_USAGE_DEFAULT,
+            BindFlags: D3D11_BIND_SHADER_RESOURCE.0 as u32,
+            CPUAccessFlags: 0,
+            MiscFlags: 0,
+        };
+        let subresource = D3D11_SUBRESOURCE_DATA {
+            pSysMem: bytes.as_ptr() as *const core::ffi::c_void,
+            SysMemPitch: width * 4,
+            SysMemSlicePitch: width * height * 4,
+        };
+        let mut texture: Option<ID3D11Texture2D> = None;
+        let created = unsafe {
+            self.devices.device.CreateTexture2D(
+                &desc,
+                Some(&subresource),
+                Some(&mut texture),
+            )
+        };
+        if created.is_err() {
+            return None;
+        }
+        let texture = texture?;
+        let srv_desc = D3D11_SHADER_RESOURCE_VIEW_DESC {
+            Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+            ViewDimension: D3D11_SRV_DIMENSION_TEXTURE2D,
+            Anonymous: D3D11_SHADER_RESOURCE_VIEW_DESC_0 {
+                Texture2D: D3D11_TEX2D_SRV {
+                    MostDetailedMip: 0,
+                    MipLevels: 1,
+                },
+            },
+        };
+        let mut srv: Option<ID3D11ShaderResourceView> = None;
+        let created = unsafe {
+            self.devices
+                .device
+                .CreateShaderResourceView(&texture, Some(&srv_desc), Some(&mut srv))
+        };
+        if created.is_err() {
+            return None;
+        }
+        let srv = srv?;
+        if self.custom_textures.len() >= 16 {
+            self.custom_textures.clear();
+        }
+        self.custom_textures.insert(hash, srv.clone());
+        Some(srv)
+    }
+
+    /// PlainUI patch: sampler state for a packed config
+    /// (bits 0-1 filter, 2-3 mip filter, 4-5 address; cached, bounded).
+    fn custom_sampler(&mut self, packed: u32) -> Option<ID3D11SamplerState> {
+        if let Some(sampler) = self.custom_samplers.get(&packed) {
+            return Some(sampler.clone());
+        }
+        let filter_mode = packed & 0b11;
+        let mip_mode = (packed >> 2) & 0b11;
+        let address_mode = (packed >> 4) & 0b11;
+        let filter = match (filter_mode, mip_mode) {
+            (0, 0) => D3D11_FILTER_MIN_MAG_MIP_POINT,
+            (0, _) => D3D11_FILTER_MIN_MAG_POINT_MIP_LINEAR,
+            (_, 0) => D3D11_FILTER_MIN_MAG_LINEAR_MIP_POINT,
+            _ => D3D11_FILTER_MIN_MAG_MIP_LINEAR,
+        };
+        let address = match address_mode {
+            1 => D3D11_TEXTURE_ADDRESS_WRAP,
+            2 => D3D11_TEXTURE_ADDRESS_MIRROR,
+            _ => D3D11_TEXTURE_ADDRESS_CLAMP,
+        };
+        let desc = D3D11_SAMPLER_DESC {
+            Filter: filter,
+            AddressU: address,
+            AddressV: address,
+            AddressW: address,
+            MipLODBias: 0.0,
+            MaxAnisotropy: 1,
+            ComparisonFunc: D3D11_COMPARISON_NEVER,
+            BorderColor: [0.0; 4],
+            MinLOD: 0.0,
+            MaxLOD: 0.0,
+        };
+        let mut sampler: Option<ID3D11SamplerState> = None;
+        let created = unsafe { self.devices.device.CreateSamplerState(&desc, Some(&mut sampler)) };
+        if created.is_err() {
+            return None;
+        }
+        let sampler = sampler?;
+        if self.custom_samplers.len() >= 16 {
+            self.custom_samplers.clear();
+        }
+        self.custom_samplers.insert(packed, sampler.clone());
+        Some(sampler)
     }
 
     fn draw_custom_quad_instance(
@@ -579,6 +717,7 @@ impl DirectXRenderer {
         quad: &CustomQuad,
         hash: u64,
         source: Option<&str>,
+        texture_image: Option<&crate::RenderImage>,
     ) -> Result<()> {
         let Some(pixel) = self.custom_pixel_shader(hash, source) else {
             return Ok(());
@@ -609,6 +748,20 @@ impl DirectXRenderer {
             &self.globals.global_params_buffer,
             &blend,
         );
+        // PlainUI patch: optional user texture at t2/s1 (created
+        // once per image, cached; unbound after the draw so later
+        // quads never sample a stale binding).
+        let texture_hash = ((quad.pad1 as u64) << 32) | quad.pad0 as u64;
+        let user_srv = if texture_hash != 0 {
+            texture_image.and_then(|image| self.custom_texture_srv(texture_hash, image))
+        } else {
+            None
+        };
+        let user_sampler = if user_srv.is_some() {
+            self.custom_sampler(quad.pad2)
+        } else {
+            None
+        };
         unsafe {
             self.devices
                 .device_context
@@ -619,7 +772,32 @@ impl DirectXRenderer {
             self.devices
                 .device_context
                 .PSSetShaderResources(0, Some(&self.resources.fx_capture_srv));
+            if let Some(srv) = &user_srv {
+                let views = [Some(srv.clone())];
+                self.devices
+                    .device_context
+                    .PSSetShaderResources(1, Some(&views));
+                if let Some(sampler) = &user_sampler {
+                    let samplers = [Some(sampler.clone())];
+                    self.devices
+                        .device_context
+                        .PSSetSamplers(1, Some(&samplers));
+                }
+            } else {
+                let unbound: [Option<ID3D11ShaderResourceView>; 1] = [None];
+                self.devices
+                    .device_context
+                    .PSSetShaderResources(1, Some(&unbound));
+            }
             self.devices.device_context.DrawInstanced(4, 1, 0, 0);
+            let unbound_srv: [Option<ID3D11ShaderResourceView>; 1] = [None];
+            self.devices
+                .device_context
+                .PSSetShaderResources(1, Some(&unbound_srv));
+            let unbound_sampler: [Option<ID3D11SamplerState>; 1] = [None];
+            self.devices
+                .device_context
+                .PSSetSamplers(1, Some(&unbound_sampler));
         }
         Ok(())
     }
@@ -658,9 +836,9 @@ impl DirectXRenderer {
             shader_hash_hi: capture.shader_hash_hi,
             uniform_count: capture.uniforms.len().min(8) as u32,
             uniform_offset: 0,
-            pad0: 0,
-            pad1: 0,
-            pad2: 0,
+            pad0: capture.texture_hash_lo,
+            pad1: capture.texture_hash_hi,
+            pad2: capture.sampler_packed,
             bounds: capture.dest,
             content_mask: ContentMask {
                 bounds: Bounds::new(
@@ -682,7 +860,12 @@ impl DirectXRenderer {
             uniforms,
         };
         let hash = ((quad.shader_hash_hi as u64) << 32) | quad.shader_hash_lo as u64;
-        self.draw_custom_quad_instance(&quad, hash, Some(&capture.source))
+        self.draw_custom_quad_instance(
+            &quad,
+            hash,
+            Some(&capture.source),
+            capture.texture.as_deref(),
+        )
     }
 
     /// PlainUI patch: separable two-pass blur of the fx capture

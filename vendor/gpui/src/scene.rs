@@ -41,6 +41,11 @@ pub(crate) struct Scene {
     pub(crate) custom_quads: Vec<CustomQuad>,
     pub(crate) custom_captures: Vec<CustomCapture>,
     pub(crate) custom_shader_sources: std::collections::HashMap<u64, String>,
+    // PlainUI patch: user texture registry for custom shaders
+    // (image id hash -> CPU image; GPU copies cached in renderer).
+    // Bounded: cleared wholesale at 16 entries.
+    pub(crate) custom_shader_textures:
+        std::collections::HashMap<u64, std::sync::Arc<crate::RenderImage>>,
 }
 
 impl Scene {
@@ -181,6 +186,21 @@ impl Scene {
         self.custom_shader_sources
             .entry(hash)
             .or_insert_with(|| source.to_owned());
+    }
+
+    /// PlainUI patch: remember a user texture for custom shaders
+    /// (bounded at 16 live entries; cleared wholesale beyond).
+    pub fn register_custom_shader_texture(
+        &mut self,
+        hash: u64,
+        image: std::sync::Arc<crate::RenderImage>,
+    ) {
+        if self.custom_shader_textures.len() >= 16
+            && !self.custom_shader_textures.contains_key(&hash)
+        {
+            self.custom_shader_textures.clear();
+        }
+        self.custom_shader_textures.insert(hash, image);
     }
 
     pub fn finish(&mut self) {
@@ -765,6 +785,11 @@ pub(crate) struct CustomCapture {
     pub source: String,
     pub uniforms: Vec<[f32; 4]>,
     pub opacity: f32,
+    // PlainUI patch: user texture binding (hash 0 = none) + packed sampler.
+    pub texture_hash_lo: u32,
+    pub texture_hash_hi: u32,
+    pub sampler_packed: u32,
+    pub texture: Option<std::sync::Arc<crate::RenderImage>>,
 }
 
 #[derive(Debug, Clone)]

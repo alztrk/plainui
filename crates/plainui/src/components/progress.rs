@@ -2,14 +2,14 @@
 
 use crate::semantic::SemanticColor;
 use crate::styling::TokenStyleExt;
-use crate::theme::Theme;
+use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{LineHeight, Radius, TextSize, Weight};
 use gpui::{Animation, AnimationExt, Div, Hsla, IntoElement, ParentElement, Styled, div, relative};
 
 /// Linear progress bar (`0.0..=1.0` fraction, or indeterminate pulse).
 #[derive(Clone, Debug)]
 pub struct ProgressBar {
-    theme: Theme,
+    theme: Option<Theme>,
     fraction: f32,
     indeterminate: bool,
     show_label: bool,
@@ -22,7 +22,7 @@ impl ProgressBar {
     #[must_use]
     pub fn percent(id: impl Into<gpui::ElementId>, percent: f32) -> ProgressBar {
         ProgressBar {
-            theme: Theme::light(),
+            theme: None,
             fraction: (percent / 100.0).clamp(0.0, 1.0),
             indeterminate: false,
             show_label: false,
@@ -36,7 +36,7 @@ impl ProgressBar {
     #[must_use]
     pub fn indeterminate(id: impl Into<gpui::ElementId>) -> ProgressBar {
         ProgressBar {
-            theme: Theme::light(),
+            theme: None,
             fraction: 0.4,
             indeterminate: true,
             show_label: false,
@@ -48,7 +48,7 @@ impl ProgressBar {
     /// Theme.
     #[must_use]
     pub fn theme(mut self, theme: Theme) -> ProgressBar {
-        self.theme = theme;
+        self.theme = Some(theme);
         self
     }
 
@@ -71,7 +71,7 @@ impl IntoElement for ProgressBar {
     type Element = Div;
 
     fn into_element(self) -> Div {
-        let theme = self.theme.clone();
+        let theme = resolve_theme(self.theme.clone());
         let tokens = &theme.tokens;
         let track_h = tokens.spacing(self.height_steps);
         let fill_bg: Hsla = theme.colors.primary;

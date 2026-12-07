@@ -6,7 +6,7 @@
 //! optional step snapping.
 
 use crate::semantic::SemanticColor;
-use crate::theme::Theme;
+use crate::theme::{Theme, resolve_theme};
 use gpui::{
     App, AppContext, Bounds, Context, Div, DragMoveEvent, Edges, Element as GpuiElement, ElementId,
     FocusHandle, GlobalElementId, Hsla, InspectorElementId, InteractiveElement, IntoElement,
@@ -22,7 +22,7 @@ pub type SliderHandler = Rc<dyn Fn(f32, &mut Window, &mut App) + 'static>;
 /// Draggable slider.
 pub struct Slider {
     id: ElementId,
-    theme: Theme,
+    theme: Option<Theme>,
     min: f32,
     max: f32,
     value: f32,
@@ -56,7 +56,7 @@ impl Slider {
         };
         Slider {
             id: id.into(),
-            theme: Theme::light(),
+            theme: None,
             min,
             max,
             value: value.clamp(min, max),
@@ -71,7 +71,7 @@ impl Slider {
     /// Theme.
     #[must_use]
     pub fn theme(mut self, theme: Theme) -> Slider {
-        self.theme = theme;
+        self.theme = Some(theme);
         self
     }
 
@@ -284,12 +284,11 @@ impl IntoElement for Slider {
     #[allow(clippy::too_many_lines)] // paint wiring + pointer/keyboard handlers
     fn into_element(self) -> Stateful<Div> {
         let bounds_sink: Rc<RefCell<Option<Bounds<Pixels>>>> = Rc::new(RefCell::new(None));
-        let hit_height = self
-            .theme
+        let hit_height = resolve_theme(self.theme.clone())
             .tokens
             .control_height(crate::tokens::ControlSize::Sm);
         let paint = SliderPaint {
-            theme: self.theme.clone(),
+            theme: resolve_theme(self.theme.clone()),
             fraction: self.fraction(),
             disabled: self.disabled,
             bounds_sink: bounds_sink.clone(),
@@ -307,7 +306,7 @@ impl IntoElement for Slider {
             .child(paint);
         if let Some(handle) = &self.focus_handle {
             element = element.track_focus(handle).tab_stop(true);
-            let ring = self.theme.colors.focus_ring;
+            let ring = resolve_theme(self.theme.clone()).colors.focus_ring;
             element = element.focus(move |style| style.border_color(ring));
             let (min, max, value, step, handler) = (
                 self.min,

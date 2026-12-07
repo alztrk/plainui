@@ -4,7 +4,7 @@
 use super::selectable_text::SelectableTextState;
 use crate::semantic::SemanticColor;
 use crate::styling::TokenStyleExt;
-use crate::theme::Theme;
+use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{LineHeight, TextSize, Weight};
 use gpui::{Div, Entity, IntoElement, ParentElement, Styled, div};
 
@@ -12,7 +12,7 @@ use gpui::{Div, Entity, IntoElement, ParentElement, Styled, div};
 #[derive(Clone)]
 pub struct Label {
     text: gpui::SharedString,
-    theme: Theme,
+    theme: Option<Theme>,
     size: TextSize,
     weight: Weight,
     line_height: LineHeight,
@@ -35,7 +35,7 @@ impl Label {
     pub fn new(text: impl Into<gpui::SharedString>) -> Label {
         Label {
             text: text.into(),
-            theme: Theme::light(),
+            theme: None,
             size: TextSize::Sm,
             weight: Weight::Medium,
             line_height: LineHeight::Snug,
@@ -47,7 +47,7 @@ impl Label {
     /// Theme for colours/typography tokens.
     #[must_use]
     pub fn theme(mut self, theme: Theme) -> Label {
-        self.theme = theme;
+        self.theme = Some(theme);
         self
     }
 
@@ -92,7 +92,7 @@ impl IntoElement for Label {
     type Element = Div;
 
     fn into_element(self) -> Div {
-        let theme = self.theme.clone();
+        let theme = resolve_theme(self.theme.clone());
         let mut row = div()
             .flex()
             .flex_row()

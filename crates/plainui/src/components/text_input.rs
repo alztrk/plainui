@@ -17,7 +17,7 @@
 
 use crate::semantic::SemanticColor;
 use crate::styling::TokenStyleExt;
-use crate::theme::Theme;
+use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{LineHeight, TextSize, Weight};
 use gpui::{
     App, Bounds, ClipboardItem, Context, ElementId, ElementInputHandler, Entity,
@@ -233,7 +233,7 @@ pub struct TextInputState {
     last_lines: Vec<PaintLine>,
     last_bounds: Option<Bounds<Pixels>>,
     is_selecting: bool,
-    theme: Theme,
+    theme: Option<Theme>,
     font_size: TextSize,
     font_weight: Weight,
     multiline: bool,
@@ -272,7 +272,7 @@ impl TextInputState {
             last_lines: Vec::new(),
             last_bounds: None,
             is_selecting: false,
-            theme: Theme::light(),
+            theme: None,
             font_size: TextSize::Base,
             font_weight: Weight::Normal,
             multiline: false,
@@ -303,14 +303,14 @@ impl TextInputState {
 
     /// Replace the theme after creation (notifies observers).
     pub fn set_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
-        self.theme = theme;
+        self.theme = Some(theme);
         cx.notify();
     }
 
     /// Theme for styling (pass the application theme).
     #[must_use]
     pub fn theme(mut self, theme: Theme) -> TextInputState {
-        self.theme = theme;
+        self.theme = Some(theme);
         self
     }
 
@@ -1180,8 +1180,7 @@ impl gpui::Element for TextPaintElement {
         style.size.height = if state.multiline {
             relative(1.0).into()
         } else {
-            state
-                .theme
+            resolve_theme(state.theme.clone())
                 .tokens
                 .line_height(LineHeight::Normal, state.font_size)
                 .into()
@@ -1200,7 +1199,7 @@ impl gpui::Element for TextPaintElement {
         cx: &mut App,
     ) -> PaintState {
         let state = self.input.read(cx);
-        let theme = state.theme.clone();
+        let theme = resolve_theme(state.theme.clone());
         let display_text: String = if state.content.is_empty() {
             state.placeholder.clone()
         } else if state.password {
@@ -1413,7 +1412,7 @@ impl Render for TextInputState {
             self.blink_task = None;
             self.blink_visible = true;
         }
-        let theme = self.theme.clone();
+        let theme = resolve_theme(self.theme.clone());
         let tokens = &theme.tokens;
         let border_colour = match self.validation {
             ValidationState::Invalid => theme.colors.get(SemanticColor::Destructive),

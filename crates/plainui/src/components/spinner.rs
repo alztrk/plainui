@@ -5,7 +5,7 @@
 //! duration renders a static indicator (reduced-motion friendly) and
 //! schedules nothing.
 
-use crate::theme::Theme;
+use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{DurationToken, IconSize};
 use gpui::{
     Animation, AnimationExt, AnyElement, App, Bounds, Element, ElementId, GlobalElementId, Hsla,
@@ -17,7 +17,7 @@ use std::time::Duration;
 #[derive(Clone, Debug)]
 pub struct Spinner {
     id: ElementId,
-    theme: Theme,
+    theme: Option<Theme>,
     size: Option<Pixels>,
     color: Option<Hsla>,
     duration: Duration,
@@ -30,7 +30,7 @@ impl Spinner {
     pub fn new(id: impl Into<ElementId>) -> Spinner {
         Spinner {
             id: id.into(),
-            theme: Theme::light(),
+            theme: None,
             size: None,
             color: None,
             duration: Duration::from_millis(700),
@@ -41,7 +41,7 @@ impl Spinner {
     /// primary colour unless overridden).
     #[must_use]
     pub fn theme(mut self, theme: Theme) -> Spinner {
-        self.theme = theme;
+        self.theme = Some(theme);
         self
     }
 
@@ -70,7 +70,7 @@ impl Spinner {
     /// Rotation period from a duration token of the current theme.
     #[must_use]
     pub fn duration_token(mut self, token: DurationToken) -> Spinner {
-        self.duration = self.theme.tokens.duration(token);
+        self.duration = resolve_theme(self.theme.clone()).tokens.duration(token);
         self
     }
 
@@ -80,12 +80,16 @@ impl Spinner {
     }
 
     fn size_px(&self) -> Pixels {
-        self.size
-            .unwrap_or_else(|| self.theme.tokens.icon_size(IconSize::Md))
+        self.size.unwrap_or_else(|| {
+            resolve_theme(self.theme.clone())
+                .tokens
+                .icon_size(IconSize::Md)
+        })
     }
 
     fn color_hsla(&self) -> Hsla {
-        self.color.unwrap_or(self.theme.colors.primary)
+        self.color
+            .unwrap_or_else(|| resolve_theme(self.theme.clone()).colors.primary)
     }
 }
 

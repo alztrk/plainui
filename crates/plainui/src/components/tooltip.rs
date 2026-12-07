@@ -12,7 +12,7 @@
 
 use crate::semantic::SemanticColor;
 use crate::styling::TokenStyleExt;
-use crate::theme::Theme;
+use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{LineHeight, Radius, TextSize, Weight};
 use gpui::{
     AnyElement, Corner, Div, ElementId, InteractiveElement, IntoElement, ParentElement,
@@ -34,7 +34,7 @@ pub enum TooltipPlacement {
 /// Hover tooltip wrapping a trigger element.
 pub struct Tooltip {
     id: ElementId,
-    theme: Theme,
+    theme: Option<Theme>,
     text: gpui::SharedString,
     placement: TooltipPlacement,
     trigger: AnyElement,
@@ -56,7 +56,7 @@ impl Tooltip {
     pub fn new(id: impl Into<ElementId>, text: impl Into<gpui::SharedString>) -> Tooltip {
         Tooltip {
             id: id.into(),
-            theme: Theme::light(),
+            theme: None,
             text: text.into(),
             placement: TooltipPlacement::Top,
             trigger: div().into_any_element(),
@@ -67,7 +67,7 @@ impl Tooltip {
     /// Theme.
     #[must_use]
     pub fn theme(mut self, theme: Theme) -> Tooltip {
-        self.theme = theme;
+        self.theme = Some(theme);
         self
     }
 
@@ -90,7 +90,7 @@ impl IntoElement for Tooltip {
     type Element = gpui::Stateful<Div>;
 
     fn into_element(self) -> gpui::Stateful<Div> {
-        let theme = self.theme.clone();
+        let theme = resolve_theme(self.theme.clone());
         let tokens = &theme.tokens;
         let hovered_cell = self.hovered.clone();
         let mut root = div()

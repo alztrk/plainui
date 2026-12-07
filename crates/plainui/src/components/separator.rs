@@ -1,7 +1,7 @@
 //! Separator: a horizontal or vertical divider line.
 
 use crate::semantic::SemanticColor;
-use crate::theme::Theme;
+use crate::theme::{Theme, resolve_theme};
 use gpui::{Div, IntoElement, Styled, div, px};
 
 /// Separator orientation.
@@ -17,7 +17,7 @@ pub enum Orientation {
 /// A thin divider between content sections.
 #[derive(Clone, Debug)]
 pub struct Separator {
-    theme: Theme,
+    theme: Option<Theme>,
     orientation: Orientation,
     /// Whether the separator is purely decorative (stored for the
     /// future accessibility layer; GPUI 0.2.2 has no element role API).
@@ -30,7 +30,7 @@ impl Separator {
     #[must_use]
     pub fn new() -> Separator {
         Separator {
-            theme: Theme::light(),
+            theme: None,
             orientation: Orientation::Horizontal,
             decorative: true,
             role: SemanticColor::Divider,
@@ -40,7 +40,7 @@ impl Separator {
     /// Theme.
     #[must_use]
     pub fn theme(mut self, theme: Theme) -> Separator {
-        self.theme = theme;
+        self.theme = Some(theme);
         self
     }
 
@@ -82,7 +82,8 @@ impl IntoElement for Separator {
     type Element = Div;
 
     fn into_element(self) -> Div {
-        let colour = self.theme.colors.get(self.role);
+        let theme = resolve_theme(self.theme.clone());
+        let colour = theme.colors.get(self.role);
         match self.orientation {
             Orientation::Horizontal => div().w_full().h(px(1.0)).bg(colour),
             Orientation::Vertical => div().h_full().w(px(1.0)).bg(colour),

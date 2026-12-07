@@ -2,7 +2,7 @@
 
 use crate::semantic::SemanticColor;
 use crate::styling::TokenStyleExt;
-use crate::theme::Theme;
+use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{DurationToken, Radius};
 use gpui::{Animation, AnimationExt, Div, Hsla, IntoElement, ParentElement, Styled, div};
 
@@ -20,7 +20,7 @@ pub enum SkeletonShape {
 /// Shimmering skeleton placeholder.
 #[derive(Clone, Debug)]
 pub struct Skeleton {
-    theme: Theme,
+    theme: Option<Theme>,
     shape: SkeletonShape,
     lines: usize,
     id: gpui::ElementId,
@@ -32,7 +32,7 @@ impl Skeleton {
     #[must_use]
     pub fn new(id: impl Into<gpui::ElementId>) -> Skeleton {
         Skeleton {
-            theme: Theme::light(),
+            theme: None,
             shape: SkeletonShape::Block,
             lines: 3,
             id: id.into(),
@@ -43,7 +43,7 @@ impl Skeleton {
     /// Theme.
     #[must_use]
     pub fn theme(mut self, theme: Theme) -> Skeleton {
-        self.theme = theme;
+        self.theme = Some(theme);
         self
     }
 
@@ -109,7 +109,7 @@ impl IntoElement for Skeleton {
     type Element = Div;
 
     fn into_element(self) -> Div {
-        let theme = self.theme.clone();
+        let theme = resolve_theme(self.theme.clone());
         let tokens = &theme.tokens;
         let base: Hsla = theme.colors.get(SemanticColor::Muted);
         let row_h = tokens.spacing(4.0);

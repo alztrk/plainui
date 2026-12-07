@@ -74,6 +74,34 @@ impl Default for Theme {
     }
 }
 
+static GLOBAL_THEME: std::sync::RwLock<Option<Theme>> = std::sync::RwLock::new(None);
+
+/// Set the process-wide default theme used by components that were not
+/// given an explicit `.theme(..)`.
+///
+/// This is the ergonomic default for whole applications: call once at
+/// startup (and again on theme switches), then build components without
+/// threading a `Theme` value through every constructor. Explicit
+/// per-component themes always win over the global one. GPUI
+/// applications are single-main-threaded; the lock is uncontended in
+/// practice and cloning a theme is cheap (colours are `Copy` values).
+pub fn set_global_theme(theme: Theme) {
+    if let Ok(mut slot) = GLOBAL_THEME.write() {
+        *slot = Some(theme);
+    }
+}
+
+/// Current global theme, if one was set with [`set_global_theme`].
+#[must_use]
+pub fn global_theme() -> Option<Theme> {
+    GLOBAL_THEME.read().ok().and_then(|slot| slot.clone())
+}
+
+/// Resolve an optional explicit theme: explicit > global > light.
+pub(crate) fn resolve_theme(explicit: Option<Theme>) -> Theme {
+    explicit.or_else(global_theme).unwrap_or_default()
+}
+
 impl Theme {
     /// Built-in light theme.
     #[must_use]

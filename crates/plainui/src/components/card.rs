@@ -2,13 +2,13 @@
 
 use crate::semantic::SemanticColor;
 use crate::styling::TokenStyleExt;
-use crate::theme::Theme;
+use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{LineHeight, Radius, ShadowLevel, TextSize, Weight};
 use gpui::{AnyElement, Div, Hsla, IntoElement, ParentElement, Styled, div};
 
 /// Surface card container.
 pub struct Card {
-    theme: Theme,
+    theme: Option<Theme>,
     title: Option<gpui::SharedString>,
     description: Option<gpui::SharedString>,
     header: Option<AnyElement>,
@@ -34,7 +34,7 @@ impl Card {
     #[must_use]
     pub fn new() -> Card {
         Card {
-            theme: Theme::light(),
+            theme: None,
             title: None,
             description: None,
             header: None,
@@ -49,7 +49,7 @@ impl Card {
     /// Theme.
     #[must_use]
     pub fn theme(mut self, theme: Theme) -> Card {
-        self.theme = theme;
+        self.theme = Some(theme);
         self
     }
 
@@ -121,7 +121,7 @@ impl IntoElement for Card {
     type Element = Div;
 
     fn into_element(self) -> Div {
-        let theme = self.theme.clone();
+        let theme = resolve_theme(self.theme.clone());
         let tokens = &theme.tokens;
         let bg = self
             .background

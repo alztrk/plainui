@@ -13,7 +13,7 @@ use super::text_input::{
     WordRight, next_word_boundary, prev_word_boundary, wrap_lines,
 };
 use crate::semantic::SemanticColor;
-use crate::theme::Theme;
+use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{LineHeight, TextSize, Weight};
 use gpui::{
     App, Bounds, ClipboardItem, Context, ElementId, FocusHandle, GlobalElementId,
@@ -26,7 +26,7 @@ use std::ops::Range;
 /// Read-only selectable text entity.
 pub struct SelectableTextState {
     text: String,
-    theme: Theme,
+    theme: Option<Theme>,
     font_size: TextSize,
     font_weight: Weight,
     line_height: LineHeight,
@@ -43,7 +43,7 @@ impl SelectableTextState {
     pub fn new(cx: &mut Context<Self>, text: impl Into<String>) -> SelectableTextState {
         SelectableTextState {
             text: text.into(),
-            theme: Theme::light(),
+            theme: None,
             font_size: TextSize::Base,
             font_weight: Weight::Normal,
             line_height: LineHeight::Normal,
@@ -57,14 +57,14 @@ impl SelectableTextState {
 
     /// Replace the theme after creation (notifies observers).
     pub fn set_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
-        self.theme = theme;
+        self.theme = Some(theme);
         cx.notify();
     }
 
     /// Theme for styling.
     #[must_use]
     pub fn theme(mut self, theme: Theme) -> SelectableTextState {
-        self.theme = theme;
+        self.theme = Some(theme);
         self
     }
 
@@ -282,7 +282,7 @@ impl gpui::Element for SelectablePaintElement {
         cx: &mut App,
     ) -> (Vec<PaintLine>, Vec<gpui::PaintQuad>) {
         let state = self.state.read(cx);
-        let theme = state.theme.clone();
+        let theme = resolve_theme(state.theme.clone());
         let font_size = theme.tokens.font_size(state.font_size);
         let line_height_px = theme.tokens.line_height(state.line_height, state.font_size);
         let base_font = {
@@ -374,11 +374,8 @@ impl gpui::Element for SelectablePaintElement {
 impl Render for SelectableTextState {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let logical_lines = self.text.matches('\n').count() + 1;
-        let height = self
-            .theme
-            .tokens
-            .line_height(self.line_height, self.font_size)
-            * logical_lines;
+        let theme = resolve_theme(self.theme.clone());
+        let height = theme.tokens.line_height(self.line_height, self.font_size) * logical_lines;
         div()
             .h(height)
             .key_context("PlainUiSelectableText")

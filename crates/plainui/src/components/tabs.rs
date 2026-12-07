@@ -2,7 +2,7 @@
 
 use crate::semantic::SemanticColor;
 use crate::styling::TokenStyleExt;
-use crate::theme::Theme;
+use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{LineHeight, Radius, TextSize, Weight};
 use gpui::{
     AnyElement, App, ClickEvent, CursorStyle, Div, ElementId, FocusHandle, Hsla,
@@ -26,7 +26,7 @@ pub enum TabsVariant {
 
 /// Controlled tabs: header row + caller-provided panel content.
 pub struct Tabs {
-    theme: Theme,
+    theme: Option<Theme>,
     variant: TabsVariant,
     entries: Vec<(ElementId, gpui::SharedString)>,
     selected: usize,
@@ -51,7 +51,7 @@ impl Tabs {
     #[must_use]
     pub fn new(selected: usize) -> Tabs {
         Tabs {
-            theme: Theme::light(),
+            theme: None,
             variant: TabsVariant::Underline,
             entries: Vec::new(),
             selected,
@@ -65,7 +65,7 @@ impl Tabs {
     /// Theme.
     #[must_use]
     pub fn theme(mut self, theme: Theme) -> Tabs {
-        self.theme = theme;
+        self.theme = Some(theme);
         self
     }
 
@@ -118,7 +118,7 @@ impl IntoElement for Tabs {
 
     #[allow(clippy::too_many_lines)] // header assembly + keyboard wiring
     fn into_element(self) -> Div {
-        let theme = self.theme.clone();
+        let theme = resolve_theme(self.theme.clone());
         let tokens = &theme.tokens;
         let colors = &theme.colors;
         let count = self.entries.len();

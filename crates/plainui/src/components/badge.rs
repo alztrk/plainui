@@ -2,7 +2,7 @@
 
 use crate::semantic::SemanticColor;
 use crate::styling::TokenStyleExt;
-use crate::theme::Theme;
+use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{LineHeight, Radius, TextSize, Weight};
 use gpui::{AnyElement, Div, Hsla, IntoElement, ParentElement, Styled, div};
 
@@ -38,7 +38,7 @@ pub enum BadgeSize {
 
 /// Small pill-shaped status label.
 pub struct Badge {
-    theme: Theme,
+    theme: Option<Theme>,
     variant: BadgeVariant,
     size: BadgeSize,
     label: gpui::SharedString,
@@ -60,7 +60,7 @@ impl Badge {
     #[must_use]
     pub fn new(label: impl Into<gpui::SharedString>) -> Badge {
         Badge {
-            theme: Theme::light(),
+            theme: None,
             variant: BadgeVariant::Solid,
             size: BadgeSize::Md,
             label: label.into(),
@@ -72,7 +72,7 @@ impl Badge {
     /// Theme.
     #[must_use]
     pub fn theme(mut self, theme: Theme) -> Badge {
-        self.theme = theme;
+        self.theme = Some(theme);
         self
     }
 
@@ -109,7 +109,7 @@ impl IntoElement for Badge {
     type Element = Div;
 
     fn into_element(self) -> Div {
-        let theme = &self.theme;
+        let theme = &resolve_theme(self.theme.clone());
         let colors = &theme.colors;
         let (bg, fg, border): (Hsla, Hsla, Option<Hsla>) = match self.variant {
             BadgeVariant::Solid => (colors.primary, colors.primary_foreground, None),

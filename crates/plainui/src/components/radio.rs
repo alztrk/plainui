@@ -2,7 +2,7 @@
 
 use crate::semantic::SemanticColor;
 use crate::styling::TokenStyleExt;
-use crate::theme::Theme;
+use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{LineHeight, Radius, TextSize, Weight};
 use gpui::{
     App, ClickEvent, CursorStyle, Div, ElementId, FocusHandle, Hsla, InteractiveElement,
@@ -16,7 +16,7 @@ pub type ValueChangeHandler<V> = Rc<dyn Fn(V, &mut Window, &mut App) + 'static>;
 /// A single radio option: outer ring + inner dot when selected.
 pub struct RadioButton<V> {
     id: ElementId,
-    theme: Theme,
+    theme: Option<Theme>,
     value: V,
     selected: bool,
     label: Option<gpui::SharedString>,
@@ -44,7 +44,7 @@ impl<V> RadioButton<V> {
     pub fn new(id: impl Into<ElementId>, value: V, selected: bool) -> RadioButton<V> {
         RadioButton {
             id: id.into(),
-            theme: Theme::light(),
+            theme: None,
             value,
             selected,
             label: None,
@@ -57,7 +57,7 @@ impl<V> RadioButton<V> {
     /// Theme.
     #[must_use]
     pub fn theme(mut self, theme: Theme) -> RadioButton<V> {
-        self.theme = theme;
+        self.theme = Some(theme);
         self
     }
 
@@ -103,7 +103,7 @@ where
     type Element = Stateful<Div>;
 
     fn into_element(self) -> Stateful<Div> {
-        let theme = self.theme.clone();
+        let theme = resolve_theme(self.theme.clone());
         let tokens = &theme.tokens;
         let colors = &theme.colors;
         let outer: Hsla = if self.disabled {
@@ -186,7 +186,7 @@ where
 
 /// A vertical group of radio options sharing one controlled value.
 pub struct RadioGroup<V> {
-    theme: Theme,
+    theme: Option<Theme>,
     selected: V,
     options: Vec<(ElementId, V, gpui::SharedString)>,
     disabled: bool,
@@ -198,7 +198,7 @@ impl<V> RadioGroup<V> {
     #[must_use]
     pub fn new(selected: V) -> RadioGroup<V> {
         RadioGroup {
-            theme: Theme::light(),
+            theme: None,
             selected,
             options: Vec::new(),
             disabled: false,
@@ -209,7 +209,7 @@ impl<V> RadioGroup<V> {
     /// Theme.
     #[must_use]
     pub fn theme(mut self, theme: Theme) -> RadioGroup<V> {
-        self.theme = theme;
+        self.theme = Some(theme);
         self
     }
 
@@ -250,11 +250,12 @@ where
     type Element = Div;
 
     fn into_element(self) -> Div {
-        let mut column = div().flex().flex_col().gap(self.theme.tokens.spacing(2.0));
+        let theme = resolve_theme(self.theme.clone());
+        let mut column = div().flex().flex_col().gap(theme.tokens.spacing(2.0));
         for (id, value, label) in self.options {
             let selected = value == self.selected;
             let mut radio = RadioButton::new(id, value, selected)
-                .theme(self.theme.clone())
+                .theme(resolve_theme(self.theme.clone()))
                 .label(label)
                 .disabled(self.disabled);
             if let Some(handler) = &self.on_change {

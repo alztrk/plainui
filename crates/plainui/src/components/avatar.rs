@@ -1,7 +1,7 @@
 //! Avatar: circular initials or custom content.
 
 use crate::styling::TokenStyleExt;
-use crate::theme::Theme;
+use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{LineHeight, Radius, TextSize, Weight};
 use gpui::{AnyElement, Div, Hsla, IntoElement, ParentElement, Styled, div};
 
@@ -43,7 +43,7 @@ impl AvatarSize {
 
 /// Circular avatar showing initials (or custom content).
 pub struct Avatar {
-    theme: Theme,
+    theme: Option<Theme>,
     size: AvatarSize,
     initials: gpui::SharedString,
     content: Option<AnyElement>,
@@ -66,7 +66,7 @@ impl Avatar {
     #[must_use]
     pub fn new(initials: impl Into<gpui::SharedString>) -> Avatar {
         Avatar {
-            theme: Theme::light(),
+            theme: None,
             size: AvatarSize::Md,
             initials: initials.into(),
             content: None,
@@ -77,7 +77,7 @@ impl Avatar {
     /// Theme (also selects the deterministic palette shade by polarity).
     #[must_use]
     pub fn theme(mut self, theme: Theme) -> Avatar {
-        self.theme = theme;
+        self.theme = Some(theme);
         self
     }
 
@@ -121,7 +121,8 @@ impl Avatar {
         let chromatic = &families[3..];
         let sum: usize = self.initials.bytes().map(usize::from).sum();
         let family = chromatic[sum % chromatic.len()];
-        let shade = match self.theme.mode {
+        let theme = resolve_theme(self.theme.clone());
+        let shade = match theme.mode {
             crate::theme::ThemeMode::Light => crate::colors::Shade::S600,
             crate::theme::ThemeMode::Dark => crate::colors::Shade::S400,
         };
@@ -133,10 +134,10 @@ impl IntoElement for Avatar {
     type Element = Div;
 
     fn into_element(self) -> Div {
-        let theme = self.theme.clone();
+        let theme = resolve_theme(self.theme.clone());
         let diameter = theme.tokens.control_height(self.size.control());
         let bg = self.background.unwrap_or_else(|| self.derived_background());
-        let fg: Hsla = match self.theme.mode {
+        let fg: Hsla = match theme.mode {
             crate::theme::ThemeMode::Light => gpui::white(),
             crate::theme::ThemeMode::Dark => crate::colors::palette::INK
                 .get(crate::colors::Shade::S950)

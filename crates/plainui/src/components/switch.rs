@@ -2,7 +2,7 @@
 
 use crate::semantic::SemanticColor;
 use crate::styling::TokenStyleExt;
-use crate::theme::Theme;
+use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{LineHeight, Radius, TextSize, Weight};
 use gpui::prelude::FluentBuilder;
 use gpui::{
@@ -17,7 +17,7 @@ pub type SwitchHandler = Rc<dyn Fn(bool, &mut Window, &mut App) + 'static>;
 /// Toggle switch.
 pub struct Switch {
     id: ElementId,
-    theme: Theme,
+    theme: Option<Theme>,
     checked: bool,
     label: Option<gpui::SharedString>,
     disabled: bool,
@@ -41,7 +41,7 @@ impl Switch {
     pub fn new(id: impl Into<ElementId>, checked: bool) -> Switch {
         Switch {
             id: id.into(),
-            theme: Theme::light(),
+            theme: None,
             checked,
             label: None,
             disabled: false,
@@ -53,7 +53,7 @@ impl Switch {
     /// Theme.
     #[must_use]
     pub fn theme(mut self, theme: Theme) -> Switch {
-        self.theme = theme;
+        self.theme = Some(theme);
         self
     }
 
@@ -90,7 +90,7 @@ impl IntoElement for Switch {
     type Element = Stateful<Div>;
 
     fn into_element(self) -> Stateful<Div> {
-        let theme = self.theme.clone();
+        let theme = resolve_theme(self.theme.clone());
         let tokens = &theme.tokens;
         let colors = &theme.colors;
         let track_h = tokens.control_height(crate::tokens::ControlSize::Sm);

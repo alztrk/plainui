@@ -8,7 +8,7 @@
 
 use crate::semantic::SemanticColor;
 use crate::styling::TokenStyleExt;
-use crate::theme::Theme;
+use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{LineHeight, Radius, TextSize, Weight};
 use gpui::{
     App, ClickEvent, Corner, CursorStyle, Div, ElementId, FocusHandle, Hsla, InteractiveElement,
@@ -27,7 +27,7 @@ pub type HighlightHandler = Rc<dyn Fn(usize, &mut Window, &mut App) + 'static>;
 /// Controlled select dropdown.
 pub struct Select<V> {
     id: ElementId,
-    theme: Theme,
+    theme: Option<Theme>,
     value: Option<V>,
     placeholder: gpui::SharedString,
     options: Vec<(V, gpui::SharedString)>,
@@ -60,7 +60,7 @@ impl<V> Select<V> {
     pub fn new(id: impl Into<ElementId>, value: Option<V>) -> Select<V> {
         Select {
             id: id.into(),
-            theme: Theme::light(),
+            theme: None,
             value,
             placeholder: "Select…".into(),
             options: Vec::new(),
@@ -77,7 +77,7 @@ impl<V> Select<V> {
     /// Theme.
     #[must_use]
     pub fn theme(mut self, theme: Theme) -> Select<V> {
-        self.theme = theme;
+        self.theme = Some(theme);
         self
     }
 
@@ -159,7 +159,7 @@ where
 
     #[allow(clippy::too_many_lines)] // trigger + panel assembly in one pass
     fn into_element(self) -> Div {
-        let theme = self.theme.clone();
+        let theme = resolve_theme(self.theme.clone());
         let tokens = &theme.tokens;
         let colors = &theme.colors;
         let selected_label = self

@@ -2,7 +2,7 @@
 
 use crate::semantic::SemanticColor;
 use crate::styling::TokenStyleExt;
-use crate::theme::Theme;
+use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{Radius, TextSize, Weight};
 use gpui::{
     App, ClickEvent, CursorStyle, Div, ElementId, FocusHandle, Hsla, InteractiveElement,
@@ -48,7 +48,7 @@ impl CheckboxState {
 /// Checkbox with optional label text.
 pub struct Checkbox {
     id: ElementId,
-    theme: Theme,
+    theme: Option<Theme>,
     checked: bool,
     indeterminate: bool,
     label: Option<gpui::SharedString>,
@@ -74,7 +74,7 @@ impl Checkbox {
     pub fn new(id: impl Into<ElementId>, checked: bool) -> Checkbox {
         Checkbox {
             id: id.into(),
-            theme: Theme::light(),
+            theme: None,
             checked,
             indeterminate: false,
             label: None,
@@ -87,7 +87,7 @@ impl Checkbox {
     /// Theme for colours/tokens.
     #[must_use]
     pub fn theme(mut self, theme: Theme) -> Checkbox {
-        self.theme = theme;
+        self.theme = Some(theme);
         self
     }
 
@@ -135,7 +135,7 @@ impl IntoElement for Checkbox {
 
     #[allow(clippy::too_many_lines)] // box + label assembly in one pass
     fn into_element(self) -> Stateful<Div> {
-        let theme = self.theme.clone();
+        let theme = resolve_theme(self.theme.clone());
         let tokens = &theme.tokens;
         let colors = &theme.colors;
         let marked = self.checked || self.indeterminate;

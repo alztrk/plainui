@@ -18,7 +18,7 @@
 
 use super::spinner::Spinner;
 use crate::styling::TokenStyleExt;
-use crate::theme::Theme;
+use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{ControlSize, IconSize, Radius, TextSize};
 use gpui::{
     AnyElement, App, ClickEvent, CursorStyle, Div, ElementId, FocusHandle, Hsla,
@@ -498,7 +498,7 @@ fn label_element(theme: &Theme, text: gpui::SharedString, variant: ButtonVariant
 #[allow(clippy::struct_excessive_bools)] // disabled/loading/full-width are independent UI states
 pub struct Button {
     id: ElementId,
-    theme: Theme,
+    theme: Option<Theme>,
     variant: ButtonVariant,
     size: ButtonSize,
     label: Option<gpui::SharedString>,
@@ -539,7 +539,7 @@ impl Button {
     pub fn new(id: impl Into<ElementId>, label: impl Into<gpui::SharedString>) -> Button {
         Button {
             id: id.into(),
-            theme: Theme::light(),
+            theme: None,
             variant: ButtonVariant::Solid,
             size: ButtonSize::Md,
             label: Some(label.into()),
@@ -565,7 +565,7 @@ impl Button {
     /// Theme for colours/tokens (defaults to light; pass the app theme).
     #[must_use]
     pub fn theme(mut self, theme: Theme) -> Button {
-        self.theme = theme;
+        self.theme = Some(theme);
         self
     }
 
@@ -721,14 +721,14 @@ impl IntoElement for Button {
         let main = match self.content {
             Some(content) => content,
             None => label_element(
-                &self.theme,
+                &resolve_theme(self.theme.clone()),
                 self.label.clone().unwrap_or_default(),
                 self.variant,
             ),
         };
         render_button_core(CoreParams {
             id: self.id.clone(),
-            theme: self.theme.clone(),
+            theme: resolve_theme(self.theme.clone()),
             variant: self.variant,
             size: self.size,
             disabled: self.disabled,
@@ -755,7 +755,7 @@ impl IntoElement for Button {
 /// Square icon-only button.
 pub struct IconButton {
     id: ElementId,
-    theme: Theme,
+    theme: Option<Theme>,
     variant: ButtonVariant,
     size: ButtonSize,
     icon: AnyElement,
@@ -785,7 +785,7 @@ impl IconButton {
     pub fn new(id: impl Into<ElementId>, icon: impl IntoElement) -> IconButton {
         IconButton {
             id: id.into(),
-            theme: Theme::light(),
+            theme: None,
             variant: ButtonVariant::Ghost,
             size: ButtonSize::Md,
             icon: icon.into_any_element(),
@@ -816,7 +816,7 @@ impl IconButton {
     /// Theme for colours/tokens.
     #[must_use]
     pub fn theme(mut self, theme: Theme) -> IconButton {
-        self.theme = theme;
+        self.theme = Some(theme);
         self
     }
 
@@ -886,7 +886,7 @@ impl IntoElement for IconButton {
     fn into_element(self) -> Stateful<Div> {
         let params = CoreParams {
             id: self.id.clone(),
-            theme: self.theme.clone(),
+            theme: resolve_theme(self.theme.clone()),
             variant: self.variant,
             size: self.size,
             disabled: self.disabled,
@@ -975,7 +975,7 @@ pub type ToggleHandler = Rc<dyn Fn(bool, &mut Window, &mut App) + 'static>;
 /// Pressable toggle button (controlled `selected` state).
 pub struct ToggleButton {
     id: ElementId,
-    theme: Theme,
+    theme: Option<Theme>,
     variant: ButtonVariant,
     size: ButtonSize,
     label: Option<gpui::SharedString>,
@@ -1007,7 +1007,7 @@ impl ToggleButton {
     ) -> ToggleButton {
         ToggleButton {
             id: id.into(),
-            theme: Theme::light(),
+            theme: None,
             variant: ButtonVariant::Soft,
             size: ButtonSize::Md,
             label: Some(label.into()),
@@ -1024,7 +1024,7 @@ impl ToggleButton {
     /// Theme for colours/tokens.
     #[must_use]
     pub fn theme(mut self, theme: Theme) -> ToggleButton {
-        self.theme = theme;
+        self.theme = Some(theme);
         self
     }
 
@@ -1107,7 +1107,7 @@ impl IntoElement for ToggleButton {
         };
         render_button_core(CoreParams {
             id: self.id.clone(),
-            theme: self.theme.clone(),
+            theme: resolve_theme(self.theme.clone()),
             variant: self.variant,
             size: self.size,
             disabled: self.disabled,
@@ -1117,7 +1117,7 @@ impl IntoElement for ToggleButton {
             selected,
             leading: self.leading,
             main: label_element(
-                &self.theme,
+                &resolve_theme(self.theme.clone()),
                 self.label.clone().unwrap_or_default(),
                 self.variant,
             ),
@@ -1188,7 +1188,7 @@ impl IntoElement for SplitButton {
     type Element = Div;
 
     fn into_element(self) -> Div {
-        let theme = self.main.theme.clone();
+        let theme = resolve_theme(self.main.theme.clone());
         let main_id = self.main.id.clone();
         let open = self.open;
         let on_open_change = self.on_open_change.clone();

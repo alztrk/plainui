@@ -72,6 +72,8 @@ pub mod focus;
 /// keyframe animations, programmatic handles, stagger, and
 /// enter/exit presence (see module documentation).
 pub mod motion;
+/// Unified interaction handlers (`InteractionConfig`/`InteractionExt`).
+pub mod interaction;
 /// Shared overlay positioning engine (tooltips now; popovers,
 /// dropdowns, selects, and context menus can reuse it).
 pub mod overlay;
@@ -83,6 +85,8 @@ pub mod prelude;
 pub mod rendering;
 /// Responsive engine: viewport conditions and container queries.
 pub mod responsive;
+/// Reusable slot factories (element/view/factory content slots).
+pub mod slots;
 /// Semantic colour roles separated from the raw palette.
 pub mod semantic;
 /// Unified reusable styling: const-friendly `Style` bags shared by

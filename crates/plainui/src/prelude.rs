@@ -70,6 +70,15 @@ pub use crate::motion::{
 pub use crate::overlay::{
     DismissConfig, DismissReason, OverlayDefaults, OverlayKind, ScrollBehavior,
 };
+pub use crate::pointer_capture::{
+    CaptureLostHandler, acquire as acquire_pointer_capture, cancel as cancel_pointer_capture,
+    is_owner as is_pointer_capture_owner, owner_of as pointer_capture_owner,
+    release as release_pointer_capture,
+};
+pub use crate::semantic_actions::{
+    ActionError, SemanticAction, SemanticActionHandler, dispatch as dispatch_semantic_action,
+    has_handler as has_semantic_handler,
+};
 pub use crate::overlay::{
     OverlayAlignment, OverlayConfig, OverlayFrame, OverlayMode, OverlayPlacement, OverlaySide,
 };

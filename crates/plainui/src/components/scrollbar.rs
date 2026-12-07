@@ -525,10 +525,13 @@ impl IntoElement for Scrollbar {
             }
         };
         let apply_down = apply_at.clone();
+        let capture_owner = format!("scrollbar:{:?}", self.id);
+        let down_owner = capture_owner.clone();
         element = element
             .on_mouse_down(
                 MouseButton::Left,
                 move |event: &MouseDownEvent, _window, _cx| {
+                    crate::pointer_capture::acquire(_window, down_owner.clone(), |_w, _c| {});
                     if let Some(bounds) = *paint_bounds_sink.borrow() {
                         let track_len = if vertical {
                             f32::from(bounds.size.height)
@@ -565,7 +568,16 @@ impl IntoElement for Scrollbar {
                     f32::from(event.event.position.x - bounds.left())
                 };
                 apply_at(along / track_len, bounds);
-            });
+            })
+            .on_mouse_up(
+                MouseButton::Left,
+                {
+                    let capture_owner = capture_owner.clone();
+                    move |_event: &gpui::MouseUpEvent, window, _cx| {
+                        crate::pointer_capture::release(window, &capture_owner);
+                    }
+                },
+            );
         element
     }
 }

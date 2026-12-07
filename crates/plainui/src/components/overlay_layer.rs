@@ -1393,10 +1393,15 @@ impl Element for AnchoredLayer {
                 cx.stop_propagation();
             });
         }
-        // Edge-panel drag-to-dismiss / resize.
+        // Edge-panel drag-to-dismiss / resize. Pointer capture is
+        // owned through the shared Pointer Capture Engine: moves
+        // outside the window, capture loss and Escape all clean up
+        // drag state instead of leaving it stuck.
+        let capture_owner = format!("overlay-drag:{path:?}");
         if let Some(spec) = self.drag {
             let shared_drag = shared.clone();
             let gid_down = gid.clone();
+            let owner_down = capture_owner.clone();
             window.on_mouse_event(move |event: &MouseDownEvent, _phase, window, _cx| {
                 if event.button != MouseButton::Left {
                     return;
@@ -1408,10 +1413,37 @@ impl Element for AnchoredLayer {
                 if !content.contains(&pos) {
                     return;
                 }
+                let resizing = spec.resizable && near_inner_edge(spec.edge, content, pos);
+                let lost_gid = gid_down.clone();
+                let lost_owner = owner_down.clone();
+                let acquired = crate::pointer_capture::acquire(
+                    window,
+                    owner_down.clone(),
+                    move |window, _cx| {
+                        let _ = &lost_owner;
+                        window.with_element_state::<OverlayRuntime, ()>(
+                            &lost_gid,
+                            |state, _window| {
+                                let mut state = state.unwrap_or_default();
+                                state.drag_active = false;
+                                state.resizing = false;
+                                state.drag_offset = 0.0;
+                                state.drag_start = None;
+                                state.drag_last = None;
+                                state.resize_start = None;
+                                ((), state)
+                            },
+                        );
+                        crate::motion::request_frame_coalesced(window);
+                    },
+                );
+                if !acquired {
+                    return;
+                }
                 let now = Instant::now();
                 window.with_element_state::<OverlayRuntime, ()>(&gid_down, |state, _window| {
                     let mut state = state.unwrap_or_default();
-                    if spec.resizable && near_inner_edge(spec.edge, content, pos) {
+                    if resizing {
                         state.resizing = true;
                         state.resize_start = Some(pos);
                         state.resize_base = state
@@ -1478,10 +1510,12 @@ impl Element for AnchoredLayer {
             });
             let actions_up = actions.clone();
             let gid_up = gid.clone();
+            let owner_up = capture_owner.clone();
             window.on_mouse_event(move |event: &MouseUpEvent, _phase, window, cx| {
                 if event.button != MouseButton::Left {
                     return;
                 }
+                crate::pointer_capture::release(window, &owner_up);
                 let mut dismiss = false;
                 let mut was_active = false;
                 window.with_element_state::<OverlayRuntime, ()>(&gid_up, |state, _window| {
@@ -1531,12 +1565,38 @@ impl Element for AnchoredLayer {
             let actions = actions.clone();
             let shared = shared.clone();
             let path = path.clone();
+            let drag_gid = gid.clone();
+            let drag_owner = capture_owner.clone();
             window.on_key_event(move |event: &gpui::KeyDownEvent, phase, window, cx| {
                 if phase != gpui::DispatchPhase::Capture {
                     return;
                 }
                 let visible = shared.borrow().visible;
                 if !visible || !crate::overlay::stack_is_top(window_id, &path) {
+                    return;
+                }
+                // Escape during an active edge-panel drag/resize
+                // cancels the drag (releasing capture) instead of
+                // dismissing the panel.
+                if event.keystroke.key == "escape"
+                    && crate::pointer_capture::is_owner(window, &drag_owner)
+                {
+                    window.with_element_state::<OverlayRuntime, ()>(
+                        &drag_gid,
+                        |state, _window| {
+                            let mut state = state.unwrap_or_default();
+                            state.drag_active = false;
+                            state.resizing = false;
+                            state.drag_offset = 0.0;
+                            state.drag_start = None;
+                            state.drag_last = None;
+                            state.resize_start = None;
+                            ((), state)
+                        },
+                    );
+                    crate::pointer_capture::release(window, &drag_owner);
+                    crate::motion::request_frame_coalesced(window);
+                    cx.stop_propagation();
                     return;
                 }
                 if event.keystroke.key == "escape" && dismiss.on_escape {

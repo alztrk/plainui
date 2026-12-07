@@ -750,12 +750,23 @@ impl IntoElement for Slider {
                 max,
                 step,
             };
+            let capture_owner = format!("slider:{comp_id:?}");
             element = element
                 .on_mouse_down(MouseButton::Left, {
                     let handler = handler.clone();
                     let slider_handle = slider_handle.clone();
                     let value_at = value_at.clone();
+                    let capture_owner = capture_owner.clone();
                     move |event: &MouseDownEvent, window, cx| {
+                        // GPUI's drag session owns move routing;
+                        // the capture engine tracks ownership so
+                        // unexpected capture loss cleans up here too
+                        // (the session itself is ended by GPUI).
+                        crate::pointer_capture::acquire(
+                            window,
+                            capture_owner.clone(),
+                            |_window, _cx| {},
+                        );
                         if let Some(value) = value_at.compute(event.position.x) {
                             if let Some(handle) = &slider_handle {
                                 handle.set(value);
@@ -783,6 +794,12 @@ impl IntoElement for Slider {
                             handle.set(value);
                         }
                         handler(value, window, cx);
+                    }
+                })
+                .on_mouse_up(MouseButton::Left, {
+                    let capture_owner = capture_owner.clone();
+                    move |_event: &gpui::MouseUpEvent, window, _cx| {
+                        crate::pointer_capture::release(window, &capture_owner);
                     }
                 });
         }

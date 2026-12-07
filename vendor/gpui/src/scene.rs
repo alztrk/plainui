@@ -183,6 +183,14 @@ impl Scene {
     /// (first registration wins; sources live for the scene's
     /// reused lifetime across frames via the registry map).
     pub fn register_custom_shader_source(&mut self, hash: u64, source: &str) {
+        // Bounded registry (PlainUI patch): paint paths re-register
+        // every frame, so clearing at 64 distinct sources only
+        // costs a recompile for evicted shaders.
+        if self.custom_shader_sources.len() >= 64
+            && !self.custom_shader_sources.contains_key(&hash)
+        {
+            self.custom_shader_sources.clear();
+        }
         self.custom_shader_sources
             .entry(hash)
             .or_insert_with(|| source.to_owned());

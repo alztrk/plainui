@@ -506,7 +506,6 @@ impl DirectXRenderer {
         Ok(())
     }
 
-
     /// PlainUI patch: compile (once) and return the pixel shader
     /// for a custom-shader hash; `None` on compile failure
     /// (logged once, cached negatively).
@@ -546,10 +545,7 @@ impl DirectXRenderer {
         }
         let blob = compile_hlsl(CUSTOM_VERTEX_SOURCE, "custom_vertex", "vs_5_0")?;
         let bytes = unsafe {
-            std::slice::from_raw_parts(
-                blob.GetBufferPointer() as *const u8,
-                blob.GetBufferSize(),
-            )
+            std::slice::from_raw_parts(blob.GetBufferPointer() as *const u8, blob.GetBufferSize())
         };
         let shader = create_vertex_shader(&self.devices.device, bytes)?;
         self.custom_vertex_shader = Some(shader.clone());
@@ -584,7 +580,8 @@ impl DirectXRenderer {
         };
         let vertex = self.custom_vertex()?;
         if self.custom_instance_capacity < 1 {
-            let buffer = create_buffer(&self.devices.device, std::mem::size_of::<CustomQuad>(), 16)?;
+            let buffer =
+                create_buffer(&self.devices.device, std::mem::size_of::<CustomQuad>(), 16)?;
             let view = create_buffer_view(&self.devices.device, &buffer)?;
             self.custom_instance_buffer = Some(buffer);
             self.custom_instance_view = view;
@@ -2008,7 +2005,11 @@ fn update_buffer<T>(
 
 /// PlainUI patch: compile HLSL source in-memory via D3DCompile
 /// (d3dcompiler.dll, linked through the Fxc windows feature).
-fn compile_hlsl(source: &str, entry: &str, target: &str) -> Result<windows::Win32::Graphics::Direct3D::ID3DBlob> {
+fn compile_hlsl(
+    source: &str,
+    entry: &str,
+    target: &str,
+) -> Result<windows::Win32::Graphics::Direct3D::ID3DBlob> {
     use windows::Win32::Graphics::Direct3D::Fxc::D3DCompile;
     use windows::core::PCSTR;
     let entry_c = std::ffi::CString::new(entry)?;

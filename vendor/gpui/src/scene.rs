@@ -190,8 +190,7 @@ impl Scene {
         self.custom_quads
             .sort_by_key(|custom_quad| custom_quad.order);
         self.fx_captures.sort_by_key(|capture| capture.order);
-        self.custom_captures
-            .sort_by_key(|capture| capture.order);
+        self.custom_captures.sort_by_key(|capture| capture.order);
         self.shadows.sort_by_key(|shadow| shadow.order);
         self.quads.sort_by_key(|quad| quad.order);
         self.paths.sort_by_key(|path| path.order);

@@ -23,9 +23,9 @@ use gpui::{
     App, Bounds, ClipboardItem, Context, ElementId, ElementInputHandler, Entity,
     EntityInputHandler, FocusHandle, Focusable, GlobalElementId, Hsla, InspectorElementId,
     InteractiveElement, IntoElement, KeyBinding, LayoutId, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, PaintQuad, ParentElement, Pixels, Point, Render, ShapedLine,
-    SharedString, Style, Styled, Task, TextRun, UTF16Selection, UnderlineStyle, Window, actions,
-    div, point, px, relative, size,
+    MouseMoveEvent, MouseUpEvent, PaintQuad, ParentElement, Pixels, Point, Render, ScrollHandle,
+    ShapedLine, SharedString, StatefulInteractiveElement, Style, Styled, Task, TextRun,
+    UTF16Selection, UnderlineStyle, Window, actions, div, point, px, relative, size,
 };
 use std::ops::Range;
 use std::rc::Rc;
@@ -250,6 +250,7 @@ pub struct TextInputState {
     redo_stack: Vec<(String, Range<usize>, bool)>,
     on_change: Option<ValueHandler>,
     on_submit: Option<ValueHandler>,
+    scroll_handle: ScrollHandle,
 }
 
 /// Single-line text input (entity type alias).
@@ -289,6 +290,7 @@ impl TextInputState {
             redo_stack: Vec::new(),
             on_change: None,
             on_submit: None,
+            scroll_handle: ScrollHandle::new(),
         }
     }
 
@@ -1178,7 +1180,14 @@ impl gpui::Element for TextPaintElement {
         let mut style = Style::default();
         style.size.width = relative(1.0).into();
         style.size.height = if state.multiline {
-            relative(1.0).into()
+            // Content height (last frame's wrapped line count) so the
+            // scroll container knows the scrollable extent.
+            let est_lines = state.last_lines.len().max(state.rows.max(1));
+            (resolve_theme(state.theme.clone())
+                .tokens
+                .line_height(LineHeight::Normal, state.font_size)
+                * est_lines)
+                .into()
         } else {
             resolve_theme(state.theme.clone())
                 .tokens
@@ -1400,6 +1409,7 @@ impl gpui::Element for TextPaintElement {
 }
 
 impl Render for TextInputState {
+    #[allow(clippy::too_many_lines)] // handler wiring for all text actions
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let was_focused = self.focused;
         self.focused = !self.disabled && self.focus_handle.is_focused(window);
@@ -1425,7 +1435,33 @@ impl Render for TextInputState {
             theme.colors.get(SemanticColor::Input)
         };
         let line_height_px = tokens.line_height(LineHeight::Normal, self.font_size);
+        if self.multiline && !self.last_lines.is_empty() {
+            // Keep the caret line inside the viewport: adjust the
+            // scroll offset (positive amount = -offset.y) when needed.
+            let viewport_h = f32::from(line_height_px * self.rows.max(1));
+            let cursor = self.cursor_offset();
+            if let Some(index) = self
+                .last_lines
+                .iter()
+                .position(|line| cursor >= line.range.start && cursor <= line.range.end)
+            {
+                let line_top = f32::from(line_height_px * index);
+                let line_h = f32::from(line_height_px);
+                let current = f32::from(-self.scroll_handle.offset().y);
+                let mut desired = current;
+                if line_top < current {
+                    desired = line_top;
+                } else if line_top + line_h > current + viewport_h {
+                    desired = line_top + line_h - viewport_h;
+                }
+                if (desired - current).abs() > 0.01 {
+                    self.scroll_handle
+                        .set_offset(point(self.scroll_handle.offset().x, px(-desired)));
+                }
+            }
+        }
         let mut element = div()
+            .id(&self.focus_handle)
             .key_context("PlainUiTextInput")
             .flex()
             .bg(bg)
@@ -1442,7 +1478,10 @@ impl Render for TextInputState {
             .text_size(tokens.font_size(self.font_size))
             .text_color(theme.colors.get(SemanticColor::InputForeground));
         if self.multiline {
-            element = element.h(line_height_px * self.rows.max(1) + tokens.spacing(4.0));
+            element = element
+                .h(line_height_px * self.rows.max(1) + tokens.spacing(4.0))
+                .overflow_y_scroll()
+                .track_scroll(&self.scroll_handle);
         }
         if !self.disabled {
             element = element.track_focus(&self.focus_handle.clone());
@@ -1617,6 +1656,33 @@ mod tests {
         assert!(
             has_caret_after_clear,
             "caret must remain after deleting all text"
+        );
+    }
+
+    #[gpui::test]
+    fn textarea_scrolls_to_caret_at_end(cx: &mut TestAppContext) {
+        let many_lines = (0..20)
+            .map(|i| format!("line {i}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let (root, cx) = cx.add_window_view(|_window, cx| Root {
+            input: cx.new(|cx| TextInputState::multiline(cx, 3).initial_value(many_lines.clone())),
+        });
+        let input = root.update(cx, |root, _cx| root.input.clone());
+        // First frames establish the wrapped line list + content height.
+        cx.refresh().expect("first frame");
+        cx.run_until_parked();
+        cx.refresh().expect("second frame");
+        focus_input(&input, cx);
+        cx.dispatch_action(End);
+        cx.run_until_parked();
+        cx.refresh().expect("frame after End");
+        cx.run_until_parked();
+        cx.refresh().expect("settling frame");
+        let offset_y = input.update(cx, |state, _cx| state.scroll_handle.offset().y);
+        assert!(
+            offset_y < px(0.0),
+            "textarea should scroll so the caret line at the end is visible, offset={offset_y:?}"
         );
     }
 

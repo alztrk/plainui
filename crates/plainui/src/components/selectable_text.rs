@@ -1,0 +1,523 @@
+//! Selectable (read-only) text entity.
+//!
+//! The read-only counterpart of [`crate::components::text_input`]:
+//! mouse drag selection, double-click word selection, keyboard
+//! selection/copy (via the shared text-input actions and the
+//! `"PlainUiSelectableText"` key context — call
+//! [`crate::components::text_input::bind_keys`] once at app startup),
+//! and clipboard copy. There is no caret and no editing.
+
+use super::text_input::{
+    Backspace, Copy, Cut, Delete, End, Enter, Home, Left, LineDown, LineUp, PaintLine, Paste, Redo,
+    Right, SelectAll, SelectLeft, SelectRight, SelectWordLeft, SelectWordRight, Undo, WordLeft,
+    WordRight, next_word_boundary, prev_word_boundary, wrap_lines,
+};
+use crate::semantic::SemanticColor;
+use crate::theme::Theme;
+use crate::tokens::{LineHeight, TextSize, Weight};
+use gpui::{
+    App, Bounds, ClipboardItem, Context, ElementId, FocusHandle, GlobalElementId,
+    InspectorElementId, InteractiveElement, IntoElement, LayoutId, MouseButton, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point, Render, Style, Styled, TextRun,
+    Window, div, point, relative, size,
+};
+use std::ops::Range;
+
+/// Read-only selectable text entity.
+pub struct SelectableTextState {
+    text: String,
+    theme: Theme,
+    font_size: TextSize,
+    font_weight: Weight,
+    line_height: LineHeight,
+    focus_handle: FocusHandle,
+    selected_range: Range<usize>,
+    selection_reversed: bool,
+    is_selecting: bool,
+    last_lines: Vec<PaintLine>,
+}
+
+impl SelectableTextState {
+    /// New selectable text.
+    #[must_use]
+    pub fn new(cx: &mut Context<Self>, text: impl Into<String>) -> SelectableTextState {
+        SelectableTextState {
+            text: text.into(),
+            theme: Theme::light(),
+            font_size: TextSize::Base,
+            font_weight: Weight::Normal,
+            line_height: LineHeight::Normal,
+            focus_handle: cx.focus_handle(),
+            selected_range: 0..0,
+            selection_reversed: false,
+            is_selecting: false,
+            last_lines: Vec::new(),
+        }
+    }
+
+    /// Theme for styling.
+    #[must_use]
+    pub fn theme(mut self, theme: Theme) -> SelectableTextState {
+        self.theme = theme;
+        self
+    }
+
+    /// Font size step.
+    #[must_use]
+    pub fn font_size(mut self, size: TextSize) -> SelectableTextState {
+        self.font_size = size;
+        self
+    }
+
+    /// Font weight.
+    #[must_use]
+    pub fn font_weight(mut self, weight: Weight) -> SelectableTextState {
+        self.font_weight = weight;
+        self
+    }
+
+    /// Line-height step.
+    #[must_use]
+    pub fn line_height(mut self, line_height: LineHeight) -> SelectableTextState {
+        self.line_height = line_height;
+        self
+    }
+
+    /// The full text.
+    #[must_use]
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    /// Current selection (byte range).
+    #[must_use]
+    pub fn selection_range(&self) -> Range<usize> {
+        self.selected_range.clone()
+    }
+
+    /// Selected text slice.
+    #[must_use]
+    pub fn selected_text(&self) -> &str {
+        &self.text[self.selected_range.clone()]
+    }
+
+    /// Replace the text (selection collapses to the start).
+    pub fn set_text(&mut self, text: impl Into<String>, cx: &mut Context<Self>) {
+        self.text = text.into();
+        self.selected_range = 0..0;
+        self.selection_reversed = false;
+        self.last_lines.clear();
+        cx.notify();
+    }
+
+    fn cursor_offset(&self) -> usize {
+        if self.selection_reversed {
+            self.selected_range.start
+        } else {
+            self.selected_range.end
+        }
+    }
+
+    fn move_to(&mut self, offset: usize, cx: &mut Context<Self>) {
+        self.selected_range = offset..offset;
+        self.selection_reversed = false;
+        cx.notify();
+    }
+
+    fn select_to(&mut self, offset: usize, cx: &mut Context<Self>) {
+        if self.selection_reversed {
+            self.selected_range.start = offset;
+        } else {
+            self.selected_range.end = offset;
+        }
+        if self.selected_range.end < self.selected_range.start {
+            self.selection_reversed = !self.selection_reversed;
+            self.selected_range = self.selected_range.end..self.selected_range.start;
+        }
+        cx.notify();
+    }
+
+    fn previous_boundary(&self, offset: usize) -> usize {
+        self.text
+            .char_indices()
+            .rev()
+            .find_map(|(index, _)| (index < offset).then_some(index))
+            .unwrap_or(0)
+    }
+
+    fn next_boundary(&self, offset: usize) -> usize {
+        self.text
+            .char_indices()
+            .find_map(|(index, _)| (index > offset).then_some(index))
+            .unwrap_or(self.text.len())
+    }
+
+    fn index_for_mouse_position(&self, position: Point<Pixels>) -> usize {
+        if self.last_lines.is_empty() || self.text.is_empty() {
+            return 0;
+        }
+        let mut chosen = &self.last_lines[0];
+        for line in &self.last_lines {
+            if position.y < line.bounds.bottom() {
+                chosen = line;
+                break;
+            }
+            chosen = line;
+        }
+        let local = chosen
+            .line
+            .closest_index_for_x(position.x - chosen.bounds.left());
+        (chosen.range.start + local).min(self.text.len())
+    }
+
+    fn on_mouse_down(
+        &mut self,
+        event: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.focus_handle.focus(window);
+        self.is_selecting = true;
+        if event.click_count >= 2 {
+            let at = self.index_for_mouse_position(event.position);
+            let start = prev_word_boundary(&self.text, at);
+            let end = next_word_boundary(&self.text, start);
+            self.selected_range = start..end;
+            self.selection_reversed = false;
+            cx.notify();
+        } else if event.modifiers.shift {
+            self.select_to(self.index_for_mouse_position(event.position), cx);
+        } else {
+            self.move_to(self.index_for_mouse_position(event.position), cx);
+        }
+    }
+
+    fn on_mouse_up(
+        &mut self,
+        _event: &MouseUpEvent,
+        _window: &mut Window,
+        _cx: &mut Context<Self>,
+    ) {
+        self.is_selecting = false;
+    }
+
+    fn on_mouse_move(
+        &mut self,
+        event: &MouseMoveEvent,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.is_selecting {
+            self.select_to(self.index_for_mouse_position(event.position), cx);
+        }
+    }
+
+    fn act_copy(&mut self, _action: &Copy, _window: &mut Window, cx: &mut Context<Self>) {
+        if !self.selected_range.is_empty() {
+            cx.write_to_clipboard(ClipboardItem::new_string(
+                self.text[self.selected_range.clone()].to_string(),
+            ));
+        }
+    }
+}
+
+impl gpui::Focusable for SelectableTextState {
+    fn focus_handle(&self, _cx: &App) -> FocusHandle {
+        self.focus_handle.clone()
+    }
+}
+
+struct SelectablePaintElement {
+    state: gpui::Entity<SelectableTextState>,
+}
+
+impl IntoElement for SelectablePaintElement {
+    type Element = Self;
+
+    fn into_element(self) -> Self {
+        self
+    }
+}
+
+impl gpui::Element for SelectablePaintElement {
+    type RequestLayoutState = ();
+    type PrepaintState = (Vec<PaintLine>, Vec<gpui::PaintQuad>);
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        let state = self.state.read(cx);
+        let mut style = Style::default();
+        style.size.width = relative(1.0).into();
+        style.size.height = relative(1.0).into();
+        let _ = &state.theme;
+        (window.request_layout(style, [], cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _request_layout: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (Vec<PaintLine>, Vec<gpui::PaintQuad>) {
+        let state = self.state.read(cx);
+        let theme = state.theme.clone();
+        let font_size = theme.tokens.font_size(state.font_size);
+        let line_height_px = theme.tokens.line_height(state.line_height, state.font_size);
+        let base_font = {
+            let mut font = window.text_style().font();
+            if let Some(family) = &theme.tokens.typography.font_family {
+                font.family = family.clone();
+            }
+            font.weight = state.font_weight.to_gpui();
+            font
+        };
+        let text_colour = theme.colors.get(SemanticColor::Foreground);
+        let shaped = wrap_lines(
+            window,
+            &state.text,
+            bounds.size.width,
+            true,
+            font_size,
+            |_text, range| {
+                vec![TextRun {
+                    len: range.end - range.start,
+                    font: base_font.clone(),
+                    color: text_colour,
+                    background_color: None,
+                    underline: None,
+                    strikethrough: None,
+                }]
+            },
+        );
+        let selection_colour = theme.colors.get(SemanticColor::Selection);
+        let mut lines = Vec::with_capacity(shaped.len());
+        let mut quads = Vec::new();
+        for (index, (range, line)) in shaped.into_iter().enumerate() {
+            let top = bounds.top() + line_height_px * index;
+            let line_bounds = Bounds::new(
+                point(bounds.left(), top),
+                size(bounds.size.width, line_height_px),
+            );
+            let sel_start = state.selected_range.start.max(range.start);
+            let sel_end = state.selected_range.end.min(range.end);
+            if sel_start < sel_end {
+                quads.push(gpui::fill(
+                    Bounds::from_corners(
+                        point(
+                            line_bounds.left() + line.x_for_index(sel_start - range.start),
+                            line_bounds.top(),
+                        ),
+                        point(
+                            line_bounds.left() + line.x_for_index(sel_end - range.start),
+                            line_bounds.bottom(),
+                        ),
+                    ),
+                    selection_colour,
+                ));
+            }
+            lines.push(PaintLine {
+                range,
+                line,
+                bounds: line_bounds,
+            });
+        }
+        (lines, quads)
+    }
+
+    fn paint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _request_layout: &mut (),
+        prepaint: &mut (Vec<PaintLine>, Vec<gpui::PaintQuad>),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        for quad in &prepaint.1 {
+            window.paint_quad(quad.clone());
+        }
+        for line in &prepaint.0 {
+            let _ = line
+                .line
+                .paint(line.bounds.origin, window.line_height(), window, cx);
+        }
+        self.state.update(cx, |state, _cx| {
+            state.last_lines.clone_from(&prepaint.0);
+            let _ = bounds;
+        });
+    }
+}
+
+impl Render for SelectableTextState {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let logical_lines = self.text.matches('\n').count() + 1;
+        let height = self
+            .theme
+            .tokens
+            .line_height(self.line_height, self.font_size)
+            * logical_lines;
+        div()
+            .h(height)
+            .key_context("PlainUiSelectableText")
+            .track_focus(&self.focus_handle.clone())
+            .cursor(gpui::CursorStyle::IBeam)
+            .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
+            .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
+            .on_mouse_move(cx.listener(Self::on_mouse_move))
+            .on_action(cx.listener(Self::act_copy))
+            .on_action(
+                cx.listener(|this: &mut Self, _event: &SelectAll, _window, cx| {
+                    this.selected_range = 0..this.text.len();
+                    this.selection_reversed = false;
+                    cx.notify();
+                }),
+            )
+            .on_action(cx.listener(|this: &mut Self, _event: &Left, _window, cx| {
+                let target = if this.selected_range.is_empty() {
+                    this.previous_boundary(this.cursor_offset())
+                } else {
+                    this.selected_range.start
+                };
+                this.move_to(target, cx);
+            }))
+            .on_action(cx.listener(|this: &mut Self, _event: &Right, _window, cx| {
+                let target = if this.selected_range.is_empty() {
+                    this.next_boundary(this.cursor_offset())
+                } else {
+                    this.selected_range.end
+                };
+                this.move_to(target, cx);
+            }))
+            .on_action(
+                cx.listener(|this: &mut Self, _event: &SelectLeft, _window, cx| {
+                    let target = this.previous_boundary(this.cursor_offset());
+                    this.select_to(target, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this: &mut Self, _event: &SelectRight, _window, cx| {
+                    let target = this.next_boundary(this.cursor_offset());
+                    this.select_to(target, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this: &mut Self, _event: &WordLeft, _window, cx| {
+                    let target = prev_word_boundary(&this.text, this.cursor_offset());
+                    this.move_to(target, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this: &mut Self, _event: &WordRight, _window, cx| {
+                    let target = next_word_boundary(&this.text, this.cursor_offset());
+                    this.move_to(target, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this: &mut Self, _event: &SelectWordLeft, _window, cx| {
+                    let target = prev_word_boundary(&this.text, this.cursor_offset());
+                    this.select_to(target, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this: &mut Self, _event: &SelectWordRight, _window, cx| {
+                    let target = next_word_boundary(&this.text, this.cursor_offset());
+                    this.select_to(target, cx);
+                }),
+            )
+            .on_action(cx.listener(|this: &mut Self, _event: &Home, _window, cx| {
+                this.move_to(0, cx);
+            }))
+            .on_action(cx.listener(|this: &mut Self, _event: &End, _window, cx| {
+                let end = this.text.len();
+                this.move_to(end, cx);
+            }))
+            // Editing actions are intentionally ignored (read-only):
+            // Backspace/Delete/Undo/Redo/Enter/Cut/Paste/LineUp/LineDown
+            // have scroll-independent no-op semantics for this view.
+            .on_action(cx.listener(|_this: &mut Self, _event: &Backspace, _w, _cx| {}))
+            .on_action(cx.listener(|_this: &mut Self, _event: &Delete, _w, _cx| {}))
+            .on_action(cx.listener(|_this: &mut Self, _event: &Undo, _w, _cx| {}))
+            .on_action(cx.listener(|_this: &mut Self, _event: &Redo, _w, _cx| {}))
+            .on_action(cx.listener(|_this: &mut Self, _event: &Enter, _w, _cx| {}))
+            .on_action(cx.listener(|_this: &mut Self, _event: &LineUp, _w, _cx| {}))
+            .on_action(cx.listener(|_this: &mut Self, _event: &LineDown, _w, _cx| {}))
+            .on_action(cx.listener(|_this: &mut Self, _event: &Cut, _w, _cx| {}))
+            .on_action(cx.listener(|_this: &mut Self, _event: &Paste, _w, _cx| {}))
+            .child(SelectablePaintElement { state: cx.entity() })
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used)]
+mod tests {
+    use super::*;
+    use gpui::{AppContext, Modifiers, ParentElement, TestAppContext, point, px};
+
+    struct Root {
+        text: gpui::Entity<SelectableTextState>,
+    }
+
+    impl Render for Root {
+        fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+            div().size_full().p(px(8.0)).child(self.text.clone())
+        }
+    }
+
+    #[gpui::test]
+    fn mouse_drag_selects_and_copy_writes_clipboard(cx: &mut TestAppContext) {
+        let (root, cx) = cx.add_window_view(|_window, cx| Root {
+            text: cx.new(|cx| SelectableTextState::new(cx, "hello selectable world")),
+        });
+        let text = root.update(cx, |root, _cx| root.text.clone());
+        // Focus so keyboard/action dispatch reaches the selectable view.
+        cx.update(|window, cx| {
+            text.update(cx, |state, _cx| {
+                state.focus_handle.focus(window);
+            });
+        });
+        cx.simulate_mouse_down(
+            point(px(10.0), px(10.0)),
+            gpui::MouseButton::Left,
+            Modifiers::default(),
+        );
+        cx.simulate_mouse_move(
+            point(px(70.0), px(10.0)),
+            Some(gpui::MouseButton::Left),
+            Modifiers::default(),
+        );
+        cx.simulate_mouse_up(
+            point(px(70.0), px(10.0)),
+            gpui::MouseButton::Left,
+            Modifiers::default(),
+        );
+        let selected = text.update(cx, |state, _cx| state.selected_text().to_string());
+        assert!(!selected.is_empty(), "drag should select some text");
+        cx.dispatch_action(Copy);
+        cx.run_until_parked();
+        let clipboard = cx
+            .update(|window, cx| {
+                let _ = window;
+                cx.read_from_clipboard().and_then(|item| item.text())
+            })
+            .expect("clipboard text after copy");
+        assert_eq!(clipboard, selected);
+    }
+}

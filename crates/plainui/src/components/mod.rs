@@ -12,11 +12,22 @@
 /// Button family (`Button`, `IconButton`, `ButtonGroup`, `SplitButton`,
 /// `ToggleButton`).
 pub mod button;
+/// Form label.
+pub mod label;
+/// Read-only selectable text entity.
+pub mod selectable_text;
 /// Rotating loading spinner (custom GPUI element).
 pub mod spinner;
+/// Editable text input / textarea entity with IME, selection, clipboard.
+pub mod text_input;
 
 pub use button::{
     Button, ButtonGroup, ButtonSize, ButtonStyleOverride, ButtonVariant, ClickHandler, IconButton,
     SplitButton, ToggleButton, ToggleHandler,
 };
+pub use label::Label;
+pub use selectable_text::SelectableTextState;
 pub use spinner::{Spinner, SpinnerElement};
+pub use text_input::{
+    Input, TextInputState, Textarea, ValidationState, bind_keys as bind_text_input_keys,
+};

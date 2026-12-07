@@ -374,6 +374,56 @@ fn set_component_effect(config: &mut PlainUIConfig, name: &str, effect: crate::e
     }
 }
 
+fn parse_track_parts(
+    values: &mut HashMap<String, TomlValue>,
+    path: &str,
+) -> Result<Vec<crate::layout::GridTemplatePart>> {
+    let Some(raw) = values.remove(path) else {
+        return Ok(Vec::new());
+    };
+    let TomlValue::Array(entries) = raw else {
+        return Err(validation(format!(
+            "{path}: expected an array of track strings"
+        )));
+    };
+    let mut out = Vec::new();
+    for (index, entry) in entries.iter().enumerate() {
+        let TomlValue::String(text) = entry else {
+            return Err(validation(format!("{path}[{index}]: expected a track string")));
+        };
+        out.push(
+            crate::layout::GridTemplatePart::from_css(text)
+                .map_err(|e| validation(format!("{path}[{index}]: {e}")))?,
+        );
+    }
+    Ok(out)
+}
+
+fn parse_track_sizes(
+    values: &mut HashMap<String, TomlValue>,
+    path: &str,
+) -> Result<Vec<crate::layout::GridTrackSize>> {
+    let Some(raw) = values.remove(path) else {
+        return Ok(Vec::new());
+    };
+    let TomlValue::Array(entries) = raw else {
+        return Err(validation(format!(
+            "{path}: expected an array of track strings"
+        )));
+    };
+    let mut out = Vec::new();
+    for (index, entry) in entries.iter().enumerate() {
+        let TomlValue::String(text) = entry else {
+            return Err(validation(format!("{path}[{index}]: expected a track string")));
+        };
+        out.push(
+            crate::layout::GridTrackSize::from_css(text)
+                .map_err(|e| validation(format!("{path}[{index}]: {e}")))?,
+        );
+    }
+    Ok(out)
+}
+
 fn parse_inner_effect(
     values: &mut HashMap<String, TomlValue>,
     prefix: &str,
@@ -758,6 +808,56 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
             layout.column_gap = want_nonnegative(&mut values, &format!("{prefix}column_gap"))?;
             layout.padding = want_nonnegative(&mut values, &format!("{prefix}padding"))?;
             config = config.layout_preset(name.clone(), layout);
+        }
+    }
+
+    // Named grid presets ([grids.<name>]; track lists use CSS-like
+    // strings such as "120px", "1fr", "repeat(auto-fit, minmax(180px, 1fr))").
+    {
+        use crate::layout::{GridConfig, GridFlow};
+        let mut grid_names: Vec<String> = Vec::new();
+        for table in &doc.tables {
+            if let Some(rest) = table.strip_prefix("grids.") {
+                let name = rest.split('.').next().unwrap_or(rest).to_string();
+                if !grid_names.contains(&name) {
+                    grid_names.push(name);
+                }
+            }
+        }
+        grid_names.sort();
+        for name in &grid_names {
+            let prefix = format!("grids.{name}.");
+            let mut grid = GridConfig::new();
+            if let Some(n) = want_u64(&mut values, &format!("{prefix}cols"))? {
+                grid.cols = Some(
+                    u16::try_from(n)
+                        .map_err(|_| validation(format!("{prefix}cols: value too large")))?
+                        .max(1),
+                );
+            }
+            if let Some(n) = want_u64(&mut values, &format!("{prefix}rows"))? {
+                grid.rows = Some(
+                    u16::try_from(n)
+                        .map_err(|_| validation(format!("{prefix}rows: value too large")))?
+                        .max(1),
+                );
+            }
+            grid.gap = want_nonnegative(&mut values, &format!("{prefix}gap"))?;
+            grid.row_gap = want_nonnegative(&mut values, &format!("{prefix}row_gap"))?;
+            grid.column_gap = want_nonnegative(&mut values, &format!("{prefix}column_gap"))?;
+            if let Some(raw) = want_str(&mut values, &format!("{prefix}auto_flow"))? {
+                grid.auto_flow = Some(GridFlow::from_name(&raw).ok_or_else(|| {
+                    validation(format!(
+                        "{prefix}auto_flow: unknown flow {raw:?} (expected row, column, row-dense, or column-dense)"
+                    ))
+                })?);
+            }
+            grid.column_template =
+                parse_track_parts(&mut values, &format!("{prefix}column_template"))?;
+            grid.row_template = parse_track_parts(&mut values, &format!("{prefix}row_template"))?;
+            grid.auto_columns = parse_track_sizes(&mut values, &format!("{prefix}auto_columns"))?;
+            grid.auto_rows = parse_track_sizes(&mut values, &format!("{prefix}auto_rows"))?;
+            config = config.grid_preset(name.clone(), grid);
         }
     }
 

@@ -329,6 +329,8 @@ pub struct PlainUIConfig {
     pub tabs_variants: Vec<(String, Style)>,
     /// Named layout presets ([layouts.<name>]).
     pub layouts: Vec<(String, crate::layout::LayoutConfig)>,
+    /// Named grid presets ([grids.<name>]).
+    pub grids: Vec<(String, crate::layout::GridConfig)>,
     /// Global motion defaults ([motion]).
     pub motion: crate::motion::MotionConfig,
     /// Named easing curves ([easings.<name>]).
@@ -536,6 +538,26 @@ impl PlainUIConfig {
             .iter()
             .find(|(n, _)| n == name)
             .map(|(_, v)| *v)
+    }
+
+    /// Register/replace a named grid preset.
+    #[must_use]
+    pub fn grid_preset(
+        mut self,
+        name: impl Into<String>,
+        config: crate::layout::GridConfig,
+    ) -> PlainUIConfig {
+        upsert(&mut self.grids, name.into(), config);
+        self
+    }
+
+    /// Look up a named grid preset.
+    #[must_use]
+    pub fn grid_named(&self, name: &str) -> Option<crate::layout::GridConfig> {
+        self.grids
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| v.clone())
     }
 
     /// Set global motion defaults (whole-struct override).
@@ -948,6 +970,7 @@ impl PlainUIConfig {
         merge_vec(&mut self.button_variants, overrides.button_variants);
         merge_vec(&mut self.breakpoints, overrides.breakpoints);
         merge_vec(&mut self.layouts, overrides.layouts);
+        merge_vec(&mut self.grids, overrides.grids);
         if overrides.motion != crate::motion::MotionConfig::default() {
             self.motion = overrides.motion;
         }

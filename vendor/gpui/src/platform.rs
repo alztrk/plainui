@@ -560,6 +560,14 @@ pub(crate) trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
         false
     }
 
+    /// PlainUI patch: compile-check a user HLSL fragment shader
+    /// (entry `custom_fragment`, `ps_5_0`) without rendering.
+    /// Default reports unsupported platforms as a compile-style
+    /// error so callers can surface one diagnostic type.
+    fn validate_custom_shader(&self, _source: &str) -> Result<(), String> {
+        Err("custom shaders unsupported on this platform".to_owned())
+    }
+
     fn update_ime_position(&self, _bounds: Bounds<Pixels>);
 
     #[cfg(any(test, feature = "test-support"))]

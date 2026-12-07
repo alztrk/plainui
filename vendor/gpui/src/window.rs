@@ -3073,6 +3073,14 @@ impl Window {
         self.platform_window.custom_shaders_supported()
     }
 
+    /// PlainUI patch: compile-check a user HLSL fragment shader
+    /// (`custom_fragment`, `ps_5_0`) without rendering it.
+    /// `Err` carries the compiler diagnostic, or an unsupported
+    /// message on platforms without custom-shader support.
+    pub fn validate_custom_shader(&self, source: &str) -> Result<(), String> {
+        self.platform_window.validate_custom_shader(source)
+    }
+
     /// PlainUI patch: paint a quad through a user-supplied HLSL
     /// fragment shader (DirectX; no-op elsewhere). The shader
     /// samples the captured frame region (`t_sprite` at t0) like

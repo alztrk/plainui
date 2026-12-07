@@ -535,6 +535,11 @@ impl DirectXRenderer {
                 None
             }
         };
+        // Bounded cache (PlainUI patch): distinct user shaders are
+        // expected to be few; clear rather than grow without limit.
+        if self.custom_pipelines.len() >= 32 {
+            self.custom_pipelines.clear();
+        }
         self.custom_pipelines.insert(hash, shader.clone());
         shader
     }
@@ -2005,7 +2010,7 @@ fn update_buffer<T>(
 
 /// PlainUI patch: compile HLSL source in-memory via D3DCompile
 /// (d3dcompiler.dll, linked through the Fxc windows feature).
-fn compile_hlsl(
+pub(crate) fn compile_hlsl(
     source: &str,
     entry: &str,
     target: &str,

@@ -861,6 +861,12 @@ impl PlatformWindow for WindowsWindow {
         true
     }
 
+    fn validate_custom_shader(&self, source: &str) -> std::result::Result<(), String> {
+        compile_hlsl(source, "custom_fragment", "ps_5_0")
+            .map(|_| ())
+            .map_err(|error| error.to_string())
+    }
+
     fn gpu_specs(&self) -> Option<GpuSpecs> {
         self.0.state.borrow().renderer.gpu_specs().log_err()
     }

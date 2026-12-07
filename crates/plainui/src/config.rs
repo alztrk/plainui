@@ -331,6 +331,22 @@ pub struct PlainUIConfig {
     pub layouts: Vec<(String, crate::layout::LayoutConfig)>,
     /// Named grid presets ([grids.<name>]).
     pub grids: Vec<(String, crate::layout::GridConfig)>,
+    /// Named popover presets ([popovers.<name>]).
+    pub popovers: Vec<(String, crate::components::overlays::PopoverConfig)>,
+    /// Named dialog presets ([dialogs.<name>]).
+    pub dialogs: Vec<(String, crate::components::overlays::DialogConfig)>,
+    /// Named drawer presets ([drawers.<name>]).
+    pub drawers: Vec<(String, crate::components::overlays::DrawerConfig)>,
+    /// Named hover-card presets ([hover_cards.<name>]).
+    pub hover_cards: Vec<(String, crate::components::overlays::HoverCardConfig)>,
+    /// Default popover preset name (`[components.popover] preset`).
+    pub popover_preset: Option<String>,
+    /// Default dialog preset name (`[components.dialog] preset`).
+    pub dialog_preset: Option<String>,
+    /// Default drawer preset name (`[components.drawer] preset`).
+    pub drawer_preset: Option<String>,
+    /// Default hover-card preset name (`[components.hover_card] preset`).
+    pub hover_card_preset: Option<String>,
     /// Global motion defaults ([motion]).
     pub motion: crate::motion::MotionConfig,
     /// Named easing curves ([easings.<name>]).
@@ -562,6 +578,104 @@ impl PlainUIConfig {
             .iter()
             .find(|(n, _)| n == name)
             .map(|(_, v)| v.clone())
+    }
+
+    /// Register/replace a named popover preset.
+    #[must_use]
+    pub fn popover_preset(
+        mut self,
+        name: impl Into<String>,
+        config: crate::components::overlays::PopoverConfig,
+    ) -> PlainUIConfig {
+        upsert(&mut self.popovers, name.into(), config);
+        self
+    }
+
+    /// Look up a named popover preset.
+    #[must_use]
+    pub fn popover_named(
+        &self,
+        name: &str,
+    ) -> Option<crate::components::overlays::PopoverConfig> {
+        self.popovers.iter().find(|(n, _)| n == name).map(|(_, v)| *v)
+    }
+
+    /// The `[components.popover] preset` name, if set.
+    #[must_use]
+    pub fn popover_preset_name(&self) -> Option<&str> {
+        self.popover_preset.as_deref()
+    }
+
+    /// Register/replace a named dialog preset.
+    #[must_use]
+    pub fn dialog_preset(
+        mut self,
+        name: impl Into<String>,
+        config: crate::components::overlays::DialogConfig,
+    ) -> PlainUIConfig {
+        upsert(&mut self.dialogs, name.into(), config);
+        self
+    }
+
+    /// Look up a named dialog preset.
+    #[must_use]
+    pub fn dialog_named(&self, name: &str) -> Option<crate::components::overlays::DialogConfig> {
+        self.dialogs.iter().find(|(n, _)| n == name).map(|(_, v)| *v)
+    }
+
+    /// The `[components.dialog] preset` name, if set.
+    #[must_use]
+    pub fn dialog_preset_name(&self) -> Option<&str> {
+        self.dialog_preset.as_deref()
+    }
+
+    /// Register/replace a named drawer preset.
+    #[must_use]
+    pub fn drawer_preset(
+        mut self,
+        name: impl Into<String>,
+        config: crate::components::overlays::DrawerConfig,
+    ) -> PlainUIConfig {
+        upsert(&mut self.drawers, name.into(), config);
+        self
+    }
+
+    /// Look up a named drawer preset.
+    #[must_use]
+    pub fn drawer_named(&self, name: &str) -> Option<crate::components::overlays::DrawerConfig> {
+        self.drawers.iter().find(|(n, _)| n == name).map(|(_, v)| *v)
+    }
+
+    /// The `[components.drawer] preset` name, if set.
+    #[must_use]
+    pub fn drawer_preset_name(&self) -> Option<&str> {
+        self.drawer_preset.as_deref()
+    }
+
+    /// Register/replace a named hover-card preset.
+    #[must_use]
+    pub fn hover_card_preset(
+        mut self,
+        name: impl Into<String>,
+        config: crate::components::overlays::HoverCardConfig,
+    ) -> PlainUIConfig {
+        upsert(&mut self.hover_cards, name.into(), config);
+        self
+    }
+
+    /// Look up a named hover-card preset.
+    #[must_use]
+    pub fn hover_card_named(
+        &self,
+        name: &str,
+    ) -> Option<crate::components::overlays::HoverCardConfig> {
+        self.hover_cards.iter().find(|(n, _)| n == name).map(|(_, v)| *v)
+    }
+
+    /// The `[components.hover_card] preset` name, if set.
+    #[must_use]
+    pub fn hover_card_preset_name(&self) -> Option<&str> {
+        self.hover_card_preset.as_deref()
     }
 
     /// Set global motion defaults (whole-struct override).
@@ -975,6 +1089,22 @@ impl PlainUIConfig {
         merge_vec(&mut self.breakpoints, overrides.breakpoints);
         merge_vec(&mut self.layouts, overrides.layouts);
         merge_vec(&mut self.grids, overrides.grids);
+        merge_vec(&mut self.popovers, overrides.popovers);
+        merge_vec(&mut self.dialogs, overrides.dialogs);
+        merge_vec(&mut self.drawers, overrides.drawers);
+        merge_vec(&mut self.hover_cards, overrides.hover_cards);
+        if overrides.popover_preset.is_some() {
+            self.popover_preset = overrides.popover_preset;
+        }
+        if overrides.dialog_preset.is_some() {
+            self.dialog_preset = overrides.dialog_preset;
+        }
+        if overrides.drawer_preset.is_some() {
+            self.drawer_preset = overrides.drawer_preset;
+        }
+        if overrides.hover_card_preset.is_some() {
+            self.hover_card_preset = overrides.hover_card_preset;
+        }
         if overrides.motion != crate::motion::MotionConfig::default() {
             self.motion = overrides.motion;
         }

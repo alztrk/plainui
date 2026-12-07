@@ -26,6 +26,9 @@ pub mod focus_watcher;
 pub mod label;
 /// Shared anchored-overlay layer machinery (popover/dialog/menus).
 pub(crate) mod overlay_layer;
+/// Advanced overlay components: Popover, Dialog, AlertDialog,
+/// Drawer/Sheet, HoverCard.
+pub mod overlays;
 /// Linear progress bar.
 pub mod progress;
 /// Radio button and group.
@@ -64,6 +67,10 @@ pub use card::{Card, CardConfig};
 pub use checkbox::{Checkbox, CheckboxConfig, CheckboxHandle, CheckboxState};
 pub use focus_watcher::FocusHandler;
 pub use label::{Label, LabelConfig};
+pub use overlays::{
+    AlertDialog, Dialog, DialogConfig, Drawer, DrawerConfig, HoverCard, HoverCardConfig, Popover,
+    PopoverConfig, Sheet, SheetConfig,
+};
 pub use progress::{ProgressBar, ProgressBarConfig};
 pub use radio::{RadioButton, RadioConfig, RadioGroup};
 pub use scrollbar::{

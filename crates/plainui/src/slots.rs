@@ -6,6 +6,7 @@
 //! every frame without cloning one-shot elements. Closures and
 //! views stay in runtime APIs — never inside const configs.
 
+use crate::components::overlay_layer::LayerContext;
 use crate::theme::Theme;
 use gpui::{AnyElement, AnyView, Entity, IntoElement, Render};
 use std::rc::Rc;
@@ -24,6 +25,9 @@ pub enum Slot {
     View(AnyView),
     /// Theme-aware factory: builds a new element per resolve.
     Factory(Rc<dyn Fn(&Theme) -> AnyElement>),
+    /// Overlay-context factory: builds content with layer actions
+    /// (close/open/menu) available.
+    ContextFactory(Rc<dyn Fn(&LayerContext) -> AnyElement>),
 }
 
 impl Default for Slot {
@@ -60,6 +64,12 @@ impl Slot {
         Slot::Factory(Rc::new(factory))
     }
 
+    /// Overlay-context factory content (receives layer actions).
+    #[must_use]
+    pub fn context_factory(factory: impl Fn(&LayerContext) -> AnyElement + 'static) -> Slot {
+        Slot::ContextFactory(Rc::new(factory))
+    }
+
     /// Whether this slot has no content.
     #[must_use]
     pub fn is_empty(&self) -> bool {
@@ -78,6 +88,23 @@ impl Slot {
             Slot::Empty => gpui::div().into_any_element(),
             Slot::View(view) => view.clone().into_any_element(),
             Slot::Factory(factory) => factory(theme),
+            Slot::ContextFactory(_) => gpui::div().into_any_element(),
+            Slot::Element(_) => match std::mem::replace(self, Slot::Empty) {
+                Slot::Element(element) => element,
+                _ => gpui::div().into_any_element(),
+            },
+        }
+    }
+
+    /// Resolve under an overlay layer context (context factories
+    /// receive it; other kinds behave like [`Slot::resolve`]).
+    #[must_use]
+    pub fn resolve_ctx(&mut self, ctx: &LayerContext) -> AnyElement {
+        match self {
+            Slot::ContextFactory(factory) => factory(ctx),
+            Slot::Factory(factory) => factory(&ctx.theme),
+            Slot::Empty => gpui::div().into_any_element(),
+            Slot::View(view) => view.clone().into_any_element(),
             Slot::Element(_) => match std::mem::replace(self, Slot::Empty) {
                 Slot::Element(element) => element,
                 _ => gpui::div().into_any_element(),

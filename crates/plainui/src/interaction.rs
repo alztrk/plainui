@@ -38,7 +38,7 @@ pub type KeyUpHandler = Rc<dyn Fn(&KeyUpEvent, &mut Window, &mut App)>;
 /// Reusable interaction handler set (runtime closures; never in
 /// const configs). Unset slots register nothing.
 #[derive(Clone, Default)]
-pub struct InteractionConfig {
+pub struct InteractionHandlers {
     /// Master switch: when `false`, no handlers are registered.
     pub enabled: bool,
     /// Click.
@@ -62,11 +62,11 @@ pub struct InteractionConfig {
     pub on_key_up: Option<KeyUpHandler>,
 }
 
-impl InteractionConfig {
+impl InteractionHandlers {
     /// Empty config (disabled handlers, enabled switch on).
     #[must_use]
-    pub fn new() -> InteractionConfig {
-        InteractionConfig {
+    pub fn new() -> InteractionHandlers {
+        InteractionHandlers {
             enabled: true,
             on_click: None,
             on_double_click: None,
@@ -82,7 +82,7 @@ impl InteractionConfig {
 
     /// Master switch.
     #[must_use]
-    pub fn enabled(mut self, value: bool) -> InteractionConfig {
+    pub fn enabled(mut self, value: bool) -> InteractionHandlers {
         self.enabled = value;
         self
     }
@@ -92,7 +92,7 @@ impl InteractionConfig {
     pub fn on_click(
         mut self,
         handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-    ) -> InteractionConfig {
+    ) -> InteractionHandlers {
         self.on_click = Some(Rc::new(handler));
         self
     }
@@ -102,7 +102,7 @@ impl InteractionConfig {
     pub fn on_double_click(
         mut self,
         handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-    ) -> InteractionConfig {
+    ) -> InteractionHandlers {
         self.on_double_click = Some(Rc::new(handler));
         self
     }
@@ -112,7 +112,7 @@ impl InteractionConfig {
     pub fn on_mouse_down(
         mut self,
         handler: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
-    ) -> InteractionConfig {
+    ) -> InteractionHandlers {
         self.on_mouse_down = Some(Rc::new(handler));
         self
     }
@@ -122,7 +122,7 @@ impl InteractionConfig {
     pub fn on_mouse_up(
         mut self,
         handler: impl Fn(&MouseUpEvent, &mut Window, &mut App) + 'static,
-    ) -> InteractionConfig {
+    ) -> InteractionHandlers {
         self.on_mouse_up = Some(Rc::new(handler));
         self
     }
@@ -132,7 +132,7 @@ impl InteractionConfig {
     pub fn on_mouse_move(
         mut self,
         handler: impl Fn(&MouseMoveEvent, &mut Window, &mut App) + 'static,
-    ) -> InteractionConfig {
+    ) -> InteractionHandlers {
         self.on_mouse_move = Some(Rc::new(handler));
         self
     }
@@ -142,7 +142,7 @@ impl InteractionConfig {
     pub fn on_mouse_enter(
         mut self,
         handler: impl Fn(&mut Window, &mut App) + 'static,
-    ) -> InteractionConfig {
+    ) -> InteractionHandlers {
         self.on_mouse_enter = Some(Rc::new(handler));
         self
     }
@@ -152,7 +152,7 @@ impl InteractionConfig {
     pub fn on_mouse_leave(
         mut self,
         handler: impl Fn(&mut Window, &mut App) + 'static,
-    ) -> InteractionConfig {
+    ) -> InteractionHandlers {
         self.on_mouse_leave = Some(Rc::new(handler));
         self
     }
@@ -162,7 +162,7 @@ impl InteractionConfig {
     pub fn on_key_down(
         mut self,
         handler: impl Fn(&KeyDownEvent, &mut Window, &mut App) + 'static,
-    ) -> InteractionConfig {
+    ) -> InteractionHandlers {
         self.on_key_down = Some(Rc::new(handler));
         self
     }
@@ -172,7 +172,7 @@ impl InteractionConfig {
     pub fn on_key_up(
         mut self,
         handler: impl Fn(&KeyUpEvent, &mut Window, &mut App) + 'static,
-    ) -> InteractionConfig {
+    ) -> InteractionHandlers {
         self.on_key_up = Some(Rc::new(handler));
         self
     }
@@ -193,7 +193,7 @@ impl InteractionConfig {
     }
 }
 
-/// Apply an [`InteractionConfig`] to any element.
+/// Apply an [`InteractionHandlers`] to any element.
 pub trait InteractionExt: Sized {
     /// Wrap this element in a plain div carrying the configured
     /// pointer/key handlers (mouse down/up/move, key down/up —
@@ -201,7 +201,7 @@ pub trait InteractionExt: Sized {
     /// double-click, and mouse enter/leave (stateful-div
     /// handlers), use [`InteractionExt::interaction_id`].
     /// Inactive configs return the element unchanged.
-    fn interaction(self, config: InteractionConfig) -> gpui::AnyElement
+    fn interaction(self, config: InteractionHandlers) -> gpui::AnyElement
     where
         Self: IntoElement;
 
@@ -211,7 +211,7 @@ pub trait InteractionExt: Sized {
     fn interaction_id(
         self,
         id: impl Into<gpui::ElementId>,
-        config: InteractionConfig,
+        config: InteractionHandlers,
     ) -> gpui::AnyElement
     where
         Self: IntoElement;
@@ -221,7 +221,7 @@ impl<E> InteractionExt for E
 where
     E: IntoElement,
 {
-    fn interaction(self, config: InteractionConfig) -> gpui::AnyElement
+    fn interaction(self, config: InteractionHandlers) -> gpui::AnyElement
     where
         Self: IntoElement,
     {
@@ -234,7 +234,7 @@ where
     fn interaction_id(
         self,
         id: impl Into<gpui::ElementId>,
-        config: InteractionConfig,
+        config: InteractionHandlers,
     ) -> gpui::AnyElement
     where
         Self: IntoElement,
@@ -247,7 +247,7 @@ where
 }
 
 /// Apply the stateless-`Div` handler subset to an existing `Div`.
-pub(crate) fn apply_interaction(mut element: Div, config: &InteractionConfig) -> gpui::AnyElement {
+pub(crate) fn apply_interaction(mut element: Div, config: &InteractionHandlers) -> gpui::AnyElement {
     if !config.enabled {
         return element.into_any_element();
     }
@@ -285,7 +285,7 @@ pub(crate) fn apply_interaction(mut element: Div, config: &InteractionConfig) ->
 pub(crate) fn apply_interaction_stateful(
     id: impl Into<gpui::ElementId>,
     element: gpui::AnyElement,
-    config: &InteractionConfig,
+    config: &InteractionHandlers,
 ) -> gpui::AnyElement {
     let mut element = <Div as InteractiveElement>::id(div().child(element), id);
     if !config.enabled {

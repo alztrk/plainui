@@ -534,6 +534,10 @@ pub struct Hitbox {
     pub content_mask: ContentMask<Pixels>,
     /// Flags that specify hitbox behavior.
     pub behavior: HitboxBehavior,
+    /// PlainUI patch: inverse of the accumulated paint transform
+    /// active when this hitbox was inserted (screen → local).
+    /// `None` when inserted outside any transformed scope.
+    pub inverse_transform: Option<TransformationMatrix>,
 }
 
 impl Hitbox {
@@ -777,8 +781,18 @@ impl Frame {
         let mut set_hover_hitbox_count = false;
         let mut hit_test = HitTest::default();
         for hitbox in self.hitboxes.iter().rev() {
-            let bounds = hitbox.bounds.intersect(&hitbox.content_mask.bounds);
-            if bounds.contains(&position) {
+            // PlainUI patch: transformed hit-testing — map the
+            // screen point into the hitbox's local space first.
+            let local_position = match &hitbox.inverse_transform {
+                Some(inverse) => Window::fx_apply_transform(position, inverse),
+                None => position,
+            };
+            let local_mask = match &hitbox.inverse_transform {
+                Some(inverse) => Window::fx_transform_bounds(&hitbox.content_mask.bounds, inverse),
+                None => hitbox.content_mask.bounds,
+            };
+            let bounds = hitbox.bounds.intersect(&local_mask);
+            if bounds.contains(&local_position) {
                 hit_test.ids.push(hitbox.id);
                 if !set_hover_hitbox_count
                     && hitbox.behavior == HitboxBehavior::BlockMouseExceptScroll
@@ -838,6 +852,9 @@ pub struct Window {
     pub(crate) text_style_stack: Vec<TextStyleRefinement>,
     pub(crate) rendered_entity_stack: Vec<EntityId>,
     pub(crate) element_offset_stack: Vec<Point<Pixels>>,
+    /// PlainUI patch: accumulated forward paint transforms for
+    /// hit-testing (see `with_transformed_hitbox`).
+    pub(crate) hit_transform_stack: Vec<TransformationMatrix>,
     pub(crate) element_opacity: f32,
     pub(crate) content_mask_stack: Vec<ContentMask<Pixels>>,
     pub(crate) requested_autoscroll: Option<Bounds<Pixels>>,
@@ -1222,6 +1239,7 @@ impl Window {
             text_style_stack: Vec::new(),
             rendered_entity_stack: Vec::new(),
             element_offset_stack: Vec::new(),
+            hit_transform_stack: Vec::new(),
             content_mask_stack: Vec::new(),
             element_opacity: 1.0,
             requested_autoscroll: None,
@@ -3442,9 +3460,81 @@ impl Window {
             bounds,
             content_mask,
             behavior,
+            inverse_transform: self
+                .hit_transform_stack
+                .last()
+                .map(|forward| Self::fx_invert_transform(forward)),
         };
         self.next_frame.hitboxes.push(hitbox.clone());
         hitbox
+    }
+
+    /// PlainUI patch: apply `transform` (forward, local → screen)
+    /// to hitboxes inserted by `f` during prepaint. Composition
+    /// with outer scopes is `outer ∘ inner`. Singular transforms
+    /// fall back to identity hit-testing.
+    pub fn with_transformed_hitbox<R>(
+        &mut self,
+        transform: TransformationMatrix,
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        let accumulated = match self.hit_transform_stack.last() {
+            Some(parent) => parent.compose(transform),
+            None => transform,
+        };
+        self.hit_transform_stack.push(accumulated);
+        let result = f(self);
+        self.hit_transform_stack.pop();
+        result
+    }
+
+    /// PlainUI patch: accumulated forward transform of the
+    /// enclosing `with_transformed_hitbox` scope (identity when
+    /// none). Useful for overlay anchoring inside transformed
+    /// subtrees.
+    pub fn current_transform(&self) -> TransformationMatrix {
+        self.hit_transform_stack
+            .last()
+            .copied()
+            .unwrap_or_else(TransformationMatrix::unit)
+    }
+
+    /// PlainUI patch: apply a column-vector affine transform
+    /// (`dest = R * src + t`, `R = [[a, c], [b, d]]`).
+    pub(crate) fn fx_apply_transform(
+        point: Point<Pixels>,
+        m: &TransformationMatrix,
+    ) -> Point<Pixels> {
+        let [[a, c], [b, d]] = m.rotation_scale;
+        let [e, f] = m.translation;
+        let (x, y) = (f32::from(point.x), f32::from(point.y));
+        Point::new(px(a * x + c * y + e), px(b * x + d * y + f))
+    }
+
+    /// PlainUI patch: axis-aligned bounds of `bounds` under `m`.
+    pub(crate) fn fx_transform_bounds(
+        bounds: &Bounds<Pixels>,
+        m: &TransformationMatrix,
+    ) -> Bounds<Pixels> {
+        let corners = [
+            bounds.origin,
+            Point::new(bounds.right(), bounds.origin.y),
+            Point::new(bounds.origin.x, bounds.bottom()),
+            Point::new(bounds.right(), bounds.bottom()),
+        ];
+        let (mut min_x, mut min_y) = (f32::INFINITY, f32::INFINITY);
+        let (mut max_x, mut max_y) = (f32::NEG_INFINITY, f32::NEG_INFINITY);
+        for corner in corners {
+            let p = Self::fx_apply_transform(corner, m);
+            min_x = min_x.min(f32::from(p.x));
+            min_y = min_y.min(f32::from(p.y));
+            max_x = max_x.max(f32::from(p.x));
+            max_y = max_y.max(f32::from(p.y));
+        }
+        Bounds::new(
+            Point::new(px(min_x), px(min_y)),
+            Size::new(px((max_x - min_x).max(0.0)), px((max_y - min_y).max(0.0))),
+        )
     }
 
     /// Set a hitbox which will act as a control area of the platform window.
@@ -3705,6 +3795,29 @@ impl Window {
             .unwrap_or_else(|| action.name().to_string())
     }
 
+    /// PlainUI patch: inverse-transform a screen-space mouse
+    /// position into the local space of the deepest hit hitbox
+    /// (when it was inserted under a transform). Identity when
+    /// the deepest hit is untransformed.
+    fn fx_local_mouse_position(&self, position: Point<Pixels>) -> Point<Pixels> {
+        let hit_test = self.rendered_frame.hit_test(position);
+        let Some(deepest) = hit_test.ids.first() else {
+            return position;
+        };
+        let Some(hitbox) = self
+            .rendered_frame
+            .hitboxes
+            .iter()
+            .find(|hitbox| hitbox.id == *deepest)
+        else {
+            return position;
+        };
+        match &hitbox.inverse_transform {
+            Some(inverse) => Self::fx_apply_transform(position, inverse),
+            None => position,
+        }
+    }
+
     /// Dispatch a mouse or keyboard event on the window.
     #[profiling::function]
     pub fn dispatch_event(&mut self, event: PlatformInput, cx: &mut App) -> DispatchEventResult {
@@ -3717,18 +3830,21 @@ impl Window {
         let event = match event {
             // Track the mouse position with our own state, since accessing the platform
             // API for the mouse position can only occur on the main thread.
-            PlatformInput::MouseMove(mouse_move) => {
+            PlatformInput::MouseMove(mut mouse_move) => {
                 self.mouse_position = mouse_move.position;
+                mouse_move.position = self.fx_local_mouse_position(mouse_move.position);
                 self.modifiers = mouse_move.modifiers;
                 PlatformInput::MouseMove(mouse_move)
             }
-            PlatformInput::MouseDown(mouse_down) => {
+            PlatformInput::MouseDown(mut mouse_down) => {
                 self.mouse_position = mouse_down.position;
+                mouse_down.position = self.fx_local_mouse_position(mouse_down.position);
                 self.modifiers = mouse_down.modifiers;
                 PlatformInput::MouseDown(mouse_down)
             }
-            PlatformInput::MouseUp(mouse_up) => {
+            PlatformInput::MouseUp(mut mouse_up) => {
                 self.mouse_position = mouse_up.position;
+                mouse_up.position = self.fx_local_mouse_position(mouse_up.position);
                 self.modifiers = mouse_up.modifiers;
                 PlatformInput::MouseUp(mouse_up)
             }
@@ -3741,8 +3857,9 @@ impl Window {
                 self.capslock = modifiers_changed.capslock;
                 PlatformInput::ModifiersChanged(modifiers_changed)
             }
-            PlatformInput::ScrollWheel(scroll_wheel) => {
+            PlatformInput::ScrollWheel(mut scroll_wheel) => {
                 self.mouse_position = scroll_wheel.position;
+                scroll_wheel.position = self.fx_local_mouse_position(scroll_wheel.position);
                 self.modifiers = scroll_wheel.modifiers;
                 PlatformInput::ScrollWheel(scroll_wheel)
             }

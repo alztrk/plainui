@@ -296,11 +296,6 @@ impl DirectXRenderer {
     pub(crate) fn draw(&mut self, scene: &Scene) -> Result<()> {
         self.pre_draw()?;
         self.draw_batches(scene)?;
-        // PlainUI patch: composite captured sub-scenes (created via
-        // Window::fx_begin_capture/fx_end_capture) on top, in order.
-        for capture in &scene.fx_captures {
-            self.draw_fx_capture(capture)?;
-        }
         self.present()
     }
 
@@ -308,7 +303,21 @@ impl DirectXRenderer {
     /// sub-scenes can be drawn into the fx capture target with the
     /// exact same pipeline code as the main frame.
     fn draw_batches(&mut self, scene: &Scene) -> Result<()> {
+        // PlainUI patch: flush captured sub-scenes in paint order
+        // (before the first batch with a strictly greater order),
+        // so effects composite at their true stacking position
+        // instead of all at frame end. Nested captures flush
+        // recursively via draw_fx_capture -> draw_batches.
+        let mut capture_idx = 0usize;
         for batch in scene.batches() {
+            let batch_order = fx_batch_min_order(&batch);
+            while capture_idx < scene.fx_captures.len()
+                && scene.fx_captures[capture_idx].order < batch_order
+            {
+                let capture = &scene.fx_captures[capture_idx];
+                capture_idx += 1;
+                self.draw_fx_capture(capture)?;
+            }
             match batch {
                 PrimitiveBatch::Shadows(shadows) => self.draw_shadows(shadows),
                 PrimitiveBatch::Quads(quads) => self.draw_quads(quads),
@@ -335,6 +344,11 @@ impl DirectXRenderer {
                     scene.monochrome_sprites.len(),
                     scene.polychrome_sprites.len(),
                     scene.surfaces.len(),))?;
+        }
+        while capture_idx < scene.fx_captures.len() {
+            let capture = &scene.fx_captures[capture_idx];
+            capture_idx += 1;
+            self.draw_fx_capture(capture)?;
         }
         Ok(())
     }
@@ -877,6 +891,22 @@ impl DirectXResources {
         self.viewport = viewport;
         Ok(())
     }
+}
+
+/// PlainUI patch: minimum draw order in a batch (for ordered
+/// fx-capture flushing in `draw_batches`).
+fn fx_batch_min_order(batch: &PrimitiveBatch) -> u32 {
+    match batch {
+        PrimitiveBatch::Shadows(values) => values.first().map(|v| v.order),
+        PrimitiveBatch::Quads(values) => values.first().map(|v| v.order),
+        PrimitiveBatch::Paths(values) => values.first().map(|v| v.order),
+        PrimitiveBatch::Underlines(values) => values.first().map(|v| v.order),
+        PrimitiveBatch::MonochromeSprites { sprites, .. } => sprites.first().map(|v| v.order),
+        PrimitiveBatch::PolychromeSprites { sprites, .. } => sprites.first().map(|v| v.order),
+        PrimitiveBatch::Surfaces(values) => values.first().map(|v| v.order),
+        PrimitiveBatch::FxQuads(values) => values.first().map(|v| v.order),
+    }
+    .unwrap_or(u32::MAX)
 }
 
 impl DirectXRenderPipelines {

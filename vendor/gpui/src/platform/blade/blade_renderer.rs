@@ -721,10 +721,6 @@ impl BladeRenderer {
             gpu::InitOp::Clear(gpu::TextureColor::TransparentBlack),
             globals,
         );
-        // PlainUI patch: composite captured sub-scenes in order.
-        for capture in &scene.fx_captures {
-            self.render_fx_capture(capture, frame.texture(), frame.texture_view(), globals);
-        }
 
         self.command_encoder.present(frame);
         let sync_point = self.gpu.submit(&mut self.command_encoder);
@@ -758,7 +754,22 @@ impl BladeRenderer {
         );
 
         profiling::scope!("render pass");
+        // PlainUI patch: flush captured sub-scenes in paint order.
+        let mut capture_idx = 0usize;
         for batch in scene.batches() {
+            let batch_order = fx_batch_min_order(&batch);
+            while capture_idx < scene.fx_captures.len()
+                && scene.fx_captures[capture_idx].order < batch_order
+            {
+                let capture = &scene.fx_captures[capture_idx];
+                capture_idx += 1;
+                self.render_fx_capture(
+                    capture,
+                    target_texture,
+                    target_view,
+                    globals,
+                );
+            }
             match batch {
                 PrimitiveBatch::Quads(quads) => {
                     let instance_buf = unsafe { self.instance_belt.alloc_typed(quads, &self.gpu) };
@@ -1025,6 +1036,11 @@ impl BladeRenderer {
                 }
             }
         }
+        while capture_idx < scene.fx_captures.len() {
+            let capture = &scene.fx_captures[capture_idx];
+            capture_idx += 1;
+            self.render_fx_capture(capture, target_texture, target_view, globals);
+        }
         drop(pass);
     }
 
@@ -1097,6 +1113,21 @@ impl BladeRenderer {
         encoder.draw(0, 4, 0, 1);
         drop(pass);
     }
+}
+
+/// PlainUI patch: minimum draw order in a batch (ordered fx flush).
+fn fx_batch_min_order(batch: &PrimitiveBatch) -> u32 {
+    match batch {
+        PrimitiveBatch::Shadows(values) => values.first().map(|v| v.order),
+        PrimitiveBatch::Quads(values) => values.first().map(|v| v.order),
+        PrimitiveBatch::Paths(values) => values.first().map(|v| v.order),
+        PrimitiveBatch::Underlines(values) => values.first().map(|v| v.order),
+        PrimitiveBatch::MonochromeSprites { sprites, .. } => sprites.first().map(|v| v.order),
+        PrimitiveBatch::PolychromeSprites { sprites, .. } => sprites.first().map(|v| v.order),
+        PrimitiveBatch::Surfaces(values) => values.first().map(|v| v.order),
+        PrimitiveBatch::FxQuads(values) => values.first().map(|v| v.order),
+    }
+    .unwrap_or(u32::MAX)
 }
 
 fn create_path_intermediate_texture(

@@ -1,0 +1,14 @@
+[package]
+name = "plainui-showcase"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Native GPUI showcase and playground for the PlainUI design system (not published)"
+publish = false
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+plainui = { path = "../plainui" }

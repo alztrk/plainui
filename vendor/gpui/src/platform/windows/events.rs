@@ -655,6 +655,10 @@ impl WindowsWindowInner {
     }
 
     fn handle_ime_composition(&self, handle: HWND, lparam: LPARAM) -> Option<isize> {
+        // PlainUI patch: keep the composition/candidate window
+        // anchored at the current caret for the whole composition
+        // (caret moves, layout shifts, transforms change).
+        self.handle_ime_position(handle);
         let ctx = unsafe { ImmGetContext(handle) };
         let result = self.handle_ime_composition_inner(ctx, lparam);
         unsafe { ImmReleaseContext(handle, ctx).ok().log_err() };

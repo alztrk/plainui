@@ -337,6 +337,11 @@ impl FocusHandle {
         }
     }
 
+    /// PlainUI patch: the underlying focus id (identity compare).
+    pub fn focus_id(&self) -> FocusId {
+        self.id
+    }
+
     /// Moves the focus to the element associated with this handle.
     pub fn focus(&self, window: &mut Window) {
         window.focus(self)

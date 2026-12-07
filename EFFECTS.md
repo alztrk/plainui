@@ -22,9 +22,9 @@ The full matrix is in [`RENDERING_CAPABILITIES.md`](RENDERING_CAPABILITIES.md).
 | Solid background / border / radius | Yes | theme-resolved `StyleColor`s |
 | Opacity | Yes | clamped 0..1 at resolve |
 | Paint translation | Yes | element offset at prepaint |
-| Scale / rotation / skew | **No** (computed only) | no public transform API in GPUI 0.2.2; affine math (`Transform2D`) is real for composition/inverse hit-testing |
-| Blur / backdrop blur | **No** (gated data) | no subtree snapshot/readback in GPUI 0.2.2 public API; values stored, animatable, reported — skipped at render |
-| Colour filters | **No** (stored data) | no filter primitives in GPUI 0.2.2 |
+| Scale / rotation / skew | Yes (fx capture) | vendored-GPUI capture composite on DirectX/Blade; computed-only fallback elsewhere. Affine math (`Transform2D`) also powers inverse hit-testing data |
+| Blur / backdrop blur | Yes (fx capture) | subtree/backdrop captured offscreen and gaussian-blurred in the composite shader (Windows/Linux); skipped on Metal |
+| Colour filters | Yes (fx capture) | 4x4 colour matrix in the composite shader (deterministic order, see `ColorFilterConfig`); skipped on Metal |
 
 ## Quick API
 
@@ -124,12 +124,12 @@ remain capability-gated at render.
   blur or backdrop-blur, so content behind a glass surface stays
   sharp. Naming it "glass" describes the surface treatment, and
   the docs/showcase say so explicitly.
-- **`GlassConfig`** — the structured glass intent (backdrop blur
-  radius + saturation are capability-gated data; tint/opacity/
-  radius/border/highlight/shadow render for real today).
-  `GlassConfig::new().backdrop_blur(20.0).to_effect()` maps to an
-  `EffectConfig` whose gated fields activate unchanged if a
-  future renderer extension provides backdrop sampling.
+- **`GlassConfig`** — structured frosted glass: backdrop blur +
+  saturation feed the fx backdrop path (real GPU blur on
+  DirectX/Blade), tint/opacity/radius/border/highlight/shadow
+  render everywhere. `GlassConfig::new().backdrop_blur(20.0)
+  .to_effect()` is the same config on both paths; only the
+  backdrop sampling differs by platform capability.
 - **`EffectConfig::glow(color)`** — three layered same-colour
   shadows (tight/medium/wide blur). The halo is ordinary GPUI
   box-shadow blur, which is real; there is no separate glow pass.

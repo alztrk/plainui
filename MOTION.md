@@ -20,8 +20,8 @@ not fake-render them. The full matrix is in
 | Opacity | Yes | layout style `opacity` (previous frame's sample — see Timing) |
 | Translation (X/Y) | Yes | paint-time element offset (`Window::with_element_offset`) |
 | Colour / length / radius / etc. | Yes, via styles | `TransitionDriver` + `interpolate_style` below |
-| Scale | **Computed only** | no public transform API in GPUI 0.2.2 |
-| Rotation | **Computed only** | no public transform API in GPUI 0.2.2 |
+| Scale | Yes (fx capture, Windows/Linux) | subtree captured offscreen, composited with the scale matrix; computed-only fallback elsewhere |
+| Rotation | Yes (fx capture, Windows/Linux) | same capture composite; centre-origin by default |
 | Layout size/position (FLIP) | **No** | GPUI 0.2.2 has no FLIP/layout-animation API; `layout_animation` animates paint translation only, size changes apply next frame |
 
 ## Timing model
@@ -306,9 +306,11 @@ never falls through silently, and reloads swap atomically.
 
 ## Known limitations (owner-verification notes)
 
-- Scale/rotation animation targets compute but do not paint
-  (GPUI 0.2.2 public API). Use `progress()`/showcase capability
-  notes; do not expect visual scale/rotate.
+- Scale/rotation render via the vendored GPUI fx capture
+  composite on Windows/Linux (DirectX/Blade); on Metal they
+  compute but do not paint (`AnimationHandle::progress()` still
+  reports them). Transformed elements capture at window
+  resolution — very large scales may soften slightly.
 - `layout_animation` is paint-translate only (no FLIP): elements
   whose size changes still change size instantly next frame.
 - Opacity-at-layout is one frame behind paint translation (above).

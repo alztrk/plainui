@@ -303,7 +303,7 @@ impl Showcase {
                     .child(Badge::new("Centered")),
             ))
             .child(self.section(
-                "Grid (counts; GPUI 0.2.2 has no template tracks)",
+                "Grid (counts)",
                 Grid::new()
                     .cols(3)
                     .gap(8.0)
@@ -312,6 +312,44 @@ impl Showcase {
                             .into_iter()
                             .map(|label| Button::new(label).variant(ButtonVariant::Secondary).into_any_element())
                             .collect::<Vec<_>>(),
+                    ),
+            ))
+            .child(self.section(
+                "Advanced Grid (track templates via vendored GPUI patch)",
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme.tokens.spacing(3.0))
+                    .child(note(theme, "Explicit tracks: 120px, 1fr, minmax(80px, 2fr) — resize the window and watch the flexible tracks rebalance:"))
+                    .child(
+                        Grid::new()
+                            .column_tracks([
+                                GridTrackSize::Px(120.0),
+                                GridTrackSize::Fr(1.0),
+                                GridTrackSize::MinMax(
+                                    std::boxed::Box::new(GridTrackSize::Px(80.0)),
+                                    std::boxed::Box::new(GridTrackSize::Fr(2.0)),
+                                ),
+                            ])
+                            .gap(8.0)
+                            .children(
+                                ["120px", "1fr", "minmax(80px, 2fr)", "A", "B", "C"]
+                                    .into_iter()
+                                    .map(|label| Button::new(label).variant(ButtonVariant::Secondary).into_any_element())
+                                    .collect::<Vec<_>>(),
+                            ),
+                    )
+                    .child(note(theme, "repeat(auto-fit, minmax(140px, 1fr)) — tracks are created/collapsed to fit the width:"))
+                    .child(
+                        Grid::new()
+                            .columns_auto_fit(140.0)
+                            .gap(8.0)
+                            .children(
+                                ["Auto", "fit", "tracks", "wrap", "to", "width", "here", "now"]
+                                    .into_iter()
+                                    .map(|label| Button::new(label).variant(ButtonVariant::Secondary).into_any_element())
+                                    .collect::<Vec<_>>(),
+                            ),
                     ),
             ))
             .child(self.section(

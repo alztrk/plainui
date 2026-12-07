@@ -353,6 +353,46 @@ impl Showcase {
                     )),
             ))
             .child(self.section(
+                "Scale & rotation (GPU capture composite)",
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme.tokens.spacing(3.0))
+                    .child(snippet(
+                        theme,
+                        "element.hover_animation(\"zoom\", AnimationConfig::new()\n    .duration(220).ease_out()\n    .scale(1.08).rotate(3.0).opacity(0.95))",
+                    ))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .flex_wrap()
+                            .gap(theme.tokens.spacing(4.0))
+                            .p(theme.tokens.spacing(4.0))
+                            .child(demo_box(theme, "Hover: scale+rotate").hover_animation(
+                                "motion-scale-box",
+                                AnimationConfig::new()
+                                    .duration(220)
+                                    .ease_out()
+                                    .scale(1.08)
+                                    .rotate(3.0)
+                                    .opacity(0.95),
+                            ))
+                            .child(demo_box(theme, "Enter: bounce in").animation(
+                                "motion-scale-enter",
+                                AnimationConfig::new()
+                                    .duration(700)
+                                    .spring(SpringConfig::BOUNCY)
+                                    .scale(1.25)
+                                    .fill_forwards(),
+                            )),
+                    )
+                    .child(note(
+                        theme,
+                        "Scale/rotation now render for real via the vendored GPUI fx capture composite (Windows/Linux); on unsupported renderers the values compute but do not paint. Text and children transform together; hit areas stay at layout bounds.",
+                    )),
+            ))
+            .child(self.section(
                 "TOML presets (live)",
                 div()
                     .flex()
@@ -959,29 +999,146 @@ impl Showcase {
                     )),
             ))
             .child(self.section(
-                "Glass & blur: honest capability split",
+                "Frosted glass (real backdrop blur)",
                 div()
                     .flex()
                     .flex_col()
                     .gap(theme.tokens.spacing(3.0))
                     .child(
                         div()
+                            .relative()
                             .w(px(360.0))
-                            .p(theme.tokens.spacing(4.0))
+                            .h(px(150.0))
                             .rounded_token(&theme.tokens, Radius::Lg)
+                            .overflow_hidden()
+                            .child(
+                                plain_box(theme, "moving backdrop")
+                                    .absolute()
+                                    .left(px(16.0))
+                                    .top(px(42.0))
+                                    .effect("fx-moving-bg", EffectConfig::new().advanced_gradient(
+                                        AdvancedGradientConfig::linear(90.0, ember, violet).stop(azure, 0.5),
+                                    ))
+                                    .animate(
+                                        "fx-moving-bg-anim",
+                                        AnimationConfig::new()
+                                            .duration(3000)
+                                            .repeat_forever()
+                                            .alternate()
+                                            .translate_x(150.0),
+                                        AnimationTrigger::Always,
+                                    ),
+                            )
                             .child(
                                 div()
+                                    .absolute()
+                                    .right(px(16.0))
+                                    .top(px(48.0))
+                                    .w(px(180.0))
                                     .p(theme.tokens.spacing(3.0))
-                                    .child("Glass fallback surface — tint/border/shadow render; backdrop blur is gated (background stays sharp).")
-                                    .effect("fx-glass-fallback", GlassConfig::new().backdrop_blur(20.0).to_effect()),
-                            )
-                            .effect("fx-glass-backdrop", EffectConfig::new().advanced_gradient(
-                                AdvancedGradientConfig::linear(90.0, ember, violet).stop(azure, 0.5),
-                            )),
+                                    .child("Frosted glass: the moving gradient behind this panel is blurred by the capture composite; this text stays sharp.")
+                                    .effect("fx-glass-panel", GlassConfig::new().backdrop_blur(14.0).to_effect()),
+                            ),
                     )
                     .child(note(
                         theme,
-                        "Content blur and backdrop blur need scene readback GPUI 0.2.2 does not expose; GlassConfig carries the values (animatable, reported) and renders the composition parts. No blurred-backdrop fake is shown.",
+                        "Real in-window backdrop blur (vendored GPUI fx capture): the already-drawn backdrop region is sampled, gaussian-blurred on GPU, tinted, and composited under the sharp child. Watch the panel while the gradient slides behind it. Unsupported renderers (macOS Metal) fall back to the translucent composition only.",
+                    )),
+            ))
+            .child(self.section(
+                "Content blur & colour filters",
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme.tokens.spacing(3.0))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .flex_wrap()
+                            .gap(theme.tokens.spacing(4.0))
+                            .child(
+                                div()
+                                    .w(px(180.0))
+                                    .h(px(64.0))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .rounded_token(&theme.tokens, Radius::Md)
+                                    .bg(theme.colors.get(SemanticColor::Primary))
+                                    .text_color(theme.colors.get(SemanticColor::PrimaryForeground))
+                                    .child("Blurred content")
+                                    .effect("fx-content-blur", EffectConfig::new().blur(2.5)),
+                            )
+                            .child(
+                                div()
+                                    .w(px(180.0))
+                                    .h(px(64.0))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .rounded_token(&theme.tokens, Radius::Md)
+                                    .bg(theme.colors.get(SemanticColor::Primary))
+                                    .text_color(theme.colors.get(SemanticColor::PrimaryForeground))
+                                    .child("Desaturated")
+                                    .effect("fx-filter-gray", EffectConfig::new().color_filter(
+                                        ColorFilterConfig::new().saturate(0.05),
+                                    )),
+                            )
+                            .child(
+                                div()
+                                    .w(px(180.0))
+                                    .h(px(64.0))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .rounded_token(&theme.tokens, Radius::Md)
+                                    .bg(theme.colors.get(SemanticColor::Primary))
+                                    .text_color(theme.colors.get(SemanticColor::PrimaryForeground))
+                                    .child("Hue-rotated")
+                                    .effect("fx-filter-hue", EffectConfig::new().color_filter(
+                                        ColorFilterConfig::new().hue_rotate(130.0),
+                                    )),
+                            ),
+                    )
+                    .child(note(
+                        theme,
+                        "Content blur/filter capture the element subtree offscreen and composite it through the fx shader (colour matrix in straight-alpha space). Order is deterministic: brightness, contrast, saturate, grayscale, sepia, invert, hue-rotate, tint.",
+                    )),
+            ))
+            .child(self.section(
+                "Subtree transforms (scale / rotate / skew / nested)",
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme.tokens.spacing(3.0))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .flex_wrap()
+                            .gap(theme.tokens.spacing(6.0))
+                            .p(theme.tokens.spacing(4.0))
+                            .child(
+                                demo_box(theme, "scale 1.12 + rotate 5°")
+                                    .transform("fx-transform-a", TransformConfig::new()
+                                        .translate_y(-2.0)
+                                        .scale(1.12)
+                                        .rotate(5.0)),
+                            )
+                            .child(
+                                demo_box(theme, "nested transforms")
+                                    .transform("fx-transform-outer", TransformConfig::new().rotate(-4.0))
+                                    .transform("fx-transform-inner", TransformConfig::new().scale(1.08)),
+                            )
+                            .child(
+                                demo_box(theme, "skewX 8°")
+                                    .transform("fx-transform-skew", TransformConfig::new().skew(8.0, 0.0)),
+                            ),
+                    )
+                    .child(note(
+                        theme,
+                        "The whole subtree (background, text, children) is captured and composited through the transform matrix about the element centre. Layout/hit areas remain untransformed (documented v1 limitation); nested captures compose.",
                     )),
             ))
             .child(self.section(

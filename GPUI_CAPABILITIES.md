@@ -277,7 +277,9 @@ is content slots only, no icon system yet:
     reduced-motion handling on pinned 0.2.2.
 11. **Accessibility layer** — API designed now so semantic roles/labels
     can light up after the GPUI upgrade; keyboard operability from day
-    one. Screen-reader tree support is blocked on GPUI main (§11).
+    one. Screen-reader tree support is blocked on GPUI main upstream
+    (§11); PlainUI additionally ships a vendored-patch Windows UIA
+    provider (§11 patch row) so Windows has a real bridge today.
 12. **Icons** — GPUI renders SVG (`svg` element, `examples/svg`); an
     icon system is PlainUI packaging/typing work, not new rendering.
 13. **Showcase** — a native GPUI showcase/playground application (later

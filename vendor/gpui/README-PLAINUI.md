@@ -28,3 +28,22 @@ Patch policy:
   `[[bench]]` target tables removed from `Cargo.toml` (targets
   are not vendored); everything else is byte-identical upstream
   except the documented patch commits.
+
+Patch inventory (each its own `gpui-patch:` commit; grep
+`PlainUI patch` in `src/` for the markers):
+
+- Grid template styles (`Style::grid_template_*`).
+- fx capture/composite (DirectX + Blade), ordered compositing,
+  transformed hit-testing, procedural `GradientQuad`, blur
+  quality modes, inner shadow/glow.
+- Structural generated element ids for id-less elements.
+- Input-modality tracking (`Window::shows_focus_visible`),
+  `FocusHandle::focus_id`, `GlobalElementId: Clone`.
+- User custom fragment shaders (runtime HLSL compile on DirectX,
+  pipeline cache bounded at 32, `Window::validate_custom_shader`
+  diagnostics).
+- Windows UI Automation provider (`src/platform/windows/uia.rs`:
+  `WM_GETOBJECT` fragment tree + control patterns over the
+  `UiaSnapshotNode` snapshot; `Win32_UI_Accessibility` feature).
+- IME: composition/candidate window position refresh on every
+  `WM_IME_COMPOSITION` update (`platform/windows/events.rs`).

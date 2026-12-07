@@ -336,10 +336,13 @@ history, trap cycling, and roving-index math on top of GPUI
 input-modality tracking (`Window::shows_focus_visible`). System
 preferences: Windows high-contrast (`SPI_GETHIGHCONTRAST`) and
 reduced-motion (`SPI_GETCLIENTAREAANIMATION`) queries with env/config
-fallbacks. **Native screen-reader bridges are not implemented**
-(`AccessibilityPlatform::current() == MetadataOnly`): the tree is the
-provider-ready input for a future Windows UIA fragment provider in the
-vendored platform layer; metadata is never reported as screen-reader
+fallbacks. **Windows screen-reader bridge implemented**
+(`AccessibilityPlatform::current() == WindowsUiAutomation` on Windows
+builds): the tree is published per frame as a `UiaSnapshotNode`
+snapshot to a vendored-GPUI UI Automation fragment provider
+(navigation + Invoke/Toggle/SelectionItem/ExpandCollapse/Value/
+RangeValue via synthetic input; no UIA events). Other platforms
+remain `MetadataOnly` and never report metadata as screen-reader
 support (see `ACCESSIBILITY.md`, `PLATFORM_SUPPORT.md`).
 
 ### Advanced Overlay Engine (`overlay` + `components::overlay_layer`)
@@ -354,12 +357,16 @@ reasons, modal backdrop hit-testing (tint + fx backdrop blur), focus
 trap/restore via the focus manager, and enter/exit transitions through
 the existing Motion/Presence machinery (no second animation engine).
 Content builders receive a `LayerContext` (theme + close/open/menu
-actions) during layout, so interactive content rebuilds with fresh
-handlers per frame while state lives in GPUI element state. Tooltip
-was integrated in place (public API unchanged; deferred-bubble
-prepaint drive fixed during audit). `Select` still uses its original
-anchored popup — migration to the layer is tracked partial work
-(`OVERLAYS.md`).
+actions, drawer drag/resize state) during layout, so interactive
+content rebuilds with fresh handlers per frame while state lives in
+GPUI element state. Tooltip was integrated in place (public API
+unchanged; deferred-bubble prepaint drive fixed during audit).
+`Select` runs on the same layer (public API unchanged; placement/
+collision/dismissal/typeahead/disabled options via
+`SelectConfig::overlay/dismiss`). Hover intent (show/hide delays +
+safe triangle), submenu open/close timers, and drawer
+drag-to-dismiss/resize are layer-level behaviours, not
+per-component engines (`OVERLAYS.md`).
 
 ### Phase 1 status of the map above
 

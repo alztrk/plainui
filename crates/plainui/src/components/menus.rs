@@ -673,11 +673,7 @@ where
                             .on_mouse_enter(move |window, _cx| {
                                 enter_actions.set_menu_index(window, index);
                                 if submenu_flag {
-                                    enter_actions.schedule_submenu_open(
-                                        window,
-                                        index,
-                                        open_delay,
-                                    );
+                                    enter_actions.schedule_submenu_open(window, index, open_delay);
                                 } else {
                                     enter_actions.schedule_submenu_close(window, close_delay);
                                 }

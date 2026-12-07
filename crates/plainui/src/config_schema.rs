@@ -1144,9 +1144,7 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
             if let Some(v) = want_bool(&mut values, &format!("{prefix}resizable"))? {
                 preset = preset.resizable(v);
             }
-            if let Some(v) =
-                want_nonnegative(&mut values, &format!("{prefix}drag_threshold_px"))?
-            {
+            if let Some(v) = want_nonnegative(&mut values, &format!("{prefix}drag_threshold_px"))? {
                 preset = preset.drag_threshold_px(v);
             }
             if let Some(v) =
@@ -1206,14 +1204,10 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
             if let Some(v) = want_bool(&mut values, &format!("{prefix}close_on_select"))? {
                 preset.close_on_select = v;
             }
-            if let Some(ms) =
-                want_u64(&mut values, &format!("{prefix}submenu_open_delay_ms"))?
-            {
+            if let Some(ms) = want_u64(&mut values, &format!("{prefix}submenu_open_delay_ms"))? {
                 preset = preset.submenu_open_delay(std::time::Duration::from_millis(ms));
             }
-            if let Some(ms) =
-                want_u64(&mut values, &format!("{prefix}submenu_close_delay_ms"))?
-            {
+            if let Some(ms) = want_u64(&mut values, &format!("{prefix}submenu_close_delay_ms"))? {
                 preset = preset.submenu_close_delay(std::time::Duration::from_millis(ms));
             }
             config = config.menu_preset(name, preset);
@@ -1257,9 +1251,7 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
             if let Some(v) = want_bool(&mut values, &format!("{prefix}dismiss_on_escape"))? {
                 preset.dismiss.on_escape = v;
             }
-            if let Some(v) =
-                want_bool(&mut values, &format!("{prefix}dismiss_on_outside_click"))?
-            {
+            if let Some(v) = want_bool(&mut values, &format!("{prefix}dismiss_on_outside_click"))? {
                 preset.dismiss.on_outside_click = v;
             }
             config = config.select_preset(name, preset);
@@ -1313,7 +1305,13 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
         names.sort();
         let mut variant_memo: HashMap<String, Style> = HashMap::new();
         for name in &names {
-            let style = variant_style_from(&mut values, section, name, &mut Vec::new(), &mut variant_memo)?;
+            let style = variant_style_from(
+                &mut values,
+                section,
+                name,
+                &mut Vec::new(),
+                &mut variant_memo,
+            )?;
             if target == 0 {
                 config.badge_variants.push((name.clone(), style));
             } else {
@@ -1351,7 +1349,13 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
         names.sort();
         let mut variant_memo: HashMap<String, Style> = HashMap::new();
         for name in &names {
-            let style = variant_style_from(&mut values, &section, name, &mut Vec::new(), &mut variant_memo)?;
+            let style = variant_style_from(
+                &mut values,
+                &section,
+                name,
+                &mut Vec::new(),
+                &mut variant_memo,
+            )?;
             if let Some(existing) = config
                 .component_variants
                 .iter_mut()
@@ -1563,9 +1567,7 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
         if let Some(v) = want_bool(&mut values, "components.select.dismiss_on_escape")? {
             config.select.dismiss.on_escape = v;
         }
-        if let Some(v) =
-            want_bool(&mut values, "components.select.dismiss_on_outside_click")?
-        {
+        if let Some(v) = want_bool(&mut values, "components.select.dismiss_on_outside_click")? {
             config.select.dismiss.on_outside_click = v;
         }
         config.radio.disabled = want_bool(&mut values, "components.radio.disabled")?;

@@ -783,7 +783,13 @@ where
                             }
                         }
                         key if key.chars().count() == 1 => {
-                            let ch = key.chars().next().unwrap().to_lowercase().next().unwrap_or(key.chars().next().unwrap());
+                            let ch = key
+                                .chars()
+                                .next()
+                                .unwrap()
+                                .to_lowercase()
+                                .next()
+                                .unwrap_or(key.chars().next().unwrap());
                             for offset in 1..=enabled.len() {
                                 let idx = enabled[(pos + offset) % enabled.len()];
                                 if labels_snapshot[idx].starts_with(ch) {
@@ -805,8 +811,8 @@ where
         let highlight_now = hi_idx;
         let select_id = self.id.clone();
         let on_change_row = self.on_change.clone();
-        let builder: crate::components::overlay_layer::OverlayContentBuilder =
-            std::rc::Rc::new(move |ctx: &crate::components::overlay_layer::LayerContext| {
+        let builder: crate::components::overlay_layer::OverlayContentBuilder = std::rc::Rc::new(
+            move |ctx: &crate::components::overlay_layer::LayerContext| {
                 let theme = &ctx.theme;
                 let tokens = &theme.tokens;
                 let colors = &theme.colors;
@@ -879,13 +885,11 @@ where
                 }
                 let mut element = panel.into_any_element();
                 if ctx.opacity < 0.999 {
-                    element = div()
-                        .opacity(ctx.opacity)
-                        .child(element)
-                        .into_any_element();
+                    element = div().opacity(ctx.opacity).child(element).into_any_element();
                 }
                 element
-            });
+            },
+        );
         let mut overlay_cfg = self.overlay;
         let mut dismiss_cfg = self.dismiss;
         crate::config::current()

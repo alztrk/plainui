@@ -169,8 +169,8 @@ impl ShaderConfig {
         }
         let gap = self.uniforms.iter().position(|slot| slot.is_none());
         if let Some(gap_at) = gap {
-            if let Some(set_at) = (gap_at + 1..MAX_UNIFORMS)
-                .find(|&index| self.uniforms[index].is_some())
+            if let Some(set_at) =
+                (gap_at + 1..MAX_UNIFORMS).find(|&index| self.uniforms[index].is_some())
             {
                 return Err(ShaderError::NonContiguousUniforms { gap_at, set_at });
             }

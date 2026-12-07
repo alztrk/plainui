@@ -944,9 +944,7 @@ pub(crate) fn sync_uia_snapshot(window: &mut Window) {
             // Longest registered proper prefix is the parent.
             let mut parent = 0usize;
             for prefix_len in (1..node.path.len()).rev() {
-                if let Some(&index) =
-                    index_by_path.get(&path_key(&node.path[..prefix_len]))
-                {
+                if let Some(&index) = index_by_path.get(&path_key(&node.path[..prefix_len])) {
                     parent = index;
                     break;
                 }
@@ -974,14 +972,21 @@ pub(crate) fn sync_uia_snapshot(window: &mut Window) {
             )
             .then(|| info.selected.unwrap_or(false));
             let range_value = match (info.value_min, info.value_max, info.value_now) {
-                (Some(min), Some(max), Some(now)) => {
-                    Some((min, max, now, role == SemanticRole::ProgressBar || info.read_only))
-                }
+                (Some(min), Some(max), Some(now)) => Some((
+                    min,
+                    max,
+                    now,
+                    role == SemanticRole::ProgressBar || info.read_only,
+                )),
                 _ => None,
             };
             snapshot.push(gpui::UiaSnapshotNode {
                 control_type: uia_control_type(role),
-                name: info.name.as_ref().map(|name| name.to_string()).unwrap_or_default(),
+                name: info
+                    .name
+                    .as_ref()
+                    .map(|name| name.to_string())
+                    .unwrap_or_default(),
                 automation_id: path_key(&node.path),
                 bounds: node.bounds,
                 parent: Some(parent),

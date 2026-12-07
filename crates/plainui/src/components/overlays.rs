@@ -1543,10 +1543,14 @@ impl IntoElement for Drawer {
                 .p(theme.tokens.spacing(4.0));
             match side {
                 EdgeSide::Left | EdgeSide::Right => {
-                    col = col.w(px(ctx.resize_size.unwrap_or_else(|| width.unwrap_or(320.0))));
+                    col = col.w(px(ctx
+                        .resize_size
+                        .unwrap_or_else(|| width.unwrap_or(320.0))));
                 }
                 EdgeSide::Top | EdgeSide::Bottom => {
-                    col = col.h(px(ctx.resize_size.unwrap_or_else(|| height.unwrap_or(240.0))));
+                    col = col.h(px(ctx
+                        .resize_size
+                        .unwrap_or_else(|| height.unwrap_or(240.0))));
                 }
             }
             let mut header_row = div()

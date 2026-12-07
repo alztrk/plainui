@@ -448,10 +448,12 @@ pub fn spatial_next(
             let (pa, pb) = (primary(&candidates[a].0), primary(&candidates[b].0));
             let (sa, sb) = (secondary(&candidates[a].0), secondary(&candidates[b].0));
             if forward {
-                pa.partial_cmp(&pb).unwrap_or(std::cmp::Ordering::Equal)
+                pa.partial_cmp(&pb)
+                    .unwrap_or(std::cmp::Ordering::Equal)
                     .then_with(|| sa.partial_cmp(&sb).unwrap_or(std::cmp::Ordering::Equal))
             } else {
-                pb.partial_cmp(&pa).unwrap_or(std::cmp::Ordering::Equal)
+                pb.partial_cmp(&pa)
+                    .unwrap_or(std::cmp::Ordering::Equal)
                     .then_with(|| sa.partial_cmp(&sb).unwrap_or(std::cmp::Ordering::Equal))
             }
         });
@@ -533,8 +535,10 @@ pub fn spatial_focus(
         .iter()
         .find(|(handle, _, _)| handle.is_focused(window))
         .map(|(_, bounds, _)| *bounds);
-    let simple: Vec<(Bounds<Pixels>, bool)> =
-        filtered.iter().map(|(_, bounds, enabled)| (*bounds, *enabled)).collect();
+    let simple: Vec<(Bounds<Pixels>, bool)> = filtered
+        .iter()
+        .map(|(_, bounds, enabled)| (*bounds, *enabled))
+        .collect();
     let Some(index) = spatial_next(current, direction, wrap, &simple) else {
         return false;
     };
@@ -560,12 +564,7 @@ pub fn handle_directional_key(
     let Some(direction) = Direction::from_key_name(key) else {
         return false;
     };
-    spatial_focus(
-        window,
-        direction,
-        config.wrap_navigation,
-        candidates,
-    )
+    spatial_focus(window, direction, config.wrap_navigation, candidates)
 }
 
 /// Shared roving-index math for menus/tabs/radio groups/select:

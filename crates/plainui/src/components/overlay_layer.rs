@@ -563,7 +563,12 @@ struct AdvanceOutcome {
     needs_frame: bool,
 }
 
-fn point_in_triangle(p: Point<Pixels>, a: Point<Pixels>, b: Point<Pixels>, c: Point<Pixels>) -> bool {
+fn point_in_triangle(
+    p: Point<Pixels>,
+    a: Point<Pixels>,
+    b: Point<Pixels>,
+    c: Point<Pixels>,
+) -> bool {
     let sign = |p1: Point<Pixels>, p2: Point<Pixels>, p3: Point<Pixels>| {
         (f32::from(p1.x) - f32::from(p3.x)) * (f32::from(p2.y) - f32::from(p3.y))
             - (f32::from(p2.x) - f32::from(p3.x)) * (f32::from(p1.y) - f32::from(p3.y))
@@ -1027,7 +1032,8 @@ impl Element for AnchoredLayer {
                             let focused = trigger_focus
                                 .as_ref()
                                 .is_some_and(|handle| handle.is_focused(window));
-                            let active = trigger_hovered || content_hovered || focused || in_safe_triangle;
+                            let active =
+                                trigger_hovered || content_hovered || focused || in_safe_triangle;
                             if active {
                                 // Show delay (hover intent): the
                                 // pointer must dwell before opening.
@@ -1043,9 +1049,7 @@ impl Element for AnchoredLayer {
                                             requested = state.was_open;
                                             needs_frame = true;
                                         }
-                                        Some(since)
-                                            if since.elapsed() >= config.hover_delay =>
-                                        {
+                                        Some(since) if since.elapsed() >= config.hover_delay => {
                                             state.pending_show_since = None;
                                             requested = true;
                                         }
@@ -1453,13 +1457,10 @@ impl Element for AnchoredLayer {
                             let outward = drag_outward(spec.edge, start, pos);
                             let now = Instant::now();
                             if let Some((last_pos, last_at)) = state.drag_last {
-                                let elapsed_ms =
-                                    now.duration_since(last_at).as_secs_f32() * 1000.0;
+                                let elapsed_ms = now.duration_since(last_at).as_secs_f32() * 1000.0;
                                 if elapsed_ms > 0.0 {
-                                    let last_outward =
-                                        drag_outward(spec.edge, start, last_pos);
-                                    let velocity =
-                                        (outward - last_outward) / elapsed_ms;
+                                    let last_outward = drag_outward(spec.edge, start, last_pos);
+                                    let velocity = (outward - last_outward) / elapsed_ms;
                                     state.drag_velocity =
                                         state.drag_velocity * 0.6 + velocity * 0.4;
                                 }

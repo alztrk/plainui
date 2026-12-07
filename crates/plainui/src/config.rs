@@ -770,11 +770,11 @@ impl PlainUIConfig {
 
     /// Look up a named select preset.
     #[must_use]
-    pub fn select_named(
-        &self,
-        name: &str,
-    ) -> Option<crate::components::select::SelectConfig> {
-        self.selects.iter().find(|(n, _)| n == name).map(|(_, v)| *v)
+    pub fn select_named(&self, name: &str) -> Option<crate::components::select::SelectConfig> {
+        self.selects
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| *v)
     }
 
     /// The `[components.select] preset` name, if set.

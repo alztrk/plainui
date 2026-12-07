@@ -313,7 +313,7 @@ impl IntoElement for Spinner {
             .styles
             .apply_all(div().child(animated), &theme, false)
             .into_any_element();
-        crate::motion::wrap_config_motion_effect(root, &comp_id, motion_cfg, effect_cfg, comp_theme)
+        crate::motion::wrap_config_motion_effect(root, Some(&comp_id), motion_cfg, effect_cfg, comp_theme)
     }
 }
 

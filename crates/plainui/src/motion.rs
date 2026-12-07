@@ -2061,7 +2061,7 @@ struct AnimatedRuntime {
 /// [`AnimationHandle::progress`] but not rendered (no public
 /// transform API in GPUI 0.2.2).
 pub struct AnimatedView {
-    id: ElementId,
+    id: Option<ElementId>,
     child: AnyElement,
     config: AnimationConfig,
     trigger: AnimationTrigger,
@@ -2091,8 +2091,32 @@ impl AnimatedView {
         config: AnimationConfig,
         trigger: AnimationTrigger,
     ) -> AnimatedView {
+        AnimatedView::with_identity(Some(id.into()), child, config, trigger)
+    }
+
+    /// Wrap `child` with structural (positional) identity: GPUI
+    /// assigns a generated segment by draw order, so runtime
+    /// state is per tree position — stable for static trees and
+    /// independent of content, shifting when siblings are
+    /// inserted, removed, or reordered. Prefer an explicit id
+    /// (or a component `.key(..)`) for dynamic lists.
+    #[must_use]
+    pub fn new_idless(
+        child: AnyElement,
+        config: AnimationConfig,
+        trigger: AnimationTrigger,
+    ) -> AnimatedView {
+        AnimatedView::with_identity(None, child, config, trigger)
+    }
+
+    fn with_identity(
+        id: Option<ElementId>,
+        child: AnyElement,
+        config: AnimationConfig,
+        trigger: AnimationTrigger,
+    ) -> AnimatedView {
         AnimatedView {
-            id: id.into(),
+            id,
             child,
             config,
             trigger,
@@ -2409,7 +2433,7 @@ impl Element for AnimatedView {
     type PrepaintState = AnimSample;
 
     fn id(&self) -> Option<ElementId> {
-        Some(self.id.clone())
+        self.id.clone()
     }
 
     fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
@@ -2756,26 +2780,40 @@ where
 
 /// Wrap a built element with config-level motion/effect (used by
 /// components that carry `motion`/`effect` in their reusable
-/// config structs). Identity derives from the component's own id.
+/// config structs). Identity derives from the component's own id
+/// when it has one; `None` uses structural (positional) identity
+/// via the idless views — independent per tree position and
+/// unaffected by content changes (see `AnimatedView::new_idless`).
 pub(crate) fn wrap_config_motion_effect(
     element: AnyElement,
-    id: &ElementId,
+    id: Option<&ElementId>,
     motion: Option<(AnimationConfig, AnimationTrigger)>,
     effect: Option<crate::effects::EffectConfig>,
     theme: Option<crate::theme::Theme>,
 ) -> AnyElement {
     let mut element = element;
     if let Some(effect) = effect {
-        let mut view =
-            crate::effects::EffectView::new(derived_element_id(id, "effect"), element, effect);
+        let mut view = match id {
+            Some(id) => crate::effects::EffectView::new(
+                derived_element_id(id, "effect"),
+                element,
+                effect,
+            ),
+            None => crate::effects::EffectView::new_idless(element, effect),
+        };
         if let Some(theme) = theme.clone() {
             view = view.theme(theme);
         }
         element = view.into_any_element();
     }
     if let Some((config, trigger)) = motion {
-        element = AnimatedView::new(derived_element_id(id, "motion"), element, config, trigger)
-            .into_any_element();
+        element = match id {
+            Some(id) => {
+                AnimatedView::new(derived_element_id(id, "motion"), element, config, trigger)
+            }
+            None => AnimatedView::new_idless(element, config, trigger),
+        }
+        .into_any_element();
     }
     element
 }
@@ -2820,7 +2858,7 @@ impl Default for PresencePhase {
 /// every frame, so the wrapper — not a retained scene graph — is
 /// what keeps the exiting element alive).
 pub struct PresenceView {
-    id: ElementId,
+    id: Option<ElementId>,
     child: AnyElement,
     visible: bool,
     enter: AnimationConfig,
@@ -2838,8 +2876,23 @@ impl PresenceView {
     /// Wrap `child` with enter/exit presence behaviour.
     #[must_use]
     pub fn new(id: impl Into<ElementId>, visible: bool, child: AnyElement) -> PresenceView {
+        PresenceView::with_identity(Some(id.into()), visible, child)
+    }
+
+    /// Wrap `child` with structural (positional) identity (see
+    /// [`AnimatedView::new_idless`]).
+    #[must_use]
+    pub fn new_idless(visible: bool, child: AnyElement) -> PresenceView {
+        PresenceView::with_identity(None, visible, child)
+    }
+
+    fn with_identity(
+        id: Option<ElementId>,
+        visible: bool,
+        child: AnyElement,
+    ) -> PresenceView {
         PresenceView {
-            id: id.into(),
+            id,
             child,
             visible,
             enter: AnimationConfig::new()
@@ -2899,7 +2952,7 @@ impl Element for PresenceView {
     type PrepaintState = AnimSample;
 
     fn id(&self) -> Option<ElementId> {
-        Some(self.id.clone())
+        self.id.clone()
     }
 
     fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {

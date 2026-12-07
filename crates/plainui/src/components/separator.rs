@@ -271,11 +271,19 @@ impl Separator {
     }
 
     /// Explicit element identity for config-level motion/effect
-    /// state (defaults to `plainui-separator`; set this when several instances of
+    /// state (defaults to structural (positional) identity; set this when several instances of
     /// this component carry motion/effect).
     #[must_use]
     pub fn id(mut self, id: impl Into<ElementId>) -> Separator {
         self.identity = Some(id.into());
+        self
+    }
+    /// Stable list key for config-level motion/effect identity
+    /// (alias of `.id(..)`; prefer keys in dynamic lists so
+    /// identity survives reordering).
+    #[must_use]
+    pub fn key(mut self, key: impl Into<ElementId>) -> Separator {
+        self.identity = Some(key.into());
         self
     }
 
@@ -317,10 +325,7 @@ impl IntoElement for Separator {
     type Element = AnyElement;
 
     fn into_element(self) -> AnyElement {
-        let comp_id = self
-            .identity
-            .clone()
-            .unwrap_or_else(|| ElementId::Name(gpui::SharedString::from("plainui-separator")));
+        let comp_id = self.identity.clone();
         let motion_cfg = self.motion;
         let effect_cfg = self.effect;
         let comp_theme = self.theme.clone();
@@ -334,7 +339,7 @@ impl IntoElement for Separator {
             self.styles
                 .apply_all(element, &theme, false)
                 .into_any_element(),
-            &comp_id,
+            comp_id.as_ref(),
             motion_cfg,
             effect_cfg,
             comp_theme,

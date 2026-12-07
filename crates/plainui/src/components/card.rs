@@ -275,11 +275,19 @@ impl Card {
     }
 
     /// Explicit element identity for config-level motion/effect
-    /// state (defaults to the title, else `plainui-card`; set
-    /// this when several cards carry motion/effect).
+    /// state (defaults to structural
+    /// (positional) identity; set a key for dynamic lists).
     #[must_use]
     pub fn id(mut self, id: impl Into<ElementId>) -> Card {
         self.identity = Some(id.into());
+        self
+    }
+    /// Stable list key for config-level motion/effect identity
+    /// (alias of `.id(..)`; prefer keys in dynamic lists so
+    /// identity survives reordering).
+    #[must_use]
+    pub fn key(mut self, key: impl Into<ElementId>) -> Card {
+        self.identity = Some(key.into());
         self
     }
 
@@ -351,12 +359,7 @@ impl IntoElement for Card {
     type Element = AnyElement;
 
     fn into_element(self) -> AnyElement {
-        let comp_id = self.identity.clone().unwrap_or_else(|| {
-            self.title.as_ref().map_or_else(
-                || ElementId::Name(gpui::SharedString::from("plainui-card")),
-                |title| ElementId::from(title.clone()),
-            )
-        });
+        let comp_id = self.identity.clone();
         let motion_cfg = self.motion;
         let effect_cfg = self.effect;
         let comp_theme = self.theme.clone();
@@ -425,7 +428,7 @@ impl IntoElement for Card {
             self.styles
                 .apply_all(card, &theme, false)
                 .into_any_element(),
-            &comp_id,
+            comp_id.as_ref(),
             motion_cfg,
             effect_cfg,
             comp_theme,

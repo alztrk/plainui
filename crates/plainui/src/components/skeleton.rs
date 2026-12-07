@@ -322,7 +322,7 @@ impl IntoElement for Skeleton {
         let root = self.styles.apply_all(element, &theme, false);
         crate::motion::wrap_config_motion_effect(
             root.into_any_element(),
-            &comp_id,
+            Some(&comp_id),
             motion_cfg,
             effect_cfg,
             comp_theme,

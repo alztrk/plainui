@@ -697,7 +697,7 @@ where
             None => root.into_any_element(),
         };
         crate::motion::wrap_config_motion_effect(
-            wrapped, &comp_id, motion_cfg, effect_cfg, comp_theme,
+            wrapped, Some(&comp_id), motion_cfg, effect_cfg, comp_theme,
         )
     }
 }

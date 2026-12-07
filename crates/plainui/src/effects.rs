@@ -1674,7 +1674,7 @@ fn inner_fields(config: &EffectConfig, theme: &Theme) -> (u32, [f32; 4], [f32; 4
 /// element offset). Scale/rotation from an accompanying
 /// [`TransformConfig`] are not rendered (capability-gated).
 pub struct EffectView {
-    id: ElementId,
+    id: Option<ElementId>,
     child: AnyElement,
     config: EffectConfig,
     transform: TransformConfig,
@@ -1691,8 +1691,23 @@ impl EffectView {
     /// Wrap `child` with an effect stack.
     #[must_use]
     pub fn new(id: impl Into<ElementId>, child: AnyElement, config: EffectConfig) -> EffectView {
+        EffectView::with_identity(Some(id.into()), child, config)
+    }
+
+    /// Wrap `child` with structural (positional) identity (see
+    /// `AnimatedView::new_idless`).
+    #[must_use]
+    pub fn new_idless(child: AnyElement, config: EffectConfig) -> EffectView {
+        EffectView::with_identity(None, child, config)
+    }
+
+    fn with_identity(
+        id: Option<ElementId>,
+        child: AnyElement,
+        config: EffectConfig,
+    ) -> EffectView {
         EffectView {
-            id: id.into(),
+            id,
             child,
             config,
             transform: TransformConfig::new(),
@@ -1734,7 +1749,7 @@ impl Element for EffectView {
     type PrepaintState = ();
 
     fn id(&self) -> Option<ElementId> {
-        Some(self.id.clone())
+        self.id.clone()
     }
 
     fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {

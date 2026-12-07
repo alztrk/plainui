@@ -505,11 +505,19 @@ impl TextInputState {
     }
 
     /// Explicit element identity for config-level motion/effect
-    /// state (defaults to `plainui-text-input`; set this when
+    /// state (defaults to structural (positional) identity; set this when
     /// several inputs carry motion/effect).
     #[must_use]
     pub fn id(mut self, id: impl Into<ElementId>) -> TextInputState {
         self.identity = Some(id.into());
+        self
+    }
+    /// Stable list key for config-level motion/effect identity
+    /// (alias of `.id(..)`; prefer keys in dynamic lists so
+    /// identity survives reordering).
+    #[must_use]
+    pub fn key(mut self, key: impl Into<ElementId>) -> TextInputState {
+        self.identity = Some(key.into());
         self
     }
 
@@ -1904,10 +1912,7 @@ impl Render for TextInputState {
             self.styles
                 .apply_all(element, &theme, self.disabled)
                 .into_any_element(),
-            &self
-                .identity
-                .clone()
-                .unwrap_or_else(|| ElementId::Name(gpui::SharedString::from("plainui-text-input"))),
+            self.identity.as_ref(),
             self.motion,
             self.effect,
             self.theme.clone(),

@@ -283,11 +283,19 @@ impl Tabs {
     }
 
     /// Explicit element identity for config-level motion/effect
-    /// state (defaults to the first tab id, else `plainui-tabs`; set this when several instances of
+    /// state (defaults to structural (positional) identity; set this when several instances of
     /// this component carry motion/effect).
     #[must_use]
     pub fn id(mut self, id: impl Into<ElementId>) -> Tabs {
         self.identity = Some(id.into());
+        self
+    }
+    /// Stable list key for config-level motion/effect identity
+    /// (alias of `.id(..)`; prefer keys in dynamic lists so
+    /// identity survives reordering).
+    #[must_use]
+    pub fn key(mut self, key: impl Into<ElementId>) -> Tabs {
+        self.identity = Some(key.into());
         self
     }
 
@@ -340,12 +348,7 @@ impl IntoElement for Tabs {
 
     #[allow(clippy::too_many_lines)] // header assembly + keyboard wiring
     fn into_element(self) -> AnyElement {
-        let comp_id = self.identity.clone().unwrap_or_else(|| {
-            self.entries.first().map_or_else(
-                || ElementId::Name(gpui::SharedString::from("plainui-tabs")),
-                |(id, _label)| id.clone(),
-            )
-        });
+        let comp_id = self.identity.clone();
         let motion_cfg = self.motion;
         let effect_cfg = self.effect;
         let comp_theme = self.theme.clone();
@@ -478,7 +481,7 @@ impl IntoElement for Tabs {
         .apply_all(root, &theme, false);
         crate::motion::wrap_config_motion_effect(
             styled.into_any_element(),
-            &comp_id,
+            comp_id.as_ref(),
             motion_cfg,
             effect_cfg,
             comp_theme,

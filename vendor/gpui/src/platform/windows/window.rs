@@ -41,6 +41,10 @@ pub struct WindowsWindowState {
     pub restore_from_minimized: Option<Box<dyn FnMut(RequestFrameOptions)>>,
 
     pub callbacks: Callbacks,
+    /// PlainUI patch: next capture release is expected (normal
+    /// mouse-up / explicit release), so the resulting
+    /// WM_CAPTURECHANGED must not dispatch a loss event.
+    pub capture_release_expected: bool,
     /// PlainUI patch: UI Automation snapshot (provider source).
     pub uia_snapshot: Arc<Vec<UiaSnapshotNode>>,
     pub input_handler: Option<PlatformInputHandler>,
@@ -131,6 +135,7 @@ impl WindowsWindowState {
             restore_from_minimized,
             min_size,
             callbacks,
+            capture_release_expected: false,
             uia_snapshot: Arc::new(Vec::new()),
             input_handler,
             pending_surrogate,
@@ -874,6 +879,19 @@ impl PlatformWindow for WindowsWindow {
         let mut state = self.0.state.borrow_mut();
         if *state.uia_snapshot != nodes {
             state.uia_snapshot = Arc::new(nodes);
+        }
+    }
+
+    fn request_pointer_capture(&self) {
+        unsafe {
+            SetCapture(self.0.hwnd);
+        }
+    }
+
+    fn release_pointer_capture(&self) {
+        self.0.state.borrow_mut().capture_release_expected = true;
+        unsafe {
+            ReleaseCapture().log_err();
         }
     }
 

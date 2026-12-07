@@ -620,6 +620,12 @@ pub(crate) trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     /// by the Windows provider. No-op on other platforms.
     fn set_uia_snapshot(&self, _nodes: Vec<UiaSnapshotNode>) {}
 
+    /// PlainUI patch: take native pointer capture (mouse capture).
+    fn request_pointer_capture(&self) {}
+
+    /// PlainUI patch: release native pointer capture.
+    fn release_pointer_capture(&self) {}
+
     fn update_ime_position(&self, _bounds: Bounds<Pixels>);
 
     #[cfg(any(test, feature = "test-support"))]

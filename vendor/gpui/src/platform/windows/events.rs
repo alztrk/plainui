@@ -106,6 +106,7 @@ impl WindowsWindowInner {
             WM_INPUTLANGCHANGE => self.handle_input_language_changed(),
             WM_SHOWWINDOW => self.handle_window_visibility_changed(handle, wparam),
             WM_GETOBJECT => self.handle_get_object(handle, wparam, lparam),
+            WM_CAPTURECHANGED => self.handle_capture_changed_msg(),
             WM_GPUI_CURSOR_STYLE_CHANGED => self.handle_cursor_changed(lparam),
             WM_GPUI_FORCE_UPDATE_WINDOW => self.draw_window(handle, true),
             WM_GPUI_GPU_DEVICE_LOST => self.handle_device_lost(lparam),
@@ -474,12 +475,37 @@ impl WindowsWindowInner {
         if handled { Some(0) } else { Some(1) }
     }
 
+    /// PlainUI patch: pointer capture changed. Expected releases
+    /// (normal mouse-up / explicit release) are swallowed;
+    /// unexpected loss (stolen capture, deactivation) dispatches
+    /// `PointerCaptureLost` so drag owners can clean up.
+    fn handle_capture_changed_msg(&self) -> Option<isize> {
+        {
+            let mut state = self.state.borrow_mut();
+            if state.capture_release_expected {
+                state.capture_release_expected = false;
+                return Some(0);
+            }
+        }
+        let mut lock = self.state.borrow_mut();
+        let Some(mut func) = lock.callbacks.input.take() else {
+            return Some(0);
+        };
+        drop(lock);
+        func(PlatformInput::PointerCaptureLost(
+            PointerCaptureLostEvent::default(),
+        ));
+        self.state.borrow_mut().callbacks.input = Some(func);
+        Some(0)
+    }
+
     fn handle_mouse_up_msg(
         &self,
         _handle: HWND,
         button: MouseButton,
         lparam: LPARAM,
     ) -> Option<isize> {
+        self.state.borrow_mut().capture_release_expected = true;
         unsafe { ReleaseCapture().log_err() };
         let mut lock = self.state.borrow_mut();
         let Some(mut func) = lock.callbacks.input.take() else {

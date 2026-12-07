@@ -10,6 +10,7 @@ use crate::{
     KeyDownEvent, KeyEvent, Keystroke, KeystrokeEvent, LayoutId, LineLayoutIndex, Modifiers,
     ModifiersChangedEvent, MonochromeSprite, MouseButton, MouseEvent, MouseMoveEvent, MouseUpEvent,
     Path, Pixels, PlatformAtlas, PlatformDisplay, PlatformInput, PlatformInputHandler,
+    SemanticActionRequest,
     PlatformWindow, Point, PolychromeSprite, PromptButton, PromptLevel, Quad, Render,
     RenderGlyphParams, RenderImage, RenderImageParams, RenderSvgParams, Replay, ResizeEdge,
     SMOOTH_SVG_SCALE_FACTOR, SUBPIXEL_VARIANTS_X, SUBPIXEL_VARIANTS_Y, ScaledPixels, Scene, Shadow,
@@ -846,6 +847,26 @@ pub enum InputModality {
     Keyboard,
     /// Pointer input (mouse move/down/up, scroll wheel).
     Pointer,
+}
+
+/// PlainUI patch: semantic action handler type (returns an
+/// HRESULT-style code; 0 = success).
+pub type SemanticActionHandler =
+    std::rc::Rc<dyn Fn(&SemanticActionRequest, &mut Window, &mut App) -> i32>;
+
+/// PlainUI patch: pointer-capture-lost handler type.
+pub type PointerCaptureLostHandler = std::rc::Rc<dyn Fn(&mut Window, &mut App)>;
+
+thread_local! {
+    /// PlainUI patch: per-window semantic action handlers.
+    /// Bounded by the number of windows ever opened in the session.
+    static SEMANTIC_ACTION_HANDLERS: std::cell::RefCell<
+        std::collections::HashMap<WindowId, SemanticActionHandler>,
+    > = std::cell::RefCell::new(std::collections::HashMap::new());
+    /// PlainUI patch: per-window pointer-capture-lost handlers.
+    static POINTER_CAPTURE_LOST_HANDLERS: std::cell::RefCell<
+        std::collections::HashMap<WindowId, PointerCaptureLostHandler>,
+    > = std::cell::RefCell::new(std::collections::HashMap::new());
 }
 
 /// Holds the state for a specific window.
@@ -1950,6 +1971,41 @@ impl Window {
     /// a visible indicator (last input was keyboard-driven).
     pub fn shows_focus_visible(&self) -> bool {
         self.input_modality == InputModality::Keyboard
+    }
+
+    /// PlainUI patch: register the handler for semantic actions
+    /// (UIA provider / programmatic dispatch) on this window.
+    /// Replaces any previous handler.
+    pub fn set_semantic_action_handler(&self, handler: SemanticActionHandler) {
+        SEMANTIC_ACTION_HANDLERS.with(|handlers| {
+            handlers
+                .borrow_mut()
+                .insert(self.handle.window_id(), handler);
+        });
+    }
+
+    /// PlainUI patch: register the handler invoked when native
+    /// pointer capture is lost unexpectedly on this window.
+    pub fn set_pointer_capture_lost_handler(&self, handler: PointerCaptureLostHandler) {
+        POINTER_CAPTURE_LOST_HANDLERS.with(|handlers| {
+            handlers
+                .borrow_mut()
+                .insert(self.handle.window_id(), handler);
+        });
+    }
+
+    /// PlainUI patch: take native pointer capture for this window
+    /// (Windows `SetCapture`; no-op on other platforms). GPUI
+    /// already captures on every mouse-down; this asserts/keeps
+    /// ownership for explicit drag engines.
+    pub fn request_pointer_capture(&self) {
+        self.platform_window.request_pointer_capture();
+    }
+
+    /// PlainUI patch: release native pointer capture (expected
+    /// release; does not fire the capture-lost handler).
+    pub fn release_pointer_capture(&self) {
+        self.platform_window.release_pointer_capture();
     }
 
     /// The current state of the keyboard's modifiers
@@ -4133,7 +4189,53 @@ impl Window {
                 }
             },
             PlatformInput::KeyDown(_) | PlatformInput::KeyUp(_) => event,
+            // PlainUI patch: semantic actions and capture-loss are
+            // routed to registered handlers below, never hit-tested.
+            PlatformInput::SemanticAction(_) | PlatformInput::PointerCaptureLost(_) => event,
         };
+
+        // PlainUI patch: semantic action interception.
+        if let PlatformInput::SemanticAction(request) = &event {
+            let handler = SEMANTIC_ACTION_HANDLERS.with(|handlers| {
+                handlers
+                    .borrow()
+                    .get(&self.handle.window_id())
+                    .cloned()
+            });
+            match handler {
+                Some(handler) => {
+                    let code = handler(request, self, cx);
+                    request.result.set(code);
+                }
+                None => {
+                    // No handler installed: element-not-available.
+                    request.result.set(0x8004_0201u32 as i32);
+                }
+            }
+            return DispatchEventResult {
+                propagate: false,
+                default_prevented: false,
+            };
+        }
+        // PlainUI patch: unexpected pointer-capture loss ends any
+        // active GPUI drag session and notifies the registered
+        // handler so drag owners can clean up state.
+        if let PlatformInput::PointerCaptureLost(_) = &event {
+            cx.active_drag = None;
+            let handler = POINTER_CAPTURE_LOST_HANDLERS.with(|handlers| {
+                handlers
+                    .borrow()
+                    .get(&self.handle.window_id())
+                    .cloned()
+            });
+            if let Some(handler) = handler {
+                handler(self, cx);
+            }
+            return DispatchEventResult {
+                propagate: false,
+                default_prevented: false,
+            };
+        }
 
         if let Some(any_mouse_event) = event.mouse_event() {
             self.dispatch_mouse_event(any_mouse_event, cx);

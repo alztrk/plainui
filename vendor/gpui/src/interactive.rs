@@ -563,7 +563,75 @@ pub enum PlatformInput {
     ScrollWheel(ScrollWheelEvent),
     /// Files were dragged and dropped onto the window.
     FileDrop(FileDropEvent),
+    /// PlainUI patch: a semantic (accessibility/programmatic)
+    /// action request dispatched to the window; consumed by the
+    /// registered semantic-action handler, never hit-tested.
+    SemanticAction(SemanticActionRequest),
+    /// PlainUI patch: native pointer capture was lost unexpectedly
+    /// (stolen by another window/app or window deactivation).
+    PointerCaptureLost(PointerCaptureLostEvent),
 }
+
+/// PlainUI patch: kind of a [`SemanticActionRequest`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum SemanticActionKind {
+    /// Activate the element (button/menu-item click semantics).
+    Invoke,
+    /// Toggle a checkable element.
+    Toggle,
+    /// Select this item.
+    Select,
+    /// Add this item to the selection.
+    AddToSelection,
+    /// Remove this item from the selection.
+    RemoveFromSelection,
+    /// Set a numeric/range value (`value` payload).
+    SetValue,
+    /// Increment by the component's step.
+    Increment,
+    /// Decrement by the component's step.
+    Decrement,
+    /// Expand a collapsible element.
+    Expand,
+    /// Collapse an expanded element.
+    Collapse,
+    /// Focus the element.
+    Focus,
+    /// Scroll to percentage (`value` = horizontal %, `value2` = vertical %; 0..100, -1 = unchanged).
+    ScrollTo,
+    /// Scroll this element into view (`text` = target automation id when dispatched to a container).
+    ScrollIntoView,
+    /// Set text selection (`value` = start, `value2` = end, in `text` units of the component).
+    SetTextSelection,
+    /// Dismiss/close the element.
+    Dismiss,
+    /// Custom programmatic action (`text` = action name).
+    Custom,
+}
+
+/// PlainUI patch: a semantic-action request routed through the
+/// platform input pipeline to the window's registered handler.
+/// The handler writes an HRESULT-style code into `result`
+/// (0 = success) for the synchronous caller (UIA provider).
+#[derive(Clone, Debug)]
+pub struct SemanticActionRequest {
+    /// Stable automation id (element path key) of the target.
+    pub automation_id: String,
+    /// Action kind.
+    pub kind: SemanticActionKind,
+    /// Primary numeric payload.
+    pub value: Option<f64>,
+    /// Secondary numeric payload.
+    pub value2: Option<f64>,
+    /// Text payload (text value, target id, or custom name).
+    pub text: Option<String>,
+    /// Result slot written by the handler (HRESULT-style).
+    pub result: std::rc::Rc<std::cell::Cell<i32>>,
+}
+
+/// PlainUI patch: pointer capture lost notification.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct PointerCaptureLostEvent {}
 
 impl PlatformInput {
     pub(crate) fn mouse_event(&self) -> Option<&dyn Any> {
@@ -577,6 +645,8 @@ impl PlatformInput {
             PlatformInput::MouseExited(event) => Some(event),
             PlatformInput::ScrollWheel(event) => Some(event),
             PlatformInput::FileDrop(event) => Some(event),
+            PlatformInput::SemanticAction(_) => None,
+            PlatformInput::PointerCaptureLost(_) => None,
         }
     }
 
@@ -591,6 +661,8 @@ impl PlatformInput {
             PlatformInput::MouseExited(_) => None,
             PlatformInput::ScrollWheel(_) => None,
             PlatformInput::FileDrop(_) => None,
+            PlatformInput::SemanticAction(_) => None,
+            PlatformInput::PointerCaptureLost(_) => None,
         }
     }
 }

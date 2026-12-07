@@ -6,13 +6,15 @@
 //! the root provider, `Navigate` walks parents/children/siblings,
 //! and simple properties expose name/control-type/bounds/state.
 //! Control patterns (Invoke/Toggle/SelectionItem/ExpandCollapse/
-//! Value/RangeValue) are implemented by dispatching synthetic
-//! pointer input at the node's bounds centre through the normal
-//! GPUI input callback, so activation goes through the exact same
-//! hit-testing/handlers as a real click. Patterns without a
-//! snapshot equivalent (Text, Scroll, Grid, ...) report
-//! "no such pattern" instead of being faked, and no UIA events
-//! are raised (clients re-query the snapshot per interaction).
+//! Value/RangeValue) dispatch semantic actions through the GPUI
+//! input pipeline (`PlatformInput::SemanticAction`) directly to
+//! the PlainUI Semantic Action Engine — no synthetic pointer
+//! coordinates are involved. Providers re-resolve their node by
+//! automation id against the window's *current* snapshot on every
+//! call, so stale providers for removed elements report
+//! element-not-available instead of serving dead data. Patterns
+//! without a snapshot equivalent report "no such pattern"
+//! instead of being faked.
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -83,8 +85,12 @@ struct UiaProvider {
 }
 
 impl UiaProvider {
-    fn node(&self) -> &UiaSnapshotNode {
-        &self.snapshot[self.index]
+    fn node(&self) -> UiaSnapshotNode {
+        // Current-snapshot resolution first (stale-index safe);
+        // falls back to the provider's pinned snapshot only for
+        // internal geometry helpers when the node is gone.
+        self.current_node()
+            .unwrap_or_else(|| self.snapshot[self.index].clone())
     }
 
     fn children_of(&self, parent: usize) -> Vec<usize> {
@@ -97,15 +103,6 @@ impl UiaProvider {
     }
 
     fn provider_at(&self, index: usize) -> IRawElementProviderFragment {
-        UiaProvider {
-            window: self.window.clone(),
-            snapshot: self.snapshot.clone(),
-            index,
-        }
-        .into()
-    }
-
-    fn simple_at(&self, index: usize) -> IRawElementProviderSimple {
         UiaProvider {
             window: self.window.clone(),
             snapshot: self.snapshot.clone(),
@@ -135,30 +132,63 @@ impl UiaProvider {
         }
     }
 
-    fn click_at(&self, position: Point<Pixels>) {
-        let mut lock = self.window.state.borrow_mut();
-        if let Some(mut input) = lock.callbacks.input.take() {
-            drop(lock);
-            input(PlatformInput::MouseDown(MouseDownEvent {
-                button: MouseButton::Left,
-                position,
-                modifiers: Modifiers::default(),
-                click_count: 1,
-                first_mouse: false,
-            }));
-            input(PlatformInput::MouseUp(MouseUpEvent {
-                button: MouseButton::Left,
-                position,
-                modifiers: Modifiers::default(),
-                click_count: 1,
-            }));
-            self.window.state.borrow_mut().callbacks.input = Some(input);
-        }
+    /// Resolve this provider against the window's current
+    /// snapshot by automation id. Returns the current index and
+    /// a snapshot Arc pinned for this call, or `None` when the
+    /// element no longer exists (stale provider).
+    fn resolve(&self) -> Option<(usize, Arc<Vec<UiaSnapshotNode>>)> {
+        let automation_id = &self.snapshot[self.index].automation_id;
+        let current = self.window.state.borrow().uia_snapshot.clone();
+        let index = current
+            .iter()
+            .position(|node| &node.automation_id == automation_id)?;
+        Some((index, current))
     }
 
-    fn click_center(&self) {
-        let center = self.node().bounds.center();
-        self.click_at(center);
+    fn current_node(&self) -> Option<UiaSnapshotNode> {
+        let (index, snapshot) = self.resolve()?;
+        snapshot.get(index).cloned()
+    }
+
+    fn unavailable() -> Error {
+        uia_error(0x8004_0201u32 as i32) // UIA_E_ELEMENTNOTAVAILABLE
+    }
+
+    /// Dispatch a semantic action for this node through the GPUI
+    /// input pipeline and map the handler's HRESULT-style result.
+    fn dispatch_semantic(
+        &self,
+        kind: SemanticActionKind,
+        value: Option<f64>,
+        value2: Option<f64>,
+        text: Option<String>,
+    ) -> windows::core::Result<()> {
+        let automation_id = self.snapshot[self.index].automation_id.clone();
+        if self.resolve().is_none() {
+            return Err(UiaProvider::unavailable());
+        }
+        let result = std::rc::Rc::new(std::cell::Cell::new(0x8004_0201u32 as i32));
+        let request = SemanticActionRequest {
+            automation_id,
+            kind,
+            value,
+            value2,
+            text,
+            result: result.clone(),
+        };
+        let mut lock = self.window.state.borrow_mut();
+        let Some(mut input) = lock.callbacks.input.take() else {
+            return Err(UiaProvider::unavailable());
+        };
+        drop(lock);
+        input(PlatformInput::SemanticAction(request));
+        self.window.state.borrow_mut().callbacks.input = Some(input);
+        let code = result.get();
+        if code == 0 {
+            Ok(())
+        } else {
+            Err(uia_error(code))
+        }
     }
 }
 
@@ -372,11 +402,11 @@ impl IRawElementProviderFragment_Impl for UiaProvider_Impl {
     }
 
     fn SetFocus(&self) -> windows::core::Result<()> {
-        if !self.node().is_keyboard_focusable && !self.node().has_invoke {
+        let node = self.current_node().ok_or_else(UiaProvider::unavailable)?;
+        if !node.is_keyboard_focusable {
             return Err(uia_error(E_ACCESSDENIED));
         }
-        self.click_center();
-        Ok(())
+        self.dispatch_semantic(SemanticActionKind::Focus, None, None, None)
     }
 
     fn FragmentRoot(&self) -> windows::core::Result<IRawElementProviderFragmentRoot> {
@@ -425,26 +455,27 @@ impl IRawElementProviderFragmentRoot_Impl for UiaProvider_Impl {
 #[allow(non_snake_case)]
 impl IInvokeProvider_Impl for UiaProvider_Impl {
     fn Invoke(&self) -> windows::core::Result<()> {
-        if !self.node().has_invoke {
+        let node = self.current_node().ok_or_else(UiaProvider::unavailable)?;
+        if !node.has_invoke {
             return Err(uia_error(E_INVALIDARG));
         }
-        self.click_center();
-        Ok(())
+        self.dispatch_semantic(SemanticActionKind::Invoke, None, None, None)
     }
 }
 
 #[allow(non_snake_case)]
 impl IToggleProvider_Impl for UiaProvider_Impl {
     fn Toggle(&self) -> windows::core::Result<()> {
-        if self.node().toggle_state.is_none() {
+        let node = self.current_node().ok_or_else(UiaProvider::unavailable)?;
+        if node.toggle_state.is_none() {
             return Err(uia_error(E_INVALIDARG));
         }
-        self.click_center();
-        Ok(())
+        self.dispatch_semantic(SemanticActionKind::Toggle, None, None, None)
     }
 
     fn ToggleState(&self) -> windows::core::Result<ToggleState> {
-        Ok(match self.node().toggle_state {
+        let node = self.current_node().ok_or_else(UiaProvider::unavailable)?;
+        Ok(match node.toggle_state {
             Some(1) => ToggleState_On,
             Some(2) => ToggleState_Indeterminate,
             Some(_) => ToggleState_Off,
@@ -456,55 +487,76 @@ impl IToggleProvider_Impl for UiaProvider_Impl {
 #[allow(non_snake_case)]
 impl ISelectionItemProvider_Impl for UiaProvider_Impl {
     fn Select(&self) -> windows::core::Result<()> {
-        if self.node().is_selected.is_none() {
+        let node = self.current_node().ok_or_else(UiaProvider::unavailable)?;
+        if node.is_selected.is_none() {
             return Err(uia_error(E_INVALIDARG));
         }
-        self.click_center();
-        Ok(())
+        self.dispatch_semantic(SemanticActionKind::Select, None, None, None)
     }
 
     fn AddToSelection(&self) -> windows::core::Result<()> {
-        // Single-selection containers: adding is selecting.
-        self.Select()
+        let node = self.current_node().ok_or_else(UiaProvider::unavailable)?;
+        if node.is_selected.is_none() {
+            return Err(uia_error(E_INVALIDARG));
+        }
+        self.dispatch_semantic(SemanticActionKind::AddToSelection, None, None, None)
     }
 
     fn RemoveFromSelection(&self) -> windows::core::Result<()> {
-        Err(uia_error(E_INVALIDARG))
+        let node = self.current_node().ok_or_else(UiaProvider::unavailable)?;
+        if node.is_selected.is_none() {
+            return Err(uia_error(E_INVALIDARG));
+        }
+        self.dispatch_semantic(
+            SemanticActionKind::RemoveFromSelection,
+            None,
+            None,
+            None,
+        )
     }
 
     fn IsSelected(&self) -> windows::core::Result<windows::core::BOOL> {
-        match self.node().is_selected {
+        let node = self.current_node().ok_or_else(UiaProvider::unavailable)?;
+        match node.is_selected {
             Some(selected) => Ok(selected.into()),
             None => Err(uia_error(E_INVALIDARG)),
         }
     }
 
     fn SelectionContainer(&self) -> windows::core::Result<IRawElementProviderSimple> {
-        let parent = self.node().parent.unwrap_or(0);
-        Ok(self.simple_at(parent))
+        let (index, snapshot) = self.resolve().ok_or_else(UiaProvider::unavailable)?;
+        let parent = snapshot[index].parent.unwrap_or(0);
+        Ok(UiaProvider {
+            window: self.window.clone(),
+            snapshot,
+            index: parent,
+        }
+        .into())
     }
 }
 
 #[allow(non_snake_case)]
 impl IExpandCollapseProvider_Impl for UiaProvider_Impl {
     fn Expand(&self) -> windows::core::Result<()> {
-        if !self.node().has_expand_collapse {
+        let node = self.current_node().ok_or_else(UiaProvider::unavailable)?;
+        if !node.has_expand_collapse {
             return Err(uia_error(E_INVALIDARG));
         }
-        if !self.node().is_expanded {
-            self.click_center();
+        if node.is_expanded {
+            return Ok(());
         }
-        Ok(())
+        self.dispatch_semantic(SemanticActionKind::Expand, None, None, None)
     }
 
     fn Collapse(&self) -> windows::core::Result<()> {
-        if !self.node().has_expand_collapse {
+        let node = self.current_node().ok_or_else(UiaProvider::unavailable)?;
+        if !node.has_expand_collapse {
             return Err(uia_error(E_INVALIDARG));
         }
-        if self.node().is_expanded {
-            self.click_center();
+        if !node.is_expanded {
+            return Ok(());
         }
-        Ok(())
+        self.dispatch_semantic(SemanticActionKind::Collapse, None, None, None)
     }
 
     fn ExpandCollapseState(&self) -> windows::core::Result<ExpandCollapseState> {
@@ -529,33 +581,29 @@ fn pcwstr_to_string(value: PCWSTR) -> String {
 #[allow(non_snake_case)]
 impl IValueProvider_Impl for UiaProvider_Impl {
     fn SetValue(&self, val: &PCWSTR) -> windows::core::Result<()> {
-        let node = self.node();
+        let node = self.current_node().ok_or_else(UiaProvider::unavailable)?;
         if node.value_text.is_none() {
             return Err(uia_error(E_INVALIDARG));
         }
-        if node.value_is_read_only || !node.has_keyboard_focus {
+        if node.value_is_read_only {
             return Err(uia_error(E_ACCESSDENIED));
         }
         let text = pcwstr_to_string(*val);
-        let replaced = self.window.with_input_handler(|input_handler| {
-            input_handler.replace_text_in_range(None, &text);
-        });
-        match replaced {
-            Some(()) => Ok(()),
-            None => Err(uia_error(E_ACCESSDENIED)),
-        }
+        self.dispatch_semantic(SemanticActionKind::SetValue, None, None, Some(text))
     }
 
     fn Value(&self) -> windows::core::Result<BSTR> {
-        match &self.node().value_text {
+        let node = self.current_node().ok_or_else(UiaProvider::unavailable)?;
+        match &node.value_text {
             Some(text) => Ok(BSTR::from(text.as_str())),
             None => Err(uia_error(E_INVALIDARG)),
         }
     }
 
     fn IsReadOnly(&self) -> windows::core::Result<windows::core::BOOL> {
-        match &self.node().value_text {
-            Some(_) => Ok(self.node().value_is_read_only.into()),
+        let node = self.current_node().ok_or_else(UiaProvider::unavailable)?;
+        match &node.value_text {
+            Some(_) => Ok(node.value_is_read_only.into()),
             None => Err(uia_error(E_INVALIDARG)),
         }
     }
@@ -564,31 +612,15 @@ impl IValueProvider_Impl for UiaProvider_Impl {
 #[allow(non_snake_case)]
 impl IRangeValueProvider_Impl for UiaProvider_Impl {
     fn SetValue(&self, val: f64) -> windows::core::Result<()> {
-        let Some((min, max, _now, read_only)) = self.node().range_value else {
+        let node = self.current_node().ok_or_else(UiaProvider::unavailable)?;
+        let Some((min, max, _now, read_only)) = node.range_value else {
             return Err(uia_error(E_INVALIDARG));
         };
         if read_only {
             return Err(uia_error(E_ACCESSDENIED));
         }
-        let fraction = if max > min {
-            ((val - min) / (max - min)).clamp(0.0, 1.0)
-        } else {
-            0.0
-        };
-        let bounds = self.node().bounds;
-        let position = if f32::from(bounds.size.width) >= f32::from(bounds.size.height) {
-            point(
-                bounds.origin.x + bounds.size.width * fraction as f32,
-                bounds.center().y,
-            )
-        } else {
-            point(
-                bounds.center().x,
-                bounds.origin.y + bounds.size.height * fraction as f32,
-            )
-        };
-        self.click_at(position);
-        Ok(())
+        let _ = (min, max);
+        self.dispatch_semantic(SemanticActionKind::SetValue, Some(val), None, None)
     }
 
     fn Value(&self) -> windows::core::Result<f64> {

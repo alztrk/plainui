@@ -1194,13 +1194,19 @@ struct FxQuad {
     uint pad;
     float blur_radius;
     float opacity;
+    uint blur_quality;
+    uint inner_kind;
+    uint pad2;
+    uint pad3;
     Bounds bounds;
     Bounds content_mask;
     Bounds source_bounds;
     Corners corner_radii;
     TransformationMatrix transform;
     TransformationMatrix transform_inv;
-    float4 color_matrix[4];
+    float color_matrix[16];
+    float4 inner_color;
+    float4 inner_params;
 };
 
 StructuredBuffer<FxQuad> fx_quads: register(t1);
@@ -1235,11 +1241,36 @@ FxQuadVertexOutput fx_quad_vertex(uint vertex_id: SV_VertexID, uint quad_id: SV_
     return output;
 }
 
-float4 fx_blur_sample(float2 uv, float radius) {
+float4 fx_blur_sample(float2 uv, FxQuad fx) {
+    float radius = fx.blur_radius;
     float2 texel = 1.0 / global_viewport_size;
     float4 center = t_sprite.Sample(s_sprite, uv);
-    if (radius <= 0.5) {
+    if (radius <= 0.5 || (fx.blur_quality >= 2u && fx.pad == 0u)) {
         return center;
+    }
+    if (fx.pad == 1u || fx.pad == 2u) {
+        // Separable gaussian pass (9 taps along one axis).
+        float2 axis = fx.pad == 1u ? float2(texel.x * radius * 0.28, 0.0)
+                                   : float2(0.0, texel.y * radius * 0.28);
+        float4 col = center * 0.25;
+        float wsum = 0.25;
+        for (int k = 1; k <= 4; k++) {
+            float w = exp(-float(k * k) / 8.0);
+            float2 off = axis * float(k);
+            col += t_sprite.Sample(s_sprite, uv + off) * w;
+            col += t_sprite.Sample(s_sprite, uv - off) * w;
+            wsum += 2.0 * w;
+        }
+        return col / wsum;
+    }
+    if (fx.blur_quality == 0u) {
+        float2 o = texel * radius * 0.5;
+        float4 col = center * 0.4;
+        col += t_sprite.Sample(s_sprite, uv + float2(o.x, 0.0)) * 0.15;
+        col += t_sprite.Sample(s_sprite, uv - float2(o.x, 0.0)) * 0.15;
+        col += t_sprite.Sample(s_sprite, uv + float2(0.0, o.y)) * 0.15;
+        col += t_sprite.Sample(s_sprite, uv - float2(0.0, o.y)) * 0.15;
+        return col;
     }
     // Single-pass gaussian cross approximation (13 taps). Radius is
     // in device px; offsets scale with it. Quality is ample for UI
@@ -1272,18 +1303,172 @@ float4 fx_quad_fragment(FxQuadFragmentInput input): SV_Target {
         return float4(0.0, 0.0, 0.0, 0.0);
     }
     float2 uv = src / global_viewport_size;
-    float4 col = fx_blur_sample(uv, fx.blur_radius);
+    float4 col = fx_blur_sample(uv, fx);
     // Captured textures hold premultiplied alpha; unpremultiply,
     // apply the colour matrix in straight-alpha space, then
     // premultiply for the output blend state.
     float3 straight = col.a > 0.0001 ? col.rgb / col.a : col.rgb;
     float4 vin = float4(straight, col.a);
     float4 mcol = float4(
-        dot(fx.color_matrix[0], vin),
-        dot(fx.color_matrix[1], vin),
-        dot(fx.color_matrix[2], vin),
-        dot(fx.color_matrix[3], vin));
+        dot(float4(fx.color_matrix[0], fx.color_matrix[1], fx.color_matrix[2], fx.color_matrix[3]), vin),
+        dot(float4(fx.color_matrix[4], fx.color_matrix[5], fx.color_matrix[6], fx.color_matrix[7]), vin),
+        dot(float4(fx.color_matrix[8], fx.color_matrix[9], fx.color_matrix[10], fx.color_matrix[11]), vin),
+        dot(float4(fx.color_matrix[12], fx.color_matrix[13], fx.color_matrix[14], fx.color_matrix[15]), vin));
+    if (fx.inner_kind != 0u) {
+        float sdf_inner = quad_sdf(src, fx.bounds, fx.corner_radii);
+        float2 center = fx.bounds.origin + fx.bounds.size * 0.5;
+        float2 dirv = src - center;
+        float len = max(length(dirv), 0.001);
+        dirv /= len;
+        float shift = dot(dirv, fx.inner_params.yz);
+        float blur = max(fx.inner_params.x, 1.0);
+        float edge_dist = clamp(-(sdf_inner + shift), 0.0, blur);
+        float inner = fx.inner_params.w * (1.0 - smoothstep(0.0, blur, edge_dist));
+        if (fx.inner_kind == 1u) {
+            straight = lerp(straight, fx.inner_color.rgb, saturate(inner * fx.inner_color.a));
+        } else {
+            straight = saturate(straight + fx.inner_color.rgb * (inner * fx.inner_color.a));
+        }
+        mcol = float4(straight, mcol.a);
+    }
     float distance = quad_sdf(src, fx.bounds, fx.corner_radii);
     float alpha = mcol.a * fx.opacity * saturate(0.5 - distance);
     return float4(mcol.rgb * alpha, alpha);
+}
+
+/*
+**
+**              Gradient quads (PlainUI patch: procedural GPU gradients)
+**
+*/
+
+struct GradientQuad {
+    uint order;
+    uint pad;
+    uint shape_kind;
+    uint stop_count;
+    Bounds bounds;
+    Bounds content_mask;
+    Corners corner_radii;
+    float4 params;
+    float4 stops_color[8];
+    float stops_pos[8];
+    float opacity;
+    uint repeating;
+    uint pad2;
+    uint pad3;
+};
+
+StructuredBuffer<GradientQuad> gradient_quads: register(t1);
+
+struct GradientQuadVertexOutput {
+    nointerpolation uint quad_id: TEXCOORD0;
+    float4 position: SV_Position;
+    float4 clip_distance: SV_ClipDistance;
+};
+
+struct GradientQuadFragmentInput {
+    nointerpolation uint quad_id: TEXCOORD0;
+    float4 position: SV_Position;
+};
+
+GradientQuadVertexOutput gradient_quad_vertex(uint vertex_id: SV_VertexID, uint quad_id: SV_InstanceID) {
+    float2 unit_vertex = float2(float(vertex_id & 1u), 0.5 * float(vertex_id & 2u));
+    GradientQuad gq = gradient_quads[quad_id];
+    GradientQuadVertexOutput output;
+    output.position = to_device_position(unit_vertex, gq.bounds);
+    output.clip_distance = distance_from_clip_rect(unit_vertex, gq.bounds, gq.content_mask);
+    output.quad_id = quad_id;
+    return output;
+}
+
+float3 gradient_oklch_to_linear(float3 lch) {
+    float h = radians(lch.z);
+    float a = lch.y * cos(h);
+    float b = lch.y * sin(h);
+    float l_ = lch.x + 0.3963377774 * a + 0.2158037573 * b;
+    float m_ = lch.x - 0.1055613458 * a - 0.0638541728 * b;
+    float s_ = lch.x - 0.0894841775 * a - 1.2914855480 * b;
+    float l3 = l_ * l_ * l_;
+    float m3 = m_ * m_ * m_;
+    float s3 = s_ * s_ * s_;
+    return float3(
+        4.0767416621 * l3 - 3.3077115913 * m3 + 0.2309699292 * s3,
+        -1.2684380046 * l3 + 2.6097574011 * m3 - 0.3413193965 * s3,
+        -0.0041960863 * l3 - 0.7034186147 * m3 + 1.7076147010 * s3);
+}
+
+float gradient_shape_t(GradientQuad gq, float2 p) {
+    float2 size = gq.bounds.size;
+    float2 local = p - gq.bounds.origin;
+    float u = size.x > 0.0 ? local.x / size.x : 0.0;
+    float v = size.y > 0.0 ? local.y / size.y : 0.0;
+    if (gq.shape_kind == 0u) {
+        float rad = radians(gq.params.x);
+        float2 d = float2(sin(rad), cos(rad));
+        float proj = abs(size.x * d.x) + abs(size.y * d.y);
+        if (proj <= 0.0) {
+            return 0.5;
+        }
+        float2 c = size * 0.5;
+        return 0.5 + dot(local - c, d) / proj;
+    } else if (gq.shape_kind == 1u) {
+        float2 c = float2(gq.params.x * size.x, gq.params.y * size.y);
+        float r = max(gq.params.z, 0.001) * min(size.x, size.y);
+        return length(local - c) / max(r, 0.001);
+    } else if (gq.shape_kind == 2u) {
+        float2 n = float2((u - gq.params.x) / max(gq.params.z, 0.001),
+                          (v - gq.params.y) / max(gq.params.w, 0.001));
+        return length(n);
+    } else {
+        float2 c = float2(gq.params.x * size.x, gq.params.y * size.y);
+        float2 rel = local - c;
+        float deg = degrees(atan2(rel.x, -rel.y));
+        float from_top = deg - floor(deg / 360.0) * 360.0;
+        float rel_deg = from_top - gq.params.z;
+        rel_deg = rel_deg - floor(rel_deg / 360.0) * 360.0;
+        return rel_deg / 360.0;
+    }
+}
+
+float4 gradient_quad_fragment(GradientQuadFragmentInput input): SV_Target {
+    GradientQuad gq = gradient_quads[input.quad_id];
+    float2 p = input.position.xy;
+    float t_raw = gradient_shape_t(gq, p);
+    uint count = clamp(gq.stop_count, 1u, 8u);
+    float first_pos = gq.stops_pos[0];
+    float last_pos = gq.stops_pos[count - 1u];
+    float t = t_raw;
+    if (gq.repeating != 0u && last_pos > first_pos) {
+        float span = last_pos - first_pos;
+        float rel = t_raw - first_pos;
+        t = first_pos + (rel - floor(rel / span) * span);
+    } else {
+        t = clamp(t, first_pos, last_pos);
+    }
+    float4 c0 = gq.stops_color[0];
+    float4 c1 = gq.stops_color[count - 1u];
+    for (uint i = 1u; i < count; i++) {
+        if (t <= gq.stops_pos[i] || i == count - 1u) {
+            c0 = gq.stops_color[i - 1u];
+            c1 = gq.stops_color[i];
+            float span = max(gq.stops_pos[i] - gq.stops_pos[i - 1u], 0.000001);
+            float local_t = clamp((t - gq.stops_pos[i - 1u]) / span, 0.0, 1.0);
+            // shortest-path hue delta in (-180, 180]:
+            float dh = c1.z - c0.z;
+            dh = dh - 360.0 * floor(dh / 360.0 + 0.5);
+            if (dh <= -180.0) { dh += 360.0; }
+            float h = c0.z + dh * local_t;
+            float3 lch = float3(
+                lerp(c0.x, c1.x, local_t),
+                max(lerp(c0.y, c1.y, local_t), 0.0),
+                h);
+            float a = lerp(c0.w, c1.w, local_t);
+            float3 rgb = linear_to_srgb(saturate(gradient_oklch_to_linear(lch)));
+            float distance = quad_sdf(p, gq.bounds, gq.corner_radii);
+            float alpha = a * gq.opacity * saturate(0.5 - distance);
+            return float4(rgb * alpha, alpha);
+        }
+    }
+    return float4(0.0, 0.0, 0.0, 0.0);
 }

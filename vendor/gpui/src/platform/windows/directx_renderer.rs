@@ -69,6 +69,10 @@ struct DirectXResources {
     fx_capture_texture: ID3D11Texture2D,
     fx_capture_srv: [Option<ID3D11ShaderResourceView>; 1],
     fx_capture_view: [Option<ID3D11RenderTargetView>; 1],
+    // PlainUI patch: fx blur ping-pong texture (separable high-quality blur).
+    fx_blur_texture: ID3D11Texture2D,
+    fx_blur_srv: [Option<ID3D11ShaderResourceView>; 1],
+    fx_blur_view: [Option<ID3D11RenderTargetView>; 1],
 
     // Path intermediate textures (with MSAA)
     path_intermediate_texture: ID3D11Texture2D,
@@ -92,6 +96,7 @@ struct DirectXRenderPipelines {
     poly_sprites: PipelineState<PolychromeSprite>,
     // PlainUI patch.
     fx_quad_pipeline: PipelineState<FxQuad>,
+    gradient_quad_pipeline: PipelineState<GradientQuad>,
 }
 
 struct DirectXGlobalElements {
@@ -336,6 +341,9 @@ impl DirectXRenderer {
                 } => self.draw_polychrome_sprites(texture_id, sprites),
                 PrimitiveBatch::Surfaces(surfaces) => self.draw_surfaces(surfaces),
                 PrimitiveBatch::FxQuads(fx_quads) => self.draw_fx_quads(fx_quads),
+                PrimitiveBatch::GradientQuads(gradient_quads) => {
+                    self.draw_gradient_quads(gradient_quads)
+                }
             }.context(format!("scene too large: {} paths, {} shadows, {} quads, {} underlines, {} mono, {} poly, {} surfaces",
                     scene.paths.len(),
                     scene.shadows.len(),
@@ -384,6 +392,9 @@ impl DirectXRenderer {
                 .OMSetRenderTargets(Some(&self.resources.render_target_view), None);
         }
         result?;
+        if capture.blur_quality >= 2 && capture.blur_radius > 0.5 {
+            self.blur_fx_capture(capture.blur_radius)?;
+        }
         let width = self.resources.width as f32;
         let height = self.resources.height as f32;
         let quad = FxQuad {
@@ -406,6 +417,12 @@ impl DirectXRenderer {
             transform: capture.transform,
             transform_inv: capture.transform_inv,
             color_matrix: capture.color_matrix,
+            blur_quality: capture.blur_quality,
+            inner_kind: capture.inner_kind,
+            pad2: 0,
+            pad3: 0,
+            inner_color: capture.inner_color,
+            inner_params: capture.inner_params,
         };
         self.draw_fx_quad_instances(std::slice::from_ref(&quad))
     }
@@ -415,9 +432,122 @@ impl DirectXRenderer {
     fn draw_fx_quads(&mut self, fx_quads: &[FxQuad]) -> Result<()> {
         for quad in fx_quads {
             self.copy_region_to_fx_capture(quad)?;
+            if quad.blur_quality >= 2 && quad.blur_radius > 0.5 {
+                self.blur_fx_capture(quad.blur_radius)?;
+            }
             self.draw_fx_quad_instances(std::slice::from_ref(quad))?;
         }
         Ok(())
+    }
+
+    /// PlainUI patch: separable two-pass blur of the fx capture
+    /// texture (H capture->blur, V blur->capture) for high quality.
+    fn blur_fx_capture(&mut self, blur_radius: f32) -> Result<()> {
+        let width = self.resources.width as f32;
+        let height = self.resources.height as f32;
+        let make_pass_quad = |pad: u32| FxQuad {
+            order: 0,
+            pad,
+            blur_radius,
+            opacity: 1.0,
+            blur_quality: 1,
+            inner_kind: 0,
+            pad2: 0,
+            pad3: 0,
+            bounds: Bounds::new(
+                Point::new(ScaledPixels(0.0), ScaledPixels(0.0)),
+                Size::new(ScaledPixels(width), ScaledPixels(height)),
+            ),
+            content_mask: ContentMask {
+                bounds: Bounds::new(
+                    Point::new(ScaledPixels(0.0), ScaledPixels(0.0)),
+                    Size::new(ScaledPixels(width), ScaledPixels(height)),
+                ),
+            },
+            source_bounds: Bounds::new(
+                Point::new(ScaledPixels(0.0), ScaledPixels(0.0)),
+                Size::new(ScaledPixels(width), ScaledPixels(height)),
+            ),
+            corner_radii: Corners::default(),
+            transform: TransformationMatrix::unit(),
+            transform_inv: TransformationMatrix::unit(),
+            color_matrix: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0],
+            inner_color: [0.0; 4],
+            inner_params: [0.0; 4],
+        };
+        // Horizontal: capture -> blur.
+        unsafe {
+            self.devices.device_context.ClearRenderTargetView(
+                self.resources.fx_blur_view[0].as_ref().unwrap(),
+                &[0.0; 4],
+            );
+            self.devices
+                .device_context
+                .OMSetRenderTargets(Some(&self.resources.fx_blur_view), None);
+        }
+        self.pipelines.fx_quad_pipeline.update_buffer(
+            &self.devices.device,
+            &self.devices.device_context,
+            std::slice::from_ref(&make_pass_quad(1)),
+        )?;
+        self.pipelines.fx_quad_pipeline.draw_with_texture(
+            &self.devices.device_context,
+            &self.resources.fx_capture_srv,
+            &self.resources.viewport,
+            &self.globals.global_params_buffer,
+            &self.globals.sampler,
+            1,
+        )?;
+        // Vertical: blur -> capture.
+        unsafe {
+            self.devices.device_context.ClearRenderTargetView(
+                self.resources.fx_capture_view[0].as_ref().unwrap(),
+                &[0.0; 4],
+            );
+            self.devices
+                .device_context
+                .OMSetRenderTargets(Some(&self.resources.fx_capture_view), None);
+        }
+        self.pipelines.fx_quad_pipeline.update_buffer(
+            &self.devices.device,
+            &self.devices.device_context,
+            std::slice::from_ref(&make_pass_quad(2)),
+        )?;
+        self.pipelines.fx_quad_pipeline.draw_with_texture(
+            &self.devices.device_context,
+            &self.resources.fx_blur_srv,
+            &self.resources.viewport,
+            &self.globals.global_params_buffer,
+            &self.globals.sampler,
+            1,
+        )?;
+        unsafe {
+            self.devices
+                .device_context
+                .OMSetRenderTargets(Some(self.active_rt_view()), None);
+        }
+        Ok(())
+    }
+
+    fn draw_gradient_quads(&mut self, gradient_quads: &[GradientQuad]) -> Result<()> {
+        if gradient_quads.is_empty() {
+            return Ok(());
+        }
+        self.pipelines
+            .gradient_quad_pipeline
+            .update_buffer(
+                &self.devices.device,
+                &self.devices.device_context,
+                gradient_quads,
+            )?;
+        self.pipelines.gradient_quad_pipeline.draw(
+            &self.devices.device_context,
+            &self.resources.viewport,
+            &self.globals.global_params_buffer,
+            D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP,
+            4,
+            gradient_quads.len() as u32,
+        )
     }
 
     fn copy_region_to_fx_capture(&mut self, quad: &FxQuad) -> Result<()> {
@@ -839,6 +969,9 @@ impl DirectXResources {
             fx_capture_texture,
             fx_capture_srv,
             fx_capture_view,
+            fx_blur_texture,
+            fx_blur_srv,
+            fx_blur_view,
             viewport,
         ) = create_resources(devices, &swap_chain, width, height)?;
         set_rasterizer_state(&devices.device, &devices.device_context)?;
@@ -850,6 +983,9 @@ impl DirectXResources {
             fx_capture_texture,
             fx_capture_srv,
             fx_capture_view,
+            fx_blur_texture,
+            fx_blur_srv,
+            fx_blur_view,
             path_intermediate_texture,
             path_intermediate_msaa_texture,
             path_intermediate_msaa_view,
@@ -877,6 +1013,9 @@ impl DirectXResources {
             fx_capture_texture,
             fx_capture_srv,
             fx_capture_view,
+            fx_blur_texture,
+            fx_blur_srv,
+            fx_blur_view,
             viewport,
         ) = create_resources(devices, &self.swap_chain, width, height)?;
         self.render_target = render_target;
@@ -884,6 +1023,9 @@ impl DirectXResources {
         self.fx_capture_texture = fx_capture_texture;
         self.fx_capture_srv = fx_capture_srv;
         self.fx_capture_view = fx_capture_view;
+        self.fx_blur_texture = fx_blur_texture;
+        self.fx_blur_srv = fx_blur_srv;
+        self.fx_blur_view = fx_blur_view;
         self.path_intermediate_texture = path_intermediate_texture;
         self.path_intermediate_msaa_texture = path_intermediate_msaa_texture;
         self.path_intermediate_msaa_view = path_intermediate_msaa_view;
@@ -905,6 +1047,7 @@ fn fx_batch_min_order(batch: &PrimitiveBatch) -> u32 {
         PrimitiveBatch::PolychromeSprites { sprites, .. } => sprites.first().map(|v| v.order),
         PrimitiveBatch::Surfaces(values) => values.first().map(|v| v.order),
         PrimitiveBatch::FxQuads(values) => values.first().map(|v| v.order),
+        PrimitiveBatch::GradientQuads(values) => values.first().map(|v| v.order),
     }
     .unwrap_or(u32::MAX)
 }
@@ -967,6 +1110,13 @@ impl DirectXRenderPipelines {
             16,
             create_blend_state(device)?,
         )?;
+        let gradient_quad_pipeline = PipelineState::new(
+            device,
+            "gradient_quad_pipeline",
+            ShaderModule::GradientQuad,
+            16,
+            create_blend_state(device)?,
+        )?;
 
         Ok(Self {
             shadow_pipeline,
@@ -977,6 +1127,7 @@ impl DirectXRenderPipelines {
             mono_sprites,
             poly_sprites,
             fx_quad_pipeline,
+            gradient_quad_pipeline,
         })
     }
 }
@@ -1285,6 +1436,9 @@ fn create_resources(
     ID3D11Texture2D,
     [Option<ID3D11ShaderResourceView>; 1],
     [Option<ID3D11RenderTargetView>; 1],
+    ID3D11Texture2D,
+    [Option<ID3D11ShaderResourceView>; 1],
+    [Option<ID3D11RenderTargetView>; 1],
     [D3D11_VIEWPORT; 1],
 )> {
     let (render_target, render_target_view) =
@@ -1295,6 +1449,8 @@ fn create_resources(
         create_path_intermediate_msaa_texture_and_view(&devices.device, width, height)?;
     // PlainUI patch: fx capture texture (window-sized RT + SRV).
     let (fx_capture_texture, fx_capture_srv, fx_capture_view) =
+        create_fx_capture_texture(&devices.device, width, height)?;
+    let (fx_blur_texture, fx_blur_srv, fx_blur_view) =
         create_fx_capture_texture(&devices.device, width, height)?;
     let viewport = set_viewport(&devices.device_context, width as f32, height as f32);
     Ok((
@@ -1307,6 +1463,9 @@ fn create_resources(
         fx_capture_texture,
         fx_capture_srv,
         fx_capture_view,
+        fx_blur_texture,
+        fx_blur_srv,
+        fx_blur_view,
         viewport,
     ))
 }
@@ -1651,6 +1810,7 @@ pub(crate) mod shader_resources {
         PolychromeSprite,
         EmojiRasterization,
         FxQuad,
+        GradientQuad,
     }
 
     #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -1727,6 +1887,10 @@ pub(crate) mod shader_resources {
                 ShaderModule::FxQuad => match target {
                     ShaderTarget::Vertex => FX_QUAD_VERTEX_BYTES,
                     ShaderTarget::Fragment => FX_QUAD_FRAGMENT_BYTES,
+                },
+                ShaderModule::GradientQuad => match target {
+                    ShaderTarget::Vertex => GRADIENT_QUAD_VERTEX_BYTES,
+                    ShaderTarget::Fragment => GRADIENT_QUAD_FRAGMENT_BYTES,
                 },
             };
             Self { inner: bytes }
@@ -1815,6 +1979,7 @@ pub(crate) mod shader_resources {
                 ShaderModule::PolychromeSprite => "polychrome_sprite",
                 ShaderModule::EmojiRasterization => "emoji_rasterization",
                 ShaderModule::FxQuad => "fx_quad",
+                ShaderModule::GradientQuad => "gradient_quad",
             }
         }
     }

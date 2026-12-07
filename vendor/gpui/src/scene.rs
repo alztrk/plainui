@@ -35,6 +35,7 @@ pub(crate) struct Scene {
     // PlainUI patch: effect primitives and captured sub-scenes.
     pub(crate) fx_quads: Vec<FxQuad>,
     pub(crate) fx_captures: Vec<FxCapture>,
+    pub(crate) gradient_quads: Vec<GradientQuad>,
 }
 
 impl Scene {
@@ -51,6 +52,7 @@ impl Scene {
         self.surfaces.clear();
         self.fx_quads.clear();
         self.fx_captures.clear();
+        self.gradient_quads.clear();
     }
 
     pub fn len(&self) -> usize {
@@ -118,6 +120,10 @@ impl Scene {
                 fx_quad.order = order;
                 self.fx_quads.push(fx_quad.clone());
             }
+            Primitive::GradientQuad(gradient_quad) => {
+                gradient_quad.order = order;
+                self.gradient_quads.push(gradient_quad.clone());
+            }
         }
         self.paint_operations
             .push(PaintOperation::Primitive(primitive));
@@ -148,6 +154,8 @@ impl Scene {
 
     pub fn finish(&mut self) {
         self.fx_quads.sort_by_key(|fx_quad| fx_quad.order);
+        self.gradient_quads
+            .sort_by_key(|gradient_quad| gradient_quad.order);
         self.fx_captures.sort_by_key(|capture| capture.order);
         self.shadows.sort_by_key(|shadow| shadow.order);
         self.quads.sort_by_key(|quad| quad.order);
@@ -193,6 +201,9 @@ impl Scene {
             fx_quads: &self.fx_quads,
             fx_quads_start: 0,
             fx_quads_iter: self.fx_quads.iter().peekable(),
+            gradient_quads: &self.gradient_quads,
+            gradient_quads_start: 0,
+            gradient_quads_iter: self.gradient_quads.iter().peekable(),
         }
     }
 }
@@ -215,6 +226,7 @@ pub(crate) enum PrimitiveKind {
     PolychromeSprite,
     Surface,
     FxQuad,
+    GradientQuad,
 }
 
 pub(crate) enum PaintOperation {
@@ -233,6 +245,7 @@ pub(crate) enum Primitive {
     PolychromeSprite(PolychromeSprite),
     Surface(PaintSurface),
     FxQuad(FxQuad),
+    GradientQuad(GradientQuad),
 }
 
 impl Primitive {
@@ -246,6 +259,7 @@ impl Primitive {
             Primitive::PolychromeSprite(sprite) => &sprite.bounds,
             Primitive::Surface(surface) => &surface.bounds,
             Primitive::FxQuad(fx_quad) => &fx_quad.bounds,
+            Primitive::GradientQuad(gradient_quad) => &gradient_quad.bounds,
         }
     }
 
@@ -259,6 +273,7 @@ impl Primitive {
             Primitive::PolychromeSprite(sprite) => &sprite.content_mask,
             Primitive::Surface(surface) => &surface.content_mask,
             Primitive::FxQuad(fx_quad) => &fx_quad.content_mask,
+            Primitive::GradientQuad(gradient_quad) => &gradient_quad.content_mask,
         }
     }
 }
@@ -295,6 +310,9 @@ struct BatchIterator<'a> {
     fx_quads: &'a [FxQuad],
     fx_quads_start: usize,
     fx_quads_iter: Peekable<slice::Iter<'a, FxQuad>>,
+    gradient_quads: &'a [GradientQuad],
+    gradient_quads_start: usize,
+    gradient_quads_iter: Peekable<slice::Iter<'a, GradientQuad>>,
 }
 
 impl<'a> Iterator for BatchIterator<'a> {
@@ -327,6 +345,10 @@ impl<'a> Iterator for BatchIterator<'a> {
             (
                 self.fx_quads_iter.peek().map(|fx| fx.order),
                 PrimitiveKind::FxQuad,
+            ),
+            (
+                self.gradient_quads_iter.peek().map(|g| g.order),
+                PrimitiveKind::GradientQuad,
             ),
         ];
         orders_and_kinds.sort_by_key(|(order, kind)| (order.unwrap_or(u32::MAX), *kind));
@@ -472,6 +494,22 @@ impl<'a> Iterator for BatchIterator<'a> {
                 self.fx_quads_start = fx_end;
                 Some(PrimitiveBatch::FxQuads(&self.fx_quads[fx_start..fx_end]))
             }
+            PrimitiveKind::GradientQuad => {
+                let grad_start = self.gradient_quads_start;
+                let mut grad_end = grad_start + 1;
+                self.gradient_quads_iter.next();
+                while self
+                    .gradient_quads_iter
+                    .next_if(|g| (g.order, batch_kind) < max_order_and_kind)
+                    .is_some()
+                {
+                    grad_end += 1;
+                }
+                self.gradient_quads_start = grad_end;
+                Some(PrimitiveBatch::GradientQuads(
+                    &self.gradient_quads[grad_start..grad_end],
+                ))
+            }
         }
     }
 }
@@ -499,6 +537,7 @@ pub(crate) enum PrimitiveBatch<'a> {
     },
     Surfaces(&'a [PaintSurface]),
     FxQuads(&'a [FxQuad]),
+    GradientQuads(&'a [GradientQuad]),
 }
 
 #[derive(Default, Debug, Clone)]
@@ -536,13 +575,24 @@ pub(crate) struct FxQuad {
     pub pad: u32,
     pub blur_radius: f32,
     pub opacity: f32,
+    /// 0 = low (5-tap), 1 = medium (13-tap), 2 = high (separable two-pass).
+    pub blur_quality: u32,
+    /// 0 = none, 1 = inner shadow, 2 = inner glow.
+    pub inner_kind: u32,
+    pub pad2: u32,
+    pub pad3: u32,
     pub bounds: Bounds<ScaledPixels>,
     pub content_mask: ContentMask<ScaledPixels>,
     pub source_bounds: Bounds<ScaledPixels>,
     pub corner_radii: Corners<ScaledPixels>,
     pub transform: TransformationMatrix,
     pub transform_inv: TransformationMatrix,
-    pub color_matrix: [[f32; 4]; 4],
+    /// Row-major flattened 4x4 colour matrix (shared GPU layout).
+    pub color_matrix: [f32; 16],
+    /// Inner shadow/glow colour (straight alpha).
+    pub inner_color: [f32; 4],
+    /// Inner shadow/glow params: (blur px, offset x, offset y, intensity).
+    pub inner_params: [f32; 4],
 }
 
 impl From<FxQuad> for Primitive {
@@ -561,9 +611,44 @@ pub(crate) struct FxCapture {
     pub corner_radii: Corners<ScaledPixels>,
     pub transform: TransformationMatrix,
     pub transform_inv: TransformationMatrix,
-    pub color_matrix: [[f32; 4]; 4],
+    pub color_matrix: [f32; 16],
     pub blur_radius: f32,
+    pub blur_quality: u32,
+    pub inner_kind: u32,
+    pub inner_color: [f32; 4],
+    pub inner_params: [f32; 4],
     pub opacity: f32,
+}
+
+/// PlainUI patch: procedural GPU gradient quad. Shape kinds:
+/// 0 linear (params.x = angle_deg), 1 radial (params = cx, cy,
+/// radius, 0), 2 elliptical (cx, cy, rx, ry), 3 conic (cx, cy,
+/// start_deg, 0). Stops are OKLCH (l, c, h_deg, a) + positions,
+/// interpolated in-shader (shortest-path hue). Layout is shared
+/// with the HLSL/WGSL `GradientQuad` structs.
+#[derive(Debug, Clone)]
+#[repr(C)]
+pub(crate) struct GradientQuad {
+    pub order: DrawOrder,
+    pub pad: u32,
+    pub shape_kind: u32,
+    pub stop_count: u32,
+    pub bounds: Bounds<ScaledPixels>,
+    pub content_mask: ContentMask<ScaledPixels>,
+    pub corner_radii: Corners<ScaledPixels>,
+    pub params: [f32; 4],
+    pub stops_color: [[f32; 4]; 8],
+    pub stops_pos: [f32; 8],
+    pub opacity: f32,
+    pub repeating: u32,
+    pub pad2: u32,
+    pub pad3: u32,
+}
+
+impl From<GradientQuad> for Primitive {
+    fn from(gradient_quad: GradientQuad) -> Self {
+        Primitive::GradientQuad(gradient_quad)
+    }
 }
 
 #[derive(Debug, Clone)]

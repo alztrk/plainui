@@ -296,6 +296,7 @@ mod windows {
             "monochrome_sprite",
             "polychrome_sprite",
             "fx_quad",
+            "gradient_quad",
         ];
 
         let rust_binding_path = format!("{}/shaders_bytes.rs", out_dir);

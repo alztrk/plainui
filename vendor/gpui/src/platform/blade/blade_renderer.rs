@@ -3,7 +3,8 @@
 
 use super::{BladeAtlas, BladeContext};
 use crate::{
-    Background, Bounds, ContentMask, DevicePixels, FxCapture, FxQuad, GpuSpecs, MonochromeSprite,
+    Background, Bounds, ContentMask, DevicePixels, FxCapture, FxQuad, GpuSpecs, GradientQuad,
+    MonochromeSprite,
     Path, Point, PolychromeSprite, PrimitiveBatch, Quad, ScaledPixels, Scene, Shadow, Size,
     Underline,
 };
@@ -108,6 +109,13 @@ struct ShaderFxData {
     s_sprite: gpu::Sampler,
 }
 
+// PlainUI patch: procedural gradient pipeline data.
+#[derive(blade_macros::ShaderData)]
+struct ShaderGradientData {
+    globals: GlobalParams,
+    b_gradient_quads: gpu::BufferPiece,
+}
+
 #[derive(blade_macros::ShaderData)]
 struct ShaderSurfacesData {
     globals: GlobalParams,
@@ -142,6 +150,7 @@ struct BladePipelines {
     poly_sprites: gpu::RenderPipeline,
     surfaces: gpu::RenderPipeline,
     fx: gpu::RenderPipeline,
+    gradient: gpu::RenderPipeline,
 }
 
 impl BladePipelines {
@@ -165,6 +174,7 @@ impl BladePipelines {
         shader.check_struct_size::<MonochromeSprite>();
         shader.check_struct_size::<PolychromeSprite>();
         shader.check_struct_size::<FxQuad>();
+        shader.check_struct_size::<GradientQuad>();
 
         // See https://apoorvaj.io/alpha-compositing-opengl-blending-and-premultiplied-alpha/
         let blend_mode = match surface_info.alpha {
@@ -312,6 +322,20 @@ impl BladePipelines {
                 color_targets,
                 multisample_state: gpu::MultisampleState::default(),
             }),
+            gradient: gpu.create_render_pipeline(gpu::RenderPipelineDesc {
+                name: "gradient",
+                data_layouts: &[&ShaderGradientData::layout()],
+                vertex: shader.at("vs_gradient_quad"),
+                vertex_fetches: &[],
+                primitive: gpu::PrimitiveState {
+                    topology: gpu::PrimitiveTopology::TriangleStrip,
+                    ..Default::default()
+                },
+                depth_stencil: None,
+                fragment: Some(shader.at("fs_gradient_quad")),
+                color_targets,
+                multisample_state: gpu::MultisampleState::default(),
+            }),
             surfaces: gpu.create_render_pipeline(gpu::RenderPipelineDesc {
                 name: "surfaces",
                 data_layouts: &[&ShaderSurfacesData::layout()],
@@ -338,6 +362,7 @@ impl BladePipelines {
         gpu.destroy_render_pipeline(&mut self.mono_sprites);
         gpu.destroy_render_pipeline(&mut self.poly_sprites);
         gpu.destroy_render_pipeline(&mut self.fx);
+        gpu.destroy_render_pipeline(&mut self.gradient);
         gpu.destroy_render_pipeline(&mut self.surfaces);
     }
 }
@@ -368,6 +393,9 @@ pub struct BladeRenderer {
     // PlainUI patch: fx capture texture (window-sized).
     fx_capture_texture: gpu::Texture,
     fx_capture_texture_view: gpu::TextureView,
+    // PlainUI patch: fx blur ping-pong texture (separable high-quality blur).
+    fx_blur_texture: gpu::Texture,
+    fx_blur_texture_view: gpu::TextureView,
     path_intermediate_msaa_texture: Option<gpu::Texture>,
     path_intermediate_msaa_texture_view: Option<gpu::TextureView>,
     rendering_parameters: RenderingParameters,
@@ -437,6 +465,12 @@ impl BladeRenderer {
             config.size.width,
             config.size.height,
         );
+        let (fx_blur_texture, fx_blur_texture_view) = create_path_intermediate_texture(
+            &context.gpu,
+            surface.info().format,
+            config.size.width,
+            config.size.height,
+        );
 
         #[cfg(target_os = "macos")]
         let core_video_texture_cache = unsafe {
@@ -462,6 +496,8 @@ impl BladeRenderer {
             path_intermediate_texture_view,
             fx_capture_texture,
             fx_capture_texture_view,
+            fx_blur_texture,
+            fx_blur_texture_view,
             path_intermediate_msaa_texture,
             path_intermediate_msaa_texture_view,
             rendering_parameters,
@@ -557,6 +593,16 @@ impl BladeRenderer {
             );
             self.fx_capture_texture = fx_capture_texture;
             self.fx_capture_texture_view = fx_capture_texture_view;
+            self.gpu.destroy_texture(self.fx_blur_texture);
+            self.gpu.destroy_texture_view(self.fx_blur_texture_view);
+            let (fx_blur_texture, fx_blur_texture_view) = create_path_intermediate_texture(
+                &self.gpu,
+                self.surface.info().format,
+                gpu_size.width,
+                gpu_size.height,
+            );
+            self.fx_blur_texture = fx_blur_texture;
+            self.fx_blur_texture_view = fx_blur_texture_view;
         }
     }
 
@@ -682,6 +728,8 @@ impl BladeRenderer {
         self.gpu
             .destroy_texture_view(self.path_intermediate_texture_view);
         self.gpu.destroy_texture(self.fx_capture_texture);
+        self.gpu.destroy_texture(self.fx_blur_texture);
+        self.gpu.destroy_texture_view(self.fx_blur_texture_view);
         self.gpu.destroy_texture_view(self.fx_capture_texture_view);
         if let Some(msaa_texture) = self.path_intermediate_msaa_texture {
             self.gpu.destroy_texture(msaa_texture);
@@ -931,6 +979,34 @@ impl BladeRenderer {
                             depth_stencil: None,
                         },
                     );
+                    // PlainUI patch: high-quality separable blur
+                    // passes (capture -> blur -> capture) before
+                    // compositing quality-2 quads.
+                    {
+                        let needs_blur = fx_quads
+                            .iter()
+                            .any(|quad| quad.blur_quality >= 2 && quad.blur_radius > 0.5);
+                        if needs_blur {
+                            let blur_radius = fx_quads
+                                .iter()
+                                .find(|quad| quad.blur_quality >= 2)
+                                .map(|quad| quad.blur_radius)
+                                .unwrap_or(0.0);
+                            drop(pass);
+                            self.blur_fx_capture(blur_radius, globals);
+                            pass = self.command_encoder.render(
+                                "main fx",
+                                gpu::RenderTargetSet {
+                                    colors: &[gpu::RenderTarget {
+                                        view: target_view,
+                                        init_op: gpu::InitOp::Load,
+                                        finish_op: gpu::FinishOp::Store,
+                                    }],
+                                    depth_stencil: None,
+                                },
+                            );
+                        }
+                    }
                     let instance_buf =
                         unsafe { self.instance_belt.alloc_typed(fx_quads, &self.gpu) };
                     let mut encoder = pass.with(&self.pipelines.fx);
@@ -944,6 +1020,19 @@ impl BladeRenderer {
                         },
                     );
                     encoder.draw(0, 4, 0, fx_quads.len() as u32);
+                }
+                PrimitiveBatch::GradientQuads(gradient_quads) => {
+                    let instance_buf =
+                        unsafe { self.instance_belt.alloc_typed(gradient_quads, &self.gpu) };
+                    let mut encoder = pass.with(&self.pipelines.gradient);
+                    encoder.bind(
+                        0,
+                        &ShaderGradientData {
+                            globals,
+                            b_gradient_quads: instance_buf,
+                        },
+                    );
+                    encoder.draw(0, 4, 0, gradient_quads.len() as u32);
                 }
                 PrimitiveBatch::Surfaces(surfaces) => {
                     let mut _encoder = pass.with(&self.pipelines.surfaces);
@@ -1044,6 +1133,105 @@ impl BladeRenderer {
         drop(pass);
     }
 
+    /// PlainUI patch: separable two-pass blur of the fx capture
+    /// texture (H: capture -> blur, V: blur -> capture).
+    fn blur_fx_capture(&mut self, blur_radius: f32, globals: GlobalParams) {
+        let width = self.surface_config.size.width as f32;
+        let height = self.surface_config.size.height as f32;
+        let make_pass_quad = |pad: u32| FxQuad {
+            order: 0,
+            pad,
+            blur_radius,
+            opacity: 1.0,
+            blur_quality: 1,
+            inner_kind: 0,
+            pad2: 0,
+            pad3: 0,
+            bounds: Bounds::new(
+                Point::new(ScaledPixels(0.0), ScaledPixels(0.0)),
+                Size::new(ScaledPixels(width), ScaledPixels(height)),
+            ),
+            content_mask: ContentMask {
+                bounds: Bounds::new(
+                    Point::new(ScaledPixels(0.0), ScaledPixels(0.0)),
+                    Size::new(ScaledPixels(width), ScaledPixels(height)),
+                ),
+            },
+            source_bounds: Bounds::new(
+                Point::new(ScaledPixels(0.0), ScaledPixels(0.0)),
+                Size::new(ScaledPixels(width), ScaledPixels(height)),
+            ),
+            corner_radii: Corners::default(),
+            transform: TransformationMatrix::unit(),
+            transform_inv: TransformationMatrix::unit(),
+            color_matrix: [
+                1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+            ],
+            inner_color: [0.0; 4],
+            inner_params: [0.0; 4],
+        };
+        // Horizontal: capture -> blur.
+        {
+            let mut pass = self.command_encoder.render(
+                "fx blur h",
+                gpu::RenderTargetSet {
+                    colors: &[gpu::RenderTarget {
+                        view: self.fx_blur_texture_view,
+                        init_op: gpu::InitOp::Clear(gpu::TextureColor::TransparentBlack),
+                        finish_op: gpu::FinishOp::Store,
+                    }],
+                    depth_stencil: None,
+                },
+            );
+            let instance_buf = unsafe {
+                self.instance_belt
+                    .alloc_typed(std::slice::from_ref(&make_pass_quad(1)), &self.gpu)
+            };
+            let mut encoder = pass.with(&self.pipelines.fx);
+            encoder.bind(
+                0,
+                &ShaderFxData {
+                    globals,
+                    b_fx_quads: instance_buf,
+                    t_sprite: self.fx_capture_texture_view,
+                    s_sprite: self.atlas_sampler,
+                },
+            );
+            encoder.draw(0, 4, 0, 1);
+            drop(pass);
+        }
+        // Vertical: blur -> capture.
+        {
+            let mut pass = self.command_encoder.render(
+                "fx blur v",
+                gpu::RenderTargetSet {
+                    colors: &[gpu::RenderTarget {
+                        view: self.fx_capture_texture_view,
+                        init_op: gpu::InitOp::Clear(gpu::TextureColor::TransparentBlack),
+                        finish_op: gpu::FinishOp::Store,
+                    }],
+                    depth_stencil: None,
+                },
+            );
+            let instance_buf = unsafe {
+                self.instance_belt
+                    .alloc_typed(std::slice::from_ref(&make_pass_quad(2)), &self.gpu)
+            };
+            let mut encoder = pass.with(&self.pipelines.fx);
+            encoder.bind(
+                0,
+                &ShaderFxData {
+                    globals,
+                    b_fx_quads: instance_buf,
+                    t_sprite: self.fx_blur_texture_view,
+                    s_sprite: self.atlas_sampler,
+                },
+            );
+            encoder.draw(0, 4, 0, 1);
+            drop(pass);
+        }
+    }
+
     /// PlainUI patch: render a captured sub-scene into the fx
     /// capture texture, then composite it with its transform /
     /// blur / colour matrix.
@@ -1063,11 +1251,18 @@ impl BladeRenderer {
         );
         let width = self.surface_config.size.width as f32;
         let height = self.surface_config.size.height as f32;
+        if capture.blur_quality >= 2 && capture.blur_radius > 0.5 {
+            self.blur_fx_capture(capture.blur_radius, globals);
+        }
         let quad = FxQuad {
             order: 0,
             pad: 0,
             blur_radius: capture.blur_radius,
             opacity: capture.opacity,
+            blur_quality: capture.blur_quality,
+            inner_kind: capture.inner_kind,
+            pad2: 0,
+            pad3: 0,
             bounds: capture.dest,
             content_mask: ContentMask {
                 bounds: Bounds::new(
@@ -1083,6 +1278,8 @@ impl BladeRenderer {
             transform: capture.transform,
             transform_inv: capture.transform_inv,
             color_matrix: capture.color_matrix,
+            inner_color: capture.inner_color,
+            inner_params: capture.inner_params,
         };
         let mut pass = self.command_encoder.render(
             "fx capture composite",

@@ -1309,13 +1309,19 @@ struct FxQuad {
     pad: u32,
     blur_radius: f32,
     opacity: f32,
+    blur_quality: u32,
+    inner_kind: u32,
+    pad2: u32,
+    pad3: u32,
     bounds: Bounds,
     content_mask: Bounds,
     source_bounds: Bounds,
     corner_radii: Corners,
     transform: FxTransform,
     transform_inv: FxTransform,
-    color_matrix: array<vec4<f32>, 4>,
+    color_matrix: array<f32, 16>,
+    inner_color: vec4<f32>,
+    inner_params: vec4<f32>,
 }
 
 var<storage, read> b_fx_quads: array<FxQuad>;
@@ -1351,12 +1357,35 @@ fn vs_fx_quad(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index) in
     return out;
 }
 
-fn fx_blur_sample(uv: vec2<f32>, radius: f32) -> vec4<f32> {
+fn fx_blur_sample(uv: vec2<f32>, fx: FxQuad) -> vec4<f32> {
+    let radius = fx.blur_radius;
+    let texel = 1.0 / globals.viewport_size;
     let center = textureSample(t_sprite, s_sprite, uv);
-    if (radius <= 0.5) {
+    if (radius <= 0.5 || (fx.blur_quality >= 2u && fx.pad == 0u)) {
         return center;
     }
-    let texel = 1.0 / globals.viewport_size;
+    if (fx.pad == 1u || fx.pad == 2u) {
+        let axis = select(vec2<f32>(0.0, texel.y * radius * 0.28), vec2<f32>(texel.x * radius * 0.28, 0.0), fx.pad == 1u);
+        var col = center * 0.25;
+        var wsum = 0.25;
+        for (var k = 1; k <= 4; k++) {
+            let w = exp(-f32(k * k) / 8.0);
+            let off = axis * f32(k);
+            col += textureSample(t_sprite, s_sprite, uv + off) * w;
+            col += textureSample(t_sprite, s_sprite, uv - off) * w;
+            wsum += 2.0 * w;
+        }
+        return col / wsum;
+    }
+    if (fx.blur_quality == 0u) {
+        let o = texel * radius * 0.5;
+        var col0 = center * 0.4;
+        col0 += textureSample(t_sprite, s_sprite, uv + vec2<f32>(o.x, 0.0)) * 0.15;
+        col0 += textureSample(t_sprite, s_sprite, uv - vec2<f32>(o.x, 0.0)) * 0.15;
+        col0 += textureSample(t_sprite, s_sprite, uv + vec2<f32>(0.0, o.y)) * 0.15;
+        col0 += textureSample(t_sprite, s_sprite, uv - vec2<f32>(0.0, o.y)) * 0.15;
+        return col0;
+    }
     let o1 = texel * radius * 0.35;
     let o2 = texel * radius * 0.9;
     var col = center * 0.16;
@@ -1388,17 +1417,163 @@ fn fs_fx_quad(input: FxQuadVarying) -> @location(0) vec4<f32> {
         return vec4<f32>(0.0);
     }
     let uv = src / globals.viewport_size;
-    let col = fx_blur_sample(uv, fx.blur_radius);
-    let straight = select(col.rgb, col.rgb / max(col.a, 0.0001), col.a > 0.0001);
+    let col = fx_blur_sample(uv, fx);
+    var straight = select(col.rgb, col.rgb / max(col.a, 0.0001), col.a > 0.0001);
     let vin = vec4<f32>(straight, col.a);
     let cm = fx.color_matrix;
-    let mcol = vec4<f32>(
-        dot(cm[0], vin),
-        dot(cm[1], vin),
-        dot(cm[2], vin),
-        dot(cm[3], vin),
+    var mcol = vec4<f32>(
+        dot(vec4<f32>(cm[0], cm[1], cm[2], cm[3]), vin),
+        dot(vec4<f32>(cm[4], cm[5], cm[6], cm[7]), vin),
+        dot(vec4<f32>(cm[8], cm[9], cm[10], cm[11]), vin),
+        dot(vec4<f32>(cm[12], cm[13], cm[14], cm[15]), vin),
     );
+    if (fx.inner_kind != 0u) {
+        let sdf_inner = quad_sdf(src, fx.bounds, fx.corner_radii);
+        let center = fx.bounds.origin + fx.bounds.size * 0.5;
+        var dirv = src - center;
+        dirv /= max(length(dirv), 0.001);
+        let shift = dot(dirv, fx.inner_params.yz);
+        let blur = max(fx.inner_params.x, 1.0);
+        let edge_dist = clamp(-(sdf_inner + shift), 0.0, blur);
+        let inner = fx.inner_params.w * (1.0 - smoothstep(0.0, blur, edge_dist));
+        if (fx.inner_kind == 1u) {
+            straight = mix(straight, fx.inner_color.rgb, clamp(inner * fx.inner_color.a, 0.0, 1.0));
+        } else {
+            straight = clamp(straight + fx.inner_color.rgb * (inner * fx.inner_color.a), vec3<f32>(0.0), vec3<f32>(1.0));
+        }
+        mcol = vec4<f32>(straight, mcol.a);
+    }
     let distance = quad_sdf(src, fx.bounds, fx.corner_radii);
     let alpha = mcol.a * fx.opacity * saturate(0.5 - distance);
     return vec4<f32>(mcol.rgb * alpha, alpha);
+}
+
+// --- Gradient quads (PlainUI patch: procedural GPU gradients) --- //
+
+struct GradientQuad {
+    order: u32,
+    pad: u32,
+    shape_kind: u32,
+    stop_count: u32,
+    bounds: Bounds,
+    content_mask: Bounds,
+    corner_radii: Corners,
+    params: vec4<f32>,
+    stops_color: array<vec4<f32>, 8>,
+    stops_pos: array<f32, 8>,
+    opacity: f32,
+    repeating: u32,
+    pad2: u32,
+    pad3: u32,
+}
+
+var<storage, read> b_gradient_quads: array<GradientQuad>;
+
+struct GradientQuadVarying {
+    @builtin(position) position: vec4<f32>,
+    @location(0) @interpolate(flat) quad_id: u32,
+    @location(1) clip_distances: vec4<f32>,
+}
+
+@vertex
+fn vs_gradient_quad(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index) instance_id: u32) -> GradientQuadVarying {
+    let unit_vertex = vec2<f32>(f32(vertex_id & 1u), 0.5 * f32(vertex_id & 2u));
+    let gq = b_gradient_quads[instance_id];
+    var out = GradientQuadVarying();
+    out.position = to_device_position(unit_vertex, gq.bounds);
+    out.clip_distances = distance_from_clip_rect(unit_vertex, gq.bounds, gq.content_mask);
+    out.quad_id = instance_id;
+    return out;
+}
+
+fn gradient_oklch_to_linear(lch: vec3<f32>) -> vec3<f32> {
+    let h = radians(lch.z);
+    let a = lch.y * cos(h);
+    let b = lch.y * sin(h);
+    let l_ = lch.x + 0.3963377774 * a + 0.2158037573 * b;
+    let m_ = lch.x - 0.1055613458 * a - 0.0638541728 * b;
+    let s_ = lch.x - 0.0894841775 * a - 1.2914855480 * b;
+    let l3 = l_ * l_ * l_;
+    let m3 = m_ * m_ * m_;
+    let s3 = s_ * s_ * s_;
+    return vec3<f32>(
+        4.0767416621 * l3 - 3.3077115913 * m3 + 0.2309699292 * s3,
+        -1.2684380046 * l3 + 2.6097574011 * m3 - 0.3413193965 * s3,
+        -0.0041960863 * l3 - 0.7034186147 * m3 + 1.7076147010 * s3);
+}
+
+fn gradient_shape_t(gq: GradientQuad, p: vec2<f32>) -> f32 {
+    let size = gq.bounds.size;
+    let local = p - gq.bounds.origin;
+    let u = select(0.0, local.x / size.x, size.x > 0.0);
+    let v = select(0.0, local.y / size.y, size.y > 0.0);
+    if (gq.shape_kind == 0u) {
+        let rad = radians(gq.params.x);
+        let d = vec2<f32>(sin(rad), cos(rad));
+        let proj = abs(size.x * d.x) + abs(size.y * d.y);
+        if (proj <= 0.0) {
+            return 0.5;
+        }
+        return 0.5 + dot(local - size * 0.5, d) / proj;
+    } else if (gq.shape_kind == 1u) {
+        let c = vec2<f32>(gq.params.x * size.x, gq.params.y * size.y);
+        let r = max(gq.params.z, 0.001) * min(size.x, size.y);
+        return length(local - c) / max(r, 0.001);
+    } else if (gq.shape_kind == 2u) {
+        let n = vec2<f32>(
+            (u - gq.params.x) / max(gq.params.z, 0.001),
+            (v - gq.params.y) / max(gq.params.w, 0.001));
+        return length(n);
+    } else {
+        let c = vec2<f32>(gq.params.x * size.x, gq.params.y * size.y);
+        let rel = local - c;
+        let from_top = atan2(rel.x, -rel.y) * 57.2957795;
+        let from_top360 = from_top - floor(from_top / 360.0) * 360.0;
+        var rel_deg = from_top360 - gq.params.z;
+        rel_deg = rel_deg - floor(rel_deg / 360.0) * 360.0;
+        return rel_deg / 360.0;
+    }
+}
+
+@fragment
+fn fs_gradient_quad(input: GradientQuadVarying) -> @location(0) vec4<f32> {
+    if (any(input.clip_distances < vec4<f32>(0.0))) {
+        return vec4<f32>(0.0);
+    }
+    let gq = b_gradient_quads[input.quad_id];
+    let p = input.position.xy;
+    let count = clamp(gq.stop_count, 1u, 8u);
+    let first_pos = gq.stops_pos[0];
+    let last_pos = gq.stops_pos[count - 1u];
+    var t = gradient_shape_t(gq, p);
+    if (gq.repeating != 0u && last_pos > first_pos) {
+        let span = last_pos - first_pos;
+        let rel = t - first_pos;
+        t = first_pos + (rel - floor(rel / span) * span);
+    } else {
+        t = clamp(t, first_pos, last_pos);
+    }
+    for (var i = 1u; i < count; i++) {
+        if (t <= gq.stops_pos[i] || i == count - 1u) {
+            let c0 = gq.stops_color[i - 1u];
+            let c1 = gq.stops_color[i];
+            let span = max(gq.stops_pos[i] - gq.stops_pos[i - 1u], 0.000001);
+            let local_t = clamp((t - gq.stops_pos[i - 1u]) / span, 0.0, 1.0);
+            var dh = c1.z - c0.z;
+            dh = dh - 360.0 * floor(dh / 360.0 + 0.5);
+            if (dh <= -180.0) {
+                dh += 360.0;
+            }
+            let lch = vec3<f32>(
+                mix(c0.x, c1.x, local_t),
+                max(mix(c0.y, c1.y, local_t), 0.0),
+                c0.z + dh * local_t);
+            let a = mix(c0.w, c1.w, local_t);
+            let rgb = linear_to_srgb(clamp(gradient_oklch_to_linear(lch), vec3<f32>(0.0), vec3<f32>(1.0)));
+            let distance = quad_sdf(p, gq.bounds, gq.corner_radii);
+            let alpha = a * gq.opacity * saturate(0.5 - distance);
+            return vec4<f32>(rgb * alpha, alpha);
+        }
+    }
+    return vec4<f32>(0.0);
 }

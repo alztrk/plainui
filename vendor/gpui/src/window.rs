@@ -5,7 +5,7 @@ use crate::{
     AsyncWindowContext, AvailableSpace, Background, BorderStyle, Bounds, BoxShadow, Capslock,
     Context, Corners, CursorStyle, Decorations, DevicePixels, DispatchActionListener,
     DispatchNodeId, DispatchTree, DisplayId, Edges, Effect, Entity, EntityId, EventEmitter,
-    FileDropEvent, FontId, FxCapture, FxQuad, Global, GlobalElementId, GlyphId, GpuSpecs, Hsla,
+    FileDropEvent, FontId, FxCapture, FxQuad, GradientQuad, Global, GlobalElementId, GlyphId, GpuSpecs, Hsla,
     InputHandler, IsZero, KeyBinding, KeyContext, KeyDownEvent, KeyEvent, Keystroke,
     KeystrokeEvent, LayoutId, LineLayoutIndex, Modifiers, ModifiersChangedEvent, MonochromeSprite,
     MouseButton, MouseEvent, MouseMoveEvent, MouseUpEvent, Path, Pixels, PlatformAtlas,
@@ -2929,13 +2929,24 @@ impl Window {
             pad: 0,
             blur_radius: quad.blur_radius.0 * scale_factor,
             opacity,
+            blur_quality: quad.blur_quality,
+            inner_kind: quad.inner_kind,
+            pad2: 0,
+            pad3: 0,
             bounds: quad.bounds.scale(scale_factor),
             content_mask: content_mask.scale(scale_factor),
             source_bounds: quad.source_bounds.scale(scale_factor),
             corner_radii: quad.corner_radii.scale(scale_factor),
             transform: quad.transform,
             transform_inv,
-            color_matrix: quad.color_matrix,
+            color_matrix: std::array::from_fn(|i| quad.color_matrix[i / 4][i % 4]),
+            inner_color: quad.inner_color,
+            inner_params: [
+                quad.inner_params[0] * scale_factor,
+                quad.inner_params[1] * scale_factor,
+                quad.inner_params[2] * scale_factor,
+                quad.inner_params[3],
+            ],
         });
     }
 
@@ -2972,6 +2983,10 @@ impl Window {
         blur_radius: Pixels,
         color_matrix: [[f32; 4]; 4],
         opacity: f32,
+        blur_quality: u32,
+        inner_kind: u32,
+        inner_color: [f32; 4],
+        inner_params: [f32; 4],
     ) {
         self.invalidator.debug_assert_paint();
         let captured = std::mem::take(&mut self.next_frame.scene);
@@ -2988,8 +3003,17 @@ impl Window {
             corner_radii: corner_radii.scale(scale_factor),
             transform,
             transform_inv,
-            color_matrix,
+            color_matrix: std::array::from_fn(|i| color_matrix[i / 4][i % 4]),
             blur_radius: blur_radius.0 * scale_factor,
+            blur_quality,
+            inner_kind,
+            inner_color,
+            inner_params: [
+                inner_params[0] * scale_factor,
+                inner_params[1] * scale_factor,
+                inner_params[2] * scale_factor,
+                inner_params[3],
+            ],
             opacity: self.element_opacity() * opacity.clamp(0.0, 1.0),
         });
     }
@@ -2999,6 +3023,40 @@ impl Window {
     /// GPUI 0.2.2 + PlainUI patch v1).
     pub fn fx_supported(&self) -> bool {
         self.platform_window.fx_supported()
+    }
+
+    /// PlainUI patch: paint a procedural GPU gradient quad
+    /// (multi-stop / radial / elliptical / conic computed in the
+    /// fragment shader from instance data — no texture upload).
+    /// No-op on renderers without fx support.
+    ///
+    /// This method should only be called as part of the paint phase.
+    pub fn paint_gradient_quad(&mut self, input: GradientQuadInput) {
+        self.invalidator.debug_assert_paint();
+        if !self.platform_window.fx_supported() {
+            return;
+        }
+        let scale_factor = self.scale_factor();
+        let content_mask = self.content_mask();
+        let opacity = self.element_opacity() * input.opacity.clamp(0.0, 1.0);
+        self.next_frame
+            .scene
+            .insert_primitive(GradientQuad {
+                order: 0,
+                pad: 0,
+                shape_kind: input.shape_kind,
+                stop_count: input.stop_count.clamp(1, 8),
+                bounds: input.bounds.scale(scale_factor),
+                content_mask: content_mask.scale(scale_factor),
+                corner_radii: input.corner_radii.scale(scale_factor),
+                params: input.params,
+                stops_color: input.stops_color,
+                stops_pos: input.stops_pos,
+                opacity,
+                repeating: u32::from(input.repeating),
+                pad2: 0,
+                pad3: 0,
+            });
     }
 
     /// Paint the given `Path` into the scene for the next frame at the current z-index.
@@ -5264,6 +5322,40 @@ pub struct FxQuadInput {
     pub color_matrix: [[f32; 4]; 4],
     /// Gaussian blur radius in logical px (0 = sharp).
     pub blur_radius: Pixels,
+    /// Blur quality: 0 low, 1 medium, 2 high (separable).
+    pub blur_quality: u32,
+    /// Inner shadow/glow kind: 0 none, 1 shadow, 2 glow.
+    pub inner_kind: u32,
+    /// Inner shadow/glow colour (straight alpha RGBA).
+    pub inner_color: [f32; 4],
+    /// Inner params: (blur px, offset x, offset y, intensity).
+    pub inner_params: [f32; 4],
+    /// Opacity multiplier (0..1).
+    pub opacity: f32,
+}
+
+/// PlainUI patch: input for [`Window::paint_gradient_quad`].
+/// `shape_kind`: 0 linear, 1 radial, 2 elliptical, 3 conic;
+/// `params` per kind as documented on `GradientQuad` in scene.rs.
+/// Stops are OKLCH (l, c, h_degrees, alpha) with positions 0..1.
+#[derive(Clone)]
+pub struct GradientQuadInput {
+    /// Quad bounds.
+    pub bounds: Bounds<Pixels>,
+    /// Corner radii.
+    pub corner_radii: Corners<Pixels>,
+    /// 0 linear, 1 radial, 2 elliptical, 3 conic.
+    pub shape_kind: u32,
+    /// Shape parameters.
+    pub params: [f32; 4],
+    /// Stop colours in OKLCH (l, c, h_degrees, alpha).
+    pub stops_color: [[f32; 4]; 8],
+    /// Stop positions (0..1).
+    pub stops_pos: [f32; 8],
+    /// Number of valid stops (1..=8).
+    pub stop_count: u32,
+    /// Wrap stops repeatedly.
+    pub repeating: bool,
     /// Opacity multiplier (0..1).
     pub opacity: f32,
 }

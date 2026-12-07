@@ -361,6 +361,16 @@ pub struct PlainUIConfig {
     pub selects: Vec<(String, crate::components::select::SelectConfig)>,
     /// Default select preset name (`[components.select] preset`).
     pub select_preset: Option<String>,
+    /// Popover defaults ([components.popover]).
+    pub popover: crate::components::overlays::PopoverConfig,
+    /// Dialog defaults ([components.dialog]).
+    pub dialog: crate::components::overlays::DialogConfig,
+    /// Drawer defaults ([components.drawer]).
+    pub drawer: crate::components::overlays::DrawerConfig,
+    /// Dropdown-menu defaults ([components.dropdown_menu]).
+    pub menu: crate::components::menus::MenuConfig,
+    /// Hover-card defaults ([components.hover_card]).
+    pub hover_card: crate::components::overlays::HoverCardConfig,
     /// Global motion defaults ([motion]).
     pub motion: crate::motion::MotionConfig,
     /// Named easing curves ([easings.<name>]).
@@ -765,6 +775,56 @@ impl PlainUIConfig {
         config: crate::components::select::SelectConfig,
     ) -> PlainUIConfig {
         upsert(&mut self.selects, name.into(), config);
+        self
+    }
+
+    /// Popover defaults (merged over built-ins at construction).
+    #[must_use]
+    pub fn popover_defaults(
+        mut self,
+        config: crate::components::overlays::PopoverConfig,
+    ) -> PlainUIConfig {
+        self.popover = self.popover.merged(config);
+        self
+    }
+
+    /// Dialog defaults (merged over built-ins at construction).
+    #[must_use]
+    pub fn dialog_defaults(
+        mut self,
+        config: crate::components::overlays::DialogConfig,
+    ) -> PlainUIConfig {
+        self.dialog = self.dialog.merged(config);
+        self
+    }
+
+    /// Drawer defaults (merged over built-ins at construction).
+    #[must_use]
+    pub fn drawer_defaults(
+        mut self,
+        config: crate::components::overlays::DrawerConfig,
+    ) -> PlainUIConfig {
+        self.drawer = self.drawer.merged(config);
+        self
+    }
+
+    /// Dropdown-menu defaults (merged over built-ins at construction).
+    #[must_use]
+    pub fn menu_defaults(
+        mut self,
+        config: crate::components::menus::MenuConfig,
+    ) -> PlainUIConfig {
+        self.menu = self.menu.merged(config);
+        self
+    }
+
+    /// Hover-card defaults (merged over built-ins at construction).
+    #[must_use]
+    pub fn hover_card_defaults(
+        mut self,
+        config: crate::components::overlays::HoverCardConfig,
+    ) -> PlainUIConfig {
+        self.hover_card = self.hover_card.merged(config);
         self
     }
 
@@ -1228,6 +1288,21 @@ impl PlainUIConfig {
         merge_vec(&mut self.selects, overrides.selects);
         if overrides.select_preset.is_some() {
             self.select_preset = overrides.select_preset;
+        }
+        if overrides.popover != crate::components::overlays::PopoverConfig::new() {
+            self.popover = self.popover.merged(overrides.popover);
+        }
+        if overrides.dialog != crate::components::overlays::DialogConfig::new() {
+            self.dialog = self.dialog.merged(overrides.dialog);
+        }
+        if overrides.drawer != crate::components::overlays::DrawerConfig::new() {
+            self.drawer = self.drawer.merged(overrides.drawer);
+        }
+        if overrides.menu != crate::components::menus::MenuConfig::new() {
+            self.menu = self.menu.merged(overrides.menu);
+        }
+        if overrides.hover_card != crate::components::overlays::HoverCardConfig::new() {
+            self.hover_card = self.hover_card.merged(overrides.hover_card);
         }
         if overrides.motion != crate::motion::MotionConfig::default() {
             self.motion = overrides.motion;

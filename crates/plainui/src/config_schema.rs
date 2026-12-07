@@ -1579,6 +1579,224 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
         config.input.readonly = want_bool(&mut values, "components.input.readonly")?;
         config.input.password = want_bool(&mut values, "components.input.password")?;
 
+        // Overlay component defaults ([components.popover|dialog|
+        // drawer|dropdown_menu|hover_card]) — same keys as the
+        // named preset registries, applied at construction under
+        // any named preset.
+        if let Some(raw) = want_str(&mut values, "components.popover.placement")? {
+            config.popover = config.popover.placement(parse_overlay_placement(
+                &raw,
+                "components.popover.placement",
+            )?);
+        }
+        if let Some(gap) = want_nonnegative(&mut values, "components.popover.gap")? {
+            config.popover = config.popover.gap_px(gap);
+        }
+        if let Some(ms) = want_u64(&mut values, "components.popover.hover_delay_ms")? {
+            config.popover.overlay =
+                config.popover.overlay.hover_delay(std::time::Duration::from_millis(ms));
+        }
+        if let Some(ms) = want_u64(&mut values, "components.popover.hide_delay_ms")? {
+            config.popover.overlay =
+                config.popover.overlay.hide_delay(std::time::Duration::from_millis(ms));
+        }
+        if let Some(raw) = want_str(&mut values, "components.popover.trigger_mode")? {
+            config.popover.trigger_mode = match raw.trim().to_lowercase().as_str() {
+                "click" => crate::components::overlay_layer::TriggerMode::Click,
+                "hover" => crate::components::overlay_layer::TriggerMode::Hover,
+                "focus" => crate::components::overlay_layer::TriggerMode::Focus,
+                "programmatic" => crate::components::overlay_layer::TriggerMode::Programmatic,
+                other => {
+                    return Err(validation(format!(
+                        "components.popover.trigger_mode: unknown value {other:?}"
+                    )))
+                }
+            };
+        }
+        if let Some(v) = want_bool(&mut values, "components.popover.dismiss_on_escape")? {
+            config.popover.dismiss.on_escape = v;
+        }
+        if let Some(v) =
+            want_bool(&mut values, "components.popover.dismiss_on_outside_click")?
+        {
+            config.popover.dismiss.on_outside_click = v;
+        }
+
+        if let Some(v) = want_bool(&mut values, "components.dialog.modal")? {
+            config.dialog.modal = v;
+        }
+        if let Some(v) = want_bool(&mut values, "components.dialog.focus_trap")? {
+            config.dialog.trap.enabled = v;
+        }
+        if let Some(v) = want_bool(&mut values, "components.dialog.restore_focus")? {
+            config.dialog.trap.restore_on_close = v;
+        }
+        if let Some(alpha) = want_nonnegative(&mut values, "components.dialog.backdrop_alpha")? {
+            if alpha > 1.0 {
+                return Err(validation(
+                    "components.dialog.backdrop_alpha: must be within 0..=1".to_string(),
+                ));
+            }
+            config.dialog.backdrop_alpha = alpha;
+        }
+        if let Some(blur) = want_nonnegative(&mut values, "components.dialog.backdrop_blur")? {
+            config.dialog.backdrop_blur = Some(blur);
+        }
+        if let Some(v) = want_nonnegative(&mut values, "components.dialog.max_width")? {
+            config.dialog.max_width = Some(v);
+        }
+        if let Some(v) = want_nonnegative(&mut values, "components.dialog.max_height")? {
+            config.dialog.max_height = Some(v);
+        }
+        if let Some(v) = want_bool(&mut values, "components.dialog.dismiss_on_escape")? {
+            config.dialog.dismiss.on_escape = v;
+        }
+        if let Some(v) =
+            want_bool(&mut values, "components.dialog.dismiss_on_outside_click")?
+        {
+            config.dialog.dismiss.on_outside_click = v;
+        }
+
+        if let Some(raw) = want_str(&mut values, "components.drawer.side")? {
+            config.drawer.side =
+                crate::components::overlay_layer::EdgeSide::from_name(&raw).ok_or_else(|| {
+                    validation(format!(
+                        "components.drawer.side: unknown side {raw:?} (expected left, right, top, or bottom)"
+                    ))
+                })?;
+        }
+        if let Some(v) = want_nonnegative(&mut values, "components.drawer.width")? {
+            config.drawer.width = Some(v);
+        }
+        if let Some(v) = want_nonnegative(&mut values, "components.drawer.height")? {
+            config.drawer.height = Some(v);
+        }
+        if let Some(v) = want_bool(&mut values, "components.drawer.modal")? {
+            config.drawer.modal = v;
+        }
+        if let Some(alpha) = want_nonnegative(&mut values, "components.drawer.backdrop_alpha")? {
+            if alpha > 1.0 {
+                return Err(validation(
+                    "components.drawer.backdrop_alpha: must be within 0..=1".to_string(),
+                ));
+            }
+            config.drawer.backdrop_alpha = alpha;
+        }
+        if let Some(blur) = want_nonnegative(&mut values, "components.drawer.backdrop_blur")? {
+            config.drawer.backdrop_blur = Some(blur);
+        }
+        if let Some(v) = want_bool(&mut values, "components.drawer.drag_dismiss")? {
+            config.drawer = config.drawer.drag_dismiss(v);
+        }
+        if let Some(v) = want_bool(&mut values, "components.drawer.resizable")? {
+            config.drawer = config.drawer.resizable(v);
+        }
+        if let Some(v) = want_nonnegative(&mut values, "components.drawer.drag_threshold_px")? {
+            config.drawer = config.drawer.drag_threshold_px(v);
+        }
+        if let Some(v) =
+            want_nonnegative(&mut values, "components.drawer.drag_velocity_px_per_ms")?
+        {
+            let spec = config
+                .drawer
+                .drag
+                .unwrap_or_else(|| crate::components::DragSpec::new(config.drawer.side));
+            config.drawer.drag = Some(crate::components::DragSpec {
+                velocity_px_per_ms: v,
+                ..spec
+            });
+        }
+        if let Some(v) = want_nonnegative(&mut values, "components.drawer.min_size")? {
+            let spec = config
+                .drawer
+                .drag
+                .unwrap_or_else(|| crate::components::DragSpec::new(config.drawer.side));
+            config.drawer.drag = Some(crate::components::DragSpec {
+                min_size: Some(v),
+                ..spec
+            });
+        }
+        if let Some(v) = want_nonnegative(&mut values, "components.drawer.max_size")? {
+            let spec = config
+                .drawer
+                .drag
+                .unwrap_or_else(|| crate::components::DragSpec::new(config.drawer.side));
+            config.drawer.drag = Some(crate::components::DragSpec {
+                max_size: Some(v),
+                ..spec
+            });
+        }
+        if let Some(v) = want_bool(&mut values, "components.drawer.dismiss_on_escape")? {
+            config.drawer.dismiss.on_escape = v;
+        }
+        if let Some(v) =
+            want_bool(&mut values, "components.drawer.dismiss_on_outside_click")?
+        {
+            config.drawer.dismiss.on_outside_click = v;
+        }
+
+        if let Some(raw) = want_str(&mut values, "components.dropdown_menu.placement")? {
+            config.menu = config.menu.placement(parse_overlay_placement(
+                &raw,
+                "components.dropdown_menu.placement",
+            )?);
+        }
+        if let Some(gap) = want_nonnegative(&mut values, "components.dropdown_menu.gap")? {
+            config.menu.overlay = config.menu.overlay.gap_px(gap);
+        }
+        if let Some(v) = want_bool(&mut values, "components.dropdown_menu.typeahead")? {
+            config.menu.typeahead = v;
+        }
+        if let Some(v) = want_bool(&mut values, "components.dropdown_menu.close_on_select")? {
+            config.menu.close_on_select = v;
+        }
+        if let Some(ms) =
+            want_u64(&mut values, "components.dropdown_menu.submenu_open_delay_ms")?
+        {
+            config.menu =
+                config.menu.submenu_open_delay(std::time::Duration::from_millis(ms));
+        }
+        if let Some(ms) =
+            want_u64(&mut values, "components.dropdown_menu.submenu_close_delay_ms")?
+        {
+            config.menu =
+                config.menu.submenu_close_delay(std::time::Duration::from_millis(ms));
+        }
+        if let Some(v) = want_bool(&mut values, "components.dropdown_menu.dismiss_on_escape")? {
+            config.menu.dismiss.on_escape = v;
+        }
+        if let Some(v) =
+            want_bool(&mut values, "components.dropdown_menu.dismiss_on_outside_click")?
+        {
+            config.menu.dismiss.on_outside_click = v;
+        }
+
+        if let Some(raw) = want_str(&mut values, "components.hover_card.placement")? {
+            config.hover_card = config.hover_card.placement(parse_overlay_placement(
+                &raw,
+                "components.hover_card.placement",
+            )?);
+        }
+        if let Some(gap) = want_nonnegative(&mut values, "components.hover_card.gap")? {
+            config.hover_card.overlay = config.hover_card.overlay.gap_px(gap);
+        }
+        if let Some(ms) = want_u64(&mut values, "components.hover_card.show_delay_ms")? {
+            config.hover_card =
+                config.hover_card.show_delay(std::time::Duration::from_millis(ms));
+        }
+        if let Some(ms) = want_u64(&mut values, "components.hover_card.hide_delay_ms")? {
+            config.hover_card =
+                config.hover_card.hide_delay(std::time::Duration::from_millis(ms));
+        }
+        if let Some(v) = want_bool(&mut values, "components.hover_card.dismiss_on_escape")? {
+            config.hover_card.dismiss.on_escape = v;
+        }
+        if let Some(v) =
+            want_bool(&mut values, "components.hover_card.dismiss_on_outside_click")?
+        {
+            config.hover_card.dismiss.on_outside_click = v;
+        }
+
         // Motion/effect preset references resolve after the
         // [animations.*]/[effects.*] registries are parsed.
         for name in [

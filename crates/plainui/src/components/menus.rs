@@ -350,6 +350,7 @@ impl<V> DropdownMenu<V> {
             theme: None,
             accessibility: AccessibilityInfo::for_role(SemanticRole::Menu),
         };
+        menu.config = menu.config.merged(crate::config::current().menu);
         if let Some(preset) = crate::config::current().menu_preset_name() {
             if let Some(config) = crate::config::current().menu_named(preset) {
                 menu.config = menu.config.merged(config);

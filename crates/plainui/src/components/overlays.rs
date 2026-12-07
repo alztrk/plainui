@@ -216,6 +216,7 @@ impl Popover {
             theme: None,
             accessibility: AccessibilityInfo::for_role(SemanticRole::Group),
         };
+        popover.config = popover.config.merged(crate::config::current().popover);
         if let Some(preset) = crate::config::current().popover_preset_name() {
             if let Some(config) = crate::config::current().popover_named(preset) {
                 popover.config = popover.config.merged(config);
@@ -627,6 +628,7 @@ impl Dialog {
             accessibility: AccessibilityInfo::for_role(SemanticRole::Dialog),
             kind: OverlayKind::ModalDialog,
         };
+        dialog.config = dialog.config.merged(crate::config::current().dialog);
         if let Some(preset) = crate::config::current().dialog_preset_name() {
             if let Some(config) = crate::config::current().dialog_named(preset) {
                 dialog.config = dialog.config.merged(config);
@@ -1390,6 +1392,7 @@ impl Drawer {
             theme: None,
             accessibility: AccessibilityInfo::for_role(SemanticRole::Dialog),
         };
+        drawer.config = drawer.config.merged(crate::config::current().drawer);
         if let Some(preset) = crate::config::current().drawer_preset_name() {
             if let Some(config) = crate::config::current().drawer_named(preset) {
                 drawer.config = drawer.config.merged(config);
@@ -1776,6 +1779,7 @@ impl HoverCard {
             theme: None,
             accessibility: AccessibilityInfo::for_role(SemanticRole::Group),
         };
+        card.config = card.config.merged(crate::config::current().hover_card);
         if let Some(preset) = crate::config::current().hover_card_preset_name() {
             if let Some(config) = crate::config::current().hover_card_named(preset) {
                 card.config = card.config.merged(config);

@@ -332,6 +332,29 @@ fn parse_effect_shadows(
     Ok(())
 }
 
+fn set_component_custom_variant(
+    config: &mut PlainUIConfig,
+    name: &str,
+    style: crate::style::Style,
+) {
+    let slot = match name {
+        "checkbox" => &mut config.checkbox.custom_variant,
+        "switch" => &mut config.switch.custom_variant,
+        "slider" => &mut config.slider.custom_variant,
+        "separator" => &mut config.separator.custom_variant,
+        "progress" => &mut config.progress.custom_variant,
+        "label" => &mut config.label.custom_variant,
+        "avatar" => &mut config.avatar.custom_variant,
+        "spinner" => &mut config.spinner.custom_variant,
+        "skeleton" => &mut config.skeleton.custom_variant,
+        "select" => &mut config.select.custom_variant,
+        "radio" => &mut config.radio.custom_variant,
+        "input" => &mut config.input.custom_variant,
+        _ => return,
+    };
+    *slot = Some(style);
+}
+
 fn set_component_motion(
     config: &mut PlainUIConfig,
     name: &str,
@@ -1171,8 +1194,42 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
         }
     }
 
+    // Generic custom-variant registries ([variants.<component>.<name>])
+    // for components without a dedicated registry field.
+    for component in [
+        "checkbox", "switch", "slider", "separator", "progress", "label", "avatar", "spinner",
+        "skeleton", "select", "radio", "input",
+    ] {
+        let section = format!("variants.{component}.");
+        let mut names: Vec<String> = Vec::new();
+        for table in &doc.tables {
+            if let Some(rest) = table.strip_prefix(&section) {
+                let name = rest.split('.').next().unwrap_or(rest).to_string();
+                if !names.contains(&name) {
+                    names.push(name);
+                }
+            }
+        }
+        names.sort();
+        for name in &names {
+            let style = style_from_keys(&mut values, &format!("{section}{name}."))?;
+            if let Some(existing) = config
+                .component_variants
+                .iter_mut()
+                .find(|(c, n, _)| c == component && n == name)
+            {
+                existing.2 = style;
+            } else {
+                config
+                    .component_variants
+                    .push((component.to_string(), name.clone(), style));
+            }
+        }
+    }
+
     // --- Per-component defaults ([components.*]) ---
     let mut component_motion_refs: Vec<(String, String)> = Vec::new();
+    let mut component_variant_refs: Vec<(String, String)> = Vec::new();
     let mut component_effect_refs: Vec<(String, String)> = Vec::new();
     {
         use crate::components::avatar::AvatarSize;
@@ -1401,6 +1458,25 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
                     name,
                     Box::leak(raw.into_boxed_str()) as &'static str,
                 );
+            }
+            if matches!(
+                name,
+                "checkbox"
+                    | "switch"
+                    | "slider"
+                    | "separator"
+                    | "progress"
+                    | "label"
+                    | "avatar"
+                    | "spinner"
+                    | "skeleton"
+                    | "select"
+                    | "radio"
+                    | "input"
+            ) {
+                if let Some(raw) = want_str(&mut values, &format!("components.{name}.variant"))? {
+                    component_variant_refs.push((name.to_string(), raw));
+                }
             }
         }
     }
@@ -2394,6 +2470,16 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
             ))
         })?;
         set_component_effect(&mut config, name, effect);
+    }
+    for (name, variant_name) in &component_variant_refs {
+        let style = config
+            .custom_variant_named(name, variant_name)
+            .ok_or_else(|| {
+                validation(format!(
+                    "components.{name}.variant: unknown variant {variant_name:?} (no [variants.{name}.{variant_name}] table)"
+                ))
+            })?;
+        set_component_custom_variant(&mut config, name, style);
     }
 
     if let Some(leftover) = values.keys().min() {

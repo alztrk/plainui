@@ -48,6 +48,8 @@ pub struct SelectConfig {
     pub effect: Option<crate::effects::EffectConfig>,
     /// Accessibility defaults.
     pub accessibility: crate::accessibility::AccessibilityConfig,
+    /// Custom visual variant style (merged under explicit styles).
+    pub custom_variant: Option<crate::style::Style>,
 }
 
 impl SelectConfig {
@@ -59,6 +61,7 @@ impl SelectConfig {
             tooltip: None,
             styles: StyleProps::new(),
             accessibility: crate::accessibility::AccessibilityConfig::new(),
+            custom_variant: None,
             motion: None,
             motion_trigger: crate::motion::AnimationTrigger::Mount,
             effect: None,
@@ -347,6 +350,9 @@ impl<V> Select<V> {
         }
         self.styles = self.styles.merge(config.styles);
         self.accessibility.merge_config(&config.accessibility);
+        if let Some(custom) = config.custom_variant {
+            self.styles.style = custom.merge(self.styles.style);
+        }
         if let Some(motion) = config.motion {
             self.motion = Some((motion, config.motion_trigger));
         }
@@ -400,6 +406,12 @@ impl<V> Select<V> {
     #[must_use]
     pub fn focus_visible(mut self, build: impl FnOnce(crate::style::Style) -> crate::style::Style) -> Select<V> {
         self.accessibility.focus_visible_style = Some(build(crate::style::Style::new()));
+        self
+    }
+    /// Custom visual variant style (merged under `.style(..)` overrides).
+    #[must_use]
+    pub fn custom_variant(mut self, style: crate::style::Style) -> Select<V> {
+        self.styles.style = style.merge(self.styles.style);
         self
     }
 
@@ -737,6 +749,15 @@ where
     }
 }
 
+impl SelectConfig {
+    /// Custom visual variant style (merged under `.style(..)` overrides).
+    #[must_use]
+    pub const fn custom_variant(mut self, style: crate::style::Style) -> SelectConfig {
+        self.custom_variant = Some(style);
+        self
+    }
+}
+
 impl crate::accessibility::ComponentAccessibilityConfig for SelectConfig {
     fn accessibility_field(&mut self) -> &mut crate::accessibility::AccessibilityConfig {
         &mut self.accessibility
@@ -751,6 +772,7 @@ impl crate::config::ComponentConfigMerge for SelectConfig {
             tooltip: other.tooltip.or(self.tooltip),
             styles: self.styles.merge(other.styles),
             accessibility: self.accessibility.merged(other.accessibility),
+            custom_variant: other.custom_variant.or(self.custom_variant),
             motion: other.motion.or(self.motion),
             motion_trigger: if other.motion.is_some() {
                 other.motion_trigger

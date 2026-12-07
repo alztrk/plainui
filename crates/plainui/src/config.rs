@@ -329,6 +329,10 @@ pub struct PlainUIConfig {
     pub tabs_variants: Vec<(String, Style)>,
     /// Named layout presets ([layouts.<name>]).
     pub layouts: Vec<(String, crate::layout::LayoutConfig)>,
+    /// Generic custom-variant styles by (component, name)
+    /// (`[variants.<component>.<name>]` for components without a
+    /// dedicated registry field).
+    pub component_variants: Vec<(String, String, Style)>,
     /// Named grid presets ([grids.<name>]).
     pub grids: Vec<(String, crate::layout::GridConfig)>,
     /// Named popover presets ([popovers.<name>]).
@@ -546,6 +550,15 @@ impl PlainUIConfig {
             .iter()
             .find(|(n, _)| n == name)
             .map(|(_, v)| *v)
+    }
+
+    /// Look up a generic custom variant style by (component, name).
+    #[must_use]
+    pub fn custom_variant_named(&self, component: &str, name: &str) -> Option<Style> {
+        self.component_variants
+            .iter()
+            .find(|(c, n, _)| c == component && n == name)
+            .map(|(_, _, style)| *style)
     }
 
     /// Register/replace a named layout preset.
@@ -1119,6 +1132,17 @@ impl PlainUIConfig {
         merge_vec(&mut self.button_variants, overrides.button_variants);
         merge_vec(&mut self.breakpoints, overrides.breakpoints);
         merge_vec(&mut self.layouts, overrides.layouts);
+        for (component, name, style) in overrides.component_variants {
+            if let Some(existing) = self
+                .component_variants
+                .iter_mut()
+                .find(|(c, n, _)| *c == component && *n == name)
+            {
+                existing.2 = style;
+            } else {
+                self.component_variants.push((component, name, style));
+            }
+        }
         merge_vec(&mut self.grids, overrides.grids);
         merge_vec(&mut self.popovers, overrides.popovers);
         merge_vec(&mut self.dialogs, overrides.dialogs);

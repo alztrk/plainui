@@ -12,6 +12,7 @@
 
 mod components_pages;
 mod foundation;
+mod guide_pages;
 
 use plainui::gpui::{
     App, AppContext, Application, Bounds, ClickEvent, Context, CursorStyle, Div, Entity,
@@ -28,6 +29,14 @@ use plainui::tokens::{LineHeight, TextSize, Weight};
 /// Showcase page (foundation topics + one page per component).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Page {
+    // Guide
+    GettingStarted,
+    Configuration,
+    Styling,
+    Layout,
+    Responsive,
+    Icons,
+    Interaction,
     // Foundation
     Colors,
     SemanticColors,
@@ -63,6 +72,16 @@ pub enum Page {
 }
 
 impl Page {
+    pub const GUIDE: [Page; 7] = [
+        Page::GettingStarted,
+        Page::Configuration,
+        Page::Styling,
+        Page::Layout,
+        Page::Responsive,
+        Page::Icons,
+        Page::Interaction,
+    ];
+
     pub const FOUNDATION: [Page; 8] = [
         Page::Colors,
         Page::SemanticColors,
@@ -102,6 +121,13 @@ impl Page {
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {
+            Page::GettingStarted => "Getting Started",
+            Page::Configuration => "Configuration",
+            Page::Styling => "Styling",
+            Page::Layout => "Layout",
+            Page::Responsive => "Responsive",
+            Page::Icons => "Icons",
+            Page::Interaction => "Interaction",
             Page::Colors => "Colors",
             Page::SemanticColors => "Semantic Colors",
             Page::Typography => "Typography",
@@ -138,6 +164,25 @@ impl Page {
     #[must_use]
     pub const fn description(self) -> &'static str {
         match self {
+            Page::GettingStarted => {
+                "Install PlainUI, initialize it zero-config, and build the minimal example."
+            }
+            Page::Configuration => {
+                "plainui.toml discovery, schema, programmatic overrides, and atomic reload."
+            }
+            Page::Styling => {
+                "Reusable const styles, composition, conditional states, custom variants, and slots."
+            }
+            Page::Layout => {
+                "Flex, Grid, stacks, centering, spacers, splits, and scoped containers."
+            }
+            Page::Responsive => {
+                "Viewport breakpoints and container queries evaluated at layout time."
+            }
+            Page::Icons => "The built-in original stroke icon set and custom SVG assets.",
+            Page::Interaction => {
+                "Unified pointer, keyboard, and focus events with reusable handlers."
+            }
             Page::Colors => {
                 "The original OKLCH palette: 15 families × steps 50–950, gamut-mapped to sRGB. Click a swatch to copy its hex value."
             }
@@ -216,6 +261,7 @@ pub struct Showcase {
     pub(crate) checkbox_focus: FocusHandle,
     pub(crate) split_focus: FocusHandle,
     pub(crate) tooltip_focus: FocusHandle,
+    pub(crate) slider_handle: SliderHandle,
 }
 
 impl Showcase {
@@ -260,8 +306,9 @@ impl Showcase {
         let initial_page = std::env::var("PLAINUI_SHOWCASE_PAGE")
             .ok()
             .and_then(|name| {
-                Page::FOUNDATION
+                Page::GUIDE
                     .iter()
+                    .chain(Page::FOUNDATION.iter())
                     .chain(Page::COMPONENTS.iter())
                     .find(|page| page.label().eq_ignore_ascii_case(name.trim()))
                     .copied()
@@ -302,6 +349,7 @@ impl Showcase {
             checkbox_focus: cx.focus_handle(),
             split_focus: cx.focus_handle(),
             tooltip_focus: cx.focus_handle(),
+            slider_handle: SliderHandle::new(35.0),
         }
     }
 
@@ -376,7 +424,7 @@ impl Showcase {
             )
     }
 
-    pub(crate) fn section(&self, title: &str, body: Div) -> Div {
+    pub(crate) fn section(&self, title: &str, body: impl IntoElement) -> Div {
         let theme = &self.theme;
         div()
             .flex()
@@ -486,6 +534,7 @@ impl Showcase {
         let matches = |page: Page| query.is_empty() || page.label().to_lowercase().contains(&query);
         let mut nav = div().flex().flex_col().gap(theme.tokens.spacing(0.5));
         for (caption, pages) in [
+            ("Guide", Page::GUIDE.to_vec()),
             ("Foundation", Page::FOUNDATION.to_vec()),
             ("Components", Page::COMPONENTS.to_vec()),
         ] {
@@ -498,7 +547,11 @@ impl Showcase {
                     .px(theme.tokens.spacing(2.5))
                     .pt(theme
                         .tokens
-                        .spacing(if caption == "Foundation" { 1.0 } else { 5.0 }))
+                        .spacing(if caption == "Guide" || caption == "Foundation" {
+                            1.0
+                        } else {
+                            5.0
+                        }))
                     .pb(theme.tokens.spacing(1.5))
                     .typography_token(
                         &theme.tokens,
@@ -646,6 +699,13 @@ impl Showcase {
 
     fn page_content(&mut self, cx: &mut Context<Self>) -> Div {
         match self.page {
+            Page::GettingStarted => self.getting_started_page(),
+            Page::Configuration => self.configuration_page(cx),
+            Page::Styling => self.styling_page(),
+            Page::Layout => self.layout_page(),
+            Page::Responsive => self.responsive_page(),
+            Page::Icons => self.icons_page(),
+            Page::Interaction => self.interaction_page(cx),
             Page::Colors => self.colors_page(cx),
             Page::SemanticColors => self.semantic_page(),
             Page::Typography => self.typography_page(),
@@ -730,28 +790,33 @@ impl Render for Showcase {
 }
 
 fn main() {
-    Application::new().run(|cx: &mut App| {
-        plainui::components::bind_text_input_keys(cx);
-        let bounds = Bounds::centered(None, size(px(1280.0), px(840.0)), cx);
-        let result = cx.open_window(
-            WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
-                titlebar: Some(TitlebarOptions {
-                    title: Some("PlainUI Showcase".into()),
-                    ..Default::default()
-                }),
-                ..Default::default()
-            },
-            |_window, cx| cx.new(Showcase::new),
-        );
-        match result {
-            Ok(_) => cx.activate(true),
-            Err(error) => {
-                eprintln!("failed to open PlainUI Showcase window: {error}");
-                std::process::exit(1);
+    Application::new()
+        .with_assets(plainui::icons::PlainUiAssets::new())
+        .run(|cx: &mut App| {
+            if let Err(error) = plainui::config::PlainUI::init(cx) {
+                eprintln!("PlainUI configuration: {error}");
             }
-        }
-    });
+            plainui::components::bind_text_input_keys(cx);
+            let bounds = Bounds::centered(None, size(px(1280.0), px(840.0)), cx);
+            let result = cx.open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(bounds)),
+                    titlebar: Some(TitlebarOptions {
+                        title: Some("PlainUI Showcase".into()),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                },
+                |_window, cx| cx.new(Showcase::new),
+            );
+            match result {
+                Ok(_) => cx.activate(true),
+                Err(error) => {
+                    eprintln!("failed to open PlainUI Showcase window: {error}");
+                    std::process::exit(1);
+                }
+            }
+        });
 }
 
 pub(crate) fn glyph(theme: &Theme, text: &str, size: plainui::tokens::IconSize) -> Div {

@@ -1,0 +1,588 @@
+//! Guide pages: getting started, configuration, styling, layout,
+//! responsive/container queries, icons, and interaction. Every demo
+//! renders real PlainUI components; code shown is the exact API in
+//! use.
+
+use super::Showcase;
+use plainui::gpui::{Context, Div, IntoElement, ParentElement, Styled, div, px};
+use plainui::prelude::*;
+use plainui::semantic::SemanticColor;
+use plainui::styling::TokenStyleExt;
+use plainui::theme::Theme;
+use plainui::tokens::{LineHeight, Radius, TextSize, Weight};
+
+const PRIMARY_STYLE: Style = Style::new()
+    .bg_palette(Color::AZURE_600)
+    .text_palette(Color::MIST_50)
+    .rounded(8.0)
+    .px(16.0)
+    .py(8.0);
+const LARGE_STYLE: Style = Style::new().py(12.0).font_size(18.0);
+const DANGER_STYLE: Style = Style::new()
+    .bg_palette(Color::SCARLET_600)
+    .text_semantic(SemanticColor::DestructiveForeground);
+const SAVE_BUTTON_CONFIG: ButtonConfig = ButtonConfig::new()
+    .variant(ButtonVariant::PRIMARY)
+    .size(ButtonSize::Lg)
+    .style(PRIMARY_STYLE)
+    .tooltip(TooltipConfig::new("Save changes"));
+
+fn snippet(theme: &Theme, code: &str) -> Div {
+    div()
+        .p(theme.tokens.spacing(3.0))
+        .rounded_token(&theme.tokens, Radius::Md)
+        .bg(theme.colors.get(SemanticColor::Muted))
+        .font_family("Consolas")
+        .text_size(px(12.0))
+        .child(code.to_string())
+}
+
+fn note(theme: &Theme, text: &str) -> Div {
+    div()
+        .typography_token(
+            &theme.tokens,
+            TextSize::Sm,
+            Weight::Normal,
+            LineHeight::Normal,
+        )
+        .text_theme(theme, SemanticColor::MutedForeground)
+        .child(text.to_string())
+}
+
+impl Showcase {
+    pub(crate) fn getting_started_page(&self) -> Div {
+        let theme = &self.theme;
+        div()
+            .flex()
+            .flex_col()
+            .gap(theme.tokens.spacing(8.0))
+            .child(self.section(
+                "Installation",
+                snippet(theme, "[dependencies]\nplainui = { path = \"../plainui\" }\n\n# …or from a git repository once published."),
+            ))
+            .child(self.section(
+                "Initialization (zero-config)",
+                snippet(theme, "use plainui::prelude::*;\n\nfn main() {\n    Application::new()\n        .with_assets(PlainUiAssets::new())\n        .run(|cx| {\n            let _ = PlainUI::init(cx); // plainui.toml discovery, see Configuration\n            // … open windows as usual\n        });\n}"),
+            ))
+            .child(self.section(
+                "Prelude & minimal usage",
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme.tokens.spacing(3.0))
+                    .child(snippet(theme, "use plainui::prelude::*;\n\nButton::new(\"Save\")\n    .tooltip(\"Save changes\")\n    .on_click(save_handler)"))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .gap(theme.tokens.spacing(3.0))
+                            .child(Button::new("Plain Button"))
+                            .child(
+                                Button::new("With tooltip")
+                                    .variant(ButtonVariant::Secondary)
+                                    .tooltip("Minimal API: one line, zero config"),
+                            ),
+                    ),
+            ))
+            .child(self.section(
+                "Standard usage",
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme.tokens.spacing(3.0))
+                    .child(snippet(theme, "Button::new(\"Save\")\n    .variant(ButtonVariant::Secondary)\n    .size(ButtonSize::Lg)\n    .disabled(false)\n    .tooltip(SAVE_TOOLTIP)"))
+                    .child(
+                        Button::new("Standard")
+                            .variant(ButtonVariant::Secondary)
+                            .size(ButtonSize::Lg)
+                            .tooltip("Standard builder chain"),
+                    ),
+            ))
+    }
+
+    pub(crate) fn configuration_page(&self, cx: &mut Context<Self>) -> Div {
+        let theme = &self.theme;
+        let config = PlainUI::config();
+        let weak_reload = Self::weak(cx);
+        let weak_override = Self::weak(cx);
+        let weak_reset = Self::weak(cx);
+        div()
+            .flex()
+            .flex_col()
+            .gap(theme.tokens.spacing(8.0))
+            .child(self.event_line())
+            .child(self.section(
+                "plainui.toml (schema v1)",
+                snippet(theme, "schema = 1\n\n[theme]\ndefault = \"system\"\n\n[colors.light]\nprimary = \"#2563EB\"\n\n[radius]\nmd = 8\n\n[spacing]\nunit = 4\n\n[typography]\nfont_family = \"Segoe UI\"\nfont_size = 14\nline_height = 1.5\n\n[tooltip]\nplacement = \"auto\"\ngap = 8\nhover_delay = 300\n\n[components.button]\nvariant = \"solid\"\nsize = \"md\"\n\n[styles.primary_button]\nbackground = \"#2563EB\"\nforeground = \"#FFFFFF\"\nradius = \"lg\"\npadding_x = 16\npadding_y = 8\n\n[styles.primary_button.hover]\nbackground = \"#1D4ED8\"\n\n[tooltips.save]\ntext = \"Save your changes\"\nplacement = \"auto\"\ngap = 8\nhover_delay = 300"),
+            ))
+            .child(self.section(
+                "Discovery order",
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme.tokens.spacing(2.0))
+                    .child(note(theme, "1. Explicit path (PlainUI::init_with_config)"))
+                    .child(note(theme, "2. $PLAINUI_CONFIG environment variable"))
+                    .child(note(theme, "3. ./plainui.toml in the working directory"))
+                    .child(note(theme, "4. plainui.toml next to the executable"))
+                    .child(note(theme, "5. Built-in defaults (zero-config)"))
+                    .child(note(theme, "A found-but-invalid file is an error — discovery never silently falls through. The library never creates or modifies config files.")),
+            ))
+            .child(self.section(
+                "Live config state & reload",
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme.tokens.spacing(3.0))
+                    .child(note(theme, &format!("theme_default = {:?}; tooltip gap override = {:?}; styles registered = {}; tooltips registered = {}", config.theme_default, config.tooltip.gap, config.styles.len(), config.tooltips.len())))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .gap(theme.tokens.spacing(2.0))
+                            .child(Button::new("Reload config").variant(ButtonVariant::Secondary).on_click(move |_e, _w, app| {
+                                let _ = weak_reload.update(app, |this, cx| {
+                                    match PlainUI::reload(cx) {
+                                        Ok(()) => this.last_event = "Config reloaded".to_string(),
+                                        Err(e) => this.last_event = format!("Reload failed: {e}"),
+                                    }
+                                    this.clicks += 1;
+                                    cx.notify();
+                                });
+                            }))
+                            .child(Button::new("Radius md = 14px").variant(ButtonVariant::Secondary).on_click(move |_e, _w, app| {
+                                let _ = weak_override.update(app, |this, cx| {
+                                    let overrides = PlainUIConfig::default().radius(Radius::Md, 14.0);
+                                    let _ = PlainUI::builder().auto_discover(false).overrides(overrides).init();
+                                    this.last_event = "Programmatic override: radius Md = 14px".to_string();
+                                    this.clicks += 1;
+                                    cx.notify();
+                                });
+                            }))
+                            .child(Button::new("Reset to defaults").variant(ButtonVariant::Secondary).on_click(move |_e, _w, app| {
+                                let _ = weak_reset.update(app, |this, cx| {
+                                    let _ = PlainUI::builder().auto_discover(false).init();
+                                    this.last_event = "Config reset to built-in defaults".to_string();
+                                    this.clicks += 1;
+                                    cx.notify();
+                                });
+                            })),
+                    ),
+            ))
+    }
+
+    pub(crate) fn styling_page(&self) -> Div {
+        let theme = &self.theme;
+        div()
+            .flex()
+            .flex_col()
+            .gap(theme.tokens.spacing(8.0))
+            .child(self.section(
+                "Direct utility styling",
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme.tokens.spacing(3.0))
+                    .child(snippet(theme, "Button::new(\"Save\")\n    .bg(Color::AZURE_600)\n    .text_color(Color::MIST_50)\n    .rounded_px(8.0)\n    .px(16.0)\n    .py(8.0)"))
+                    .child(
+                        Button::new("Save")
+                            .bg(Color::AZURE_600)
+                            .text_color(Color::MIST_50)
+                            .rounded_px(8.0)
+                            .px(16.0)
+                            .py(8.0),
+                    ),
+            ))
+            .child(self.section(
+                "Reusable const styles & composition",
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme.tokens.spacing(3.0))
+                    .child(snippet(theme, "const PRIMARY_STYLE: Style = Style::new()\n    .bg_palette(Color::AZURE_600).text_palette(Color::MIST_50)\n    .rounded(8.0).px(16.0).py(8.0);\n\nButton::new(\"Save\").style(PRIMARY_STYLE).style(LARGE_STYLE)"))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .gap(theme.tokens.spacing(3.0))
+                            .child(Button::new("Primary").style(PRIMARY_STYLE))
+                            .child(Button::new("Primary large").style(PRIMARY_STYLE).style(LARGE_STYLE))
+                            .child(
+                                Button::new("Semantic")
+                                    .style(Style::new().bg_semantic(SemanticColor::Success).text_semantic(SemanticColor::SuccessForeground).rounded(6.0).px(12.0).py(6.0)),
+                            ),
+                    ),
+            ))
+            .child(self.section(
+                "Conditional styles (deterministic: base < focus < hover < active)",
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme.tokens.spacing(3.0))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .gap(theme.tokens.spacing(3.0))
+                            .child(
+                                Button::new("Hover me")
+                                    .style(PRIMARY_STYLE)
+                                    .hover(|s| s.bg_palette(Color::AZURE_700))
+                                    .active(|s| s.bg_palette(Color::AZURE_800)),
+                            )
+                            .child(
+                                Button::new("Disabled")
+                                    .style(PRIMARY_STYLE)
+                                    .disabled_style(|s| s.opacity(0.5))
+                                    .disabled(true),
+                            ),
+                    ),
+            ))
+            .child(self.section(
+                "Component config & custom variants",
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme.tokens.spacing(3.0))
+                    .child(snippet(theme, "const SAVE_BUTTON: ButtonConfig = ButtonConfig::new()\n    .variant(ButtonVariant::PRIMARY).size(ButtonSize::Lg)\n    .style(PRIMARY_STYLE).tooltip(SAVE_TOOLTIP);\n\nButton::new(\"Save\").config(SAVE_BUTTON)"))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .gap(theme.tokens.spacing(3.0))
+                            .child(Button::new("Configured").config(SAVE_BUTTON_CONFIG))
+                            .child(Button::new("Danger").custom_variant(DANGER_STYLE)),
+                    ),
+            ))
+            .child(self.section(
+                "Slots",
+                div()
+                    .flex()
+                    .flex_row()
+                    .gap(theme.tokens.spacing(3.0))
+                    .child(
+                        Button::new("Download")
+                            .leading_icon(Icon::Download.size(18.0))
+                            .trailing_icon(Icon::ChevronDown.size(16.0)),
+                    )
+                    .child(
+                        Button::new("Settings")
+                            .leading_icon(Icon::Settings.size(18.0).semantic_color(SemanticColor::Primary)),
+                    ),
+            ))
+    }
+
+    pub(crate) fn layout_page(&self) -> Div {
+        let theme = &self.theme;
+        div()
+            .flex()
+            .flex_col()
+            .gap(theme.tokens.spacing(8.0))
+            .child(self.section(
+                "Flex row / column",
+                Flex::new()
+                    .row()
+                    .gap(12.0)
+                    .items_center()
+                    .child(Button::new("Cancel").variant(ButtonVariant::Secondary))
+                    .child(Button::new("Save"))
+                    .child(Spacer::new())
+                    .child(Badge::new("spacer ↑ pushes right")),
+            ))
+            .child(self.section(
+                "Flex via LayoutConfig preset",
+                Flex::new()
+                    .config(
+                        LayoutConfig::new()
+                            .column()
+                            .gap(8.0)
+                            .padding(12.0)
+                            .items_center(),
+                    )
+                    .child(Badge::new("Column"))
+                    .child(Badge::new("Centered")),
+            ))
+            .child(self.section(
+                "Grid (counts; GPUI 0.2.2 has no template tracks)",
+                Grid::new()
+                    .cols(3)
+                    .gap(8.0)
+                    .children(
+                        ["One", "Two", "Three", "Four", "Five", "Six"]
+                            .into_iter()
+                            .map(|label| Button::new(label).variant(ButtonVariant::Secondary).into_any_element())
+                            .collect::<Vec<_>>(),
+                    ),
+            ))
+            .child(self.section(
+                "Stack, Center, Wrap, Split",
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme.tokens.spacing(3.0))
+                    .child(
+                        HStack()
+                            .child(Badge::new("HStack 1"))
+                            .child(Badge::new("HStack 2")),
+                    )
+                    .child(
+                        Center::new()
+                            .style(Style::new().h(64.0).bg_semantic(SemanticColor::Muted))
+                            .child(Badge::new("Centered")),
+                    )
+                    .child(
+                        Wrap()
+                            .gap(6.0)
+                            .children(
+                                ["Wrap", "items", "flow", "onto", "new", "lines"]
+                                    .into_iter()
+                                    .map(|label| Badge::new(label).into_any_element())
+                                    .collect::<Vec<_>>(),
+                            ),
+                    )
+                    .child(
+                        Split::horizontal()
+                            .ratio(0.35)
+                            .gap(12.0)
+                            .first(Badge::new("First pane (35%)"))
+                            .second(Badge::new("Second pane (65%)")),
+                    ),
+            ))
+            .child(self.section(
+                "Scoped theme (Container)",
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme.tokens.spacing(3.0))
+                    .child(note(theme, "Children built inside the Dark container resolve against the dark theme; siblings outside stay light:"))
+                    .child(
+                        Container::new()
+                            .theme(Theme::dark())
+                            .style(Style::new().p(12.0).bg_semantic(SemanticColor::Surface).rounded(8.0))
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .gap(theme.tokens.spacing(2.0))
+                                    .child(Button::new("Dark scoped"))
+                                    .child(Badge::new("dark inside")),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .gap(theme.tokens.spacing(2.0))
+                            .child(Button::new("Light sibling"))
+                            .child(Badge::new("light outside")),
+                    ),
+            ))
+    }
+
+    pub(crate) fn responsive_page(&self) -> Div {
+        let theme = &self.theme;
+        div()
+            .flex()
+            .flex_col()
+            .gap(theme.tokens.spacing(8.0))
+            .child(self.section(
+                "Viewport-responsive layout (resize the window)",
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme.tokens.spacing(3.0))
+                    .child(note(theme, "Column below the md breakpoint (768px), row at/above it:"))
+                    .child(
+                        Flex::new()
+                            .column()
+                            .gap(8.0)
+                            .responsive(
+                                ResponsiveCondition::breakpoint("md"),
+                                LayoutConfig::new().row(),
+                            )
+                            .child(Badge::new("First"))
+                            .child(Badge::new("Second"))
+                            .child(Badge::new("Third")),
+                    ),
+            ))
+            .child(self.section(
+                "Responsive padding via wrapper",
+                Responsive::new(
+                    Card::new()
+                        .title("Card")
+                        .child(div().child("Padding grows at the md breakpoint.")),
+                )
+                .viewport(
+                    ResponsiveCondition::breakpoint("md"),
+                    Style::new().p(24.0),
+                )
+                .theme(theme.clone()),
+            ))
+            .child(self.section(
+                "Container query (resize the window; container is 320px wide)",
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme.tokens.spacing(3.0))
+                    .child(note(theme, "Inner flex is a row while the named container is wide, column when narrow (condition evaluated from the measured container, previous frame — no feedback loop):"))
+                    .child(
+                        Container::new()
+                            .query_container("content")
+                            .style(Style::new().w(320.0).h(96.0).bg_semantic(SemanticColor::Muted).rounded(8.0))
+                            .child(
+                                Flex::new()
+                                    .row()
+                                    .gap(8.0)
+                                    .container_query(
+                                        "content",
+                                        ContainerCondition::new().max_width(400.0),
+                                        LayoutConfig::new().column(),
+                                    )
+                                    .child(Badge::new("A"))
+                                    .child(Badge::new("B")),
+                            ),
+                    ),
+            ))
+    }
+
+    pub(crate) fn icons_page(&self) -> Div {
+        let theme = &self.theme;
+        let cells: Vec<gpui::AnyElement> = IconKind::ALL
+            .iter()
+            .map(|kind| {
+                div()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap(theme.tokens.spacing(1.0))
+                    .child(Icon::new(*kind).size(20.0))
+                    .child(
+                        div()
+                            .typography_token(
+                                &theme.tokens,
+                                TextSize::Xs,
+                                Weight::Normal,
+                                LineHeight::Snug,
+                            )
+                            .text_theme(theme, SemanticColor::MutedForeground)
+                            .child(
+                                kind.asset_path()
+                                    .trim_start_matches("icons/")
+                                    .trim_end_matches(".svg")
+                                    .to_string(),
+                            ),
+                    )
+                    .into_any_element()
+            })
+            .collect();
+        div()
+            .flex()
+            .flex_col()
+            .gap(theme.tokens.spacing(8.0))
+            .child(self.section(
+                "Built-in icon set (original stroke icons)",
+                Grid::new().cols(6).gap(12.0).children(cells),
+            ))
+            .child(self.section(
+                "Size, colour, opacity",
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(theme.tokens.spacing(4.0))
+                    .child(Icon::Search.size(16.0))
+                    .child(Icon::Search.size(24.0).semantic_color(SemanticColor::Primary))
+                    .child(Icon::Star.size(28.0).color(Color::AMBER_500.into()).opacity(0.7))
+                    .child(Icon::Settings.size(24.0))
+                    .child(note(theme, "Serve custom SVGs from your own AssetSource and use Icon::custom(\"path.svg\").")),
+            ))
+    }
+
+    pub(crate) fn interaction_page(&self, cx: &mut Context<Self>) -> Div {
+        let theme = &self.theme;
+        let weak = Self::weak(cx);
+        let weak_enter = Self::weak(cx);
+        let weak_leave = Self::weak(cx);
+        let weak_focus = Self::weak(cx);
+        let weak_blur = Self::weak(cx);
+        let weak_key = Self::weak(cx);
+        let weak_slider = Self::weak(cx);
+        div()
+            .flex()
+            .flex_col()
+            .gap(theme.tokens.spacing(8.0))
+            .child(self.event_line())
+            .child(self.section(
+                "Button events (click / enter / leave / focus / blur / keys)",
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme.tokens.spacing(3.0))
+                    .child(note(theme, "Hover, click, Tab to the named button, then press keys — every handler logs to the event line above."))
+                    .child(
+                        Button::new("Interactive")
+                            .focus_handle(self.tooltip_focus.clone())
+                            .on_click(move |_e, _w, app| {
+                                let _ = weak.update(app, |this, cx| {
+                                    this.clicks += 1;
+                                    this.last_event = "Click".to_string();
+                                    cx.notify();
+                                });
+                            })
+                            .on_mouse_enter(move |_w, app| {
+                                let _ = weak_enter.update(app, |this, cx| {
+                                    this.last_event = "Mouse entered".to_string();
+                                    cx.notify();
+                                });
+                            })
+                            .on_mouse_leave(move |_w, app| {
+                                let _ = weak_leave.update(app, |this, cx| {
+                                    this.last_event = "Mouse left".to_string();
+                                    cx.notify();
+                                });
+                            })
+                            .on_focus(move |_w, app| {
+                                let _ = weak_focus.update(app, |this, cx| {
+                                    this.last_event = "Focus gained".to_string();
+                                    cx.notify();
+                                });
+                            })
+                            .on_blur(move |_w, app| {
+                                let _ = weak_blur.update(app, |this, cx| {
+                                    this.last_event = "Focus lost".to_string();
+                                    cx.notify();
+                                });
+                            })
+                            .on_key_down(move |event, _w, app| {
+                                let key = event.keystroke.key.clone();
+                                let _ = weak_key.update(app, |this, cx| {
+                                    this.last_event = format!("Key down: {key}");
+                                    cx.notify();
+                                });
+                            }),
+                    ),
+            ))
+            .child(self.section(
+                "Uncontrolled slider (shared handle)",
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme.tokens.spacing(2.0))
+                    .child(
+                        Slider::uncontrolled(
+                            "interaction-slider",
+                            0.0,
+                            100.0,
+                            self.slider_handle.clone(),
+                        )
+                        .on_change(move |value, _w, app| {
+                            let _ = weak_slider.update(app, |this, cx| {
+                                this.last_event = format!("Slider: {value:.0}");
+                                cx.notify();
+                            });
+                        }),
+                    )
+                    .child(note(theme, "Drag it, then read the shared handle value in code — no state mirroring needed.")),
+            ))
+    }
+}

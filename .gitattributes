@@ -1,7 +1,3 @@
-# Normalise line endings to LF in the repository on every platform
-# (Windows contributors included); matches .editorconfig.
-* text=auto eol=lf
-
-# Never let git mangle binaries.
-*.png binary
-*.ico binary
+# Icon pack blobs are byte-exact concatenated SVG data; index
+# offsets depend on the exact bytes. Never apply CRLF conversion.
+crates/plainui/assets/icons/*.blob binary

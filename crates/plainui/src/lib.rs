@@ -44,6 +44,9 @@ pub mod colors;
 pub mod components;
 /// Ergonomic prelude: the commonly used builders in one import line.
 pub mod prelude;
+/// Shared overlay positioning engine (tooltips now; popovers,
+/// dropdowns, selects, and context menus can reuse it).
+pub mod overlay;
 /// Semantic colour roles separated from the raw palette.
 pub mod semantic;
 /// Styling bridge from PlainUI tokens/themes onto GPUI `Styled` elements.

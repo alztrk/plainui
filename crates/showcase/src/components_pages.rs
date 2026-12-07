@@ -3,15 +3,10 @@
 //! state (and the page's event line) through weak-entity handlers.
 
 use super::{Showcase, glyph};
-use plainui::components::{
-    Avatar, AvatarSize, Badge, BadgeSize, BadgeVariant, Button, ButtonGroup, ButtonSize,
-    ButtonStyleOverride, ButtonVariant, Card, Checkbox, IconButton, Label, Orientation,
-    ProgressBar, RadioButton, RadioGroup, Select, Separator, Skeleton, SkeletonShape, Slider,
-    Spinner, SplitButton, Switch, Tabs, TabsVariant, ToggleButton, Tooltip, TooltipPlacement,
-};
 use plainui::gpui::{
     Context, Div, InteractiveElement, ParentElement, Stateful, Styled, div, prelude::*, px,
 };
+use plainui::prelude::*;
 use plainui::semantic::SemanticColor;
 use plainui::styling::TokenStyleExt;
 use plainui::theme::Theme;
@@ -47,8 +42,7 @@ impl Showcase {
             ("Gradient", ButtonVariant::Gradient),
         ] {
             variants.push(
-                Button::new(label, label)
-                    .theme(theme.clone())
+                Button::with_id(label, label)
                     .variant(variant)
                     .on_click(Self::click_log(cx, "Button clicked")),
             );
@@ -62,8 +56,7 @@ impl Showcase {
             ("XL", ButtonSize::Xl),
         ] {
             sizes.push(
-                Button::new(label, label)
-                    .theme(theme.clone())
+                Button::with_id(label, label)
                     .size(size)
                     .on_click(Self::click_log(cx, "Button clicked")),
             );
@@ -85,24 +78,21 @@ impl Showcase {
                         col(theme)
                             .child(
                                 row(theme).child(
-                                    Button::new("btn-leading", "Leading")
-                                        .theme(theme.clone())
+                                    Button::with_id("btn-leading", "Leading")
                                         .leading_icon(glyph(theme, "★", IconSize::Sm))
                                         .on_click(Self::click_log(cx, "Leading icon button")),
                                 ),
                             )
                             .child(
                                 row(theme).child(
-                                    Button::new("btn-trailing", "Trailing")
-                                        .theme(theme.clone())
+                                    Button::with_id("btn-trailing", "Trailing")
                                         .trailing_icon(glyph(theme, "→", IconSize::Sm))
                                         .on_click(Self::click_log(cx, "Trailing icon button")),
                                 ),
                             )
                             .child(
                                 row(theme).child(
-                                    Button::new("btn-dual", "Dual")
-                                        .theme(theme.clone())
+                                    Button::with_id("btn-dual", "Dual")
                                         .leading_icon(glyph(theme, "★", IconSize::Sm))
                                         .trailing_icon(glyph(theme, "→", IconSize::Sm))
                                         .on_click(Self::click_log(cx, "Dual icon button")),
@@ -110,20 +100,13 @@ impl Showcase {
                             )
                             .child(
                                 row(theme)
+                                    .child(Button::with_id("btn-loading", "Saving…").loading(true))
                                     .child(
-                                        Button::new("btn-loading", "Saving…")
-                                            .theme(theme.clone())
-                                            .loading(true),
-                                    )
-                                    .child(
-                                        Button::new("btn-disabled", "Disabled")
-                                            .theme(theme.clone())
-                                            .disabled(true),
+                                        Button::with_id("btn-disabled", "Disabled").disabled(true),
                                     ),
                             )
                             .child(
-                                Button::new("btn-full", "Full width")
-                                    .theme(theme.clone())
+                                Button::with_id("btn-full", "Full width")
                                     .full_width(true)
                                     .variant(ButtonVariant::Secondary)
                                     .on_click(Self::click_log(cx, "Full width button")),
@@ -137,8 +120,7 @@ impl Showcase {
                     self.preview(
                         row(theme)
                             .child(
-                                Button::new("btn-custom", "ignored")
-                                    .theme(theme.clone())
+                                Button::with_id("btn-custom", "ignored")
                                     .variant(ButtonVariant::Outline)
                                     .content(
                                         div()
@@ -152,8 +134,7 @@ impl Showcase {
                                     .on_click(Self::click_log(cx, "Custom content button")),
                             )
                             .child(
-                                Button::new("btn-override", "Berry override")
-                                    .theme(theme.clone())
+                                Button::with_id("btn-override", "Berry override")
                                     .style_override(ButtonStyleOverride {
                                         background: Some(
                                             plainui::colors::palette::BERRY
@@ -191,7 +172,6 @@ impl Showcase {
                         IconSize::Md,
                     ),
                 )
-                .theme(theme.clone())
                 .variant(variant)
                 .label(label)
                 .on_click(Self::click_log(cx, "Icon button clicked")),
@@ -207,7 +187,6 @@ impl Showcase {
         ] {
             sizes.push(
                 IconButton::new(label, glyph(theme, "★", IconSize::Sm))
-                    .theme(theme.clone())
                     .size(size)
                     .variant(ButtonVariant::Soft)
                     .label(label)
@@ -228,12 +207,10 @@ impl Showcase {
                         row(theme)
                             .child(
                                 IconButton::new("icon-loading", glyph(theme, "★", IconSize::Md))
-                                    .theme(theme.clone())
                                     .loading(true),
                             )
                             .child(
                                 IconButton::new("icon-disabled", glyph(theme, "★", IconSize::Md))
-                                    .theme(theme.clone())
                                     .disabled(true),
                             ),
                     ),
@@ -251,16 +228,13 @@ impl Showcase {
             .child(self.section(
                 "Text group",
                 self.preview(row(theme).child(ButtonGroup::new(vec![
-                            Button::new("grp-bold", "Bold")
-                                .theme(theme.clone())
+                            Button::with_id("grp-bold", "Bold")
                                 .variant(ButtonVariant::Secondary)
                                 .on_click(Self::click_log(cx, "Group: Bold")),
-                            Button::new("grp-italic", "Italic")
-                                .theme(theme.clone())
+                            Button::with_id("grp-italic", "Italic")
                                 .variant(ButtonVariant::Secondary)
                                 .on_click(Self::click_log(cx, "Group: Italic")),
-                            Button::new("grp-under", "Underline")
-                                .theme(theme.clone())
+                            Button::with_id("grp-under", "Underline")
                                 .variant(ButtonVariant::Secondary)
                                 .on_click(Self::click_log(cx, "Group: Underline")),
                         ]))),
@@ -268,16 +242,13 @@ impl Showcase {
             .child(self.section(
                 "Icon group",
                 self.preview(row(theme).child(ButtonGroup::new(vec![
-                            Button::new("grp-left", "←")
-                                .theme(theme.clone())
+                            Button::with_id("grp-left", "←")
                                 .variant(ButtonVariant::Outline)
                                 .on_click(Self::click_log(cx, "Group: Back")),
-                            Button::new("grp-center", "•")
-                                .theme(theme.clone())
+                            Button::with_id("grp-center", "•")
                                 .variant(ButtonVariant::Outline)
                                 .on_click(Self::click_log(cx, "Group: Center")),
-                            Button::new("grp-right", "→")
-                                .theme(theme.clone())
+                            Button::with_id("grp-right", "→")
                                 .variant(ButtonVariant::Outline)
                                 .on_click(Self::click_log(cx, "Group: Forward")),
                         ]))),
@@ -288,12 +259,10 @@ impl Showcase {
                     self.preview(
                         div().child(
                             ButtonGroup::new(vec![
-                                Button::new("grp-top", "Top")
-                                    .theme(theme.clone())
+                                Button::with_id("grp-top", "Top")
                                     .variant(ButtonVariant::Soft)
                                     .on_click(Self::click_log(cx, "Group: Top")),
-                                Button::new("grp-bottom", "Bottom")
-                                    .theme(theme.clone())
+                                Button::with_id("grp-bottom", "Bottom")
                                     .variant(ButtonVariant::Soft)
                                     .on_click(Self::click_log(cx, "Group: Bottom")),
                             ])
@@ -327,8 +296,7 @@ impl Showcase {
                     self.preview(
                         row(&theme).child(
                             SplitButton::new(
-                                Button::new("split-main", "Save")
-                                    .theme(theme.clone())
+                                Button::with_id("split-main", "Save")
                                     .on_click(Self::click_log(cx, "Split main action"))
                                     .focus_handle(self.split_focus.clone()),
                                 self.split_open,
@@ -400,7 +368,6 @@ impl Showcase {
                     self.preview(
                         row(&theme).child(
                             ToggleButton::new("toggle-main", "Bold", self.toggle_on)
-                                .theme(theme.clone())
                                 .focus_handle(self.toggle_focus.clone())
                                 .on_change(move |value, _window, app| {
                                     let _ = weak.update(app, |this, cx| {
@@ -438,7 +405,7 @@ impl Showcase {
             .flex_col()
             .gap(theme.tokens.spacing(8.0))
             .child(self.section("Multi-line", self.preview(col(theme).child(self.textarea_input.clone()))))
-            .child(self.section("Notes", self.preview(div().typography_token(&theme.tokens, TextSize::Sm, Weight::Normal, LineHeight::Normal).text_theme(theme, SemanticColor::MutedForeground).child("Enter inserts a new line. The field shows its first four lines; very long content overflows without scrolling in this phase (documented limitation)."))))
+            .child(self.section("Notes", self.preview(div().typography_token(&theme.tokens, TextSize::Sm, Weight::Normal, LineHeight::Normal).text_theme(theme, SemanticColor::MutedForeground).child("Enter inserts a new line. The field shows its first four lines; longer content scrolls with the wheel and tracks the caret line."))))
     }
 
     pub(crate) fn label_page(&self, _cx: &mut Context<Self>) -> Div {
@@ -452,15 +419,10 @@ impl Showcase {
                     "Form labels",
                     self.preview(
                         col(theme)
-                            .child(Label::new("Display name").theme(theme.clone()))
-                            .child(
-                                Label::new("Email address (required)")
-                                    .theme(theme.clone())
-                                    .required(true),
-                            )
+                            .child(Label::new("Display name"))
+                            .child(Label::new("Email address (required)").required(true))
                             .child(
                                 Label::new("Muted caption")
-                                    .theme(theme.clone())
                                     .size(TextSize::Xs)
                                     .weight(Weight::Normal),
                             ),
@@ -507,7 +469,6 @@ impl Showcase {
                         col(&theme)
                             .child(
                                 Checkbox::new("cb-terms", self.agree.checked)
-                                    .theme(theme.clone())
                                     .label("Accept the terms")
                                     .focus_handle(self.checkbox_focus.clone())
                                     .on_change(move |value, _w, app| {
@@ -519,12 +480,10 @@ impl Showcase {
                                     }),
                             )
                             .child(
-                                Checkbox::new("cb-updates", self.updates)
-                                    .theme(theme.clone())
-                                    .label("Receive product updates")
+                                Checkbox::uncontrolled("cb-updates", self.updates_handle.clone())
+                                    .label("Receive product updates (uncontrolled)")
                                     .on_change(move |value, _w, app| {
                                         let _ = weak_updates.update(app, |this, cx| {
-                                            this.updates = value;
                                             this.last_event = format!("Updates: {value}");
                                             cx.notify();
                                         });
@@ -538,7 +497,6 @@ impl Showcase {
                     "Indeterminate",
                     self.preview(
                         Checkbox::new("cb-mixed", false)
-                            .theme(theme.clone())
                             .indeterminate(true)
                             .label("Partially selected"),
                     ),
@@ -551,13 +509,11 @@ impl Showcase {
                         col(&theme)
                             .child(
                                 Checkbox::new("cb-dis-off", false)
-                                    .theme(theme.clone())
                                     .label("Disabled unchecked")
                                     .disabled(true),
                             )
                             .child(
                                 Checkbox::new("cb-dis-on", true)
-                                    .theme(theme.clone())
                                     .label("Disabled checked")
                                     .disabled(true),
                             ),
@@ -580,7 +536,6 @@ impl Showcase {
                     "Radio group",
                     self.preview(
                         RadioGroup::new(self.radio_value)
-                            .theme(theme.clone())
                             .option("radio-a", "a", "Alpha")
                             .option("radio-b", "b", "Beta")
                             .option("radio-c", "c", "Gamma")
@@ -599,7 +554,6 @@ impl Showcase {
                     "Standalone radio",
                     self.preview(
                         RadioButton::new("radio-standalone", "x", true)
-                            .theme(theme.clone())
                             .label("Standalone selected")
                             .on_select(move |value: &'static str, _w, app| {
                                 let _ = weak_a.update(app, |this, cx| {
@@ -627,13 +581,11 @@ impl Showcase {
                     self.preview(
                         col(&theme)
                             .child(
-                                Switch::new("switch-main", self.switch_on)
-                                    .theme(theme.clone())
-                                    .label("Notifications")
+                                Switch::uncontrolled("switch-main", self.switch_handle.clone())
+                                    .label("Notifications (uncontrolled)")
                                     .focus_handle(self.switch_focus.clone())
                                     .on_change(move |value, _w, app| {
                                         let _ = weak.update(app, |this, cx| {
-                                            this.switch_on = value;
                                             this.last_event = format!("Switch: {value}");
                                             cx.notify();
                                         });
@@ -641,7 +593,6 @@ impl Showcase {
                             )
                             .child(
                                 Switch::new("switch-disabled", true)
-                                    .theme(theme.clone())
                                     .label("Disabled")
                                     .disabled(true),
                             ),
@@ -666,7 +617,6 @@ impl Showcase {
                         col(&theme)
                             .child(
                                 Slider::new("slider-main", 0.0, 100.0, self.slider_value)
-                                    .theme(theme.clone())
                                     .focus_handle(self.slider_focus.clone())
                                     .on_change(move |value, _w, app| {
                                         let _ = weak.update(app, |this, cx| {
@@ -698,7 +648,6 @@ impl Showcase {
                     "Snapped slider (step 10)",
                     self.preview(
                         Slider::new("slider-step", 0.0, 100.0, self.slider_snapped)
-                            .theme(theme.clone())
                             .step(10.0)
                             .on_change(move |value, _w, app| {
                                 let _ = weak_step.update(app, |this, cx| {
@@ -710,16 +659,10 @@ impl Showcase {
                     ),
                 ),
             )
-            .child(
-                self.section(
-                    "Disabled",
-                    self.preview(
-                        Slider::new("slider-disabled", 0.0, 100.0, 50.0)
-                            .theme(theme.clone())
-                            .disabled(true),
-                    ),
-                ),
-            )
+            .child(self.section(
+                "Disabled",
+                self.preview(Slider::new("slider-disabled", 0.0, 100.0, 50.0).disabled(true)),
+            ))
     }
 
     pub(crate) fn select_page(&self, cx: &mut Context<Self>) -> Div {
@@ -735,7 +678,6 @@ impl Showcase {
             .child(self.section("Fruit select", self.preview(col(&theme)
                 .child(div().w(px(320.0)).child(
                     Select::new("fruit-select", self.select_value)
-                        .theme(theme.clone())
                         .placeholder("Choose a fruit…")
                         .option("apple", "Apple")
                         .option("pear", "Pear")
@@ -769,7 +711,7 @@ impl Showcase {
             ("Warning", BadgeVariant::Warning),
             ("Info", BadgeVariant::Info),
         ] {
-            variants.push(Badge::new(label).theme(theme.clone()).variant(variant));
+            variants.push(Badge::new(label).variant(variant));
         }
         div()
             .flex()
@@ -783,18 +725,12 @@ impl Showcase {
                         row(theme)
                             .child(
                                 Badge::new("Online")
-                                    .theme(theme.clone())
                                     .variant(BadgeVariant::Success)
                                     .dot(true),
                             )
-                            .child(
-                                Badge::new("★ Featured")
-                                    .theme(theme.clone())
-                                    .variant(BadgeVariant::Soft),
-                            )
+                            .child(Badge::new("★ Featured").variant(BadgeVariant::Soft))
                             .child(
                                 Badge::new("Small")
-                                    .theme(theme.clone())
                                     .size(BadgeSize::Sm)
                                     .variant(BadgeVariant::Outline),
                             ),
@@ -814,31 +750,11 @@ impl Showcase {
                     "Sizes",
                     self.preview(
                         row(theme)
-                            .child(
-                                Avatar::new("Ada Lovelace")
-                                    .theme(theme.clone())
-                                    .size(AvatarSize::Xs),
-                            )
-                            .child(
-                                Avatar::new("Ada Lovelace")
-                                    .theme(theme.clone())
-                                    .size(AvatarSize::Sm),
-                            )
-                            .child(
-                                Avatar::new("Ada Lovelace")
-                                    .theme(theme.clone())
-                                    .size(AvatarSize::Md),
-                            )
-                            .child(
-                                Avatar::new("Grace Hopper")
-                                    .theme(theme.clone())
-                                    .size(AvatarSize::Lg),
-                            )
-                            .child(
-                                Avatar::new("Alan Turing")
-                                    .theme(theme.clone())
-                                    .size(AvatarSize::Xl),
-                            ),
+                            .child(Avatar::new("Ada Lovelace").size(AvatarSize::Xs))
+                            .child(Avatar::new("Ada Lovelace").size(AvatarSize::Sm))
+                            .child(Avatar::new("Ada Lovelace").size(AvatarSize::Md))
+                            .child(Avatar::new("Grace Hopper").size(AvatarSize::Lg))
+                            .child(Avatar::new("Alan Turing").size(AvatarSize::Xl)),
                     ),
                 ),
             )
@@ -847,20 +763,16 @@ impl Showcase {
                     "Deterministic colours",
                     self.preview(
                         row(theme)
-                            .child(Avatar::new("Marie Curie").theme(theme.clone()))
-                            .child(Avatar::new("Katherine Johnson").theme(theme.clone()))
-                            .child(Avatar::new("Edsger Dijkstra").theme(theme.clone()))
-                            .child(Avatar::new("Barbara Liskov").theme(theme.clone())),
+                            .child(Avatar::new("Marie Curie"))
+                            .child(Avatar::new("Katherine Johnson"))
+                            .child(Avatar::new("Edsger Dijkstra"))
+                            .child(Avatar::new("Barbara Liskov")),
                     ),
                 ),
             )
             .child(self.section(
                 "Custom content",
-                self.preview(Avatar::new("").theme(theme.clone()).content(glyph(
-                    theme,
-                    "★",
-                    IconSize::Md,
-                ))),
+                self.preview(Avatar::new("").content(glyph(theme, "★", IconSize::Md))),
             ))
     }
 
@@ -876,7 +788,6 @@ impl Showcase {
                     "Default card",
                     self.preview(
                         Card::new()
-                            .theme(theme.clone())
                             .title("Project update")
                             .description("Phase 2 components are live in the showcase.")
                             .child(
@@ -891,8 +802,7 @@ impl Showcase {
                                     .child("Card body content rendered through the child slot."),
                             )
                             .footer(
-                                Button::new("card-action", "View report")
-                                    .theme(theme.clone())
+                                Button::with_id("card-action", "View report")
                                     .size(ButtonSize::Sm)
                                     .on_click(Self::click_log(cx, "Card action")),
                             ),
@@ -903,21 +813,17 @@ impl Showcase {
                 self.section(
                     "Elevated card",
                     self.preview(
-                        Card::new()
-                            .theme(theme.clone())
-                            .elevated(true)
-                            .title("Elevated surface")
-                            .child(
-                                div()
-                                    .typography_token(
-                                        &theme.tokens,
-                                        TextSize::Base,
-                                        Weight::Normal,
-                                        LineHeight::Normal,
-                                    )
-                                    .text_theme(&theme, SemanticColor::Foreground)
-                                    .child("Shadow from the token scale (md)."),
-                            ),
+                        Card::new().elevated(true).title("Elevated surface").child(
+                            div()
+                                .typography_token(
+                                    &theme.tokens,
+                                    TextSize::Base,
+                                    Weight::Normal,
+                                    LineHeight::Normal,
+                                )
+                                .text_theme(&theme, SemanticColor::Foreground)
+                                .child("Shadow from the token scale (md)."),
+                        ),
                     ),
                 ),
             )
@@ -945,7 +851,7 @@ impl Showcase {
                                     .text_theme(theme, SemanticColor::Foreground)
                                     .child("Above the divider."),
                             )
-                            .child(Separator::new().theme(theme.clone()))
+                            .child(Separator::new())
                             .child(
                                 div()
                                     .typography_token(
@@ -966,11 +872,7 @@ impl Showcase {
                     self.preview(
                         row(theme)
                             .child(div().child("Left"))
-                            .child(
-                                Separator::new()
-                                    .theme(theme.clone())
-                                    .orientation(Orientation::Vertical),
-                            )
+                            .child(Separator::new().orientation(Orientation::Vertical))
                             .child(div().child("Right")),
                     ),
                 ),
@@ -992,14 +894,12 @@ impl Showcase {
                         col(&theme)
                             .child(
                                 ProgressBar::percent("progress-demo", self.progress_percent)
-                                    .theme(theme.clone())
                                     .show_label(true),
                             )
                             .child(
                                 row(&theme)
                                     .child(
-                                        Button::new("progress-dec", "−10")
-                                            .theme(theme.clone())
+                                        Button::with_id("progress-dec", "−10")
                                             .size(ButtonSize::Sm)
                                             .variant(ButtonVariant::Soft)
                                             .on_click(move |_e, _w, app| {
@@ -1012,8 +912,7 @@ impl Showcase {
                                             }),
                                     )
                                     .child(
-                                        Button::new("progress-inc", "+10")
-                                            .theme(theme.clone())
+                                        Button::with_id("progress-inc", "+10")
                                             .size(ButtonSize::Sm)
                                             .variant(ButtonVariant::Soft)
                                             .on_click(move |_e, _w, app| {
@@ -1031,7 +930,7 @@ impl Showcase {
             )
             .child(self.section(
                 "Indeterminate",
-                self.preview(ProgressBar::indeterminate("progress-ind").theme(theme.clone())),
+                self.preview(ProgressBar::indeterminate("progress-ind")),
             ))
     }
 
@@ -1041,30 +940,18 @@ impl Showcase {
             .flex()
             .flex_col()
             .gap(theme.tokens.spacing(8.0))
-            .child(
-                self.section(
-                    "Default rotation",
-                    self.preview(
-                        row(theme)
-                            .child(Spinner::new("spinner-default").theme(theme.clone()))
-                            .child(
-                                Spinner::new("spinner-lg")
-                                    .theme(theme.clone())
-                                    .size(theme.tokens.icon_size(IconSize::Xl)),
-                            ),
+            .child(self.section(
+                "Default rotation",
+                self.preview(
+                    row(theme).child(Spinner::new("spinner-default")).child(
+                        Spinner::new("spinner-lg").size(theme.tokens.icon_size(IconSize::Xl)),
                     ),
                 ),
-            )
-            .child(
-                self.section(
-                    "Static (zero duration)",
-                    self.preview(
-                        Spinner::new("spinner-static")
-                            .theme(theme.clone())
-                            .duration(std::time::Duration::ZERO),
-                    ),
-                ),
-            )
+            ))
+            .child(self.section(
+                "Static (zero duration)",
+                self.preview(Spinner::new("spinner-static").duration(std::time::Duration::ZERO)),
+            ))
     }
 
     pub(crate) fn skeleton_page(&self) -> Div {
@@ -1078,26 +965,15 @@ impl Showcase {
                     "Block and circle",
                     self.preview(
                         row(theme)
-                            .child(Skeleton::new("sk-block").theme(theme.clone()))
-                            .child(
-                                Skeleton::new("sk-circle")
-                                    .theme(theme.clone())
-                                    .shape(SkeletonShape::Circle),
-                            ),
+                            .child(Skeleton::new("sk-block"))
+                            .child(Skeleton::new("sk-circle").shape(SkeletonShape::Circle)),
                     ),
                 ),
             )
-            .child(
-                self.section(
-                    "Text lines",
-                    self.preview(
-                        Skeleton::new("sk-text")
-                            .theme(theme.clone())
-                            .shape(SkeletonShape::Text)
-                            .lines(4),
-                    ),
-                ),
-            )
+            .child(self.section(
+                "Text lines",
+                self.preview(Skeleton::new("sk-text").shape(SkeletonShape::Text).lines(4)),
+            ))
     }
 
     pub(crate) fn tabs_page(&self, cx: &mut Context<Self>) -> Div {
@@ -1124,7 +1000,6 @@ impl Showcase {
                     "Underline tabs",
                     self.preview(
                         Tabs::new(self.tabs_selected)
-                            .theme(theme.clone())
                             .tab("tab-overview", "Overview")
                             .tab("tab-usage", "Usage")
                             .tab("tab-settings", "Settings")
@@ -1172,7 +1047,6 @@ impl Showcase {
                     "Segmented tabs",
                     self.preview(
                         Tabs::new(self.tabs_selected)
-                            .theme(theme.clone())
                             .variant(TabsVariant::Segmented)
                             .tab("seg-overview", "Overview")
                             .tab("seg-usage", "Usage")
@@ -1200,9 +1074,9 @@ impl Showcase {
             .flex_col()
             .gap(theme.tokens.spacing(8.0))
             .child(self.section("Top placement", self.preview(row(theme)
-                .child(Tooltip::new("tip-top", "Saved to favourites").theme(theme.clone()).child(Button::new("tip-btn-top", "Hover me").theme(theme.clone()).variant(ButtonVariant::Secondary))))))
+                .child(Tooltip::new("tip-top", "Saved to favourites").child(Button::with_id("tip-btn-top", "Hover me").variant(ButtonVariant::Secondary))))))
             .child(self.section("Bottom placement", self.preview(row(theme)
-                .child(Tooltip::new("tip-bottom", "More information").theme(theme.clone()).placement(TooltipPlacement::Bottom).child(Button::new("tip-btn-bottom", "Hover me").theme(theme.clone()).variant(ButtonVariant::Secondary))))))
+                .child(Tooltip::new("tip-bottom", "More information").placement(TooltipPlacement::Bottom).child(Button::with_id("tip-btn-bottom", "Hover me").variant(ButtonVariant::Secondary))))))
             .child(self.section("Notes", self.preview(div().typography_token(&theme.tokens, TextSize::Sm, Weight::Normal, LineHeight::Normal).text_theme(theme, SemanticColor::MutedForeground).child("Tooltips appear immediately on hover (GPUI 0.2.2 group-hover has no delay or focus trigger in this phase)."))))
     }
 }

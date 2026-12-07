@@ -508,7 +508,7 @@ impl Showcase {
                     .child("Surface preview with body text"),
             )
             .child(
-                Button::new(label, "Apply theme")
+                Button::with_id(label, "Apply theme")
                     .theme(theme.clone())
                     .size(plainui::components::ButtonSize::Sm)
                     .on_click(move |_event, _window, app| {
@@ -740,7 +740,7 @@ impl Showcase {
                         .flex_row()
                         .gap(theme.tokens.spacing(2.0))
                         .child(
-                            Button::new("density-compact", "Compact")
+                            Button::with_id("density-compact", "Compact")
                                 .theme(theme.clone())
                                 .size(plainui::components::ButtonSize::Sm)
                                 .variant(if matches!(tokens.density, Density::Compact) {
@@ -757,7 +757,7 @@ impl Showcase {
                                 }),
                         )
                         .child(
-                            Button::new("density-comfortable", "Comfortable")
+                            Button::with_id("density-comfortable", "Comfortable")
                                 .theme(theme.clone())
                                 .size(plainui::components::ButtonSize::Sm)
                                 .variant(if matches!(tokens.density, Density::Comfortable) {
@@ -774,7 +774,7 @@ impl Showcase {
                                 }),
                         )
                         .child(
-                            Button::new("spacing-dec", "Spacing −")
+                            Button::with_id("spacing-dec", "Spacing −")
                                 .theme(theme.clone())
                                 .size(plainui::components::ButtonSize::Sm)
                                 .variant(plainui::components::ButtonVariant::Soft)
@@ -789,7 +789,7 @@ impl Showcase {
                                 }),
                         )
                         .child(
-                            Button::new("spacing-inc", "Spacing +")
+                            Button::with_id("spacing-inc", "Spacing +")
                                 .theme(theme.clone())
                                 .size(plainui::components::ButtonSize::Sm)
                                 .variant(plainui::components::ButtonVariant::Soft)

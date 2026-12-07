@@ -13,15 +13,13 @@
 mod components_pages;
 mod foundation;
 
-use plainui::components::{
-    Button, ButtonSize, ButtonVariant, CheckboxState, SelectableTextState, TextInputState,
-};
 use plainui::gpui::{
     App, AppContext, Application, Bounds, ClickEvent, Context, CursorStyle, Div, Entity,
     FocusHandle, Hsla, InteractiveElement, ParentElement, Render, ScrollHandle, Stateful,
     StatefulInteractiveElement, Styled, TitlebarOptions, WeakEntity, Window, WindowBounds,
     WindowOptions, div, point, prelude::*, px, size,
 };
+use plainui::prelude::*;
 use plainui::semantic::SemanticColor;
 use plainui::styling::TokenStyleExt;
 use plainui::theme::{Theme, ThemeMode};
@@ -196,9 +194,9 @@ pub struct Showcase {
     pub(crate) clicks: u32,
     pub(crate) last_event: String,
     pub(crate) agree: CheckboxState,
-    pub(crate) updates: bool,
+    pub(crate) updates_handle: CheckboxHandle,
     pub(crate) radio_value: &'static str,
-    pub(crate) switch_on: bool,
+    pub(crate) switch_handle: SwitchHandle,
     pub(crate) slider_value: f32,
     pub(crate) slider_snapped: f32,
     pub(crate) select_value: Option<&'static str>,
@@ -222,37 +220,26 @@ pub struct Showcase {
 impl Showcase {
     fn new(cx: &mut Context<Self>) -> Showcase {
         let theme = Theme::light();
-        let search_input = cx.new(|cx| {
-            TextInputState::new(cx)
-                .theme(theme.clone())
-                .placeholder("Search components…")
-        });
-        let name_input = cx.new(|cx| {
-            TextInputState::new(cx)
-                .theme(theme.clone())
-                .placeholder("Type something…")
-        });
+        plainui::theme::set_global_theme(theme.clone());
+        let search_input = cx.new(|cx| TextInputState::new(cx).placeholder("Search components…"));
+        let name_input = cx.new(|cx| TextInputState::new(cx).placeholder("Type something…"));
         let password_input = cx.new(|cx| {
             TextInputState::new(cx)
-                .theme(theme.clone())
                 .password(true)
                 .placeholder("Password")
         });
         let readonly_input = cx.new(|cx| {
             TextInputState::new(cx)
-                .theme(theme.clone())
                 .initial_value("Read-only value")
                 .readonly(true)
         });
         let disabled_input = cx.new(|cx| {
             TextInputState::new(cx)
-                .theme(theme.clone())
                 .initial_value("Disabled")
                 .disabled(true)
         });
         let textarea_input = cx.new(|cx| {
             TextInputState::multiline(cx, 4)
-                .theme(theme.clone())
                 .initial_value("Multi-line text.\nPress Enter for a new line, drag to select, Ctrl/Cmd+Z to undo.")
                 .placeholder("Write something…")
         });
@@ -261,7 +248,7 @@ impl Showcase {
                 cx,
                 "This paragraph is selectable: drag across it, double-click a word, then copy with Ctrl/Cmd+C. Plain labels stay unselectable unless backed by this entity.",
             )
-            .theme(theme.clone())
+
         });
         for entity in [&search_input, &name_input, &password_input, &textarea_input] {
             cx.observe(entity, |_this, _entity, cx| cx.notify())
@@ -292,9 +279,9 @@ impl Showcase {
             clicks: 0,
             last_event: String::new(),
             agree: CheckboxState::new(false),
-            updates: true,
+            updates_handle: CheckboxHandle::new(true),
             radio_value: "a",
-            switch_on: true,
+            switch_handle: SwitchHandle::new(true),
             slider_value: 40.0,
             slider_snapped: 60.0,
             select_value: Some("pear"),
@@ -319,6 +306,7 @@ impl Showcase {
     /// Apply a new theme everywhere (showcase + demo input entities).
     pub(crate) fn apply_theme(&mut self, theme: &Theme, cx: &mut Context<Self>) {
         self.theme = theme.clone();
+        plainui::theme::set_global_theme(theme.clone());
         self.clicks += 1;
         self.last_event = format!("Theme: {} ({:?})", theme.name, theme.mode);
         for input in [
@@ -602,8 +590,7 @@ impl Showcase {
                     .flex_row()
                     .gap(theme.tokens.spacing(2.0))
                     .child(
-                        Button::new("showcase-theme-light", "Light")
-                            .theme(theme.clone())
+                        Button::with_id("showcase-theme-light", "Light")
                             .size(ButtonSize::Sm)
                             .variant(if mode == ThemeMode::Light {
                                 ButtonVariant::Solid
@@ -621,8 +608,7 @@ impl Showcase {
                             }),
                     )
                     .child(
-                        Button::new("showcase-theme-dark", "Dark")
-                            .theme(theme.clone())
+                        Button::with_id("showcase-theme-dark", "Dark")
                             .size(ButtonSize::Sm)
                             .variant(if mode == ThemeMode::Dark {
                                 ButtonVariant::Solid
@@ -640,8 +626,7 @@ impl Showcase {
                             }),
                     )
                     .child(
-                        Button::new("showcase-theme-system", "System")
-                            .theme(theme.clone())
+                        Button::with_id("showcase-theme-system", "System")
                             .size(ButtonSize::Sm)
                             .variant(ButtonVariant::Ghost)
                             .on_click({

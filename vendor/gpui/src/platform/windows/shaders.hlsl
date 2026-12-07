@@ -1180,3 +1180,110 @@ float4 polychrome_sprite_fragment(PolychromeSpriteFragmentInput input): SV_Targe
     color.a *= sprite.opacity * saturate(0.5 - distance);
     return color;
 }
+
+
+/*
+**
+**              FX quads (PlainUI patch: captured-region composite)
+**
+** Layout must match the Rust `FxQuad` struct in scene.rs.
+*/
+
+struct FxQuad {
+    uint order;
+    uint pad;
+    float blur_radius;
+    float opacity;
+    Bounds bounds;
+    Bounds content_mask;
+    Bounds source_bounds;
+    Corners corner_radii;
+    TransformationMatrix transform;
+    TransformationMatrix transform_inv;
+    float4 color_matrix[4];
+};
+
+StructuredBuffer<FxQuad> fx_quads: register(t1);
+
+struct FxQuadVertexOutput {
+    nointerpolation uint quad_id: TEXCOORD0;
+    float4 position: SV_Position;
+    float4 clip_distance: SV_ClipDistance;
+};
+
+struct FxQuadFragmentInput {
+    nointerpolation uint quad_id: TEXCOORD0;
+    float4 position: SV_Position;
+};
+
+float2 fx_apply_transform(float2 p, TransformationMatrix m) {
+    return float2(
+        m.rotation_scale[0][0] * p.x + m.rotation_scale[0][1] * p.y,
+        m.rotation_scale[1][0] * p.x + m.rotation_scale[1][1] * p.y
+    ) + m.translation;
+}
+
+FxQuadVertexOutput fx_quad_vertex(uint vertex_id: SV_VertexID, uint quad_id: SV_InstanceID) {
+    float2 unit_vertex = float2(float(vertex_id & 1u), 0.5 * float(vertex_id & 2u));
+    FxQuad fx = fx_quads[quad_id];
+    float2 p = unit_vertex * fx.bounds.size + fx.bounds.origin;
+    float2 transformed = fx_apply_transform(p, fx.transform);
+    FxQuadVertexOutput output;
+    output.position = to_device_position_impl(transformed);
+    output.clip_distance = distance_from_clip_rect_impl(transformed, fx.content_mask);
+    output.quad_id = quad_id;
+    return output;
+}
+
+float4 fx_blur_sample(float2 uv, float radius) {
+    float2 texel = 1.0 / global_viewport_size;
+    float4 center = t_sprite.Sample(s_sprite, uv);
+    if (radius <= 0.5) {
+        return center;
+    }
+    // Single-pass gaussian cross approximation (13 taps). Radius is
+    // in device px; offsets scale with it. Quality is ample for UI
+    // backdrop/content blur at typical radii.
+    float2 o1 = texel * radius * 0.35;
+    float2 o2 = texel * radius * 0.9;
+    float4 col = center * 0.16;
+    col += t_sprite.Sample(s_sprite, uv + float2(o1.x, 0.0)) * 0.12;
+    col += t_sprite.Sample(s_sprite, uv - float2(o1.x, 0.0)) * 0.12;
+    col += t_sprite.Sample(s_sprite, uv + float2(0.0, o1.y)) * 0.12;
+    col += t_sprite.Sample(s_sprite, uv - float2(0.0, o1.y)) * 0.12;
+    col += t_sprite.Sample(s_sprite, uv + float2(o2.x, 0.0)) * 0.08;
+    col += t_sprite.Sample(s_sprite, uv - float2(o2.x, 0.0)) * 0.08;
+    col += t_sprite.Sample(s_sprite, uv + float2(0.0, o2.y)) * 0.08;
+    col += t_sprite.Sample(s_sprite, uv - float2(0.0, o2.y)) * 0.08;
+    col += t_sprite.Sample(s_sprite, uv + float2(o1.x, o1.y)) * 0.01;
+    col += t_sprite.Sample(s_sprite, uv + float2(-o1.x, o1.y)) * 0.01;
+    col += t_sprite.Sample(s_sprite, uv + float2(o1.x, -o1.y)) * 0.01;
+    col += t_sprite.Sample(s_sprite, uv + float2(-o1.x, -o1.y)) * 0.01;
+    return col;
+}
+
+float4 fx_quad_fragment(FxQuadFragmentInput input): SV_Target {
+    FxQuad fx = fx_quads[input.quad_id];
+    float2 screen = input.position.xy;
+    float2 src = fx_apply_transform(screen, fx.transform_inv);
+    if (src.x < fx.source_bounds.origin.x || src.y < fx.source_bounds.origin.y ||
+        src.x > fx.source_bounds.origin.x + fx.source_bounds.size.x ||
+        src.y > fx.source_bounds.origin.y + fx.source_bounds.size.y) {
+        return float4(0.0, 0.0, 0.0, 0.0);
+    }
+    float2 uv = src / global_viewport_size;
+    float4 col = fx_blur_sample(uv, fx.blur_radius);
+    // Captured textures hold premultiplied alpha; unpremultiply,
+    // apply the colour matrix in straight-alpha space, then
+    // premultiply for the output blend state.
+    float3 straight = col.a > 0.0001 ? col.rgb / col.a : col.rgb;
+    float4 vin = float4(straight, col.a);
+    float4 mcol = float4(
+        dot(fx.color_matrix[0], vin),
+        dot(fx.color_matrix[1], vin),
+        dot(fx.color_matrix[2], vin),
+        dot(fx.color_matrix[3], vin));
+    float distance = quad_sdf(src, fx.bounds, fx.corner_radii);
+    float alpha = mcol.a * fx.opacity * saturate(0.5 - distance);
+    return float4(mcol.rgb * alpha, alpha);
+}

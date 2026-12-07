@@ -3,8 +3,9 @@
 
 use super::{BladeAtlas, BladeContext};
 use crate::{
-    Background, Bounds, DevicePixels, GpuSpecs, MonochromeSprite, Path, Point, PolychromeSprite,
-    PrimitiveBatch, Quad, ScaledPixels, Scene, Shadow, Size, Underline,
+    Background, Bounds, ContentMask, DevicePixels, FxCapture, FxQuad, GpuSpecs, MonochromeSprite,
+    Path, Point, PolychromeSprite, PrimitiveBatch, Quad, ScaledPixels, Scene, Shadow, Size,
+    Underline,
 };
 use blade_graphics as gpu;
 use blade_util::{BufferBelt, BufferBeltDescriptor};
@@ -98,6 +99,15 @@ struct ShaderPolySpritesData {
     b_poly_sprites: gpu::BufferPiece,
 }
 
+// PlainUI patch: fx composite pipeline data.
+#[derive(blade_macros::ShaderData)]
+struct ShaderFxData {
+    globals: GlobalParams,
+    b_fx_quads: gpu::BufferPiece,
+    t_sprite: gpu::TextureView,
+    s_sprite: gpu::Sampler,
+}
+
 #[derive(blade_macros::ShaderData)]
 struct ShaderSurfacesData {
     globals: GlobalParams,
@@ -131,6 +141,7 @@ struct BladePipelines {
     mono_sprites: gpu::RenderPipeline,
     poly_sprites: gpu::RenderPipeline,
     surfaces: gpu::RenderPipeline,
+    fx: gpu::RenderPipeline,
 }
 
 impl BladePipelines {
@@ -153,6 +164,7 @@ impl BladePipelines {
         shader.check_struct_size::<Underline>();
         shader.check_struct_size::<MonochromeSprite>();
         shader.check_struct_size::<PolychromeSprite>();
+        shader.check_struct_size::<FxQuad>();
 
         // See https://apoorvaj.io/alpha-compositing-opengl-blending-and-premultiplied-alpha/
         let blend_mode = match surface_info.alpha {
@@ -286,6 +298,20 @@ impl BladePipelines {
                 color_targets,
                 multisample_state: gpu::MultisampleState::default(),
             }),
+            fx: gpu.create_render_pipeline(gpu::RenderPipelineDesc {
+                name: "fx",
+                data_layouts: &[&ShaderFxData::layout()],
+                vertex: shader.at("vs_fx_quad"),
+                vertex_fetches: &[],
+                primitive: gpu::PrimitiveState {
+                    topology: gpu::PrimitiveTopology::TriangleStrip,
+                    ..Default::default()
+                },
+                depth_stencil: None,
+                fragment: Some(shader.at("fs_fx_quad")),
+                color_targets,
+                multisample_state: gpu::MultisampleState::default(),
+            }),
             surfaces: gpu.create_render_pipeline(gpu::RenderPipelineDesc {
                 name: "surfaces",
                 data_layouts: &[&ShaderSurfacesData::layout()],
@@ -311,6 +337,7 @@ impl BladePipelines {
         gpu.destroy_render_pipeline(&mut self.underlines);
         gpu.destroy_render_pipeline(&mut self.mono_sprites);
         gpu.destroy_render_pipeline(&mut self.poly_sprites);
+        gpu.destroy_render_pipeline(&mut self.fx);
         gpu.destroy_render_pipeline(&mut self.surfaces);
     }
 }
@@ -338,6 +365,9 @@ pub struct BladeRenderer {
     core_video_texture_cache: CVMetalTextureCache,
     path_intermediate_texture: gpu::Texture,
     path_intermediate_texture_view: gpu::TextureView,
+    // PlainUI patch: fx capture texture (window-sized).
+    fx_capture_texture: gpu::Texture,
+    fx_capture_texture_view: gpu::TextureView,
     path_intermediate_msaa_texture: Option<gpu::Texture>,
     path_intermediate_msaa_texture_view: Option<gpu::TextureView>,
     rendering_parameters: RenderingParameters,
@@ -401,6 +431,12 @@ impl BladeRenderer {
                 rendering_parameters.path_sample_count,
             )
             .unzip();
+        let (fx_capture_texture, fx_capture_texture_view) = create_path_intermediate_texture(
+            &context.gpu,
+            surface.info().format,
+            config.size.width,
+            config.size.height,
+        );
 
         #[cfg(target_os = "macos")]
         let core_video_texture_cache = unsafe {
@@ -424,6 +460,8 @@ impl BladeRenderer {
             core_video_texture_cache,
             path_intermediate_texture,
             path_intermediate_texture_view,
+            fx_capture_texture,
+            fx_capture_texture_view,
             path_intermediate_msaa_texture,
             path_intermediate_msaa_texture_view,
             rendering_parameters,
@@ -508,6 +546,17 @@ impl BladeRenderer {
                 .unzip();
             self.path_intermediate_msaa_texture = path_intermediate_msaa_texture;
             self.path_intermediate_msaa_texture_view = path_intermediate_msaa_texture_view;
+            // PlainUI patch: recreate fx capture texture at the new size.
+            self.gpu.destroy_texture(self.fx_capture_texture);
+            self.gpu.destroy_texture_view(self.fx_capture_texture_view);
+            let (fx_capture_texture, fx_capture_texture_view) = create_path_intermediate_texture(
+                &self.gpu,
+                self.surface.info().format,
+                gpu_size.width,
+                gpu_size.height,
+            );
+            self.fx_capture_texture = fx_capture_texture;
+            self.fx_capture_texture_view = fx_capture_texture_view;
         }
     }
 
@@ -632,6 +681,9 @@ impl BladeRenderer {
         self.gpu.destroy_texture(self.path_intermediate_texture);
         self.gpu
             .destroy_texture_view(self.path_intermediate_texture_view);
+        self.gpu.destroy_texture(self.fx_capture_texture);
+        self.gpu
+            .destroy_texture_view(self.fx_capture_texture_view);
         if let Some(msaa_texture) = self.path_intermediate_msaa_texture {
             self.gpu.destroy_texture(msaa_texture);
         }
@@ -662,12 +714,44 @@ impl BladeRenderer {
             pad: 0,
         };
 
+        profiling::scope!("render pass");
+        self.render_scene(
+            scene,
+            frame.texture(),
+            frame.texture_view(),
+            gpu::InitOp::Clear(gpu::TextureColor::TransparentBlack),
+            globals,
+        );
+        // PlainUI patch: composite captured sub-scenes in order.
+        for capture in &scene.fx_captures {
+            self.render_fx_capture(capture, frame.texture(), frame.texture_view(), globals);
+        }
+
+        self.command_encoder.present(frame);
+        let sync_point = self.gpu.submit(&mut self.command_encoder);
+
+        profiling::scope!("finish");
+        self.instance_belt.flush(&sync_point);
+        self.atlas.after_frame(&sync_point);
+
+        self.wait_for_gpu();
+        self.last_sync_point = Some(sync_point);
+    }
+
+    fn render_scene(
+        &mut self,
+        scene: &Scene,
+        target_texture: gpu::Texture,
+        target_view: gpu::TextureView,
+        init_op: gpu::InitOp,
+        globals: GlobalParams,
+    ) {
         let mut pass = self.command_encoder.render(
             "main",
             gpu::RenderTargetSet {
                 colors: &[gpu::RenderTarget {
-                    view: frame.texture_view(),
-                    init_op: gpu::InitOp::Clear(gpu::TextureColor::TransparentBlack),
+                    view: target_view,
+                    init_op,
                     finish_op: gpu::FinishOp::Store,
                 }],
                 depth_stencil: None,
@@ -716,7 +800,7 @@ impl BladeRenderer {
                         "main",
                         gpu::RenderTargetSet {
                             colors: &[gpu::RenderTarget {
-                                view: frame.texture_view(),
+                                view: target_view,
                                 init_op: gpu::InitOp::Load,
                                 finish_op: gpu::FinishOp::Store,
                             }],
@@ -813,6 +897,44 @@ impl BladeRenderer {
                     );
                     encoder.draw(0, 4, 0, sprites.len() as u32);
                 }
+                PrimitiveBatch::FxQuads(fx_quads) => {
+                    // PlainUI patch: capture the frame region built
+                    // so far, then composite fx quads on top.
+                    drop(pass);
+                    self.command_encoder.copy_texture_to_texture(
+                        target_texture,
+                        self.fx_capture_texture,
+                        gpu::Extent {
+                            width: self.surface_config.size.width,
+                            height: self.surface_config.size.height,
+                            depth: 1,
+                        },
+                    );
+                    pass = self.command_encoder.render(
+                        "main fx",
+                        gpu::RenderTargetSet {
+                            colors: &[gpu::RenderTarget {
+                                view: target_view,
+                                init_op: gpu::InitOp::Load,
+                                finish_op: gpu::FinishOp::Store,
+                            }],
+                            depth_stencil: None,
+                        },
+                    );
+                    let instance_buf =
+                        unsafe { self.instance_belt.alloc_typed(fx_quads, &self.gpu) };
+                    let mut encoder = pass.with(&self.pipelines.fx);
+                    encoder.bind(
+                        0,
+                        &ShaderFxData {
+                            globals,
+                            b_fx_quads: instance_buf,
+                            t_sprite: self.fx_capture_texture_view,
+                            s_sprite: self.atlas_sampler,
+                        },
+                    );
+                    encoder.draw(0, 4, 0, fx_quads.len() as u32);
+                }
                 PrimitiveBatch::Surfaces(surfaces) => {
                     let mut _encoder = pass.with(&self.pipelines.surfaces);
 
@@ -903,18 +1025,75 @@ impl BladeRenderer {
                     }
                 }
             }
-        }
+        }        drop(pass);
+    }
+
+    /// PlainUI patch: render a captured sub-scene into the fx
+    /// capture texture, then composite it with its transform /
+    /// blur / colour matrix.
+    fn render_fx_capture(
+        &mut self,
+        capture: &FxCapture,
+        frame_texture: gpu::Texture,
+        frame_view: gpu::TextureView,
+        globals: GlobalParams,
+    ) {
+        self.render_scene(
+            &capture.scene,
+            self.fx_capture_texture,
+            self.fx_capture_texture_view,
+            gpu::InitOp::Clear(gpu::TextureColor::TransparentBlack),
+            globals,
+        );
+        let width = self.surface_config.size.width as f32;
+        let height = self.surface_config.size.height as f32;
+        let quad = FxQuad {
+            order: 0,
+            pad: 0,
+            blur_radius: capture.blur_radius,
+            opacity: capture.opacity,
+            bounds: capture.dest,
+            content_mask: ContentMask {
+                bounds: Bounds::new(
+                    Point::new(ScaledPixels(0.0), ScaledPixels(0.0)),
+                    Size::new(ScaledPixels(width), ScaledPixels(height)),
+                ),
+            },
+            source_bounds: Bounds::new(
+                Point::new(ScaledPixels(0.0), ScaledPixels(0.0)),
+                Size::new(ScaledPixels(width), ScaledPixels(height)),
+            ),
+            corner_radii: capture.corner_radii,
+            transform: capture.transform,
+            transform_inv: capture.transform_inv,
+            color_matrix: capture.color_matrix,
+        };
+        let mut pass = self.command_encoder.render(
+            "fx capture composite",
+            gpu::RenderTargetSet {
+                colors: &[gpu::RenderTarget {
+                    view: frame_view,
+                    init_op: gpu::InitOp::Load,
+                    finish_op: gpu::FinishOp::Store,
+                }],
+                depth_stencil: None,
+            },
+        );
+        let _ = frame_texture;
+        let instance_buf =
+            unsafe { self.instance_belt.alloc_typed(std::slice::from_ref(&quad), &self.gpu) };
+        let mut encoder = pass.with(&self.pipelines.fx);
+        encoder.bind(
+            0,
+            &ShaderFxData {
+                globals,
+                b_fx_quads: instance_buf,
+                t_sprite: self.fx_capture_texture_view,
+                s_sprite: self.atlas_sampler,
+            },
+        );
+        encoder.draw(0, 4, 0, 1);
         drop(pass);
-
-        self.command_encoder.present(frame);
-        let sync_point = self.gpu.submit(&mut self.command_encoder);
-
-        profiling::scope!("finish");
-        self.instance_belt.flush(&sync_point);
-        self.atlas.after_frame(&sync_point);
-
-        self.wait_for_gpu();
-        self.last_sync_point = Some(sync_point);
     }
 }
 

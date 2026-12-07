@@ -1294,3 +1294,111 @@ fn fs_surface(input: SurfaceVarying) -> @location(0) vec4<f32> {
 
     return ycbcr_to_RGB * y_cb_cr;
 }
+
+
+// --- FX quads (PlainUI patch: captured-region composite) --- //
+// Layout must match the Rust `FxQuad` struct in scene.rs.
+
+struct FxTransform {
+    rotation_scale: mat2x2<f32>,
+    translation: vec2<f32>,
+}
+
+struct FxQuad {
+    order: u32,
+    pad: u32,
+    blur_radius: f32,
+    opacity: f32,
+    bounds: Bounds,
+    content_mask: Bounds,
+    source_bounds: Bounds,
+    corner_radii: Corners,
+    transform: FxTransform,
+    transform_inv: FxTransform,
+    color_matrix: array<vec4<f32>, 4>,
+}
+
+var<storage, read> b_fx_quads: array<FxQuad>;
+
+struct FxQuadVarying {
+    @builtin(position) position: vec4<f32>,
+    @location(0) @interpolate(flat) quad_id: u32,
+    @location(1) clip_distances: vec4<f32>,
+};
+
+fn fx_apply_transform(p: vec2<f32>, m: FxTransform) -> vec2<f32> {
+    // m.rotation_scale is stored row-major as [[a, c], [b, d]] in
+    // Rust memory; WGSL mat2x2 columns are [(a,c), (b,d)], so
+    // component-wise access via [col][row] reproduces the
+    // intended a*x + c*y / b*x + d*y formula.
+    let r = m.rotation_scale;
+    return vec2<f32>(
+        r[0][0] * p.x + r[0][1] * p.y,
+        r[1][0] * p.x + r[1][1] * p.y,
+    ) + m.translation;
+}
+
+@vertex
+fn vs_fx_quad(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index) instance_id: u32) -> FxQuadVarying {
+    let unit_vertex = vec2<f32>(f32(vertex_id & 1u), 0.5 * f32(vertex_id & 2u));
+    let fx = b_fx_quads[instance_id];
+    let p = unit_vertex * fx.bounds.size + fx.bounds.origin;
+    let transformed = fx_apply_transform(p, fx.transform);
+    var out = FxQuadVarying();
+    out.position = to_device_position_impl(transformed);
+    out.clip_distances = distance_from_clip_rect_impl(transformed, fx.content_mask);
+    out.quad_id = instance_id;
+    return out;
+}
+
+fn fx_blur_sample(uv: vec2<f32>, radius: f32) -> vec4<f32> {
+    let center = textureSample(t_sprite, s_sprite, uv);
+    if (radius <= 0.5) {
+        return center;
+    }
+    let texel = 1.0 / globals.viewport_size;
+    let o1 = texel * radius * 0.35;
+    let o2 = texel * radius * 0.9;
+    var col = center * 0.16;
+    col += textureSample(t_sprite, s_sprite, uv + vec2<f32>(o1.x, 0.0)) * 0.12;
+    col += textureSample(t_sprite, s_sprite, uv - vec2<f32>(o1.x, 0.0)) * 0.12;
+    col += textureSample(t_sprite, s_sprite, uv + vec2<f32>(0.0, o1.y)) * 0.12;
+    col += textureSample(t_sprite, s_sprite, uv - vec2<f32>(0.0, o1.y)) * 0.12;
+    col += textureSample(t_sprite, s_sprite, uv + vec2<f32>(o2.x, 0.0)) * 0.08;
+    col += textureSample(t_sprite, s_sprite, uv - vec2<f32>(o2.x, 0.0)) * 0.08;
+    col += textureSample(t_sprite, s_sprite, uv + vec2<f32>(0.0, o2.y)) * 0.08;
+    col += textureSample(t_sprite, s_sprite, uv - vec2<f32>(0.0, o2.y)) * 0.08;
+    col += textureSample(t_sprite, s_sprite, uv + vec2<f32>(o1.x, o1.y)) * 0.01;
+    col += textureSample(t_sprite, s_sprite, uv + vec2<f32>(-o1.x, o1.y)) * 0.01;
+    col += textureSample(t_sprite, s_sprite, uv + vec2<f32>(o1.x, -o1.y)) * 0.01;
+    col += textureSample(t_sprite, s_sprite, uv + vec2<f32>(-o1.x, -o1.y)) * 0.01;
+    return col;
+}
+
+@fragment
+fn fs_fx_quad(input: FxQuadVarying) -> @location(0) vec4<f32> {
+    if (any(input.clip_distances < vec4<f32>(0.0))) {
+        return vec4<f32>(0.0);
+    }
+    let fx = b_fx_quads[input.quad_id];
+    let src = fx_apply_transform(input.position.xy, fx.transform_inv);
+    if (src.x < fx.source_bounds.origin.x || src.y < fx.source_bounds.origin.y ||
+        src.x > fx.source_bounds.origin.x + fx.source_bounds.size.x ||
+        src.y > fx.source_bounds.origin.y + fx.source_bounds.size.y) {
+        return vec4<f32>(0.0);
+    }
+    let uv = src / globals.viewport_size;
+    let col = fx_blur_sample(uv, fx.blur_radius);
+    let straight = select(col.rgb, col.rgb / max(col.a, 0.0001), col.a > 0.0001);
+    let vin = vec4<f32>(straight, col.a);
+    let cm = fx.color_matrix;
+    let mcol = vec4<f32>(
+        dot(cm[0], vin),
+        dot(cm[1], vin),
+        dot(cm[2], vin),
+        dot(cm[3], vin),
+    );
+    let distance = quad_sdf(src, fx.bounds, fx.corner_radii);
+    let alpha = mcol.a * fx.opacity * saturate(0.5 - distance);
+    return vec4<f32>(mcol.rgb * alpha, alpha);
+}

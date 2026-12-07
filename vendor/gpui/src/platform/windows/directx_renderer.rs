@@ -37,6 +37,8 @@ pub(crate) struct FontInfo {
 }
 
 pub(crate) struct DirectXRenderer {
+    // PlainUI patch: true while drawing into the fx capture target.
+    capturing: bool,
     hwnd: HWND,
     atlas: Arc<DirectXAtlas>,
     devices: ManuallyDrop<DirectXRendererDevices>,
@@ -63,6 +65,11 @@ struct DirectXResources {
     render_target: ManuallyDrop<ID3D11Texture2D>,
     render_target_view: [Option<ID3D11RenderTargetView>; 1],
 
+    // PlainUI patch: fx capture texture (window-sized, RT + SRV).
+    fx_capture_texture: ID3D11Texture2D,
+    fx_capture_srv: [Option<ID3D11ShaderResourceView>; 1],
+    fx_capture_view: [Option<ID3D11RenderTargetView>; 1],
+
     // Path intermediate textures (with MSAA)
     path_intermediate_texture: ID3D11Texture2D,
     path_intermediate_srv: [Option<ID3D11ShaderResourceView>; 1],
@@ -83,6 +90,8 @@ struct DirectXRenderPipelines {
     underline_pipeline: PipelineState<Underline>,
     mono_sprites: PipelineState<MonochromeSprite>,
     poly_sprites: PipelineState<PolychromeSprite>,
+    // PlainUI patch.
+    fx_quad_pipeline: PipelineState<FxQuad>,
 }
 
 struct DirectXGlobalElements {
@@ -156,6 +165,7 @@ impl DirectXRenderer {
         };
 
         Ok(DirectXRenderer {
+            capturing: false,
             hwnd,
             atlas,
             devices,
@@ -285,6 +295,19 @@ impl DirectXRenderer {
 
     pub(crate) fn draw(&mut self, scene: &Scene) -> Result<()> {
         self.pre_draw()?;
+        self.draw_batches(scene)?;
+        // PlainUI patch: composite captured sub-scenes (created via
+        // Window::fx_begin_capture/fx_end_capture) on top, in order.
+        for capture in &scene.fx_captures {
+            self.draw_fx_capture(capture)?;
+        }
+        self.present()
+    }
+
+    /// PlainUI patch: the batch loop, extracted so captured
+    /// sub-scenes can be drawn into the fx capture target with the
+    /// exact same pipeline code as the main frame.
+    fn draw_batches(&mut self, scene: &Scene) -> Result<()> {
         for batch in scene.batches() {
             match batch {
                 PrimitiveBatch::Shadows(shadows) => self.draw_shadows(shadows),
@@ -303,6 +326,7 @@ impl DirectXRenderer {
                     sprites,
                 } => self.draw_polychrome_sprites(texture_id, sprites),
                 PrimitiveBatch::Surfaces(surfaces) => self.draw_surfaces(surfaces),
+                PrimitiveBatch::FxQuads(fx_quads) => self.draw_fx_quads(fx_quads),
             }.context(format!("scene too large: {} paths, {} shadows, {} quads, {} underlines, {} mono, {} poly, {} surfaces",
                     scene.paths.len(),
                     scene.shadows.len(),
@@ -312,7 +336,126 @@ impl DirectXRenderer {
                     scene.polychrome_sprites.len(),
                     scene.surfaces.len(),))?;
         }
-        self.present()
+        Ok(())
+    }
+
+    /// PlainUI patch: active render target view (main or capture).
+    fn active_rt_view(&self) -> &[Option<ID3D11RenderTargetView>; 1] {
+        if self.capturing {
+            &self.resources.fx_capture_view
+        } else {
+            &self.resources.render_target_view
+        }
+    }
+
+    /// PlainUI patch: draw one captured sub-scene into the fx
+    /// capture texture, then composite it with its transform /
+    /// blur / colour matrix.
+    fn draw_fx_capture(&mut self, capture: &FxCapture) -> Result<()> {
+        unsafe {
+            self.devices.device_context.ClearRenderTargetView(
+                self.resources.fx_capture_view[0].as_ref().unwrap(),
+                &[0.0; 4],
+            );
+            self.devices
+                .device_context
+                .OMSetRenderTargets(Some(&self.resources.fx_capture_view), None);
+        }
+        self.capturing = true;
+        let result = self.draw_batches(&capture.scene);
+        self.capturing = false;
+        unsafe {
+            self.devices
+                .device_context
+                .OMSetRenderTargets(Some(&self.resources.render_target_view), None);
+        }
+        result?;
+        let width = self.resources.width as f32;
+        let height = self.resources.height as f32;
+        let quad = FxQuad {
+            order: 0,
+            pad: 0,
+            blur_radius: capture.blur_radius,
+            opacity: capture.opacity,
+            bounds: capture.dest,
+            content_mask: ContentMask {
+                bounds: Bounds::new(
+                    Point::new(ScaledPixels(0.0), ScaledPixels(0.0)),
+                    Size::new(ScaledPixels(width), ScaledPixels(height)),
+                ),
+            },
+            source_bounds: Bounds::new(
+                Point::new(ScaledPixels(0.0), ScaledPixels(0.0)),
+                Size::new(ScaledPixels(width), ScaledPixels(height)),
+            ),
+            corner_radii: capture.corner_radii,
+            transform: capture.transform,
+            transform_inv: capture.transform_inv,
+            color_matrix: capture.color_matrix,
+        };
+        self.draw_fx_quad_instances(std::slice::from_ref(&quad))
+    }
+
+    /// PlainUI patch: backdrop fx quads — copy each quad's source
+    /// region from the render target built so far, then composite.
+    fn draw_fx_quads(&mut self, fx_quads: &[FxQuad]) -> Result<()> {
+        for quad in fx_quads {
+            self.copy_region_to_fx_capture(quad)?;
+            self.draw_fx_quad_instances(std::slice::from_ref(quad))?;
+        }
+        Ok(())
+    }
+
+    fn copy_region_to_fx_capture(&mut self, quad: &FxQuad) -> Result<()> {
+        let src_box = D3D11_BOX {
+            left: (quad.source_bounds.origin.x.0).max(0.0) as u32,
+            top: (quad.source_bounds.origin.y.0).max(0.0) as u32,
+            front: 0,
+            right: ((quad.source_bounds.origin.x.0 + quad.source_bounds.size.width.0)
+                .clamp(0.0, self.resources.width as f32)) as u32,
+            bottom: ((quad.source_bounds.origin.y.0 + quad.source_bounds.size.height.0)
+                .clamp(0.0, self.resources.height as f32)) as u32,
+            back: 1,
+        };
+        if src_box.right <= src_box.left || src_box.bottom <= src_box.top {
+            return Ok(());
+        }
+        unsafe {
+            self.devices.device_context.OMSetRenderTargets(None, None);
+            self.devices.device_context.CopySubresourceRegion(
+                &self.resources.fx_capture_texture,
+                0,
+                src_box.left,
+                src_box.top,
+                0,
+                &*self.resources.render_target,
+                0,
+                Some(&src_box),
+            );
+            self.devices
+                .device_context
+                .OMSetRenderTargets(Some(self.active_rt_view()), None);
+        }
+        Ok(())
+    }
+
+    fn draw_fx_quad_instances(&mut self, quads: &[FxQuad]) -> Result<()> {
+        if quads.is_empty() {
+            return Ok(());
+        }
+        self.pipelines.fx_quad_pipeline.update_buffer(
+            &self.devices.device,
+            &self.devices.device_context,
+            quads,
+        )?;
+        self.pipelines.fx_quad_pipeline.draw_with_texture(
+            &self.devices.device_context,
+            &self.resources.fx_capture_srv,
+            &self.resources.viewport,
+            &self.globals.global_params_buffer,
+            &self.globals.sampler,
+            quads.len() as u32,
+        )
     }
 
     pub(crate) fn resize(&mut self, new_size: Size<DevicePixels>) -> Result<()> {
@@ -449,10 +592,11 @@ impl DirectXRenderer {
                 0,
                 RENDER_TARGET_FORMAT,
             );
-            // Restore main render target
+            // Restore the active render target (main frame, or the
+            // fx capture target while capturing — PlainUI patch).
             self.devices
                 .device_context
-                .OMSetRenderTargets(Some(&self.resources.render_target_view), None);
+                .OMSetRenderTargets(Some(self.active_rt_view()), None);
         }
 
         Ok(())
@@ -678,6 +822,9 @@ impl DirectXResources {
             path_intermediate_srv,
             path_intermediate_msaa_texture,
             path_intermediate_msaa_view,
+            fx_capture_texture,
+            fx_capture_srv,
+            fx_capture_view,
             viewport,
         ) = create_resources(devices, &swap_chain, width, height)?;
         set_rasterizer_state(&devices.device, &devices.device_context)?;
@@ -686,6 +833,9 @@ impl DirectXResources {
             swap_chain,
             render_target,
             render_target_view,
+            fx_capture_texture,
+            fx_capture_srv,
+            fx_capture_view,
             path_intermediate_texture,
             path_intermediate_msaa_texture,
             path_intermediate_msaa_view,
@@ -710,10 +860,16 @@ impl DirectXResources {
             path_intermediate_srv,
             path_intermediate_msaa_texture,
             path_intermediate_msaa_view,
+            fx_capture_texture,
+            fx_capture_srv,
+            fx_capture_view,
             viewport,
         ) = create_resources(devices, &self.swap_chain, width, height)?;
         self.render_target = render_target;
         self.render_target_view = render_target_view;
+        self.fx_capture_texture = fx_capture_texture;
+        self.fx_capture_srv = fx_capture_srv;
+        self.fx_capture_view = fx_capture_view;
         self.path_intermediate_texture = path_intermediate_texture;
         self.path_intermediate_msaa_texture = path_intermediate_msaa_texture;
         self.path_intermediate_msaa_view = path_intermediate_msaa_view;
@@ -774,6 +930,13 @@ impl DirectXRenderPipelines {
             16,
             create_blend_state(device)?,
         )?;
+        let fx_quad_pipeline = PipelineState::new(
+            device,
+            "fx_quad_pipeline",
+            ShaderModule::FxQuad,
+            16,
+            create_blend_state(device)?,
+        )?;
 
         Ok(Self {
             shadow_pipeline,
@@ -783,6 +946,7 @@ impl DirectXRenderPipelines {
             underline_pipeline,
             mono_sprites,
             poly_sprites,
+            fx_quad_pipeline,
         })
     }
 }
@@ -1088,6 +1252,9 @@ fn create_resources(
     [Option<ID3D11ShaderResourceView>; 1],
     ID3D11Texture2D,
     [Option<ID3D11RenderTargetView>; 1],
+    ID3D11Texture2D,
+    [Option<ID3D11ShaderResourceView>; 1],
+    [Option<ID3D11RenderTargetView>; 1],
     [D3D11_VIEWPORT; 1],
 )> {
     let (render_target, render_target_view) =
@@ -1096,6 +1263,9 @@ fn create_resources(
         create_path_intermediate_texture(&devices.device, width, height)?;
     let (path_intermediate_msaa_texture, path_intermediate_msaa_view) =
         create_path_intermediate_msaa_texture_and_view(&devices.device, width, height)?;
+    // PlainUI patch: fx capture texture (window-sized RT + SRV).
+    let (fx_capture_texture, fx_capture_srv, fx_capture_view) =
+        create_fx_capture_texture(&devices.device, width, height)?;
     let viewport = set_viewport(&devices.device_context, width as f32, height as f32);
     Ok((
         render_target,
@@ -1104,6 +1274,9 @@ fn create_resources(
         path_intermediate_srv,
         path_intermediate_msaa_texture,
         path_intermediate_msaa_view,
+        fx_capture_texture,
+        fx_capture_srv,
+        fx_capture_view,
         viewport,
     ))
 }
@@ -1156,6 +1329,43 @@ fn create_path_intermediate_texture(
     unsafe { device.CreateShaderResourceView(&texture, None, Some(&mut shader_resource_view))? };
 
     Ok((texture, [Some(shader_resource_view.unwrap())]))
+}
+
+#[inline]
+fn create_fx_capture_texture(
+    device: &ID3D11Device,
+    width: u32,
+    height: u32,
+) -> Result<(
+    ID3D11Texture2D,
+    [Option<ID3D11ShaderResourceView>; 1],
+    [Option<ID3D11RenderTargetView>; 1],
+)> {
+    let texture = unsafe {
+        let mut output = None;
+        let desc = D3D11_TEXTURE2D_DESC {
+            Width: width,
+            Height: height,
+            MipLevels: 1,
+            ArraySize: 1,
+            Format: RENDER_TARGET_FORMAT,
+            SampleDesc: DXGI_SAMPLE_DESC {
+                Count: 1,
+                Quality: 0,
+            },
+            Usage: D3D11_USAGE_DEFAULT,
+            BindFlags: (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0) as u32,
+            CPUAccessFlags: 0,
+            MiscFlags: 0,
+        };
+        device.CreateTexture2D(&desc, None, Some(&mut output))?;
+        output.unwrap()
+    };
+    let mut srv = None;
+    unsafe { device.CreateShaderResourceView(&texture, None, Some(&mut srv))? };
+    let mut rtv = None;
+    unsafe { device.CreateRenderTargetView(&texture, None, Some(&mut rtv))? };
+    Ok((texture, [Some(srv.unwrap())], [Some(rtv.unwrap())]))
 }
 
 #[inline]
@@ -1410,6 +1620,7 @@ pub(crate) mod shader_resources {
         MonochromeSprite,
         PolychromeSprite,
         EmojiRasterization,
+        FxQuad,
     }
 
     #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -1482,6 +1693,10 @@ pub(crate) mod shader_resources {
                 ShaderModule::EmojiRasterization => match target {
                     ShaderTarget::Vertex => EMOJI_RASTERIZATION_VERTEX_BYTES,
                     ShaderTarget::Fragment => EMOJI_RASTERIZATION_FRAGMENT_BYTES,
+                },
+                ShaderModule::FxQuad => match target {
+                    ShaderTarget::Vertex => FX_QUAD_VERTEX_BYTES,
+                    ShaderTarget::Fragment => FX_QUAD_FRAGMENT_BYTES,
                 },
             };
             Self { inner: bytes }
@@ -1569,6 +1784,7 @@ pub(crate) mod shader_resources {
                 ShaderModule::MonochromeSprite => "monochrome_sprite",
                 ShaderModule::PolychromeSprite => "polychrome_sprite",
                 ShaderModule::EmojiRasterization => "emoji_rasterization",
+                ShaderModule::FxQuad => "fx_quad",
             }
         }
     }

@@ -1478,6 +1478,10 @@ impl PlatformWindow for MacWindow {
         self.0.lock().renderer.sprite_atlas().clone()
     }
 
+    fn fx_supported(&self) -> bool {
+        cfg!(feature = "macos-blade")
+    }
+    
     fn gpu_specs(&self) -> Option<crate::GpuSpecs> {
         None
     }

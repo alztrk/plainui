@@ -522,6 +522,10 @@ impl MetalRenderer {
                     viewport_size,
                     command_encoder,
                 ),
+                // PlainUI patch: fx unsupported on the Metal renderer
+                // (fx_supported() == false gates callers; captured
+                // content composites nothing here by design).
+                PrimitiveBatch::FxQuads(_) => true,
             };
             if !ok {
                 command_encoder.end_encoding();

@@ -3,7 +3,8 @@ use crate::Inspector;
 use crate::{
     Action, AnyDrag, AnyElement, AnyImageCache, AnyTooltip, AnyView, App, AppContext, Arena, Asset,
     AsyncWindowContext, AvailableSpace, Background, BorderStyle, Bounds, BoxShadow, Capslock,
-    Context, Corners, CursorStyle, Decorations, DevicePixels, DispatchActionListener,
+    Context, Corners, CursorStyle, Decorations, DevicePixels, DispatchActionListener, FxCapture,
+    FxQuad,
     DispatchNodeId, DispatchTree, DisplayId, Edges, Effect, Entity, EntityId, EventEmitter,
     FileDropEvent, FontId, Global, GlobalElementId, GlyphId, GpuSpecs, Hsla, InputHandler, IsZero,
     KeyBinding, KeyContext, KeyDownEvent, KeyEvent, Keystroke, KeystrokeEvent, LayoutId,
@@ -2854,6 +2855,134 @@ impl Window {
         });
     }
 
+    /// PlainUI patch: invert an affine transform
+    /// (`dest = R * src + t`, column-vector convention); singular
+    /// matrices fall back to identity.
+    pub(crate) fn fx_invert_transform(m: &TransformationMatrix) -> TransformationMatrix {
+        let [[a, c], [b, d]] = m.rotation_scale;
+        let [e, f] = m.translation;
+        let det = a * d - c * b;
+        if !det.is_finite() || det.abs() < 1e-12 {
+            return TransformationMatrix::unit();
+        }
+        let ia = d / det;
+        let ib = -b / det;
+        let ic = -c / det;
+        let id = a / det;
+        TransformationMatrix {
+            rotation_scale: [[ia, ic], [ib, id]],
+            translation: [-(ia * e + ic * f), -(ib * e + id * f)],
+        }
+    }
+
+    /// Identity 4x4 colour matrix for [`Window::paint_fx_quad`].
+    pub const FX_IDENTITY_COLOR_MATRIX: [[f32; 4]; 4] = [
+        [1.0, 0.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0, 0.0],
+        [0.0, 0.0, 1.0, 0.0],
+        [0.0, 0.0, 0.0, 1.0],
+    ];
+
+    /// PlainUI patch: paint a textured fx quad sampling a captured
+    /// region of the current frame (`source_bounds`, in window
+    /// coordinates) — the backdrop-sampling primitive behind
+    /// backdrop blur and colour filters. `transform` maps source
+    /// points to destination screen points
+    /// (`dest = R * src + t`); the destination quad is `bounds`
+    /// (pre-transform space: the shader transforms corners, so
+    /// `bounds` should be the *source-space* rect being mapped —
+    /// use identity transform + equal bounds/source_bounds for a
+    /// plain filtered/blured copy). `color_matrix` is row-major
+    /// and applied to straight-alpha samples. No-op on platforms
+    /// whose renderer lacks fx support (see [`Window::fx_supported`]).
+    ///
+    /// This method should only be called as part of the paint phase.
+    pub fn paint_fx_quad(&mut self, quad: FxQuadInput) {
+        self.invalidator.debug_assert_paint();
+        if !self.platform_window.fx_supported() {
+            return;
+        }
+        let scale_factor = self.scale_factor();
+        let content_mask = self.content_mask();
+        let opacity = self.element_opacity() * quad.opacity.clamp(0.0, 1.0);
+        let transform_inv = Self::fx_invert_transform(&quad.transform);
+        self.next_frame.scene.insert_primitive(FxQuad {
+            order: 0,
+            pad: 0,
+            blur_radius: quad.blur_radius.0 * scale_factor,
+            opacity,
+            bounds: quad.bounds.scale(scale_factor),
+            content_mask: content_mask.scale(scale_factor),
+            source_bounds: quad.source_bounds.scale(scale_factor),
+            corner_radii: quad.corner_radii.scale(scale_factor),
+            transform: quad.transform,
+            transform_inv,
+            color_matrix: quad.color_matrix,
+        });
+    }
+
+    /// PlainUI patch: begin capturing subsequent paint operations
+    /// into a detached sub-scene (for [`Window::fx_end_capture`]).
+    /// The captured content is *not* drawn directly; it is
+    /// composited (transformed/blurred/filtered) when the frame is
+    /// drawn. Captures nest. On unsupported platforms the capture
+    /// still collects ops but composites nothing — check
+    /// [`Window::fx_supported`] first if the content must remain
+    /// visible as a fallback.
+    ///
+    /// This method should only be called as part of the paint phase.
+    pub fn fx_begin_capture(&mut self) -> FxCaptureToken {
+        self.invalidator.debug_assert_paint();
+        FxCaptureToken {
+            scene: std::mem::take(&mut self.next_frame.scene),
+        }
+    }
+
+    /// PlainUI patch: finish a capture started by
+    /// [`Window::fx_begin_capture`]; the captured sub-scene is
+    /// composited at `dest` with the given transform (source →
+    /// destination), gaussian blur radius, colour matrix, corner
+    /// radii, and opacity.
+    ///
+    /// This method should only be called as part of the paint phase.
+    pub fn fx_end_capture(
+        &mut self,
+        token: FxCaptureToken,
+        dest: Bounds<Pixels>,
+        corner_radii: Corners<Pixels>,
+        transform: TransformationMatrix,
+        blur_radius: Pixels,
+        color_matrix: [[f32; 4]; 4],
+        opacity: f32,
+    ) {
+        self.invalidator.debug_assert_paint();
+        let captured = std::mem::take(&mut self.next_frame.scene);
+        self.next_frame.scene = token.scene;
+        if !self.platform_window.fx_supported() {
+            return;
+        }
+        let scale_factor = self.scale_factor();
+        let transform_inv = Self::fx_invert_transform(&transform);
+        self.next_frame.scene.push_fx_capture(FxCapture {
+            order: 0,
+            scene: Box::new(captured),
+            dest: dest.scale(scale_factor),
+            corner_radii: corner_radii.scale(scale_factor),
+            transform,
+            transform_inv,
+            color_matrix,
+            blur_radius: blur_radius.0 * scale_factor,
+            opacity: self.element_opacity() * opacity.clamp(0.0, 1.0),
+        });
+    }
+
+    /// PlainUI patch: whether this window's renderer supports fx
+    /// capture/compositing (DirectX + Blade yes; Metal/test no in
+    /// GPUI 0.2.2 + PlainUI patch v1).
+    pub fn fx_supported(&self) -> bool {
+        self.platform_window.fx_supported()
+    }
+
     /// Paint the given `Path` into the scene for the next frame at the current z-index.
     ///
     /// This method should only be called as part of the paint phase of element drawing.
@@ -5001,6 +5130,32 @@ impl From<&'static core::panic::Location<'static>> for ElementId {
     fn from(location: &'static core::panic::Location<'static>) -> Self {
         ElementId::CodeLocation(*location)
     }
+}
+
+/// PlainUI patch: input for [`Window::paint_fx_quad`].
+#[derive(Clone)]
+pub struct FxQuadInput {
+    /// Destination quad bounds (source space, pre-transform).
+    pub bounds: Bounds<Pixels>,
+    /// Region of the current frame to capture and sample.
+    pub source_bounds: Bounds<Pixels>,
+    /// Corner radii of the destination quad.
+    pub corner_radii: Corners<Pixels>,
+    /// Forward transform (source → screen).
+    pub transform: TransformationMatrix,
+    /// Row-major 4x4 colour matrix applied to samples.
+    pub color_matrix: [[f32; 4]; 4],
+    /// Gaussian blur radius in logical px (0 = sharp).
+    pub blur_radius: Pixels,
+    /// Opacity multiplier (0..1).
+    pub opacity: f32,
+}
+
+/// PlainUI patch: opaque token returned by
+/// [`Window::fx_begin_capture`] and consumed by
+/// [`Window::fx_end_capture`].
+pub struct FxCaptureToken {
+    scene: Scene,
 }
 
 /// A rectangle to be rendered in the window at the given position and size.

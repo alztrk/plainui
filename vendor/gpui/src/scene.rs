@@ -32,6 +32,9 @@ pub(crate) struct Scene {
     pub(crate) monochrome_sprites: Vec<MonochromeSprite>,
     pub(crate) polychrome_sprites: Vec<PolychromeSprite>,
     pub(crate) surfaces: Vec<PaintSurface>,
+    // PlainUI patch: effect primitives and captured sub-scenes.
+    pub(crate) fx_quads: Vec<FxQuad>,
+    pub(crate) fx_captures: Vec<FxCapture>,
 }
 
 impl Scene {
@@ -46,6 +49,8 @@ impl Scene {
         self.monochrome_sprites.clear();
         self.polychrome_sprites.clear();
         self.surfaces.clear();
+        self.fx_quads.clear();
+        self.fx_captures.clear();
     }
 
     pub fn len(&self) -> usize {
@@ -109,6 +114,10 @@ impl Scene {
                 surface.order = order;
                 self.surfaces.push(surface.clone());
             }
+            Primitive::FxQuad(fx_quad) => {
+                fx_quad.order = order;
+                self.fx_quads.push(fx_quad.clone());
+            }
         }
         self.paint_operations
             .push(PaintOperation::Primitive(primitive));
@@ -124,7 +133,22 @@ impl Scene {
         }
     }
 
+    /// PlainUI patch: register a captured sub-scene for offscreen
+    /// compositing (see `FxCapture`). Order follows the same
+    /// layer-stack rule as ordinary primitives.
+    pub fn push_fx_capture(&mut self, capture: FxCapture) {
+        let mut capture = capture;
+        capture.order = self
+            .layer_stack
+            .last()
+            .copied()
+            .unwrap_or_else(|| self.primitive_bounds.insert(capture.dest));
+        self.fx_captures.push(capture);
+    }
+
     pub fn finish(&mut self) {
+        self.fx_quads.sort_by_key(|fx_quad| fx_quad.order);
+        self.fx_captures.sort_by_key(|capture| capture.order);
         self.shadows.sort_by_key(|shadow| shadow.order);
         self.quads.sort_by_key(|quad| quad.order);
         self.paths.sort_by_key(|path| path.order);
@@ -166,6 +190,9 @@ impl Scene {
             surfaces: &self.surfaces,
             surfaces_start: 0,
             surfaces_iter: self.surfaces.iter().peekable(),
+            fx_quads: &self.fx_quads,
+            fx_quads_start: 0,
+            fx_quads_iter: self.fx_quads.iter().peekable(),
         }
     }
 }
@@ -187,6 +214,7 @@ pub(crate) enum PrimitiveKind {
     MonochromeSprite,
     PolychromeSprite,
     Surface,
+    FxQuad,
 }
 
 pub(crate) enum PaintOperation {
@@ -204,6 +232,7 @@ pub(crate) enum Primitive {
     MonochromeSprite(MonochromeSprite),
     PolychromeSprite(PolychromeSprite),
     Surface(PaintSurface),
+    FxQuad(FxQuad),
 }
 
 impl Primitive {
@@ -216,6 +245,7 @@ impl Primitive {
             Primitive::MonochromeSprite(sprite) => &sprite.bounds,
             Primitive::PolychromeSprite(sprite) => &sprite.bounds,
             Primitive::Surface(surface) => &surface.bounds,
+            Primitive::FxQuad(fx_quad) => &fx_quad.bounds,
         }
     }
 
@@ -228,6 +258,7 @@ impl Primitive {
             Primitive::MonochromeSprite(sprite) => &sprite.content_mask,
             Primitive::PolychromeSprite(sprite) => &sprite.content_mask,
             Primitive::Surface(surface) => &surface.content_mask,
+            Primitive::FxQuad(fx_quad) => &fx_quad.content_mask,
         }
     }
 }
@@ -261,6 +292,9 @@ struct BatchIterator<'a> {
     surfaces: &'a [PaintSurface],
     surfaces_start: usize,
     surfaces_iter: Peekable<slice::Iter<'a, PaintSurface>>,
+    fx_quads: &'a [FxQuad],
+    fx_quads_start: usize,
+    fx_quads_iter: Peekable<slice::Iter<'a, FxQuad>>,
 }
 
 impl<'a> Iterator for BatchIterator<'a> {
@@ -289,6 +323,10 @@ impl<'a> Iterator for BatchIterator<'a> {
             (
                 self.surfaces_iter.peek().map(|s| s.order),
                 PrimitiveKind::Surface,
+            ),
+            (
+                self.fx_quads_iter.peek().map(|fx| fx.order),
+                PrimitiveKind::FxQuad,
             ),
         ];
         orders_and_kinds.sort_by_key(|(order, kind)| (order.unwrap_or(u32::MAX), *kind));
@@ -420,6 +458,22 @@ impl<'a> Iterator for BatchIterator<'a> {
                     &self.surfaces[surfaces_start..surfaces_end],
                 ))
             }
+            PrimitiveKind::FxQuad => {
+                let fx_start = self.fx_quads_start;
+                let mut fx_end = fx_start + 1;
+                self.fx_quads_iter.next();
+                while self
+                    .fx_quads_iter
+                    .next_if(|fx| (fx.order, batch_kind) < max_order_and_kind)
+                    .is_some()
+                {
+                    fx_end += 1;
+                }
+                self.fx_quads_start = fx_end;
+                Some(PrimitiveBatch::FxQuads(
+                    &self.fx_quads[fx_start..fx_end],
+                ))
+            }
         }
     }
 }
@@ -446,6 +500,7 @@ pub(crate) enum PrimitiveBatch<'a> {
         sprites: &'a [PolychromeSprite],
     },
     Surfaces(&'a [PaintSurface]),
+    FxQuads(&'a [FxQuad]),
 }
 
 #[derive(Default, Debug, Clone)]
@@ -465,6 +520,52 @@ impl From<Quad> for Primitive {
     fn from(quad: Quad) -> Self {
         Primitive::Quad(quad)
     }
+}
+
+/// PlainUI patch: a textured quad composited from a captured
+/// region of the current frame (backdrop sampling) or a captured
+/// sub-scene. `transform` maps source (window) coordinates to
+/// destination screen coordinates; `transform_inv` is its inverse
+/// (used by shaders for sampling). `color_matrix` is a row-major
+/// 4x4 colour transform applied to straight-alpha samples.
+/// Layout is shared with the HLSL/WGSL `FxQuad` structs — keep in
+/// sync with `platform/windows/shaders.hlsl` and
+/// `platform/blade/shaders.wgsl`.
+#[derive(Debug, Clone)]
+#[repr(C)]
+pub(crate) struct FxQuad {
+    pub order: DrawOrder,
+    pub pad: u32,
+    pub blur_radius: f32,
+    pub opacity: f32,
+    pub bounds: Bounds<ScaledPixels>,
+    pub content_mask: ContentMask<ScaledPixels>,
+    pub source_bounds: Bounds<ScaledPixels>,
+    pub corner_radii: Corners<ScaledPixels>,
+    pub transform: TransformationMatrix,
+    pub transform_inv: TransformationMatrix,
+    pub color_matrix: [[f32; 4]; 4],
+}
+
+impl From<FxQuad> for Primitive {
+    fn from(fx_quad: FxQuad) -> Self {
+        Primitive::FxQuad(fx_quad)
+    }
+}
+
+/// PlainUI patch: a sub-scene captured offscreen during paint
+/// (see `Window::fx_begin_capture`) and composited with a
+/// transform / blur / colour matrix when the frame is drawn.
+pub(crate) struct FxCapture {
+    pub order: DrawOrder,
+    pub scene: Box<Scene>,
+    pub dest: Bounds<ScaledPixels>,
+    pub corner_radii: Corners<ScaledPixels>,
+    pub transform: TransformationMatrix,
+    pub transform_inv: TransformationMatrix,
+    pub color_matrix: [[f32; 4]; 4],
+    pub blur_radius: f32,
+    pub opacity: f32,
 }
 
 #[derive(Debug, Clone)]

@@ -18,8 +18,31 @@ use gpui::{
     AnyElement, Corner, Div, ElementId, InteractiveElement, IntoElement, ParentElement,
     StatefulInteractiveElement, Styled, div, point, px,
 };
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::rc::Rc;
+
+thread_local! {
+    /// Hover cells keyed by tooltip element id. PlainUI components are
+    /// value elements rebuilt every frame, so a cell created in
+    /// `Tooltip::new` would be discarded before the next frame could
+    /// render the bubble. Keying by id (the same identity GPUI itself
+    /// uses for element state) keeps hover state alive across frames.
+    /// Limitation: two windows using the same tooltip id on one thread
+    /// share a cell.
+    static HOVER_CELLS: RefCell<HashMap<ElementId, Rc<Cell<bool>>>> =
+        RefCell::new(HashMap::new());
+}
+
+fn hover_cell_for(id: &ElementId) -> Rc<Cell<bool>> {
+    HOVER_CELLS.with(|cells| {
+        cells
+            .borrow_mut()
+            .entry(id.clone())
+            .or_insert_with(|| Rc::new(Cell::new(false)))
+            .clone()
+    })
+}
 
 /// Tooltip placement relative to the trigger.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
@@ -54,13 +77,15 @@ impl Tooltip {
     /// New tooltip with the given `id` (unique among siblings) and text.
     #[must_use]
     pub fn new(id: impl Into<ElementId>, text: impl Into<gpui::SharedString>) -> Tooltip {
+        let id: ElementId = id.into();
+        let hovered = hover_cell_for(&id);
         Tooltip {
-            id: id.into(),
+            id,
             theme: None,
             text: text.into(),
             placement: TooltipPlacement::Top,
             trigger: div().into_any_element(),
-            hovered: Rc::new(Cell::new(false)),
+            hovered,
         }
     }
 
@@ -93,17 +118,17 @@ impl IntoElement for Tooltip {
         let theme = resolve_theme(self.theme.clone());
         let tokens = &theme.tokens;
         let hovered_cell = self.hovered.clone();
-        let mut root = div()
-            .id(self.id.clone())
-            .relative()
-            .on_hover(move |hovered, window, _cx| {
-                hovered_cell.set(*hovered);
-                // The cell lives outside GPUI's entity system, so ask
-                // for a redraw explicitly: the next frame rebuilds the
-                // tree with the bubble shown/hidden accordingly.
-                window.refresh();
-            })
-            .child(self.trigger);
+        let mut root =
+            div()
+                .id(self.id.clone())
+                .relative()
+                .on_hover(move |hovered, window, _cx| {
+                    hovered_cell.set(*hovered);
+                    // The cell lives outside GPUI's entity system, so ask
+                    // for a redraw explicitly: the next frame rebuilds the
+                    // tree with the bubble shown/hidden accordingly.
+                    window.refresh();
+                });
         if self.hovered.get() {
             let bubble = div()
                 .debug_selector(|| "plainui-tooltip-bubble".to_string())
@@ -118,16 +143,28 @@ impl IntoElement for Tooltip {
                 .typography_token(tokens, TextSize::Sm, Weight::Normal, LineHeight::Snug)
                 .child(self.text.clone());
             let gap = tokens.spacing(1.5);
+            // `anchored` anchors at its own layout bounds (flow position),
+            // so child order matters: placed before the trigger its origin
+            // is the trigger's top-left (bubble bottom-left goes `gap`
+            // above it); placed after, its origin is the trigger's
+            // bottom-left (bubble top-left goes `gap` below it).
             let anchored = match self.placement {
                 TooltipPlacement::Top => gpui::anchored()
+                    .position_mode(gpui::AnchoredPositionMode::Local)
                     .anchor(Corner::BottomLeft)
                     .offset(point(px(0.0), -gap)),
-                TooltipPlacement::Bottom => gpui::anchored().anchor(Corner::TopLeft).offset(point(
-                    px(0.0),
-                    theme.tokens.control_height(crate::tokens::ControlSize::Md) + gap,
-                )),
+                TooltipPlacement::Bottom => gpui::anchored()
+                    .anchor(Corner::TopLeft)
+                    .offset(point(px(0.0), gap)),
             };
-            root = root.child(gpui::deferred(anchored.child(bubble)).with_priority(2));
+            let deferred = gpui::deferred(anchored.child(bubble)).with_priority(2);
+            root = if self.placement == TooltipPlacement::Top {
+                root.child(deferred).child(self.trigger)
+            } else {
+                root.child(self.trigger).child(deferred)
+            };
+        } else {
+            root = root.child(self.trigger);
         }
         root
     }
@@ -205,5 +242,42 @@ mod tests {
         // test harness (the bubble is built from the previous frame's
         // state), so disappearance is asserted via the hover state
         // above and verified visually in the showcase instead.
+    }
+
+    /// Regression: real callers build a fresh `Tooltip::new(..)` every
+    /// render (no injected cell). Hover state must survive across those
+    /// rebuilds — keyed by element id — or the bubble never appears.
+    #[gpui::test]
+    fn bubble_appears_for_rebuilt_tooltip(cx: &mut TestAppContext) {
+        struct PlainRoot;
+
+        impl gpui::Render for PlainRoot {
+            fn render(
+                &mut self,
+                _window: &mut gpui::Window,
+                _cx: &mut Context<Self>,
+            ) -> impl IntoElement {
+                div().size_full().p(px(8.0)).child(
+                    Tooltip::new("tip-rebuilt", "Saved")
+                        .child(Button::with_id("tip-rebuilt-btn", "Hover me")),
+                )
+            }
+        }
+
+        let (_root, cx) = cx.add_window_view(|_window, _cx| PlainRoot);
+        assert!(cx.debug_bounds("plainui-tooltip-bubble").is_none());
+        cx.simulate_mouse_move(
+            point(px(48.0), px(26.0)),
+            None::<gpui::MouseButton>,
+            Modifiers::default(),
+        );
+        cx.run_until_parked();
+        cx.refresh().expect("refresh after hover");
+        cx.run_until_parked();
+        cx.refresh().expect("settling frame after hover");
+        assert!(
+            cx.debug_bounds("plainui-tooltip-bubble").is_some(),
+            "bubble must appear for a Tooltip rebuilt from Tooltip::new each frame"
+        );
     }
 }

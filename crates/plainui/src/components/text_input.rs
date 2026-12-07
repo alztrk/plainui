@@ -244,6 +244,7 @@ pub struct TextInputState {
     validation: ValidationState,
     focused: bool,
     blink_visible: bool,
+    blink_epoch: usize,
     blink_task: Option<Task<()>>,
     undo_stack: Vec<(String, Range<usize>, bool)>,
     redo_stack: Vec<(String, Range<usize>, bool)>,
@@ -282,6 +283,7 @@ impl TextInputState {
             validation: ValidationState::None,
             focused: false,
             blink_visible: true,
+            blink_epoch: 0,
             blink_task: None,
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
@@ -446,6 +448,13 @@ impl TextInputState {
         }
     }
 
+    /// Restart the blink phase (show caret now, don't toggle on the
+    /// next tick). Called on focus, typing, and navigation.
+    fn reset_blink(&mut self) {
+        self.blink_visible = true;
+        self.blink_epoch += 1;
+    }
+
     fn cursor_offset(&self) -> usize {
         if self.selection_reversed {
             self.selected_range.start
@@ -457,7 +466,7 @@ impl TextInputState {
     fn move_to(&mut self, offset: usize, cx: &mut Context<Self>) {
         self.selected_range = offset..offset;
         self.selection_reversed = false;
-        self.blink_visible = true;
+        self.reset_blink();
         cx.notify();
     }
 
@@ -471,7 +480,7 @@ impl TextInputState {
             self.selection_reversed = !self.selection_reversed;
             self.selected_range = self.selected_range.end..self.selected_range.start;
         }
-        self.blink_visible = true;
+        self.reset_blink();
         cx.notify();
     }
 
@@ -576,7 +585,7 @@ impl TextInputState {
         self.selected_range = cursor..cursor;
         self.selection_reversed = false;
         self.marked_range = None;
-        self.blink_visible = true;
+        self.reset_blink();
         let value = self.content.clone();
         if let Some(handler) = &self.on_change {
             handler(&value, window, cx);
@@ -626,6 +635,7 @@ impl TextInputState {
         if self.blink_task.is_some() {
             return;
         }
+        let mut last_epoch = self.blink_epoch;
         self.blink_task = Some(cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor()
@@ -633,7 +643,13 @@ impl TextInputState {
                     .await;
                 let Some(entity) = this.upgrade() else { break };
                 let updated = entity.update(cx, |this, cx| {
-                    if this.focused {
+                    if this.blink_epoch != last_epoch {
+                        // Focus/typing/navigation reset the phase: keep
+                        // the caret visible for a full interval.
+                        last_epoch = this.blink_epoch;
+                        this.blink_visible = true;
+                        cx.notify();
+                    } else if this.focused {
                         this.blink_visible = !this.blink_visible;
                         cx.notify();
                     }
@@ -848,7 +864,7 @@ impl TextInputState {
         }
         self.focus_handle.focus(window);
         self.is_selecting = true;
-        self.blink_visible = true;
+        self.reset_blink();
         if event.click_count >= 2 {
             let at = self.index_for_mouse_position(event.position);
             let word = self.word_range_at(at);
@@ -1305,7 +1321,9 @@ impl gpui::Element for TextPaintElement {
                     ));
                 }
             }
-            if state.selected_range.is_empty() && !is_placeholder {
+            // The caret must render independently of content: an empty
+            // (placeholder-showing) input still has a caret at offset 0.
+            if state.selected_range.is_empty() {
                 let cursor = state.cursor_offset();
                 if cursor >= range.start && cursor <= range.end {
                     let local = state.display_offset(cursor) - state.display_offset(range.start);
@@ -1384,8 +1402,12 @@ impl gpui::Element for TextPaintElement {
 
 impl Render for TextInputState {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let was_focused = self.focused;
         self.focused = !self.disabled && self.focus_handle.is_focused(window);
         if self.focused {
+            if !was_focused {
+                self.reset_blink();
+            }
             self.ensure_blink_task(cx);
         } else {
             self.blink_task = None;
@@ -1530,6 +1552,73 @@ mod tests {
             // word start, including the separating space ("bar ").
             assert_eq!(state.selected_text(), "bar ");
         });
+    }
+
+    #[gpui::test]
+    fn empty_input_paints_caret_and_blinks(cx: &mut TestAppContext) {
+        use gpui::Element as _;
+        let (root, cx) = cx.add_window_view(|_window, cx| Root {
+            input: cx.new(|cx| TextInputState::new(cx).placeholder("Name")),
+        });
+        let input = root.update(cx, |root, _cx| root.input.clone());
+        focus_input(&input, cx);
+        cx.run_until_parked();
+
+        // Regression: an empty input must still produce a caret quad
+        // (before the fix, the placeholder excluded it entirely).
+        let has_caret = cx.update(|window, cx| {
+            let mut element = TextPaintElement {
+                input: input.clone(),
+            };
+            let paint_state = element.prepaint(
+                None,
+                None,
+                Bounds::new(point(px(0.0), px(0.0)), size(px(300.0), px(28.0))),
+                &mut (),
+                window,
+                cx,
+            );
+            paint_state.cursor_quad.is_some()
+        });
+        assert!(has_caret, "empty focused input must paint a caret");
+
+        // Blink: the focus reset happens before the task spawns, so
+        // the first tick (~530ms) toggles the caret off, the next on.
+        let visible_now = input.update(cx, |state, _cx| state.blink_visible);
+        assert!(visible_now);
+        cx.background_executor
+            .advance_clock(std::time::Duration::from_millis(600));
+        cx.run_until_parked();
+        let visible_after = input.update(cx, |state, _cx| state.blink_visible);
+        assert!(!visible_after, "caret should blink off after ~0.6s");
+        cx.background_executor
+            .advance_clock(std::time::Duration::from_millis(600));
+        cx.run_until_parked();
+        let visible_again = input.update(cx, |state, _cx| state.blink_visible);
+        assert!(visible_again, "caret should blink back on");
+
+        // Clearing all text (Ctrl+A + Backspace path via actions) keeps
+        // the caret alive on the now-empty input.
+        cx.dispatch_action(SelectAll);
+        cx.dispatch_action(Backspace);
+        let has_caret_after_clear = cx.update(|window, cx| {
+            let mut element = TextPaintElement {
+                input: input.clone(),
+            };
+            let paint_state = element.prepaint(
+                None,
+                None,
+                Bounds::new(point(px(0.0), px(0.0)), size(px(300.0), px(28.0))),
+                &mut (),
+                window,
+                cx,
+            );
+            paint_state.cursor_quad.is_some()
+        });
+        assert!(
+            has_caret_after_clear,
+            "caret must remain after deleting all text"
+        );
     }
 
     #[gpui::test]

@@ -104,7 +104,13 @@ follow GPUI conventions (`div`, `px`, `Hsla`, `StyleRefinement`…), state
 names follow the established vocabulary (hover, active, focus,
 focus-visible, selected, checked, disabled, loading), and builders chain
 the way GPUI builders chain. Consistency beats cleverness: the tenth
-component should be predictable from the first nine.
+component should be predictable from the first nine. Simple cases stay
+simple: `plainui::prelude::*` imports the builders in one line,
+`Button::new("Save")` needs no id ceremony, `color_role(..)` replaces a
+pair of overrides, and checkbox/switch/toggle offer uncontrolled
+handles for local state — escape hatches (explicit ids, controlled
+values, `.theme(..)`, raw GPUI) remain available when a case stops
+being simple.
 
 ## 10. Evolve in verified phases; never ship placeholders
 

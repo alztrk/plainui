@@ -113,9 +113,17 @@ redesigned showcase with a page per component and foundation pages kept.
 - [x] Input/Textarea: real editing (selection, clipboard, IME protocol,
   caret blink, undo/redo, password/readonly/disabled/validation);
   SelectableText with drag/double-click selection; Label (+required).
+- [x] Input/Textarea extras: empty-input caret blink regression-tested;
+  multiline inputs scroll long content (GPUI overflow + `ScrollHandle`)
+  and keep the caret line visible; `Scrollbar`/`ScrollArea` components
+  (drag/track-click, Auto/Always/Hidden visibility) on GPUI handles.
+- [x] Developer-experience pass: `plainui::prelude`, label-only
+  `Button::new` + `color_role`, uncontrolled `Checkbox`/`Switch`/
+  `ToggleButton` handles, showcase migrated to the ergonomic API.
 - [x] Behaviour verified by GPUI test-context simulations (typing,
   navigation, undo/redo, readonly, drag-copy, button/checkbox/switch/
-  radio/slider/select/tabs clicks); 51 unit tests + 3 foundation + 4 doctests.
+  radio/slider/select/tabs clicks); unit + foundation + doctest suites
+  green at the last full run.
 - [x] Showcase redesigned as a docs-style gallery (left nav + live search,
   header theme switching, Foundation + Components pages, event line);
   release build runs and was visually verified; packaged at

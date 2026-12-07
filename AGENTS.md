@@ -17,7 +17,10 @@ engine, styling bridge, and a native showcase binary exist; components,
 responsive/animation/event engines do not yet. Phase 2 (owner-revised) is
 complete: core components exist and the showcase is a sade docs-style
 gallery; grid/flex/responsive/container/utility/animation engines stay
-deferred. Read `README.md`,
+deferred. Component builders are exported via `plainui::prelude`;
+keep simple construction 1–3 lines (label-only `Button::new`,
+uncontrolled handles) and preserve explicit escape hatches. Read
+`README.md`,
 `ARCHITECTURE.md`, `DESIGN_PRINCIPLES.md`, `ROADMAP.md`, and
 `GPUI_CAPABILITIES.md` before changing anything substantive.
 

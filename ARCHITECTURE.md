@@ -141,8 +141,10 @@ Remarks on specific boundaries:
 
 ## 4. Public API shape (intent, not implemented surface)
 
-- Single crate, single entry point, curated prelude added only when
-  there is something real to prelude.
+- Single crate, single entry point. A curated `plainui::prelude`
+  re-exports the main component builders, entity text types, theme
+  helpers, and semantic roles in one import line; everything else
+  stays under its full module path.
 - Builders follow GPUI's fluent style (`div().flex().gap_2()…`) so
   PlainUI utilities feel native to GPUI users.
 - Variants are explicit and composable (visual / structural / functional /
@@ -150,9 +152,12 @@ Remarks on specific boundaries:
   override any visual or behavioural property, and define their own
   components, variants, themes, effects, and utilities on the same
   primitives.
-- No stringly-typed styling, no runtime parsing, no hidden globals.
-  Theme scope travels explicitly (context/parameters), so the same
-  component can render under different themes in different subtrees.
+- No stringly-typed styling, no runtime parsing. Theme scope travels
+  explicitly by default (context/parameters), so the same component
+  can render under different themes in different subtrees; an opt-in
+  process-wide default (`theme::set_global_theme`) exists only as a
+  fallback — resolution order is explicit `.theme(..)` > global >
+  light default, never the reverse.
 
 ### Phase 1 status of the map above
 
@@ -163,58 +168,17 @@ Remarks on specific boundaries:
   token→GPUI conversions.
 - **Phase 2 (complete, owner-revised order):** core components
   (`components` module: button family, text inputs/selectable text/label,
-  form controls, display/feedback/navigation) built on the Phase 1 styling
-  bridge, and the showcase redesigned as a docs-style gallery with a page
-  per component. Layout/responsive/container/utility/animation engines
-  are deferred (see ROADMAP).
+  form controls, display/feedback/navigation, scrollbar/scroll-area)
+  built on the Phase 1 styling bridge, and the showcase redesigned as a
+  docs-style gallery with a page per component. A developer-experience
+  pass added the `prelude`, label-only `Button::new`, `color_role`,
+  global-theme fallback, uncontrolled checkbox/switch/toggle handles,
+  and scrolling textareas. Layout/responsive/container/utility/
+  animation engines are deferred (see ROADMAP).
 - **Not yet implemented (later phases):** `core` plumbing beyond the entry
   point, `utilities` (beyond token conversions), `layout` ergonomics,
   `responsive`/`container_queries` engines (tokens + pure breakpoint
-  evaluation exist), `primitives`/`components`, `events`/`interaction`/
-  `focus` engines (cursor *tokens* exist; cursor rendering is GPUI's),
-  `typography` beyond tokens, `text_selection`, `motion` beyond easing/
-  duration tokens, `effects`, `accessibility` beyond keyboard-ready
-  design, `icons`, `platform` specifics.
-
-### Phase 1 status of the map above
-
-- **Implemented:** `colors` (+ compile-time palette data), `tokens`,
-  `semantic`, `theme`, `styling`, `showcase` (minimal binary). The styling
-  bridge writes into GPUI `StyleRefinement`s so future responsive /
-  container-query / conditional-modifier systems plug in without touching
-  token→GPUI conversions.
-- **Phase 2 (complete, owner-revised order):** core components
-  (`components` module: button family, text inputs/selectable text/label,
-  form controls, display/feedback/navigation) built on the Phase 1 styling
-  bridge, and the showcase redesigned as a docs-style gallery with a page
-  per component. Layout/responsive/container/utility/animation engines
-  are deferred (see ROADMAP).
-- **Not yet implemented (later phases):** `core` plumbing beyond the entry
-  point, `utilities` (beyond token conversions), `layout` ergonomics,
-  `responsive`/`container_queries` engines (tokens + pure breakpoint
-  evaluation exist), `primitives`/`components`, `events`/`interaction`/
-  `focus` engines (cursor *tokens* exist; cursor rendering is GPUI's),
-  `typography` beyond tokens, `text_selection`, `motion` beyond easing/
-  duration tokens, `effects`, `accessibility` beyond keyboard-ready
-  design, `icons`, `platform` specifics.
-
-### Phase 1 status of the map above
-
-- **Implemented:** `colors` (+ compile-time palette data), `tokens`,
-  `semantic`, `theme`, `styling`, `showcase` (minimal binary). The styling
-  bridge writes into GPUI `StyleRefinement`s so future responsive /
-  container-query / conditional-modifier systems plug in without touching
-  token→GPUI conversions.
-- **Phase 2 (complete, owner-revised order):** core components
-  (`components` module: button family, text inputs/selectable text/label,
-  form controls, display/feedback/navigation) built on the Phase 1 styling
-  bridge, and the showcase redesigned as a docs-style gallery with a page
-  per component. Layout/responsive/container/utility/animation engines
-  are deferred (see ROADMAP).
-- **Not yet implemented (later phases):** `core` plumbing beyond the entry
-  point, `utilities` (beyond token conversions), `layout` ergonomics,
-  `responsive`/`container_queries` engines (tokens + pure breakpoint
-  evaluation exist), `primitives`/`components`, `events`/`interaction`/
+  evaluation exist), `events`/`interaction`/
   `focus` engines (cursor *tokens* exist; cursor rendering is GPUI's),
   `typography` beyond tokens, `text_selection`, `motion` beyond easing/
   duration tokens, `effects`, `accessibility` beyond keyboard-ready
@@ -253,12 +217,6 @@ Remarks on specific boundaries:
 | D7 | CI: format/lint one required Windows check-clippy-test job; macOS/Linux best-effort (`continue-on-error`) | Windows is verified; the other platforms' native deps are not — CI must not fake green |
 | D8 | No placeholder modules/APIs for future systems | Phase 0 ships only working code; the module map above is documentation, not stubs |
 | D9 | Default branch `main`; initial commit only after fmt/clippy/check/test pass locally | Foundation must be green before it is history |
-| D10 | Phase 1 systems are modules in the single `plainui` crate; showcase is a non-published binary crate | One user dependency; showcase must exercise the public API like a user |
-| D11 | Built-in palette values are compile-time constants generated from published OKLCH parameters | Static colours avoid runtime computation (const float math is unavailable on stable); tests assert constants == runtime generation |
-| D12 | GPUI pin re-evaluated at Phase 1 and retained (`=0.2.2`) | Upstream `main` unchanged (fb4fcc2, still rustc 1.100.0); no newer crates.io release — see GPUI_CAPABILITIES §12 |
-| D10 | Phase 1 systems are modules in the single `plainui` crate; showcase is a non-published binary crate | One user dependency; showcase must exercise the public API like a user |
-| D11 | Built-in palette values are compile-time constants generated from published OKLCH parameters | Static colours avoid runtime computation (const float math is unavailable on stable); tests assert constants == runtime generation |
-| D12 | GPUI pin re-evaluated at Phase 1 and retained (`=0.2.2`) | Upstream `main` unchanged (fb4fcc2, still rustc 1.100.0); no newer crates.io release — see GPUI_CAPABILITIES §12 |
 | D10 | Phase 1 systems are modules in the single `plainui` crate; showcase is a non-published binary crate | One user dependency; showcase must exercise the public API like a user |
 | D11 | Built-in palette values are compile-time constants generated from published OKLCH parameters | Static colours avoid runtime computation (const float math is unavailable on stable); tests assert constants == runtime generation |
 | D12 | GPUI pin re-evaluated at Phase 1 and retained (`=0.2.2`) | Upstream `main` unchanged (fb4fcc2, still rustc 1.100.0); no newer crates.io release — see GPUI_CAPABILITIES §12 |

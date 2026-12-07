@@ -18,13 +18,13 @@ layout, text, and event systems. There is:
 
 > **PlainUI now ships working components** — Button family, Input, Textarea,
 > Label, Checkbox, Radio, Switch, Slider, Select, Badge, Avatar, Card,
-> Separator, Progress, Spinner, Skeleton, Tabs, Tooltip, and selectable
-> text — built on the Phase 1 design system (OKLCH colours, tokens,
-> semantic themes, GPUI styling bridge) and exercised live in the native
-> showcase gallery below. Layout/responsive/container-query/utility/
-> animation *engines* are deliberately deferred to later phases (see
-> [`ROADMAP.md`](ROADMAP.md)); GPUI's own layout and animation mechanisms
-> are used directly.
+> Separator, Progress, Spinner, Skeleton, Tabs, Tooltip, Scrollbar/
+> ScrollArea, and selectable text — built on the Phase 1 design system
+> (OKLCH colours, tokens, semantic themes, GPUI styling bridge) and
+> exercised live in the native showcase gallery below. Layout/responsive/
+> container-query/utility/animation *engines* are deliberately deferred
+> to later phases (see [`ROADMAP.md`](ROADMAP.md)); GPUI's own layout and
+> animation mechanisms are used directly.
 
 Implemented today (Phase 0 foundation + Phase 1):
 
@@ -38,6 +38,12 @@ Implemented today (Phase 0 foundation + Phase 1):
   system-theme following, custom themes, overrides/scoping, accents, density.
 - A styling bridge onto GPUI's `Styled`/`StyleRefinement` (no reimplemented
   styling engine; raw GPUI remains available via `plainui::gpui`).
+- Ergonomic builders: `use plainui::prelude::*;` for one-line imports,
+  label-only `Button::new("Save")` (plus `Button::with_id` for duplicates),
+  `color_role(..)` shortcuts, an opt-in global theme default
+  (`theme::set_global_theme`, explicit `.theme(..)` still wins), and
+  uncontrolled `Checkbox`/`Switch`/`ToggleButton` handles. Textarea
+  scrolls long content and tracks the caret line.
 - The native showcase: `cargo run -p plainui-showcase`.
 - GPUI pinned exactly (`gpui = "=0.2.2"`) with a committed `Cargo.lock` —
   see “GPUI version” below for why, and what current GPUI `main` adds.

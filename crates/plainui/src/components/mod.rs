@@ -26,6 +26,8 @@ pub mod label;
 pub mod progress;
 /// Radio button and group.
 pub mod radio;
+/// Scrollbar and ScrollArea.
+pub mod scrollbar;
 /// Controlled select dropdown.
 pub mod select;
 /// Read-only selectable text entity.
@@ -58,6 +60,7 @@ pub use checkbox::{Checkbox, CheckboxState};
 pub use label::Label;
 pub use progress::ProgressBar;
 pub use radio::{RadioButton, RadioGroup};
+pub use scrollbar::{ScrollArea, ScrollOrientation, Scrollbar, ScrollbarVisibility};
 pub use select::Select;
 pub use selectable_text::SelectableTextState;
 pub use separator::{Orientation, Separator};

@@ -5,6 +5,7 @@
 //! fractions are exact. Controlled `value` in `[min, max]` with
 //! optional step snapping.
 
+use super::tooltip::{IntoTooltipSpec, TooltipSpec};
 use crate::semantic::SemanticColor;
 use crate::theme::{Theme, resolve_theme};
 use gpui::{
@@ -31,6 +32,7 @@ pub struct Slider {
     focus_handle: Option<FocusHandle>,
     cursor: Option<gpui::CursorStyle>,
     on_change: Option<SliderHandler>,
+    tooltip: Option<TooltipSpec>,
 }
 
 impl std::fmt::Debug for Slider {
@@ -65,7 +67,16 @@ impl Slider {
             focus_handle: None,
             cursor: None,
             on_change: None,
+            tooltip: None,
         }
+    }
+
+    /// Hover tooltip: text, a static TooltipConfig, or a Tooltip instance.
+    /// State is keyed by this component's id, fully independent per trigger.
+    #[must_use]
+    pub fn tooltip(mut self, spec: impl IntoTooltipSpec) -> Slider {
+        self.tooltip = Some(spec.into_tooltip_spec());
+        self
     }
 
     /// Theme.
@@ -371,7 +382,15 @@ impl IntoElement for Slider {
                     }
                 });
         }
-        element
+        match self.tooltip {
+            Some(spec) => crate::components::tooltip::wrap_trigger(
+                (self.id.clone(), "tooltip").into(),
+                self.theme.clone(),
+                spec,
+                element.into_any_element(),
+            ),
+            None => element,
+        }
     }
 }
 

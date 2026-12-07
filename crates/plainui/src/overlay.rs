@@ -151,18 +151,18 @@ impl OverlayPlacement {
     #[must_use]
     pub const fn side(self) -> OverlaySide {
         match self {
-            OverlayPlacement::Top
-            | OverlayPlacement::TopStart
-            | OverlayPlacement::TopEnd => OverlaySide::Top,
+            OverlayPlacement::Top | OverlayPlacement::TopStart | OverlayPlacement::TopEnd => {
+                OverlaySide::Top
+            }
             OverlayPlacement::Bottom
             | OverlayPlacement::BottomStart
             | OverlayPlacement::BottomEnd => OverlaySide::Bottom,
-            OverlayPlacement::Left
-            | OverlayPlacement::LeftStart
-            | OverlayPlacement::LeftEnd => OverlaySide::Left,
-            OverlayPlacement::Right
-            | OverlayPlacement::RightStart
-            | OverlayPlacement::RightEnd => OverlaySide::Right,
+            OverlayPlacement::Left | OverlayPlacement::LeftStart | OverlayPlacement::LeftEnd => {
+                OverlaySide::Left
+            }
+            OverlayPlacement::Right | OverlayPlacement::RightStart | OverlayPlacement::RightEnd => {
+                OverlaySide::Right
+            }
         }
     }
 
@@ -397,6 +397,16 @@ impl OverlayFrame {
     pub fn bounds(self) -> Bounds<Pixels> {
         Bounds::new(self.origin, self.size)
     }
+
+    /// A hidden, zero-size frame (nothing may be painted).
+    pub const fn hidden() -> OverlayFrame {
+        OverlayFrame {
+            origin: point(px(0.0), px(0.0)),
+            size: size(px(0.0), px(0.0)),
+            placement: OverlayPlacement::Top,
+            visible: false,
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -506,10 +516,18 @@ fn candidate_count(config: &OverlayConfig) -> usize {
     match config.mode {
         OverlayMode::Fixed(_) => 1,
         OverlayMode::Preferred(_) | OverlayMode::Custom(_) => {
-            if config.auto_flip { 4 } else { 1 }
+            if config.auto_flip {
+                4
+            } else {
+                1
+            }
         }
         OverlayMode::Auto => {
-            if config.auto_flip { 4 } else { 1 }
+            if config.auto_flip {
+                4
+            } else {
+                1
+            }
         }
     }
 }

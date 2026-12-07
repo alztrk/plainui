@@ -1,5 +1,6 @@
 //! Switch (controlled on/off toggle).
 
+use super::tooltip::{IntoTooltipSpec, TooltipSpec};
 use crate::semantic::SemanticColor;
 use crate::styling::TokenStyleExt;
 use crate::theme::{Theme, resolve_theme};
@@ -64,6 +65,7 @@ pub struct Switch {
     focus_handle: Option<FocusHandle>,
     on_change: Option<SwitchHandler>,
     handle: Option<SwitchHandle>,
+    tooltip: Option<TooltipSpec>,
 }
 
 impl std::fmt::Debug for Switch {
@@ -89,6 +91,7 @@ impl Switch {
             focus_handle: None,
             on_change: None,
             handle: None,
+            tooltip: None,
         }
     }
 
@@ -99,6 +102,14 @@ impl Switch {
             handle: Some(handle),
             ..Switch::new(id, false)
         }
+    }
+
+    /// Hover tooltip: text, a static TooltipConfig, or a Tooltip instance.
+    /// State is keyed by this component's id, fully independent per trigger.
+    #[must_use]
+    pub fn tooltip(mut self, spec: impl IntoTooltipSpec) -> Switch {
+        self.tooltip = Some(spec.into_tooltip_spec());
+        self
     }
 
     /// Theme.
@@ -226,7 +237,15 @@ impl IntoElement for Switch {
                 });
             }
         }
-        element
+        match self.tooltip {
+            Some(spec) => crate::components::tooltip::wrap_trigger(
+                (self.id.clone(), "tooltip").into(),
+                self.theme.clone(),
+                spec,
+                element.into_any_element(),
+            ),
+            None => element,
+        }
     }
 }
 

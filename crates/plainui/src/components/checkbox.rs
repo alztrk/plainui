@@ -1,5 +1,6 @@
 //! Checkbox (controlled, with an uncontrolled state helper).
 
+use super::tooltip::{IntoTooltipSpec, TooltipSpec};
 use crate::semantic::SemanticColor;
 use crate::styling::TokenStyleExt;
 use crate::theme::{Theme, resolve_theme};
@@ -114,6 +115,7 @@ pub struct Checkbox {
     focus_handle: Option<FocusHandle>,
     on_change: Option<CheckedHandler>,
     handle: Option<CheckboxHandle>,
+    tooltip: Option<TooltipSpec>,
 }
 
 impl std::fmt::Debug for Checkbox {
@@ -141,6 +143,7 @@ impl Checkbox {
             focus_handle: None,
             on_change: None,
             handle: None,
+            tooltip: None,
         }
     }
 
@@ -152,6 +155,14 @@ impl Checkbox {
             handle: Some(handle),
             ..Checkbox::new(id, false)
         }
+    }
+
+    /// Hover tooltip: text, a static TooltipConfig, or a Tooltip instance.
+    /// State is keyed by this component's id, fully independent per trigger.
+    #[must_use]
+    pub fn tooltip(mut self, spec: impl IntoTooltipSpec) -> Checkbox {
+        self.tooltip = Some(spec.into_tooltip_spec());
+        self
     }
 
     /// Theme for colours/tokens.
@@ -322,7 +333,15 @@ impl IntoElement for Checkbox {
                 });
             }
         }
-        element
+        match self.tooltip {
+            Some(spec) => crate::components::tooltip::wrap_trigger(
+                (self.id.clone(), "tooltip").into(),
+                self.theme.clone(),
+                spec,
+                element.into_any_element(),
+            ),
+            None => element,
+        }
     }
 }
 

@@ -72,4 +72,6 @@ pub use tabs::{Tabs, TabsVariant};
 pub use text_input::{
     Input, TextInputState, Textarea, ValidationState, bind_keys as bind_text_input_keys,
 };
-pub use tooltip::{Tooltip, TooltipPlacement};
+pub use tooltip::{
+    IntoTooltipSpec, Tooltip, TooltipConfig, TooltipExt, TooltipPlacement, WithTooltip,
+};

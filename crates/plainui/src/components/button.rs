@@ -17,6 +17,7 @@
 //! GPUI the ring follows GPUI focus styling — see `GPUI_CAPABILITIES.md`.
 
 use super::spinner::Spinner;
+use super::tooltip::{IntoTooltipSpec, TooltipSpec};
 use crate::styling::TokenStyleExt;
 use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{ControlSize, IconSize, Radius, TextSize};
@@ -569,6 +570,7 @@ pub struct Button {
     on_mouse_up: Option<MouseUpHandler>,
     on_hover: Option<HoverHandler>,
     color_role: Option<crate::semantic::SemanticColor>,
+    tooltip: Option<TooltipSpec>,
 }
 
 impl std::fmt::Debug for Button {
@@ -619,7 +621,16 @@ impl Button {
             on_mouse_up: None,
             on_hover: None,
             color_role: None,
+            tooltip: None,
         }
+    }
+
+    /// Hover tooltip: text, a static TooltipConfig, or a Tooltip instance.
+    /// State is keyed by this component's id, fully independent per trigger.
+    #[must_use]
+    pub fn tooltip(mut self, spec: impl IntoTooltipSpec) -> Button {
+        self.tooltip = Some(spec.into_tooltip_spec());
+        self
     }
 
     /// Semantic colour role for background/foreground (shortcut for a
@@ -804,7 +815,7 @@ impl IntoElement for Button {
                 style_override.foreground = Some(theme.colors.get(foreground_role(role)));
             }
         }
-        render_button_core(CoreParams {
+        let core = render_button_core(CoreParams {
             id: self.id.clone(),
             theme: resolve_theme(self.theme.clone()),
             variant: self.variant,
@@ -826,7 +837,16 @@ impl IntoElement for Button {
             on_mouse_down: self.on_mouse_down,
             on_mouse_up: self.on_mouse_up,
             on_hover: self.on_hover,
-        })
+        });
+        match self.tooltip {
+            Some(spec) => crate::components::tooltip::wrap_trigger(
+                (self.id.clone(), "tooltip").into(),
+                self.theme.clone(),
+                spec,
+                core.into_any_element(),
+            ),
+            None => core,
+        }
     }
 }
 
@@ -844,6 +864,7 @@ pub struct IconButton {
     cursor: Option<CursorStyle>,
     style_override: ButtonStyleOverride,
     on_click: Option<ClickHandler>,
+    tooltip: Option<TooltipSpec>,
 }
 
 impl std::fmt::Debug for IconButton {
@@ -874,7 +895,16 @@ impl IconButton {
             cursor: None,
             style_override: ButtonStyleOverride::default(),
             on_click: None,
+            tooltip: None,
         }
+    }
+
+    /// Hover tooltip: text, a static TooltipConfig, or a Tooltip instance.
+    /// State is keyed by this component's id, fully independent per trigger.
+    #[must_use]
+    pub fn tooltip(mut self, spec: impl IntoTooltipSpec) -> IconButton {
+        self.tooltip = Some(spec.into_tooltip_spec());
+        self
     }
 
     /// Accessible/tooltip name for this action. Stored for the future
@@ -990,7 +1020,16 @@ impl IntoElement for IconButton {
             .theme
             .tokens
             .control_height(params.size.control_size());
-        render_button_core(params).w(height)
+        let core = render_button_core(params).w(height);
+        match self.tooltip {
+            Some(spec) => crate::components::tooltip::wrap_trigger(
+                (self.id.clone(), "tooltip").into(),
+                self.theme.clone(),
+                spec,
+                core.into_any_element(),
+            ),
+            None => core,
+        }
     }
 }
 
@@ -1087,6 +1126,7 @@ pub struct ToggleButton {
     focus_handle: Option<FocusHandle>,
     on_change: Option<ToggleHandler>,
     on_click: Option<ClickHandler>,
+    tooltip: Option<TooltipSpec>,
     handle: Option<ToggleHandle>,
 }
 
@@ -1121,6 +1161,7 @@ impl ToggleButton {
             on_change: None,
             on_click: None,
             handle: None,
+            tooltip: None,
         }
     }
 
@@ -1135,6 +1176,14 @@ impl ToggleButton {
             handle: Some(handle),
             ..ToggleButton::new(id, label, false)
         }
+    }
+
+    /// Hover tooltip: text, a static TooltipConfig, or a Tooltip instance.
+    /// State is keyed by this component's id, fully independent per trigger.
+    #[must_use]
+    pub fn tooltip(mut self, spec: impl IntoTooltipSpec) -> ToggleButton {
+        self.tooltip = Some(spec.into_tooltip_spec());
+        self
     }
 
     /// Theme for colours/tokens.
@@ -1233,7 +1282,7 @@ impl IntoElement for ToggleButton {
                 },
             ))
         };
-        render_button_core(CoreParams {
+        let core = render_button_core(CoreParams {
             id: self.id.clone(),
             theme: resolve_theme(self.theme.clone()),
             variant: self.variant,
@@ -1259,7 +1308,16 @@ impl IntoElement for ToggleButton {
             on_mouse_down: None,
             on_mouse_up: None,
             on_hover: None,
-        })
+        });
+        match self.tooltip {
+            Some(spec) => crate::components::tooltip::wrap_trigger(
+                (self.id.clone(), "tooltip").into(),
+                self.theme.clone(),
+                spec,
+                core.into_any_element(),
+            ),
+            None => core,
+        }
     }
 }
 

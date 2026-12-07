@@ -21,10 +21,13 @@ pub use crate::components::{
     Input, Label, Orientation, ProgressBar, RadioButton, RadioGroup, ScrollArea, ScrollOrientation,
     Scrollbar, ScrollbarVisibility, Select, SelectableTextState, Separator, Skeleton,
     SkeletonShape, Slider, Spinner, SplitButton, Switch, SwitchHandle, Tabs, TabsVariant,
-    TextInputState, Textarea, ToggleButton, ToggleHandle, Tooltip, TooltipPlacement,
-    ValidationState,
+    TextInputState, Textarea, ToggleButton, ToggleHandle, Tooltip, TooltipConfig, TooltipExt,
+    TooltipPlacement, ValidationState, WithTooltip,
 };
 pub use crate::gpui;
+pub use crate::overlay::{
+    OverlayAlignment, OverlayConfig, OverlayFrame, OverlayMode, OverlayPlacement, OverlaySide,
+};
 pub use crate::semantic::SemanticColor;
 pub use crate::theme::{Theme, ThemeMode};
 pub use crate::tokens::{ControlSize, IconSize, Radius, TextSize, Weight};

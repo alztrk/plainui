@@ -267,8 +267,20 @@ impl Showcase {
             cx.observe(entity, |_this, _entity, cx| cx.notify())
                 .detach();
         }
+        // Optional deep link for testing/screenshots:
+        // PLAINUI_SHOWCASE_PAGE=<label> (case-insensitive, e.g. "Input").
+        let initial_page = std::env::var("PLAINUI_SHOWCASE_PAGE")
+            .ok()
+            .and_then(|name| {
+                Page::FOUNDATION
+                    .iter()
+                    .chain(Page::COMPONENTS.iter())
+                    .find(|page| page.label().eq_ignore_ascii_case(name.trim()))
+                    .copied()
+            })
+            .unwrap_or(Page::Button);
         Showcase {
-            page: Page::Button,
+            page: initial_page,
             theme,
             search_input,
             name_input,

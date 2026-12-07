@@ -68,6 +68,10 @@ pub struct Switch {
     handle: Option<SwitchHandle>,
     tooltip: Option<TooltipSpec>,
     styles: StyleProps,
+    on_focus: Option<crate::components::focus_watcher::FocusHandler>,
+    on_blur: Option<crate::components::focus_watcher::FocusHandler>,
+    on_mouse_enter: Option<crate::components::focus_watcher::FocusHandler>,
+    on_mouse_leave: Option<crate::components::focus_watcher::FocusHandler>,
 }
 
 impl std::fmt::Debug for Switch {
@@ -95,6 +99,10 @@ impl Switch {
             handle: None,
             tooltip: None,
             styles: StyleProps::default(),
+            on_focus: None,
+            on_blur: None,
+            on_mouse_enter: None,
+            on_mouse_leave: None,
         }
     }
 
@@ -170,6 +178,36 @@ impl Switch {
     #[must_use]
     pub fn disabled_style(mut self, build: impl FnOnce(Style) -> Style) -> Switch {
         self.styles.disabled = build(Style::new());
+        self
+    }
+
+    /// Focus handler (fires on focus gain; needs a focus handle).
+    #[must_use]
+    pub fn on_focus(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Switch {
+        self.on_focus = Some(std::rc::Rc::new(handler));
+        self
+    }
+
+    /// Blur handler (fires on focus loss; needs a focus handle).
+    #[must_use]
+    pub fn on_blur(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Switch {
+        self.on_blur = Some(std::rc::Rc::new(handler));
+        self
+    }
+
+    /// Mouse-enter handler (pointer entered the component bounds;
+    /// suppressed while disabled).
+    #[must_use]
+    pub fn on_mouse_enter(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Switch {
+        self.on_mouse_enter = Some(std::rc::Rc::new(handler));
+        self
+    }
+
+    /// Mouse-leave handler (pointer left the component bounds;
+    /// suppressed while disabled).
+    #[must_use]
+    pub fn on_mouse_leave(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Switch {
+        self.on_mouse_leave = Some(std::rc::Rc::new(handler));
         self
     }
 
@@ -299,7 +337,31 @@ impl IntoElement for Switch {
             }
         }
         let element = self.styles.apply_all(element, &theme, self.disabled);
-        let element = self.styles.apply_active(element, &theme);
+        let mut element = self.styles.apply_active(element, &theme);
+        if (self.on_mouse_enter.is_some() || self.on_mouse_leave.is_some()) && !self.disabled {
+            let enter_handler = self.on_mouse_enter.clone();
+            let leave_handler = self.on_mouse_leave.clone();
+            element = element.on_hover(move |hovered, window, cx| {
+                if *hovered {
+                    if let Some(handler) = &enter_handler {
+                        handler(window, cx);
+                    }
+                } else if let Some(handler) = &leave_handler {
+                    handler(window, cx);
+                }
+            });
+        }
+        if let Some(handle) = &self.focus_handle {
+            if self.on_focus.is_some() || self.on_blur.is_some() {
+                element = crate::components::focus_watcher::wrap_focus(
+                    element.into_any_element(),
+                    (self.id.clone(), "focus").into(),
+                    handle.clone(),
+                    self.on_focus.clone(),
+                    self.on_blur.clone(),
+                );
+            }
+        }
         match self.tooltip {
             Some(spec) => crate::components::tooltip::wrap_trigger(
                 (self.id.clone(), "tooltip").into(),

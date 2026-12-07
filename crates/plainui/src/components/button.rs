@@ -30,6 +30,10 @@ use gpui::{
 use std::rc::Rc;
 
 /// Click/press handler shared by the button family.
+/// Key-down handler for focused buttons.
+pub type KeyDownHandler = Rc<dyn Fn(&gpui::KeyDownEvent, &mut Window, &mut App) + 'static>;
+
+/// Click handler receiving the GPUI click event.
 pub type ClickHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 
 /// Mouse-down handler (left button).
@@ -261,6 +265,11 @@ struct CoreParams {
     on_mouse_down: Option<MouseDownHandler>,
     on_mouse_up: Option<MouseUpHandler>,
     on_hover: Option<HoverHandler>,
+    on_focus: Option<crate::components::focus_watcher::FocusHandler>,
+    on_blur: Option<crate::components::focus_watcher::FocusHandler>,
+    on_mouse_enter: Option<crate::components::focus_watcher::FocusHandler>,
+    on_mouse_leave: Option<crate::components::focus_watcher::FocusHandler>,
+    on_key_down: Option<KeyDownHandler>,
     plain_style: Style,
     radius_override: Option<crate::tokens::Radius>,
     hover_plain_style: Style,
@@ -468,6 +477,12 @@ fn render_button_core(params: CoreParams) -> Stateful<Div> {
     if let Some(handle) = &params.focus_handle {
         element = element.track_focus(handle).tab_stop(true);
         let ring = colors.focus_ring;
+        if let Some(handler) = &params.on_key_down {
+            let handler = handler.clone();
+            element = element.on_key_down(move |event, window, cx| {
+                handler(event, window, cx);
+            });
+        }
         let focus_plain = params.focus_plain_style;
         let theme_focus = theme.clone();
         element = element.focus(move |style| {
@@ -499,10 +514,29 @@ fn render_button_core(params: CoreParams) -> Stateful<Div> {
                 handler(event, window, cx);
             });
         }
-        if let Some(handler) = &params.on_hover {
-            let handler = handler.clone();
+        if params.on_hover.is_some()
+            || params.on_mouse_enter.is_some()
+            || params.on_mouse_leave.is_some()
+        {
+            let hover_handler = params.on_hover.clone();
+            let enter_handler = params.on_mouse_enter.clone();
+            let leave_handler = params.on_mouse_leave.clone();
             element = element.on_hover(move |hovered, window, cx| {
-                handler(hovered, window, cx);
+                if *hovered {
+                    if let Some(handler) = &enter_handler {
+                        handler(window, cx);
+                    }
+                    if let Some(handler) = &hover_handler {
+                        handler(hovered, window, cx);
+                    }
+                } else {
+                    if let Some(handler) = &leave_handler {
+                        handler(window, cx);
+                    }
+                    if let Some(handler) = &hover_handler {
+                        handler(hovered, window, cx);
+                    }
+                }
             });
         }
         if let (Some(single), Some(double)) = (&params.on_click, &params.on_double_click) {
@@ -515,6 +549,20 @@ fn render_button_core(params: CoreParams) -> Stateful<Div> {
         } else if let Some(single) = &params.on_click {
             let single = single.clone();
             element = element.on_click(move |event, window, cx| single(event, window, cx));
+        }
+    }
+
+    if let Some(handle) = &params.focus_handle {
+        if params.on_focus.is_some() || params.on_blur.is_some() {
+            let watcher = crate::components::focus_watcher::FocusWatcher::new(
+                element.into_any_element(),
+                handle.clone(),
+                Some((params.id.clone(), "focus").into()),
+                params.on_focus.clone(),
+                params.on_blur.clone(),
+            );
+            let focus_root_id: ElementId = (params.id.clone(), "focus-root").into();
+            element = <Div as gpui::InteractiveElement>::id(div(), focus_root_id).child(watcher);
         }
     }
 
@@ -746,6 +794,11 @@ pub struct Button {
     color_role: Option<crate::semantic::SemanticColor>,
     tooltip: Option<TooltipSpec>,
     styles: StyleProps,
+    on_focus: Option<crate::components::focus_watcher::FocusHandler>,
+    on_blur: Option<crate::components::focus_watcher::FocusHandler>,
+    on_mouse_enter: Option<crate::components::focus_watcher::FocusHandler>,
+    on_mouse_leave: Option<crate::components::focus_watcher::FocusHandler>,
+    on_key_down: Option<KeyDownHandler>,
     custom_variant_style: Option<Style>,
     radius_override: Option<crate::tokens::Radius>,
 }
@@ -800,6 +853,11 @@ impl Button {
             color_role: None,
             tooltip: None,
             styles: StyleProps::default(),
+            on_focus: None,
+            on_blur: None,
+            on_mouse_enter: None,
+            on_mouse_leave: None,
+            on_key_down: None,
             custom_variant_style: None,
             radius_override: None,
         }
@@ -1000,6 +1058,47 @@ impl Button {
         self
     }
 
+    /// Focus handler (fires on focus gain; needs a focus handle).
+    #[must_use]
+    pub fn on_focus(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Button {
+        self.on_focus = Some(std::rc::Rc::new(handler));
+        self
+    }
+
+    /// Blur handler (fires on focus loss; needs a focus handle).
+    #[must_use]
+    pub fn on_blur(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Button {
+        self.on_blur = Some(std::rc::Rc::new(handler));
+        self
+    }
+
+    /// Mouse-enter handler (pointer entered the component bounds;
+    /// suppressed while disabled).
+    #[must_use]
+    pub fn on_mouse_enter(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Button {
+        self.on_mouse_enter = Some(std::rc::Rc::new(handler));
+        self
+    }
+
+    /// Mouse-leave handler (pointer left the component bounds;
+    /// suppressed while disabled).
+    #[must_use]
+    pub fn on_mouse_leave(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Button {
+        self.on_mouse_leave = Some(std::rc::Rc::new(handler));
+        self
+    }
+
+    /// Key-down handler (fires only while this component holds focus,
+    /// and only when a focus handle is set).
+    #[must_use]
+    pub fn on_key_down(
+        mut self,
+        handler: impl Fn(&gpui::KeyDownEvent, &mut Window, &mut App) + 'static,
+    ) -> Button {
+        self.on_key_down = Some(std::rc::Rc::new(handler));
+        self
+    }
+
     /// Theme for colours/tokens (defaults to light; pass the app theme).
     #[must_use]
     pub fn theme(mut self, theme: Theme) -> Button {
@@ -1197,6 +1296,11 @@ impl IntoElement for Button {
             on_mouse_down: self.on_mouse_down,
             on_mouse_up: self.on_mouse_up,
             on_hover: self.on_hover,
+            on_focus: self.on_focus.clone(),
+            on_blur: self.on_blur.clone(),
+            on_mouse_enter: self.on_mouse_enter.clone(),
+            on_mouse_leave: self.on_mouse_leave.clone(),
+            on_key_down: self.on_key_down.clone(),
             plain_style: self
                 .custom_variant_style
                 .unwrap_or_default()
@@ -1235,6 +1339,11 @@ pub struct IconButton {
     on_click: Option<ClickHandler>,
     tooltip: Option<TooltipSpec>,
     styles: StyleProps,
+    on_focus: Option<crate::components::focus_watcher::FocusHandler>,
+    on_blur: Option<crate::components::focus_watcher::FocusHandler>,
+    on_mouse_enter: Option<crate::components::focus_watcher::FocusHandler>,
+    on_mouse_leave: Option<crate::components::focus_watcher::FocusHandler>,
+    on_key_down: Option<KeyDownHandler>,
 }
 
 impl std::fmt::Debug for IconButton {
@@ -1267,6 +1376,11 @@ impl IconButton {
             on_click: None,
             tooltip: None,
             styles: StyleProps::default(),
+            on_focus: None,
+            on_blur: None,
+            on_mouse_enter: None,
+            on_mouse_leave: None,
+            on_key_down: None,
         }
     }
 
@@ -1333,6 +1447,53 @@ impl IconButton {
     #[must_use]
     pub fn disabled_style(mut self, build: impl FnOnce(Style) -> Style) -> IconButton {
         self.styles.disabled = build(Style::new());
+        self
+    }
+
+    /// Focus handler (fires on focus gain; needs a focus handle).
+    #[must_use]
+    pub fn on_focus(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> IconButton {
+        self.on_focus = Some(std::rc::Rc::new(handler));
+        self
+    }
+
+    /// Blur handler (fires on focus loss; needs a focus handle).
+    #[must_use]
+    pub fn on_blur(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> IconButton {
+        self.on_blur = Some(std::rc::Rc::new(handler));
+        self
+    }
+
+    /// Mouse-enter handler (pointer entered the component bounds;
+    /// suppressed while disabled).
+    #[must_use]
+    pub fn on_mouse_enter(
+        mut self,
+        handler: impl Fn(&mut Window, &mut App) + 'static,
+    ) -> IconButton {
+        self.on_mouse_enter = Some(std::rc::Rc::new(handler));
+        self
+    }
+
+    /// Mouse-leave handler (pointer left the component bounds;
+    /// suppressed while disabled).
+    #[must_use]
+    pub fn on_mouse_leave(
+        mut self,
+        handler: impl Fn(&mut Window, &mut App) + 'static,
+    ) -> IconButton {
+        self.on_mouse_leave = Some(std::rc::Rc::new(handler));
+        self
+    }
+
+    /// Key-down handler (fires only while this component holds focus,
+    /// and only when a focus handle is set).
+    #[must_use]
+    pub fn on_key_down(
+        mut self,
+        handler: impl Fn(&gpui::KeyDownEvent, &mut Window, &mut App) + 'static,
+    ) -> IconButton {
+        self.on_key_down = Some(std::rc::Rc::new(handler));
         self
     }
 
@@ -1446,6 +1607,11 @@ impl IntoElement for IconButton {
             on_hover: None,
             plain_style: self.styles.effective(self.disabled),
             radius_override: None,
+            on_focus: self.on_focus.clone(),
+            on_blur: self.on_blur.clone(),
+            on_mouse_enter: self.on_mouse_enter.clone(),
+            on_mouse_leave: self.on_mouse_leave.clone(),
+            on_key_down: self.on_key_down.clone(),
             hover_plain_style: self.styles.hover,
             focus_plain_style: self.styles.focus,
             active_plain_style: self.styles.active,
@@ -1564,6 +1730,11 @@ pub struct ToggleButton {
     on_click: Option<ClickHandler>,
     tooltip: Option<TooltipSpec>,
     styles: StyleProps,
+    on_focus: Option<crate::components::focus_watcher::FocusHandler>,
+    on_blur: Option<crate::components::focus_watcher::FocusHandler>,
+    on_mouse_enter: Option<crate::components::focus_watcher::FocusHandler>,
+    on_mouse_leave: Option<crate::components::focus_watcher::FocusHandler>,
+    on_key_down: Option<KeyDownHandler>,
     handle: Option<ToggleHandle>,
 }
 
@@ -1600,6 +1771,11 @@ impl ToggleButton {
             handle: None,
             tooltip: None,
             styles: StyleProps::default(),
+            on_focus: None,
+            on_blur: None,
+            on_mouse_enter: None,
+            on_mouse_leave: None,
+            on_key_down: None,
         }
     }
 
@@ -1679,6 +1855,53 @@ impl ToggleButton {
     #[must_use]
     pub fn disabled_style(mut self, build: impl FnOnce(Style) -> Style) -> ToggleButton {
         self.styles.disabled = build(Style::new());
+        self
+    }
+
+    /// Focus handler (fires on focus gain; needs a focus handle).
+    #[must_use]
+    pub fn on_focus(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> ToggleButton {
+        self.on_focus = Some(std::rc::Rc::new(handler));
+        self
+    }
+
+    /// Blur handler (fires on focus loss; needs a focus handle).
+    #[must_use]
+    pub fn on_blur(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> ToggleButton {
+        self.on_blur = Some(std::rc::Rc::new(handler));
+        self
+    }
+
+    /// Mouse-enter handler (pointer entered the component bounds;
+    /// suppressed while disabled).
+    #[must_use]
+    pub fn on_mouse_enter(
+        mut self,
+        handler: impl Fn(&mut Window, &mut App) + 'static,
+    ) -> ToggleButton {
+        self.on_mouse_enter = Some(std::rc::Rc::new(handler));
+        self
+    }
+
+    /// Mouse-leave handler (pointer left the component bounds;
+    /// suppressed while disabled).
+    #[must_use]
+    pub fn on_mouse_leave(
+        mut self,
+        handler: impl Fn(&mut Window, &mut App) + 'static,
+    ) -> ToggleButton {
+        self.on_mouse_leave = Some(std::rc::Rc::new(handler));
+        self
+    }
+
+    /// Key-down handler (fires only while this component holds focus,
+    /// and only when a focus handle is set).
+    #[must_use]
+    pub fn on_key_down(
+        mut self,
+        handler: impl Fn(&gpui::KeyDownEvent, &mut Window, &mut App) + 'static,
+    ) -> ToggleButton {
+        self.on_key_down = Some(std::rc::Rc::new(handler));
         self
     }
 
@@ -1807,6 +2030,11 @@ impl IntoElement for ToggleButton {
             on_hover: None,
             plain_style: self.styles.effective(self.disabled),
             radius_override: None,
+            on_focus: self.on_focus.clone(),
+            on_blur: self.on_blur.clone(),
+            on_mouse_enter: self.on_mouse_enter.clone(),
+            on_mouse_leave: self.on_mouse_leave.clone(),
+            on_key_down: self.on_key_down.clone(),
             hover_plain_style: self.styles.hover,
             focus_plain_style: self.styles.focus,
             active_plain_style: self.styles.active,
@@ -1832,6 +2060,10 @@ pub struct SplitButton {
     on_open_change: Option<ToggleHandler>,
     tooltip: Option<TooltipSpec>,
     styles: StyleProps,
+    on_focus: Option<crate::components::focus_watcher::FocusHandler>,
+    on_blur: Option<crate::components::focus_watcher::FocusHandler>,
+    on_mouse_enter: Option<crate::components::focus_watcher::FocusHandler>,
+    on_mouse_leave: Option<crate::components::focus_watcher::FocusHandler>,
 }
 
 impl std::fmt::Debug for SplitButton {
@@ -1855,6 +2087,10 @@ impl SplitButton {
             on_open_change: None,
             tooltip: None,
             styles: StyleProps::default(),
+            on_focus: None,
+            on_blur: None,
+            on_mouse_enter: None,
+            on_mouse_leave: None,
         }
     }
 
@@ -1911,6 +2147,40 @@ impl SplitButton {
     #[must_use]
     pub fn disabled_style(mut self, build: impl FnOnce(Style) -> Style) -> SplitButton {
         self.styles.disabled = build(Style::new());
+        self
+    }
+
+    /// Focus handler (fires on focus gain; needs a focus handle).
+    #[must_use]
+    pub fn on_focus(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> SplitButton {
+        self.on_focus = Some(std::rc::Rc::new(handler));
+        self
+    }
+
+    /// Blur handler (fires on focus loss; needs a focus handle).
+    #[must_use]
+    pub fn on_blur(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> SplitButton {
+        self.on_blur = Some(std::rc::Rc::new(handler));
+        self
+    }
+
+    /// Mouse-enter handler (suppressed while disabled).
+    #[must_use]
+    pub fn on_mouse_enter(
+        mut self,
+        handler: impl Fn(&mut Window, &mut App) + 'static,
+    ) -> SplitButton {
+        self.on_mouse_enter = Some(std::rc::Rc::new(handler));
+        self
+    }
+
+    /// Mouse-leave handler (suppressed while disabled).
+    #[must_use]
+    pub fn on_mouse_leave(
+        mut self,
+        handler: impl Fn(&mut Window, &mut App) + 'static,
+    ) -> SplitButton {
+        self.on_mouse_leave = Some(std::rc::Rc::new(handler));
         self
     }
 
@@ -2005,6 +2275,26 @@ impl IntoElement for SplitButton {
             );
         }
         let root = self.styles.apply_all(root, &theme, split_disabled);
+        let mut root = root;
+        if (self.on_mouse_enter.is_some() || self.on_mouse_leave.is_some()) && !split_disabled {
+            root = crate::components::focus_watcher::wrap_hover_div(
+                root.into_any_element(),
+                Some((main_id.clone(), "hover").into()),
+                self.on_mouse_enter.clone(),
+                self.on_mouse_leave.clone(),
+            );
+        }
+        if let Some(handle) = &tooltip_focus_handle {
+            if self.on_focus.is_some() || self.on_blur.is_some() {
+                root = crate::components::focus_watcher::wrap_focus_div(
+                    root.into_any_element(),
+                    Some((main_id.clone(), "focus").into()),
+                    handle.clone(),
+                    self.on_focus.clone(),
+                    self.on_blur.clone(),
+                );
+            }
+        }
         match self.tooltip {
             Some(spec) => crate::components::tooltip::wrap_trigger_div(
                 (main_id.clone(), "tooltip").into(),

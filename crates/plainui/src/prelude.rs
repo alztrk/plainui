@@ -29,6 +29,7 @@ pub use crate::config::{
     StylePreset, ThemeDefault, TooltipDefaults,
 };
 pub use crate::gpui;
+pub use crate::icons::{Icon, IconConfig, IconKind, PlainUiAssets};
 pub use crate::layout::{
     Box as PlainBox, Center, Container, Flex, Grid, LayoutAlignContent, LayoutAlignItems,
     LayoutConfig, LayoutDirection, LayoutJustify, Spacer, Split, Wrap,

@@ -252,6 +252,10 @@ pub struct TextInputState {
     redo_stack: Vec<(String, Range<usize>, bool)>,
     on_change: Option<ValueHandler>,
     on_submit: Option<ValueHandler>,
+    on_focus: Option<crate::components::focus_watcher::FocusHandler>,
+    on_blur: Option<crate::components::focus_watcher::FocusHandler>,
+    focus_subscriptions: Vec<gpui::Subscription>,
+    focus_registered: bool,
     scroll_handle: ScrollHandle,
     leading: Option<AnyView>,
     trailing: Option<AnyView>,
@@ -294,6 +298,10 @@ impl TextInputState {
             redo_stack: Vec::new(),
             on_change: None,
             on_submit: None,
+            on_focus: None,
+            on_blur: None,
+            focus_subscriptions: Vec::new(),
+            focus_registered: false,
             scroll_handle: ScrollHandle::new(),
             leading: None,
             trailing: None,
@@ -334,6 +342,21 @@ impl TextInputState {
     #[must_use]
     pub fn trailing(mut self, view: Entity<impl Render>) -> TextInputState {
         self.trailing = Some(view.into());
+        self
+    }
+
+    /// Focus handler (fires when this input gains focus).
+    /// Register before first render for guaranteed wiring.
+    #[must_use]
+    pub fn on_focus(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> TextInputState {
+        self.on_focus = Some(std::rc::Rc::new(handler));
+        self
+    }
+
+    /// Blur handler (fires when this input loses focus).
+    #[must_use]
+    pub fn on_blur(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> TextInputState {
+        self.on_blur = Some(std::rc::Rc::new(handler));
         self
     }
 
@@ -1512,6 +1535,26 @@ impl Render for TextInputState {
                 self.reset_blink();
             }
             self.ensure_blink_task(cx);
+            if !self.focus_registered && (self.on_focus.is_some() || self.on_blur.is_some()) {
+                self.focus_registered = true;
+                let handle = self.focus_handle.clone();
+                if let Some(handler) = &self.on_focus {
+                    let handler = handler.clone();
+                    self.focus_subscriptions.push(cx.on_focus(
+                        &handle,
+                        window,
+                        move |_this, window, cx| handler(window, cx),
+                    ));
+                }
+                if let Some(handler) = &self.on_blur {
+                    let handler = handler.clone();
+                    self.focus_subscriptions.push(cx.on_blur(
+                        &handle,
+                        window,
+                        move |_this, window, cx| handler(window, cx),
+                    ));
+                }
+            }
         } else {
             self.blink_task = None;
             self.blink_visible = true;

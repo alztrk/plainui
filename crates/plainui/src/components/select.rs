@@ -42,6 +42,10 @@ pub struct Select<V> {
     on_highlight_change: Option<HighlightHandler>,
     tooltip: Option<TooltipSpec>,
     styles: StyleProps,
+    on_focus: Option<crate::components::focus_watcher::FocusHandler>,
+    on_blur: Option<crate::components::focus_watcher::FocusHandler>,
+    on_mouse_enter: Option<crate::components::focus_watcher::FocusHandler>,
+    on_mouse_leave: Option<crate::components::focus_watcher::FocusHandler>,
 }
 
 impl<V> std::fmt::Debug for Select<V>
@@ -77,6 +81,10 @@ impl<V> Select<V> {
             on_highlight_change: None,
             tooltip: None,
             styles: StyleProps::default(),
+            on_focus: None,
+            on_blur: None,
+            on_mouse_enter: None,
+            on_mouse_leave: None,
         }
     }
 
@@ -141,6 +149,40 @@ impl<V> Select<V> {
     #[must_use]
     pub fn disabled_style(mut self, build: impl FnOnce(Style) -> Style) -> Select<V> {
         self.styles.disabled = build(Style::new());
+        self
+    }
+
+    /// Focus handler (fires on focus gain; needs a focus handle).
+    #[must_use]
+    pub fn on_focus(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Select<V> {
+        self.on_focus = Some(std::rc::Rc::new(handler));
+        self
+    }
+
+    /// Blur handler (fires on focus loss; needs a focus handle).
+    #[must_use]
+    pub fn on_blur(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Select<V> {
+        self.on_blur = Some(std::rc::Rc::new(handler));
+        self
+    }
+
+    /// Mouse-enter handler (suppressed while disabled).
+    #[must_use]
+    pub fn on_mouse_enter(
+        mut self,
+        handler: impl Fn(&mut Window, &mut App) + 'static,
+    ) -> Select<V> {
+        self.on_mouse_enter = Some(std::rc::Rc::new(handler));
+        self
+    }
+
+    /// Mouse-leave handler (suppressed while disabled).
+    #[must_use]
+    pub fn on_mouse_leave(
+        mut self,
+        handler: impl Fn(&mut Window, &mut App) + 'static,
+    ) -> Select<V> {
+        self.on_mouse_leave = Some(std::rc::Rc::new(handler));
         self
     }
 
@@ -419,7 +461,26 @@ where
                 .with_priority(1),
             );
         }
-        let root = self.styles.apply_all(root, &theme, self.disabled);
+        let mut root = self.styles.apply_all(root, &theme, self.disabled);
+        if (self.on_mouse_enter.is_some() || self.on_mouse_leave.is_some()) && !self.disabled {
+            root = crate::components::focus_watcher::wrap_hover_div(
+                root.into_any_element(),
+                Some((self.id.clone(), "hover").into()),
+                self.on_mouse_enter.clone(),
+                self.on_mouse_leave.clone(),
+            );
+        }
+        if let Some(handle) = &self.focus_handle {
+            if self.on_focus.is_some() || self.on_blur.is_some() {
+                root = crate::components::focus_watcher::wrap_focus_div(
+                    root.into_any_element(),
+                    Some((self.id.clone(), "focus").into()),
+                    handle.clone(),
+                    self.on_focus.clone(),
+                    self.on_blur.clone(),
+                );
+            }
+        }
         match self.tooltip {
             Some(spec) => crate::components::tooltip::wrap_trigger_div(
                 (self.id.clone(), "tooltip").into(),

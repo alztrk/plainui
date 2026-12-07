@@ -47,6 +47,8 @@ pub mod components;
 pub mod config;
 #[cfg(feature = "toml-config")]
 mod config_schema;
+/// Original stroke-icon set served through GPUI's asset pipeline.
+pub mod icons;
 /// Flex/Grid layout primitives and reusable layout configs.
 pub mod layout;
 /// Shared overlay positioning engine (tooltips now; popovers,

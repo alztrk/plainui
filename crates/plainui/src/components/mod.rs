@@ -20,6 +20,8 @@ pub mod button;
 pub mod card;
 /// Checkbox (controlled + state helper).
 pub mod checkbox;
+/// Focus transition watcher used for `on_focus`/`on_blur`.
+pub mod focus_watcher;
 /// Form label.
 pub mod label;
 /// Linear progress bar.
@@ -57,6 +59,7 @@ pub use button::{
 };
 pub use card::Card;
 pub use checkbox::{Checkbox, CheckboxHandle, CheckboxState};
+pub use focus_watcher::FocusHandler;
 pub use label::Label;
 pub use progress::ProgressBar;
 pub use radio::{RadioButton, RadioGroup};

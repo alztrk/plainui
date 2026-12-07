@@ -55,6 +55,8 @@ pub mod switch;
 pub mod tabs;
 /// Editable text input / textarea entity with IME, selection, clipboard.
 pub mod text_input;
+/// Toast notifications + window-scoped notification manager/host.
+pub mod toast;
 /// Hover tooltip.
 pub mod tooltip;
 
@@ -91,6 +93,10 @@ pub use tabs::{Tabs, TabsConfig, TabsVariant};
 pub use text_input::{
     Input, TextInputConfig, TextInputState, Textarea, ValidationState,
     bind_keys as bind_text_input_keys,
+};
+pub use toast::{
+    NotificationDefaults, Toast, ToastConfig, ToastData, ToastHandle, ToastHost, ToastVariant,
+    notify as notify_toast,
 };
 pub use tooltip::{
     IntoTooltipSpec, Tooltip, TooltipConfig, TooltipExt, TooltipLayer, TooltipPlacement,

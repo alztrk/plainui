@@ -295,6 +295,59 @@ impl LayerActions {
         crate::motion::request_frame_coalesced(window);
     }
 
+    /// Typeahead search: append `ch` to the rolling buffer
+    /// (800 ms expiry) and find the next entry (from `entries`,
+    /// raw index + lowercase label) after the current index whose
+    /// label starts with the buffer. Updates the menu index.
+    pub fn typeahead(
+        &self,
+        window: &mut Window,
+        ch: char,
+        entries: &[(usize, String)],
+    ) -> Option<usize> {
+        if !self.valid || entries.is_empty() {
+            return None;
+        }
+        let gid = self.gid.clone();
+        window.with_element_state::<OverlayRuntime, Option<usize>>(&gid, |state, _window| {
+            let mut state = state.unwrap_or_default();
+            let now = Instant::now();
+            let fresh = state
+                .typeahead_at
+                .is_some_and(|at| now.duration_since(at) < Duration::from_millis(800));
+            let mut buffer = if fresh {
+                std::mem::take(&mut state.typeahead)
+            } else {
+                String::new()
+            };
+            buffer.push(ch.to_lowercase().next().unwrap_or(ch));
+            state.typeahead = buffer.clone();
+            state.typeahead_at = Some(now);
+            let start = state.menu_index;
+            let order: Vec<usize> = (0..entries.len())
+                .map(|offset| (start + 1 + offset) % entries.len())
+                .collect();
+            let mut found = None;
+            for pos in order {
+                let (raw_index, label) = &entries[pos];
+                if label.starts_with(&buffer) {
+                    found = Some(*raw_index);
+                    break;
+                }
+            }
+            if let Some(index) = found {
+                state.menu_index = index;
+            }
+            (found, state)
+        })
+    }
+
+    /// Owning window id.
+    #[must_use]
+    pub const fn window_id(&self) -> gpui::WindowId {
+        self.window_id
+    }
+
     /// Set the context-menu anchor point (window coordinates).
     pub fn set_anchor_point(&self, window: &mut Window, cx: &mut App, point: Point<Pixels>) {
         if !self.valid {
@@ -976,6 +1029,34 @@ impl Element for AnchoredLayer {
                     actions.set_anchor_point(window, cx, window.mouse_position());
                     cx.stop_propagation();
                 }
+            });
+        }
+        // Context-menu keyboard open (Shift+F10 / Menu key while
+        // the trigger holds focus).
+        if trigger_mode == TriggerMode::ContextMenu {
+            let actions = actions.clone();
+            let hitbox = hitbox.clone();
+            let trigger_focus = self.trigger_focus.clone();
+            window.on_key_event(move |event: &gpui::KeyDownEvent, _phase, window, cx| {
+                let is_menu_key = (event.keystroke.key == "f10"
+                    && event.keystroke.modifiers.shift)
+                    || event.keystroke.key == "menu";
+                if !is_menu_key {
+                    return;
+                }
+                let focused = trigger_focus
+                    .as_ref()
+                    .is_some_and(|handle| handle.is_focused(window));
+                if !focused {
+                    return;
+                }
+                let origin = hitbox.bounds.origin;
+                actions.set_anchor_point(
+                    window,
+                    cx,
+                    point(origin.x + px(8.0), origin.y + px(8.0)),
+                );
+                cx.stop_propagation();
             });
         }
         // Escape + focus-trap tab cycling (capture).

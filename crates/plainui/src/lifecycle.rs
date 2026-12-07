@@ -51,6 +51,7 @@ fn register_sweep(window: &Window) {
         crate::accessibility::sweep_accessibility(generation);
         crate::focus::sweep_focus(generation);
         crate::overlay::sweep_overlays(generation);
+        crate::components::toast::sweep_toasts(generation);
         // Recur: keep sweeping for this window's lifetime.
         register_sweep(window);
     });

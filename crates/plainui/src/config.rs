@@ -384,6 +384,8 @@ pub struct PlainUIConfig {
     pub accessibility: crate::accessibility::AccessibilityConfig,
     /// Focus behaviour defaults ([focus]).
     pub focus: crate::focus::FocusConfig,
+    /// Notification defaults ([notifications]).
+    pub notifications: crate::components::toast::NotificationDefaults,
 }
 
 impl PlainUIConfig {
@@ -1158,6 +1160,9 @@ impl PlainUIConfig {
         }
         if overrides.focus != crate::focus::FocusConfig::new() {
             self.focus = overrides.focus;
+        }
+        if overrides.notifications != crate::components::toast::NotificationDefaults::default() {
+            self.notifications = overrides.notifications;
         }
         if overrides.spacing_unit.is_some() {
             self.spacing_unit = overrides.spacing_unit;

@@ -42,6 +42,11 @@ pub use gpui;
 pub mod colors;
 /// UI components built on the design system (see module documentation).
 pub mod components;
+/// Configuration engine: zero-config defaults, optional
+/// `plainui.toml` discovery, programmatic overrides, atomic reload.
+pub mod config;
+#[cfg(feature = "toml-config")]
+mod config_schema;
 /// Shared overlay positioning engine (tooltips now; popovers,
 /// dropdowns, selects, and context menus can reuse it).
 pub mod overlay;
@@ -58,3 +63,5 @@ pub mod styling;
 pub mod theme;
 /// Design tokens: spacing, typography, radii, shadows, motion, and more.
 pub mod tokens;
+#[cfg(feature = "toml-config")]
+mod toml_parser;

@@ -422,6 +422,98 @@ impl SemanticColors {
         }
     }
 
+    /// Assign a colour to a semantic role (theme/config overrides).
+    pub fn set(&mut self, role: SemanticColor, colour: Hsla) {
+        match role {
+            SemanticColor::Background => self.background = colour,
+            SemanticColor::Foreground => self.foreground = colour,
+            SemanticColor::Surface => self.surface = colour,
+            SemanticColor::SurfaceForeground => self.surface_foreground = colour,
+            SemanticColor::SurfaceElevated => self.surface_elevated = colour,
+            SemanticColor::SurfaceElevatedForeground => self.surface_elevated_foreground = colour,
+            SemanticColor::SurfaceSunken => self.surface_sunken = colour,
+            SemanticColor::Primary => self.primary = colour,
+            SemanticColor::PrimaryForeground => self.primary_foreground = colour,
+            SemanticColor::Secondary => self.secondary = colour,
+            SemanticColor::SecondaryForeground => self.secondary_foreground = colour,
+            SemanticColor::Accent => self.accent = colour,
+            SemanticColor::AccentForeground => self.accent_foreground = colour,
+            SemanticColor::Muted => self.muted = colour,
+            SemanticColor::MutedForeground => self.muted_foreground = colour,
+            SemanticColor::Border => self.border = colour,
+            SemanticColor::Divider => self.divider = colour,
+            SemanticColor::Input => self.input = colour,
+            SemanticColor::InputForeground => self.input_foreground = colour,
+            SemanticColor::InputBorder => self.input_border = colour,
+            SemanticColor::FocusRing => self.focus_ring = colour,
+            SemanticColor::Selection => self.selection = colour,
+            SemanticColor::SelectionForeground => self.selection_foreground = colour,
+            SemanticColor::Overlay => self.overlay = colour,
+            SemanticColor::Destructive => self.destructive = colour,
+            SemanticColor::DestructiveForeground => self.destructive_foreground = colour,
+            SemanticColor::Success => self.success = colour,
+            SemanticColor::SuccessForeground => self.success_foreground = colour,
+            SemanticColor::Warning => self.warning = colour,
+            SemanticColor::WarningForeground => self.warning_foreground = colour,
+            SemanticColor::Info => self.info = colour,
+            SemanticColor::InfoForeground => self.info_foreground = colour,
+            SemanticColor::Disabled => self.disabled = colour,
+            SemanticColor::DisabledForeground => self.disabled_foreground = colour,
+            SemanticColor::Hover => self.hover = colour,
+            SemanticColor::Pressed => self.pressed = colour,
+            SemanticColor::Link => self.link = colour,
+            SemanticColor::Shadow => self.shadow = colour,
+        }
+    }
+
+    /// Look up a role by its snake_case field name (`primary`,
+    /// `surface-foreground`, …); `-` and `_` are interchangeable.
+    #[must_use]
+    pub fn role_from_name(name: &str) -> Option<SemanticColor> {
+        use SemanticColor::*;
+        Some(match name.replace('-', "_").as_str() {
+            "background" => Background,
+            "foreground" => Foreground,
+            "surface" => Surface,
+            "surface_foreground" => SurfaceForeground,
+            "surface_elevated" => SurfaceElevated,
+            "surface_elevated_foreground" => SurfaceElevatedForeground,
+            "surface_sunken" => SurfaceSunken,
+            "primary" => Primary,
+            "primary_foreground" => PrimaryForeground,
+            "secondary" => Secondary,
+            "secondary_foreground" => SecondaryForeground,
+            "accent" => Accent,
+            "accent_foreground" => AccentForeground,
+            "muted" => Muted,
+            "muted_foreground" => MutedForeground,
+            "border" => Border,
+            "divider" => Divider,
+            "input" => Input,
+            "input_foreground" => InputForeground,
+            "input_border" => InputBorder,
+            "focus_ring" => FocusRing,
+            "selection" => Selection,
+            "selection_foreground" => SelectionForeground,
+            "overlay" => Overlay,
+            "destructive" => Destructive,
+            "destructive_foreground" => DestructiveForeground,
+            "success" => Success,
+            "success_foreground" => SuccessForeground,
+            "warning" => Warning,
+            "warning_foreground" => WarningForeground,
+            "info" => Info,
+            "info_foreground" => InfoForeground,
+            "disabled" => Disabled,
+            "disabled_foreground" => DisabledForeground,
+            "hover" => Hover,
+            "pressed" => Pressed,
+            "link" => Link,
+            "shadow" => Shadow,
+            _ => return None,
+        })
+    }
+
     /// Store an application-specific role (extensibility without
     /// forking the semantic struct). Allocates only on this call.
     pub fn set_custom(&mut self, name: impl Into<String>, colour: Hsla) {

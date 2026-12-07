@@ -9,6 +9,12 @@ license.workspace = true
 [lints]
 workspace = true
 
+[features]
+# On by default: `plainui.toml` discovery/parsing (own subset parser,
+# no external parser dependency). Disable to exclude it entirely.
+default = ["toml-config"]
+toml-config = []
+
 [dependencies]
 gpui.workspace = true
 

@@ -330,7 +330,12 @@ impl IntoElement for Scrollbar {
     #[allow(clippy::too_many_lines)] // paint + pointer/drag wiring in one pass
     fn into_element(self) -> Stateful<Div> {
         let theme = resolve_theme(self.theme.clone());
-        let thickness = self.thickness.unwrap_or_else(|| theme.tokens.spacing(2.0));
+        let thickness = self.thickness.unwrap_or_else(|| {
+            crate::config::current()
+                .scrollbar
+                .width
+                .map_or_else(|| theme.tokens.spacing(2.0), px)
+        });
         let vertical = self.orientation != ScrollOrientation::Horizontal;
         let mut element = div()
             .id(self.id.clone())
@@ -585,8 +590,24 @@ impl IntoElement for ScrollArea {
 
     fn into_element(self) -> Div {
         let theme = resolve_theme(self.theme.clone());
-        let show_vertical = self.visibility != ScrollbarVisibility::Hidden;
-        let show_horizontal = self.visibility != ScrollbarVisibility::Hidden;
+        let effective_visibility = if self.visibility == ScrollbarVisibility::Auto {
+            crate::config::current()
+                .scrollbar
+                .visibility
+                .unwrap_or(ScrollbarVisibility::Auto)
+        } else {
+            self.visibility
+        };
+        let effective_style = if self.style == ScrollbarStyle::Classic {
+            crate::config::current()
+                .scrollbar
+                .style
+                .unwrap_or(ScrollbarStyle::Classic)
+        } else {
+            self.style
+        };
+        let show_vertical = effective_visibility != ScrollbarVisibility::Hidden;
+        let show_horizontal = effective_visibility != ScrollbarVisibility::Hidden;
         let content = self.content.unwrap_or_else(|| div().into_any_element());
         let mut viewport = div()
             .id((self.id.clone(), "viewport"))
@@ -605,7 +626,7 @@ impl IntoElement for ScrollArea {
         let vbar = |id: ElementId, theme: &Theme, thickness: Option<Pixels>| {
             let mut bar = Scrollbar::vertical(id, self.handle.clone())
                 .theme(theme.clone())
-                .visibility(self.visibility);
+                .visibility(effective_visibility);
             if let Some(thickness) = thickness {
                 bar = bar.thickness(thickness);
             }
@@ -614,13 +635,13 @@ impl IntoElement for ScrollArea {
         let hbar = |id: ElementId, theme: &Theme, thickness: Option<Pixels>| {
             let mut bar = Scrollbar::horizontal(id, self.handle.clone())
                 .theme(theme.clone())
-                .visibility(self.visibility);
+                .visibility(effective_visibility);
             if let Some(thickness) = thickness {
                 bar = bar.thickness(thickness);
             }
             bar
         };
-        if self.style == ScrollbarStyle::Overlay {
+        if effective_style == ScrollbarStyle::Overlay {
             let thickness = self.thickness.unwrap_or_else(|| theme.tokens.spacing(2.0));
             let mut stack = div()
                 .relative()

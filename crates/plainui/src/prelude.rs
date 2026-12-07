@@ -24,6 +24,10 @@ pub use crate::components::{
     Tabs, TabsVariant, TextInputState, Textarea, ToggleButton, ToggleHandle, Tooltip,
     TooltipConfig, TooltipExt, TooltipLayer, TooltipPlacement, ValidationState, WithTooltip,
 };
+pub use crate::config::{
+    ButtonDefaults, ConfigError, PlainUI, PlainUIBuilder, PlainUIConfig, ScrollbarDefaults,
+    StylePreset, ThemeDefault, TooltipDefaults,
+};
 pub use crate::gpui;
 pub use crate::overlay::{
     OverlayAlignment, OverlayConfig, OverlayFrame, OverlayMode, OverlayPlacement, OverlaySide,

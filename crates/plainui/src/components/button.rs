@@ -257,6 +257,7 @@ struct CoreParams {
     on_mouse_up: Option<MouseUpHandler>,
     on_hover: Option<HoverHandler>,
     plain_style: Style,
+    radius_override: Option<crate::tokens::Radius>,
     hover_plain_style: Style,
     focus_plain_style: Style,
     active_plain_style: Style,
@@ -302,7 +303,9 @@ fn render_button_core(params: CoreParams) -> Stateful<Div> {
     }
 
     let height = tokens.control_height(params.size.control_size());
-    let radius = tokens.radius(params.size.radius());
+    let radius = params
+        .radius_override
+        .map_or_else(|| tokens.radius(params.size.radius()), |r| tokens.radius(r));
     let icon_px = tokens.icon_size(match params.size {
         ButtonSize::Xs => IconSize::Xs,
         ButtonSize::Sm => IconSize::Sm,
@@ -606,6 +609,8 @@ pub struct Button {
     color_role: Option<crate::semantic::SemanticColor>,
     tooltip: Option<TooltipSpec>,
     styles: StyleProps,
+    custom_variant_style: Option<Style>,
+    radius_override: Option<crate::tokens::Radius>,
 }
 
 impl std::fmt::Debug for Button {
@@ -658,7 +663,10 @@ impl Button {
             color_role: None,
             tooltip: None,
             styles: StyleProps::default(),
+            custom_variant_style: None,
+            radius_override: None,
         }
+        .apply_config_defaults()
     }
 
     /// Hover tooltip: text, a static TooltipConfig, or a Tooltip instance.
@@ -724,6 +732,59 @@ impl Button {
     #[must_use]
     pub fn disabled_style(mut self, build: impl FnOnce(Style) -> Style) -> Button {
         self.styles.disabled = build(Style::new());
+        self
+    }
+
+    /// Apply `[components.button]` defaults from the active config
+    /// (variant/size/radius) when they were not explicitly set builders-side.
+    fn apply_config_defaults(mut self) -> Button {
+        let config = crate::config::current();
+        if let Some(variant) = &config.button.variant {
+            match variant.trim().to_lowercase().as_str() {
+                "solid" => self.variant = ButtonVariant::Solid,
+                "secondary" => self.variant = ButtonVariant::Secondary,
+                "soft" => self.variant = ButtonVariant::Soft,
+                "outline" => self.variant = ButtonVariant::Outline,
+                "ghost" => self.variant = ButtonVariant::Ghost,
+                "link" => self.variant = ButtonVariant::Link,
+                "destructive" => self.variant = ButtonVariant::Destructive,
+                "elevated" => self.variant = ButtonVariant::Elevated,
+                "gradient" => self.variant = ButtonVariant::Gradient,
+                custom => {
+                    if let Some(style) = config.button_variant_named(custom) {
+                        self.custom_variant_style = Some(style);
+                    }
+                }
+            }
+        }
+        if let Some(size) = &config.button.size {
+            self.size = match size.trim().to_lowercase().as_str() {
+                "xs" => ButtonSize::Xs,
+                "sm" => ButtonSize::Sm,
+                "lg" => ButtonSize::Lg,
+                "xl" => ButtonSize::Xl,
+                _ => ButtonSize::Md,
+            };
+        }
+        if let Some(radius) = config.button.radius {
+            self.radius_override = Some(radius);
+        }
+        self
+    }
+
+    /// Custom variant style (theme-resolved at render; merged under
+    /// `.style(..)` overrides). Pairs with reusable const styles:
+    /// `Button::new("Delete").custom_variant(DANGER_STYLE)`.
+    #[must_use]
+    pub fn custom_variant(mut self, style: Style) -> Button {
+        self.custom_variant_style = Some(style);
+        self
+    }
+
+    /// Radius token override for this button.
+    #[must_use]
+    pub fn radius_token(mut self, radius: crate::tokens::Radius) -> Button {
+        self.radius_override = Some(radius);
         self
     }
 
@@ -964,7 +1025,11 @@ impl IntoElement for Button {
             on_mouse_down: self.on_mouse_down,
             on_mouse_up: self.on_mouse_up,
             on_hover: self.on_hover,
-            plain_style: self.styles.effective(self.disabled),
+            plain_style: self
+                .custom_variant_style
+                .unwrap_or_default()
+                .merge(self.styles.effective(self.disabled)),
+            radius_override: self.radius_override,
             hover_plain_style: self.styles.hover,
             focus_plain_style: self.styles.focus,
             active_plain_style: self.styles.active,
@@ -1208,6 +1273,7 @@ impl IntoElement for IconButton {
             on_mouse_up: None,
             on_hover: None,
             plain_style: self.styles.effective(self.disabled),
+            radius_override: None,
             hover_plain_style: self.styles.hover,
             focus_plain_style: self.styles.focus,
             active_plain_style: self.styles.active,
@@ -1568,6 +1634,7 @@ impl IntoElement for ToggleButton {
             on_mouse_up: None,
             on_hover: None,
             plain_style: self.styles.effective(self.disabled),
+            radius_override: None,
             hover_plain_style: self.styles.hover,
             focus_plain_style: self.styles.focus,
             active_plain_style: self.styles.active,

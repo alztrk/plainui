@@ -1,0 +1,634 @@
+//! `plainui.toml` (schema v1) → [`PlainUIConfig`] mapping.
+//!
+//! Supported schema (all values optional; unknown fields are a
+//! validation error, never silently ignored):
+//!
+//! ```text
+//! schema = 1
+//! [theme] default = "light" | "dark" | "system"
+//! [colors.light] / [colors.dark]   <role> = "#RRGGBB[AA]"
+//! [radius] / [border]              <token> = <px >= 0>
+//! [spacing] unit = <px > 0>
+//! [typography] font_family = "...", font_size = <px > 0>, line_height = <multiplier > 0>
+//! [shadow] opacity = <multiplier >= 0>
+//! [tooltip] placement/gap/padding/hover_delay/hide_delay/auto_flip/auto_shift
+//! [scrollbar] width/style/visibility/auto_hide
+//! [components.button] variant/size/radius
+//! [styles.<name>]                  style keys (+ extends, .hover/.focus/.active/.disabled)
+//! [tooltips.<name>]                text/placement/gap/padding/hover_delay/hide_delay/auto_flip/auto_shift
+//! [themes.<name>]                  mode + colors.<role>
+//! [variants.button.<name>]         style keys
+//! [breakpoints]                    <name> = <px > 0>
+//! ```
+//!
+//! Style keys: `background`, `foreground`/`text_color`,
+//! `border_color`, `border_width`, `radius`, `padding`, `padding_x`,
+//! `padding_y`, `padding_top/right/bottom/left`, `margin*` (same
+//! shape), `gap`, `row_gap`, `column_gap`, `width`, `height`,
+//! `min_width`, `min_height`, `max_width`, `max_height`, `opacity`
+//! (0..=1), `font_family`, `font_size`, `line_height` (px),
+//! `font_weight` is intentionally unsupported in v1 (no global
+//! weight token exists), `shadow` (level name), `underline`,
+//! `strikethrough`, `visible`, `extends` (styles only).
+//! Colour values are `#RRGGBB[AA]` hex or a semantic role name.
+
+use crate::config::{
+    ButtonDefaults, ConfigError, PlainUIConfig, ScrollbarDefaults, StylePreset, ThemeDefault,
+    TooltipDefaults, border_from_name, parse_hex_color, parse_placement_name, radius_from_name,
+    shadow_from_name,
+};
+use crate::semantic::SemanticColors;
+use crate::style::{Style, StyleColor};
+use crate::theme::{Theme, ThemeMode};
+use crate::toml_parser::{TomlDoc, TomlValue};
+use std::collections::HashMap;
+
+type Result<T> = std::result::Result<T, ConfigError>;
+
+fn validation(message: impl Into<String>) -> ConfigError {
+    ConfigError::Validation(message.into())
+}
+
+fn take<'a>(values: &mut HashMap<String, TomlValue>, path: &str) -> Option<TomlValue> {
+    values.remove(path)
+}
+
+fn want_str(values: &mut HashMap<String, TomlValue>, path: &str) -> Result<Option<String>> {
+    Ok(match take(values, path) {
+        Some(TomlValue::Str(s)) => Some(s),
+        Some(_) => return Err(validation(format!("{path}: expected a string"))),
+        None => None,
+    })
+}
+
+fn want_f32(values: &mut HashMap<String, TomlValue>, path: &str) -> Result<Option<f32>> {
+    Ok(match take(values, path) {
+        Some(v) => Some(
+            v.as_f64()
+                .ok_or_else(|| validation(format!("{path}: expected a number")))?
+                as f32,
+        ),
+        None => None,
+    })
+}
+
+fn want_nonnegative(values: &mut HashMap<String, TomlValue>, path: &str) -> Result<Option<f32>> {
+    let Some(value) = want_f32(values, path)? else {
+        return Ok(None);
+    };
+    if value < 0.0 || !value.is_finite() {
+        return Err(validation(format!(
+            "{path}: must be a finite number >= 0, got {value}"
+        )));
+    }
+    Ok(Some(value))
+}
+
+fn want_positive(values: &mut HashMap<String, TomlValue>, path: &str) -> Result<Option<f32>> {
+    let Some(value) = want_f32(values, path)? else {
+        return Ok(None);
+    };
+    if value <= 0.0 || !value.is_finite() {
+        return Err(validation(format!(
+            "{path}: must be a finite number > 0, got {value}"
+        )));
+    }
+    Ok(Some(value))
+}
+
+fn want_bool(values: &mut HashMap<String, TomlValue>, path: &str) -> Result<Option<bool>> {
+    Ok(match take(values, path) {
+        Some(TomlValue::Bool(b)) => Some(b),
+        Some(_) => return Err(validation(format!("{path}: expected a boolean"))),
+        None => None,
+    })
+}
+
+fn want_u64(values: &mut HashMap<String, TomlValue>, path: &str) -> Result<Option<u64>> {
+    Ok(match take(values, path) {
+        Some(v) => {
+            let n = v
+                .as_i64()
+                .ok_or_else(|| validation(format!("{path}: expected an integer")))?;
+            if n < 0 {
+                return Err(validation(format!("{path}: must be >= 0, got {n}")));
+            }
+            Some(n as u64)
+        }
+        None => None,
+    })
+}
+
+fn want_color(value: &TomlValue, path: &str) -> Result<StyleColor> {
+    let TomlValue::Str(raw) = value else {
+        return Err(validation(format!("{path}: expected a colour string")));
+    };
+    if let Some(role) = SemanticColors::role_from_name(raw) {
+        return Ok(StyleColor::Semantic(role));
+    }
+    parse_hex_color(raw).map(StyleColor::Custom).ok_or_else(|| {
+        validation(format!(
+            "{path}: invalid colour {raw:?} (expected #RRGGBB or a semantic role)"
+        ))
+    })
+}
+
+/// Keys directly under `prefix.` (no further dots in the remainder).
+fn direct_keys(values: &HashMap<String, TomlValue>, prefix: &str) -> Vec<String> {
+    values
+        .keys()
+        .filter_map(|key| {
+            key.strip_prefix(prefix)
+                .filter(|rest| !rest.contains('.'))
+                .map(ToOwned::to_owned)
+        })
+        .collect()
+}
+
+fn style_from_keys(values: &mut HashMap<String, TomlValue>, prefix: &str) -> Result<Style> {
+    let mut style = Style::new();
+    for key in direct_keys(values, prefix) {
+        let path = format!("{prefix}{key}");
+        let value = take(values, &path).expect("key listed");
+        match key.as_str() {
+            "background" => style = style.bg(want_color(&value, &path)?),
+            "foreground" | "text_color" => style = style.text_color(want_color(&value, &path)?),
+            "border_color" => style = style.border_color(want_color(&value, &path)?),
+            "border_width" => {
+                let v = num(&value, &path)?;
+                style = style.border_width(v);
+            }
+            "radius" => style = style.rounded(num(&value, &path)?),
+            "padding" => style = style.p(num(&value, &path)?),
+            "padding_x" => style = style.px(num(&value, &path)?),
+            "padding_y" => style = style.py(num(&value, &path)?),
+            "padding_top" => style = style.pt(num(&value, &path)?),
+            "padding_right" => style = style.pr(num(&value, &path)?),
+            "padding_bottom" => style = style.pb(num(&value, &path)?),
+            "padding_left" => style = style.pl(num(&value, &path)?),
+            "margin" => style = style.m(num(&value, &path)?),
+            "margin_x" => style = style.mx(num(&value, &path)?),
+            "margin_y" => style = style.my(num(&value, &path)?),
+            "margin_top" => style = style.mt(num(&value, &path)?),
+            "margin_right" => style = style.mr(num(&value, &path)?),
+            "margin_bottom" => style = style.mb(num(&value, &path)?),
+            "margin_left" => style = style.ml(num(&value, &path)?),
+            "gap" => style = style.gap(num(&value, &path)?),
+            "row_gap" => style = style.row_gap(num(&value, &path)?),
+            "column_gap" => style = style.column_gap(num(&value, &path)?),
+            "width" => style = style.w(num(&value, &path)?),
+            "height" => style = style.h(num(&value, &path)?),
+            "min_width" => style = style.min_w(num(&value, &path)?),
+            "min_height" => style = style.min_h(num(&value, &path)?),
+            "max_width" => style = style.max_w(num(&value, &path)?),
+            "max_height" => style = style.max_h(num(&value, &path)?),
+            "opacity" => {
+                let v = num(&value, &path)?;
+                if !(0.0..=1.0).contains(&v) {
+                    return Err(validation(format!("{path}: opacity must be within 0..=1")));
+                }
+                style = style.opacity(v);
+            }
+            "font_family" => {
+                let TomlValue::Str(s) = &value else {
+                    return Err(validation(format!("{path}: expected a string")));
+                };
+                // `Style` holds a static family name; TOML strings
+                // are runtime-owned, so leak one small string per
+                // named font (config-load time, bounded) — or reject
+                // non-static usage by requiring env-independent
+                // names. Documented in CONFIGURATION.md.
+                let leaked: &'static str = Box::leak(s.clone().into_boxed_str());
+                style = style.font_family(leaked);
+            }
+            "font_size" => style = style.font_size(num(&value, &path)?),
+            "line_height" => style = style.line_height(num(&value, &path)?),
+            "shadow" => {
+                let TomlValue::Str(s) = &value else {
+                    return Err(validation(format!("{path}: expected a shadow level name")));
+                };
+                let level = shadow_from_name(s)
+                    .ok_or_else(|| validation(format!("{path}: unknown shadow level {s:?}")))?;
+                style = style.shadow(level);
+            }
+            "underline" => {
+                let TomlValue::Bool(b) = value else {
+                    return Err(validation(format!("{path}: expected a boolean")));
+                };
+                style = style.underline(b);
+            }
+            "strikethrough" => {
+                let TomlValue::Bool(b) = value else {
+                    return Err(validation(format!("{path}: expected a boolean")));
+                };
+                style = style.strikethrough(b);
+            }
+            "visible" => {
+                let TomlValue::Bool(b) = value else {
+                    return Err(validation(format!("{path}: expected a boolean")));
+                };
+                style = style.visible(b);
+            }
+            "extends" => {
+                // Handled by preset resolution, not a style field.
+                values.insert(path, value);
+            }
+            _ => {
+                // Leave unconsumed for the final unknown-field check.
+                values.insert(path, value);
+            }
+        }
+    }
+    Ok(style)
+}
+
+fn num(value: &TomlValue, path: &str) -> Result<f32> {
+    let v = value
+        .as_f64()
+        .ok_or_else(|| validation(format!("{path}: expected a number")))? as f32;
+    if v < 0.0 || !v.is_finite() {
+        return Err(validation(format!(
+            "{path}: must be a finite number >= 0, got {v}"
+        )));
+    }
+    Ok(v)
+}
+
+fn preset_from(
+    values: &mut HashMap<String, TomlValue>,
+    name: &str,
+    visiting: &mut Vec<String>,
+) -> Result<StylePreset> {
+    if visiting.iter().any(|n| n == name) {
+        let chain = visiting.join(" -> ");
+        return Err(validation(format!(
+            "cyclic style preset inheritance: {chain} -> {name}"
+        )));
+    }
+    let prefix = format!("styles.{name}");
+    let extends = match values.get(&format!("{prefix}.extends")) {
+        Some(TomlValue::Str(base)) => Some(base.clone()),
+        Some(_) => {
+            return Err(validation(format!(
+                "{prefix}.extends: expected a preset name string"
+            )));
+        }
+        None => None,
+    };
+    let base = match &extends {
+        Some(base_name) => {
+            visiting.push(name.to_string());
+            let resolved = preset_from(values, base_name, visiting);
+            visiting.pop();
+            resolved?
+        }
+        None => StylePreset::new(),
+    };
+    let _ = values.remove(&format!("{prefix}.extends"));
+    Ok(StylePreset {
+        style: base
+            .style
+            .merge(style_from_keys(values, &format!("{prefix}."))?),
+        hover: base
+            .hover
+            .merge(style_from_keys(values, &format!("{prefix}.hover."))?),
+        focus: base
+            .focus
+            .merge(style_from_keys(values, &format!("{prefix}.focus."))?),
+        active: base
+            .active
+            .merge(style_from_keys(values, &format!("{prefix}.active."))?),
+        disabled: base
+            .disabled
+            .merge(style_from_keys(values, &format!("{prefix}.disabled."))?),
+    })
+}
+
+/// Parse TOML text into a validated [`PlainUIConfig`].
+pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
+    let doc: TomlDoc = crate::toml_parser::parse(input).map_err(ConfigError::Parse)?;
+    let mut values = doc.values;
+    let mut config = PlainUIConfig::default();
+
+    if let Some(schema) = take(&mut values, "schema") {
+        match schema.as_i64() {
+            Some(1) => {}
+            _ => {
+                return Err(validation(format!(
+                    "unsupported config schema version: {schema:?} (expected 1)"
+                )));
+            }
+        }
+    }
+
+    if let Some(raw) = want_str(&mut values, "theme.default")? {
+        config.theme_default = Some(match raw.trim().to_lowercase().as_str() {
+            "light" => ThemeDefault::Light,
+            "dark" => ThemeDefault::Dark,
+            "system" => ThemeDefault::System,
+            other => {
+                return Err(validation(format!(
+                    "theme.default: unknown value {other:?} (expected light, dark, or system)"
+                )));
+            }
+        });
+    }
+
+    for (prefix, target_light) in [("colors.light.", true), ("colors.dark.", false)] {
+        for key in direct_keys(&values, prefix) {
+            let path = format!("{prefix}{key}");
+            let Some(role) = SemanticColors::role_from_name(&key) else {
+                return Err(validation(format!(
+                    "{path}: unknown semantic colour role {key:?}"
+                )));
+            };
+            let value = take(&mut values, &path).expect("listed key");
+            let TomlValue::Str(raw) = &value else {
+                return Err(validation(format!("{path}: expected a #RRGGBB colour")));
+            };
+            let Some(color) = parse_hex_color(raw) else {
+                return Err(validation(format!("{path}: invalid colour {raw:?}")));
+            };
+            if target_light {
+                config = config.light_color(role, color);
+            } else {
+                config = config.dark_color(role, color);
+            }
+        }
+    }
+
+    for key in direct_keys(&values, "radius.") {
+        let path = format!("radius.{key}");
+        let Some(radius) = radius_from_name(&key) else {
+            return Err(validation(format!("{path}: unknown radius token")));
+        };
+        if let Some(value) = want_nonnegative(&mut values, &path)? {
+            config = config.radius(radius, value);
+        }
+    }
+    for key in direct_keys(&values, "border.") {
+        let path = format!("border.{key}");
+        let Some(width) = border_from_name(&key) else {
+            return Err(validation(format!("{path}: unknown border token")));
+        };
+        if let Some(value) = want_nonnegative(&mut values, &path)? {
+            config = config.border(width, value);
+        }
+    }
+
+    if let Some(unit) = want_positive(&mut values, "spacing.unit")? {
+        config = config.spacing_unit(unit);
+    }
+    if let Some(family) = want_str(&mut values, "typography.font_family")? {
+        config = config.font_family(family);
+    }
+    if let Some(size) = want_positive(&mut values, "typography.font_size")? {
+        config = config.font_size(size);
+    }
+    if let Some(mult) = want_positive(&mut values, "typography.line_height")? {
+        config = config.line_height(mult);
+    }
+    if let Some(opacity) = want_nonnegative(&mut values, "shadow.opacity")? {
+        if opacity > 4.0 {
+            return Err(validation("shadow.opacity: multiplier must be <= 4"));
+        }
+        config = config.shadow_opacity(opacity);
+    }
+
+    // Tooltip defaults.
+    let mut tooltip = TooltipDefaults::default();
+    if let Some(raw) = want_str(&mut values, "tooltip.placement")? {
+        tooltip.placement = parse_placement_name(&raw)
+            .ok_or_else(|| validation(format!("tooltip.placement: unknown placement {raw:?}")))?;
+    }
+    tooltip.gap = want_nonnegative(&mut values, "tooltip.gap")?;
+    tooltip.padding = want_nonnegative(&mut values, "tooltip.padding")?;
+    tooltip.hover_delay_ms = want_u64(&mut values, "tooltip.hover_delay")?;
+    tooltip.hide_delay_ms = want_u64(&mut values, "tooltip.hide_delay")?;
+    tooltip.auto_flip = want_bool(&mut values, "tooltip.auto_flip")?;
+    tooltip.auto_shift = want_bool(&mut values, "tooltip.auto_shift")?;
+    config.tooltip = tooltip;
+
+    // Scrollbar defaults.
+    let mut scrollbar = ScrollbarDefaults::default();
+    scrollbar.width = want_positive(&mut values, "scrollbar.width")?;
+    if let Some(raw) = want_str(&mut values, "scrollbar.style")? {
+        scrollbar.style = Some(match raw.trim().to_lowercase().as_str() {
+            "classic" => crate::components::scrollbar::ScrollbarStyle::Classic,
+            "overlay" => crate::components::scrollbar::ScrollbarStyle::Overlay,
+            other => {
+                return Err(validation(format!(
+                    "scrollbar.style: unknown value {other:?} (expected classic or overlay)"
+                )));
+            }
+        });
+    }
+    let visibility = want_str(&mut values, "scrollbar.visibility")?;
+    let auto_hide = want_bool(&mut values, "scrollbar.auto_hide")?;
+    if visibility.is_some() && auto_hide.is_some() {
+        return Err(validation(
+            "scrollbar: set either visibility or auto_hide, not both",
+        ));
+    }
+    scrollbar.visibility = match (visibility.as_deref(), auto_hide) {
+        (Some(raw), _) => Some(match raw.trim().to_lowercase().as_str() {
+            "auto" => crate::components::scrollbar::ScrollbarVisibility::Auto,
+            "always" => crate::components::scrollbar::ScrollbarVisibility::Always,
+            "hidden" => crate::components::scrollbar::ScrollbarVisibility::Hidden,
+            other => {
+                return Err(validation(format!(
+                    "scrollbar.visibility: unknown value {other:?}"
+                )));
+            }
+        }),
+        (None, Some(true)) => Some(crate::components::scrollbar::ScrollbarVisibility::Auto),
+        (None, Some(false)) => Some(crate::components::scrollbar::ScrollbarVisibility::Always),
+        (None, None) => None,
+    };
+    config.scrollbar = scrollbar;
+
+    // Button defaults.
+    let mut button = ButtonDefaults::default();
+    button.variant = want_str(&mut values, "components.button.variant")?;
+    button.size = want_str(&mut values, "components.button.size")?;
+    if let Some(raw) = want_str(&mut values, "components.button.radius")? {
+        button.radius = Some(radius_from_name(&raw).ok_or_else(|| {
+            validation(format!("components.button.radius: unknown token {raw:?}"))
+        })?);
+    }
+    config.button = button.clone();
+
+    // Breakpoints.
+    for key in direct_keys(&values, "breakpoints.") {
+        let path = format!("breakpoints.{key}");
+        if let Some(value) = want_positive(&mut values, &path)? {
+            if config.breakpoints.iter().any(|(n, _)| n == &key) {
+                return Err(validation(format!("{path}: duplicate breakpoint")));
+            }
+            config.breakpoints.push((key, value));
+        }
+    }
+
+    // Style presets (names from the styles table and its children).
+    let mut style_names: Vec<String> = Vec::new();
+    for table in &doc.tables {
+        if let Some(rest) = table.strip_prefix("styles.") {
+            let name = rest.split('.').next().unwrap_or(rest).to_string();
+            if !style_names.contains(&name) {
+                style_names.push(name);
+            }
+        }
+    }
+    style_names.sort();
+    for name in &style_names {
+        let preset = preset_from(&mut values, name, &mut Vec::new())?;
+        config = config.style_preset(name.clone(), preset);
+    }
+
+    // Named tooltips.
+    let mut tooltip_names: Vec<String> = Vec::new();
+    for table in &doc.tables {
+        if let Some(rest) = table.strip_prefix("tooltips.") {
+            let name = rest.split('.').next().unwrap_or(rest).to_string();
+            if !tooltip_names.contains(&name) {
+                tooltip_names.push(name);
+            }
+        }
+    }
+    tooltip_names.sort();
+    for name in &tooltip_names {
+        let prefix = format!("tooltips.{name}.");
+        values.remove(&format!("{prefix}text"));
+        let text = match take(&mut values, &format!("{prefix}text")) {
+            Some(TomlValue::Str(s)) => Box::leak(s.into_boxed_str()) as &'static str,
+            Some(_) => {
+                return Err(validation(format!("{prefix}text: expected a string")));
+            }
+            None => "",
+        };
+        let mut tip = crate::components::tooltip::TooltipConfig::new(text);
+        if let Some(raw) = want_str(&mut values, &format!("{prefix}placement"))? {
+            match parse_placement_name(&raw) {
+                Some(None) => tip = tip.auto(),
+                Some(Some(p)) => tip = tip.placement(p),
+                None => {
+                    return Err(validation(format!(
+                        "{prefix}placement: unknown placement {raw:?}"
+                    )));
+                }
+            }
+        }
+        if let Some(v) = want_nonnegative(&mut values, &format!("{prefix}gap"))? {
+            tip = tip.gap(v);
+        }
+        if let Some(v) = want_nonnegative(&mut values, &format!("{prefix}padding"))? {
+            tip = tip.padding(v);
+        }
+        if let Some(v) = want_u64(&mut values, &format!("{prefix}hover_delay"))? {
+            tip = tip.hover_delay(v);
+        }
+        if let Some(v) = want_u64(&mut values, &format!("{prefix}hide_delay"))? {
+            tip = tip.hide_delay(v);
+        }
+        if let Some(v) = want_bool(&mut values, &format!("{prefix}auto_flip"))? {
+            tip = tip.auto_flip(v);
+        }
+        if let Some(v) = want_bool(&mut values, &format!("{prefix}auto_shift"))? {
+            tip = tip.auto_shift(v);
+        }
+        config = config.tooltip_preset(name.clone(), tip);
+    }
+
+    // Named themes.
+    let mut theme_names: Vec<String> = Vec::new();
+    for table in &doc.tables {
+        if let Some(rest) = table.strip_prefix("themes.") {
+            let name = rest.split('.').next().unwrap_or(rest).to_string();
+            if !theme_names.contains(&name) {
+                theme_names.push(name);
+            }
+        }
+    }
+    theme_names.sort();
+    for name in &theme_names {
+        let mode_raw = want_str(&mut values, &format!("themes.{name}.mode"))?;
+        let mode = match mode_raw.as_deref() {
+            Some("dark") => ThemeMode::Dark,
+            _ => ThemeMode::Light,
+        };
+        let mut theme = match mode {
+            ThemeMode::Light => Theme::light(),
+            ThemeMode::Dark => Theme::dark(),
+        };
+        theme.name = name.clone();
+        for key in direct_keys(&values, &format!("themes.{name}.colors.")) {
+            let path = format!("themes.{name}.colors.{key}");
+            let Some(role) = SemanticColors::role_from_name(&key) else {
+                return Err(validation(format!("{path}: unknown semantic role")));
+            };
+            let value = take(&mut values, &path).expect("listed key");
+            let TomlValue::Str(raw) = &value else {
+                return Err(validation(format!("{path}: expected a colour")));
+            };
+            let Some(color) = parse_hex_color(raw) else {
+                return Err(validation(format!("{path}: invalid colour {raw:?}")));
+            };
+            theme.colors.set(role, color);
+        }
+        config = config.theme_preset(name.clone(), theme);
+    }
+
+    // Custom button variants.
+    let mut variant_names: Vec<String> = Vec::new();
+    for table in &doc.tables {
+        if let Some(rest) = table.strip_prefix("variants.button.") {
+            let name = rest.split('.').next().unwrap_or(rest).to_string();
+            if !variant_names.contains(&name) {
+                variant_names.push(name);
+            }
+        }
+    }
+    variant_names.sort();
+    for name in &variant_names {
+        let style = style_from_keys(&mut values, &format!("variants.button.{name}."))?;
+        config.button_variants.push((name.clone(), style));
+    }
+
+    // Validate button variant reference.
+    if let Some(variant) = &config.button.variant {
+        const BUILTIN: [&str; 9] = [
+            "solid",
+            "secondary",
+            "soft",
+            "outline",
+            "ghost",
+            "link",
+            "destructive",
+            "elevated",
+            "gradient",
+        ];
+        if !BUILTIN.contains(&variant.trim().to_lowercase().as_str())
+            && config.button_variant_named(variant).is_none()
+        {
+            return Err(validation(format!(
+                "components.button.variant: unknown variant {variant:?} (not a built-in and no [variants.button.{variant}] table)"
+            )));
+        }
+    }
+    if let Some(size) = &config.button.size {
+        if !matches!(
+            size.trim().to_lowercase().as_str(),
+            "xs" | "sm" | "md" | "lg" | "xl"
+        ) {
+            return Err(validation(format!(
+                "components.button.size: unknown size {size:?}"
+            )));
+        }
+    }
+
+    if let Some(leftover) = values.keys().min() {
+        return Err(validation(format!("unsupported config field: {leftover}")));
+    }
+
+    Ok(config)
+}

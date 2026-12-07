@@ -996,6 +996,43 @@ impl IntoElement for Tooltip {
     fn into_element(self) -> TooltipLayer {
         let theme = resolve_theme(self.theme.clone());
         let tokens = &theme.tokens;
+        // Config defaults fill in anything the builder left at its
+        // built-in default (explicit builder values win).
+        let mut config = self.config;
+        {
+            let defaults = crate::config::current().tooltip;
+            if config.mode == OverlayMode::Auto {
+                if let Some(placement) = defaults.placement {
+                    config.mode = OverlayMode::Preferred(placement);
+                }
+            }
+            if f32::from(config.gap) == crate::overlay::DEFAULT_OVERLAY_GAP {
+                if let Some(gap) = defaults.gap {
+                    config.gap = px(gap);
+                }
+            }
+            if f32::from(config.padding) == crate::overlay::DEFAULT_OVERLAY_PADDING {
+                if let Some(padding) = defaults.padding {
+                    config.padding = px(padding);
+                }
+            }
+            if config.hover_delay.is_zero() {
+                if let Some(ms) = defaults.hover_delay_ms {
+                    config.hover_delay = Duration::from_millis(ms);
+                }
+            }
+            if config.hide_delay.is_zero() {
+                if let Some(ms) = defaults.hide_delay_ms {
+                    config.hide_delay = Duration::from_millis(ms);
+                }
+            }
+            if config.auto_flip && defaults.auto_flip == Some(false) {
+                config.auto_flip = false;
+            }
+            if config.auto_shift && defaults.auto_shift == Some(false) {
+                config.auto_shift = false;
+            }
+        }
         let shared = Rc::new(RefCell::new(TooltipShared::default()));
 
         let bubble: AnyElement = match self.content {
@@ -1019,7 +1056,7 @@ impl IntoElement for Tooltip {
         };
         let bubble = gpui::deferred(OverlayBubble {
             content: bubble,
-            config: self.config,
+            config,
             shared: shared.clone(),
         })
         .with_priority(2)
@@ -1028,7 +1065,7 @@ impl IntoElement for Tooltip {
         TooltipLayer {
             trigger: self.trigger,
             bubble,
-            config: self.config,
+            config,
             shared,
             hovered_cell: self.hovered.clone(),
             focus_handle: self.focus_handle,

@@ -97,9 +97,42 @@ pub fn global_theme() -> Option<Theme> {
     GLOBAL_THEME.read().ok().and_then(|slot| slot.clone())
 }
 
-/// Resolve an optional explicit theme: explicit > global > light.
+thread_local! {
+    /// Scoped-theme stack (innermost last). Container-like scopes push
+    /// during child construction; resolution consults the topmost
+    /// scope between explicit per-component themes and the global
+    /// default, so nested scopes inherit by only overriding what
+    /// they set (the pushed theme is already fully resolved by the
+    /// container against its parent scope).
+    static THEME_SCOPES: std::cell::RefCell<Vec<Theme>> =
+        std::cell::RefCell::new(Vec::new());
+}
+
+/// Run `f` with `theme` as the active scoped theme (used by
+/// container-style scopes while converting children).
+pub(crate) fn with_scoped_theme<R>(theme: &Theme, f: impl FnOnce() -> R) -> R {
+    THEME_SCOPES.with(|scopes| scopes.borrow_mut().push(theme.clone()));
+    let result = f();
+    THEME_SCOPES.with(|scopes| {
+        scopes.borrow_mut().pop();
+    });
+    result
+}
+
+fn scoped_theme() -> Option<Theme> {
+    THEME_SCOPES.with(|scopes| scopes.borrow().last().cloned())
+}
+
+/// Resolve an optional explicit theme:
+/// explicit > scoped > global > light, then config token/colour
+/// overrides (from `plainui.toml` / programmatic config) applied.
 pub(crate) fn resolve_theme(explicit: Option<Theme>) -> Theme {
-    explicit.or_else(global_theme).unwrap_or_default()
+    let mut theme = explicit
+        .or_else(scoped_theme)
+        .or_else(global_theme)
+        .unwrap_or_default();
+    crate::config::apply_config_overrides(&mut theme);
+    theme
 }
 
 impl Theme {

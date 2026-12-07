@@ -665,3 +665,481 @@ impl Showcase {
             ))
     }
 }
+
+
+fn plain_box(theme: &Theme, label: &str) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .justify_center()
+        .w(px(180.0))
+        .h(px(64.0))
+        .p(theme.tokens.spacing(3.0))
+        .text_color(plainui::gpui::hsla(0.0, 0.0, 1.0, 1.0))
+        .child(label.to_string())
+}
+
+impl Showcase {
+    pub(crate) fn connected_page(&self, cx: &mut Context<Self>) -> Div {
+        let theme = &self.theme;
+        let weak = Self::weak(cx);
+        let log_open = |label: &'static str| {
+            let weak = weak.clone();
+            move |open: bool, _window: &mut plainui::gpui::Window, app: &mut plainui::gpui::App| {
+                let _ = weak.update(app, |this, cx| {
+                    this.last_event = format!("{label}: menu {}", if open { "opened" } else { "closed" });
+                    cx.notify();
+                });
+            }
+        };
+
+        div()
+            .flex()
+            .flex_col()
+            .gap(theme.tokens.spacing(8.0))
+            .child(self.event_line())
+            .child(self.section(
+                "SplitButton: one outer shape, square junction",
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme.tokens.spacing(3.0))
+                    .child(snippet(
+                        theme,
+                        "// Main segment Join::First + chevron segment Join::Last,
+// both from the shared button core (ConnectedGeometry):
+// outer corners rounded, junction corners exactly 0,
+// borders overlap by exactly 1px (shared border).",
+                    ))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .flex_wrap()
+                            .gap(theme.tokens.spacing(4.0))
+                            .child(
+                                SplitButton::new(
+                                    Button::with_id("conn-split-sm", "Small")
+                                        .size(ButtonSize::Sm)
+                                        .variant(ButtonVariant::Secondary),
+                                    false,
+                                )
+                                .on_open_change(log_open("Small split")),
+                            )
+                            .child(
+                                SplitButton::new(
+                                    Button::with_id("conn-split-md", "Save as"),
+                                    false,
+                                )
+                                .on_open_change(log_open("Save-as split")),
+                            )
+                            .child(
+                                SplitButton::new(
+                                    Button::with_id("conn-split-lg", "Deploy")
+                                        .size(ButtonSize::Lg)
+                                        .variant(ButtonVariant::Destructive),
+                                    false,
+                                )
+                                .on_open_change(log_open("Deploy split")),
+                            )
+                            .child(
+                                SplitButton::new(
+                                    Button::with_id("conn-split-off", "Disabled")
+                                        .disabled(true),
+                                    false,
+                                ),
+                            ),
+                    )
+                    .child(note(
+                        theme,
+                        "The chevron is a joined button-core segment with an Icon Engine glyph — not a standalone rounded icon button. No notches, no double border at the junction; hover/active stay per-segment.",
+                    )),
+            ))
+            .child(self.section(
+                "ButtonGroup: horizontal and vertical",
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme.tokens.spacing(3.0))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .flex_wrap()
+                            .gap(theme.tokens.spacing(6.0))
+                            .child(ButtonGroup::new(vec![
+                                Button::with_id("conn-grp-a", "Left").variant(ButtonVariant::Outline),
+                                Button::with_id("conn-grp-b", "Center").variant(ButtonVariant::Outline),
+                                Button::with_id("conn-grp-c", "Right").variant(ButtonVariant::Outline),
+                            ]))
+                            .child(
+                                ButtonGroup::new(vec![
+                                    Button::with_id("conn-grp-t", "Top").variant(ButtonVariant::Soft),
+                                    Button::with_id("conn-grp-m", "Middle").variant(ButtonVariant::Soft),
+                                    Button::with_id("conn-grp-b2", "Bottom").variant(ButtonVariant::Soft),
+                                ])
+                                .vertical(true),
+                            ),
+                    )
+                    .child(note(
+                        theme,
+                        "Vertical groups square top/bottom junction corners and overlap on the top margin — orientation is part of the geometry, not an afterthought.",
+                    )),
+            ))
+            .child(self.section(
+                "Radius tokens flow through the junction",
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme.tokens.spacing(3.0))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .flex_wrap()
+                            .gap(theme.tokens.spacing(4.0))
+                            .child(ButtonGroup::new(vec![
+                                Button::with_id("conn-r-none-a", "None").radius_token(Radius::None),
+                                Button::with_id("conn-r-none-b", "radius").radius_token(Radius::None),
+                            ]))
+                            .child(ButtonGroup::new(vec![
+                                Button::with_id("conn-r-xl-a", "2XL").radius_token(Radius::TwoXl),
+                                Button::with_id("conn-r-xl-b", "radius").radius_token(Radius::TwoXl),
+                            ])),
+                    )
+                    .child(note(
+                        theme,
+                        "Outer radius comes from the size/radius token (and plainui.toml [radius] overrides); junction corners stay exactly zero regardless. ConnectedGeometry is public (plainui::connected) for custom grouped controls.",
+                    )),
+            ))
+    }
+
+    pub(crate) fn native_rendering_page(&self, cx: &mut Context<Self>) -> Div {
+        let theme = &self.theme;
+        let caps = RendererCapabilities::current();
+        let weak_toggle = Self::weak(cx);
+
+        let azure = StyleColor::Palette(Color::AZURE_500.family, Color::AZURE_500.shade);
+        let violet = StyleColor::Palette(Color::VIOLET_500.family, Color::VIOLET_500.shade);
+        let ember = StyleColor::Palette(Color::EMBER_500.family, Color::EMBER_500.shade);
+        let meadow = StyleColor::Palette(Color::MEADOW_500.family, Color::MEADOW_500.shade);
+
+        let capability_row = |label: &str, supported: bool| {
+            div()
+                .flex()
+                .flex_row()
+                .gap(theme.tokens.spacing(3.0))
+                .child(
+                    div()
+                        .w(px(260.0))
+                        .typography_token(
+                            &theme.tokens,
+                            TextSize::Sm,
+                            Weight::Medium,
+                            LineHeight::Normal,
+                        )
+                        .text_theme(theme, SemanticColor::Foreground)
+                        .child(label.to_string()),
+                )
+                .child(caption(
+                    theme,
+                    if supported {
+                        "rendered (GPUI public paint API / PlainUI texture engine)"
+                    } else {
+                        "capability-gated — modelled & reported, not rendered (no fake)"
+                    },
+                ))
+        };
+
+        div()
+            .flex()
+            .flex_col()
+            .gap(theme.tokens.spacing(8.0))
+            .child(self.section(
+                "Advanced gradients (texture engine)",
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme.tokens.spacing(3.0))
+                    .child(snippet(
+                        theme,
+                        ".effect(id, EffectConfig::new().rounded(10.0)
+    .advanced_gradient(AdvancedGradientConfig::radial(
+        (0.5, 0.5), 0.7, from, to)))",
+                    ))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .flex_wrap()
+                            .gap(theme.tokens.spacing(3.0))
+                            .child(
+                                plain_box(theme, "radial")
+                                    .effect("fx-grad-radial", EffectConfig::new().rounded(10.0).advanced_gradient(
+                                        AdvancedGradientConfig::radial((0.5, 0.5), 0.72, azure, violet),
+                                    )),
+                            )
+                            .child(
+                                plain_box(theme, "elliptical")
+                                    .effect("fx-grad-elliptical", EffectConfig::new().rounded(10.0).advanced_gradient(
+                                        AdvancedGradientConfig::new(GradientShape::Elliptical {
+                                            center: (0.5, 0.5),
+                                            radius_x: 0.48,
+                                            radius_y: 0.3,
+                                        })
+                                        .stop(ember, 0.0)
+                                        .stop(meadow, 1.0),
+                                    )),
+                            )
+                            .child(
+                                plain_box(theme, "conic")
+                                    .effect("fx-grad-conic", EffectConfig::new().rounded(10.0).advanced_gradient(
+                                        AdvancedGradientConfig::conic((0.5, 0.5), 0.0, ember, azure)
+                                            .stop(violet, 0.55)
+                                            .stop(ember, 1.0),
+                                    )),
+                            )
+                            .child(
+                                plain_box(theme, "multi-stop linear")
+                                    .effect("fx-grad-multi", EffectConfig::new().rounded(10.0).advanced_gradient(
+                                        AdvancedGradientConfig::linear(45.0, ember, violet)
+                                            .stop(meadow, 0.5),
+                                    )),
+                            ),
+                    )
+                    .child(note(
+                        theme,
+                        "Rasterized once per (definition, size bucket) into a bounded texture cache and GPU-scaled by GPUI's sprite atlas — real pixels, OKLCH interpolation, corner-radius clipping. First frame may lag while GPUI uploads the texture.",
+                    )),
+            ))
+            .child(self.section(
+                "Animated effect transition (live)",
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme.tokens.spacing(3.0))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .gap(theme.tokens.spacing(3.0))
+                            .child(Button::new("Toggle transition").variant(ButtonVariant::Secondary).on_click({
+                                let weak = weak_toggle.clone();
+                                move |_event, _window, app| {
+                                    let _ = weak.update(app, |this, cx| {
+                                        this.transition_active = !this.transition_active;
+                                        cx.notify();
+                                    });
+                                }
+                            }))
+                            .child(caption(
+                                theme,
+                                if self.transition_active {
+                                    "active: true (watch radius/shadow/gradient morph)"
+                                } else {
+                                    "active: false"
+                                },
+                            )),
+                    )
+                    .child(TransitionView::new(
+                        "fx-transition-box",
+                        plain_box(theme, "Transition me").into_any_element(),
+                        EffectConfig::elevation(ShadowLevel::Sm).radius(8.0),
+                        EffectConfig::new()
+                            .rounded(16.0)
+                            .advanced_gradient(AdvancedGradientConfig::radial(
+                                (0.5, 0.5), 0.75, azure, violet,
+                            ))
+                            .shadow(ShadowConfig::elevation(ShadowLevel::Lg)),
+                        Transition::new().duration(550).easing(Easing::EaseInOut),
+                    ).active(self.transition_active).theme(theme.clone()))
+                    .child(note(
+                        theme,
+                        "TransitionView interpolates gradient stops, shadow geometry, radius and opacity with retargeting (flip mid-flight: no jump) and schedules frames only while running.",
+                    )),
+            ))
+            .child(self.section(
+                "Glass & blur: honest capability split",
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme.tokens.spacing(3.0))
+                    .child(
+                        div()
+                            .w(px(360.0))
+                            .p(theme.tokens.spacing(4.0))
+                            .rounded_token(&theme.tokens, Radius::Lg)
+                            .child(
+                                div()
+                                    .p(theme.tokens.spacing(3.0))
+                                    .child("Glass fallback surface — tint/border/shadow render; backdrop blur is gated (background stays sharp).")
+                                    .effect("fx-glass-fallback", GlassConfig::new().backdrop_blur(20.0).to_effect()),
+                            )
+                            .effect("fx-glass-backdrop", EffectConfig::new().advanced_gradient(
+                                AdvancedGradientConfig::linear(90.0, ember, violet).stop(azure, 0.5),
+                            )),
+                    )
+                    .child(note(
+                        theme,
+                        "Content blur and backdrop blur need scene readback GPUI 0.2.2 does not expose; GlassConfig carries the values (animatable, reported) and renders the composition parts. No blurred-backdrop fake is shown.",
+                    )),
+            ))
+            .child(self.section(
+                "Renderer capability matrix",
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme.tokens.spacing(2.0))
+                    .child(capability_row("linear gradient quads", caps.linear_gradient_quad))
+                    .child(capability_row("textured quads (advanced gradients)", caps.textured_quad))
+                    .child(capability_row("path fills", caps.path_fill))
+                    .child(capability_row("monochrome SVG sprites", caps.svg_monochrome))
+                    .child(capability_row("scene readback / backdrop sampling", caps.backdrop_sampling))
+                    .child(capability_row("custom shaders", caps.custom_shader))
+                    .child(capability_row("subtree scale/rotate/skew", caps.subtree_transform))
+                    .child(capability_row("content blur", caps.content_blur))
+                    .child(capability_row("backdrop blur", caps.backdrop_blur))
+                    .child(capability_row("subtree colour filters", caps.subtree_color_filter))
+                    .child(note(
+                        theme,
+                        "RendererCapabilities::current() is the machine-readable matrix (see RENDERING_CAPABILITIES.md). Transform math (compose/inverse/origin) is real in plainui::rendering; rendering of scale/rotate awaits a GPUI transform stack.",
+                    )),
+            ))
+    }
+
+    pub(crate) fn scroll_area_page(&self) -> Div {
+        let theme = &self.theme;
+        let make_tall = || {
+            let tall_rows: Vec<Div> = (0..24)
+                .map(|i| {
+                    div()
+                        .typography_token(
+                            &theme.tokens,
+                            TextSize::Sm,
+                            Weight::Normal,
+                            LineHeight::Normal,
+                        )
+                        .text_theme(theme, SemanticColor::Foreground)
+                        .child(format!("Scrollable row {i} — wheel, drag the thumb, or use track clicks."))
+                })
+                .collect();
+            div()
+                .flex()
+                .flex_col()
+                .gap(theme.tokens.spacing(1.0))
+                .p(theme.tokens.spacing(3.0))
+                .children(tall_rows)
+        };
+        let make_wide = || {
+            div()
+                .w(px(640.0))
+                .h(px(120.0))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child("Wide content (640px) — horizontal scrolling")
+        };
+
+        div()
+            .flex()
+            .flex_col()
+            .gap(theme.tokens.spacing(8.0))
+            .child(self.section(
+                "Classic + Auto (default)",
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme.tokens.spacing(3.0))
+                    .child(
+                        ScrollArea::new("showcase-scroll-classic")
+                            .max_width(px(360.0))
+                            .max_height(px(180.0))
+                            .child(make_tall()),
+                    )
+                    .child(note(
+                        theme,
+                        "Bar appears only when content overflows the 180px viewport; classic style reserves layout width. With max_height unset the area fills its bounded parent instead of growing to content.",
+                    )),
+            ))
+            .child(self.section(
+                "Overlay (no layout space consumed)",
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme.tokens.spacing(3.0))
+                    .child(
+                        ScrollArea::new("showcase-scroll-overlay")
+                            .max_width(px(360.0))
+                            .max_height(px(180.0))
+                            .scrollbar_style(ScrollbarStyle::Overlay)
+                            .child(make_tall()),
+                    ),
+            ))
+            .child(self.section(
+                "Always & AutoHide",
+                div()
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .gap(theme.tokens.spacing(6.0))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(theme.tokens.spacing(2.0))
+                            .child(caption(theme, "Always (short content still shows a full thumb)"))
+                            .child(
+                                ScrollArea::new("showcase-scroll-always")
+                                    .max_width(px(280.0))
+                                    .max_height(px(140.0))
+                                    .scrollbar_visibility(ScrollbarVisibility::Always)
+                                    .child(div().p(theme.tokens.spacing(3.0)).child("Short content")),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(theme.tokens.spacing(2.0))
+                            .child(caption(theme, "AutoHide (scroll/hover, fades after ~0.8s idle)"))
+                            .child(
+                                ScrollArea::new("showcase-scroll-autohide")
+                                    .max_width(px(280.0))
+                                    .max_height(px(140.0))
+                                    .scrollbar_visibility(ScrollbarVisibility::AutoHide)
+                                    .child(make_tall()),
+                            ),
+                    ),
+            ))
+            .child(self.section(
+                "Horizontal & both axes",
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme.tokens.spacing(4.0))
+                    .child(
+                        ScrollArea::new("showcase-scroll-horizontal")
+                            .horizontal()
+                            .max_width(px(360.0))
+                            .max_height(px(140.0))
+                            .child(make_wide()),
+                    )
+                    .child(
+                        ScrollArea::new("showcase-scroll-both")
+                            .both()
+                            .max_width(px(360.0))
+                            .max_height(px(160.0))
+                            .child(
+                                div()
+                                    .w(px(640.0))
+                                    .h(px(400.0))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .child("Wide + tall content (both axes)"),
+                            ),
+                    ),
+            ))
+    }
+}
+

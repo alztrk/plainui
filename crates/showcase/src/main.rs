@@ -49,6 +49,8 @@ pub enum Page {
     Tokens,
     Motion,
     Effects,
+    Connected,
+    NativeRendering,
     // Components
     Button,
     IconButton,
@@ -72,6 +74,7 @@ pub enum Page {
     Skeleton,
     Tabs,
     Tooltip,
+    ScrollArea,
 }
 
 impl Page {
@@ -85,7 +88,7 @@ impl Page {
         Page::Interaction,
     ];
 
-    pub const FOUNDATION: [Page; 10] = [
+    pub const FOUNDATION: [Page; 12] = [
         Page::Colors,
         Page::SemanticColors,
         Page::Typography,
@@ -96,9 +99,11 @@ impl Page {
         Page::Tokens,
         Page::Motion,
         Page::Effects,
+        Page::Connected,
+        Page::NativeRendering,
     ];
 
-    pub const COMPONENTS: [Page; 22] = [
+    pub const COMPONENTS: [Page; 23] = [
         Page::Button,
         Page::IconButton,
         Page::ButtonGroup,
@@ -121,6 +126,7 @@ impl Page {
         Page::Skeleton,
         Page::Tabs,
         Page::Tooltip,
+        Page::ScrollArea,
     ];
 
     #[must_use]
@@ -143,6 +149,8 @@ impl Page {
             Page::Tokens => "Tokens",
             Page::Motion => "Motion",
             Page::Effects => "Effects",
+            Page::Connected => "Connected Components",
+            Page::NativeRendering => "Native Rendering",
             Page::Button => "Button",
             Page::IconButton => "Icon Button",
             Page::ButtonGroup => "Button Group",
@@ -165,6 +173,7 @@ impl Page {
             Page::Skeleton => "Skeleton",
             Page::Tabs => "Tabs",
             Page::Tooltip => "Tooltip",
+            Page::ScrollArea => "Scroll Area & Scrollbar",
         }
     }
 
@@ -206,6 +215,12 @@ impl Page {
             Page::Effects => {
                 "Shared Effects Engine: linear gradients, layered shadows, glass/glow compositions, transforms, and capability truth."
             }
+            Page::Connected => {
+                "ConnectedComponentGeometry: shared outer shape for SplitButton/ButtonGroup — square junctions, one shared border."
+            }
+            Page::NativeRendering => {
+                "Native Rendering Engine: advanced gradient textures, animated effect transitions, and the honest renderer capability matrix."
+            }
             Page::Button => {
                 "Text button with visual variants, sizes, icons, loading and disabled states."
             }
@@ -232,6 +247,9 @@ impl Page {
             Page::Skeleton => "Shimmering loading placeholders.",
             Page::Tabs => "Controlled tab selection with keyboard navigation.",
             Page::Tooltip => "Hover tooltips above and below a trigger.",
+            Page::ScrollArea => {
+                "Scrollable viewport with classic/overlay scrollbars: auto, always, auto-hide, horizontal and both-axis modes."
+            }
         }
     }
 }
@@ -285,6 +303,7 @@ pub struct Showcase {
     pub(crate) motion_visible: bool,
     pub(crate) motion_handle: AnimationHandle,
     pub(crate) motion_focus: FocusHandle,
+    pub(crate) transition_active: bool,
 }
 
 /// Small showcase-local view used as a text-input slot (slots are
@@ -412,6 +431,7 @@ impl Showcase {
             motion_visible: true,
             motion_handle: AnimationHandle::new(),
             motion_focus: cx.focus_handle(),
+            transition_active: false,
         }
     }
 
@@ -778,6 +798,8 @@ impl Showcase {
             Page::Tokens => self.tokens_page(cx),
             Page::Motion => self.motion_page(cx),
             Page::Effects => self.effects_page(),
+            Page::Connected => self.connected_page(cx),
+            Page::NativeRendering => self.native_rendering_page(cx),
             Page::Button => self.button_page(cx),
             Page::IconButton => self.icon_button_page(cx),
             Page::ButtonGroup => self.button_group_page(cx),
@@ -800,6 +822,7 @@ impl Showcase {
             Page::Skeleton => self.skeleton_page(),
             Page::Tabs => self.tabs_page(cx),
             Page::Tooltip => self.tooltip_page(),
+            Page::ScrollArea => self.scroll_area_page(),
         }
     }
 }

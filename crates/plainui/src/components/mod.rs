@@ -9,40 +9,64 @@
 //! (deferred roadmap phases); components use GPUI's own layout and the
 //! small set of GPUI-native animation mechanisms they need.
 
+/// Circular avatar.
+pub mod avatar;
+/// Status badge pill.
+pub mod badge;
 /// Button family (`Button`, `IconButton`, `ButtonGroup`, `SplitButton`,
 /// `ToggleButton`).
 pub mod button;
+/// Surface card container.
+pub mod card;
 /// Checkbox (controlled + state helper).
 pub mod checkbox;
 /// Form label.
 pub mod label;
+/// Linear progress bar.
+pub mod progress;
 /// Radio button and group.
 pub mod radio;
 /// Controlled select dropdown.
 pub mod select;
 /// Read-only selectable text entity.
 pub mod selectable_text;
+/// Horizontal/vertical separator.
+pub mod separator;
+/// Shimmering skeleton placeholder.
+pub mod skeleton;
 /// Draggable slider.
 pub mod slider;
 /// Rotating loading spinner (custom GPUI element).
 pub mod spinner;
 /// Toggle switch.
 pub mod switch;
+/// Controlled tabs.
+pub mod tabs;
 /// Editable text input / textarea entity with IME, selection, clipboard.
 pub mod text_input;
+/// Hover tooltip.
+pub mod tooltip;
 
+pub use avatar::{Avatar, AvatarSize};
+pub use badge::{Badge, BadgeSize, BadgeVariant};
 pub use button::{
     Button, ButtonGroup, ButtonSize, ButtonStyleOverride, ButtonVariant, ClickHandler, IconButton,
     SplitButton, ToggleButton, ToggleHandler,
 };
+pub use card::Card;
 pub use checkbox::{Checkbox, CheckboxState};
 pub use label::Label;
+pub use progress::ProgressBar;
 pub use radio::{RadioButton, RadioGroup};
 pub use select::Select;
 pub use selectable_text::SelectableTextState;
+pub use separator::{Orientation, Separator};
+pub use skeleton::{Skeleton, SkeletonShape};
 pub use slider::Slider;
 pub use spinner::{Spinner, SpinnerElement};
 pub use switch::Switch;
+pub use tabs::{Tabs, TabsVariant};
 pub use text_input::{
     Input, TextInputState, Textarea, ValidationState, bind_keys as bind_text_input_keys,
 };
+pub use tooltip::{Tooltip, TooltipPlacement};

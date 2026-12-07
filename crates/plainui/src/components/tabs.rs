@@ -1,0 +1,280 @@
+//! Tabs: controlled active-tab selection with keyboard navigation.
+
+use crate::semantic::SemanticColor;
+use crate::styling::TokenStyleExt;
+use crate::theme::Theme;
+use crate::tokens::{LineHeight, Radius, TextSize, Weight};
+use gpui::{
+    AnyElement, App, ClickEvent, CursorStyle, Div, ElementId, FocusHandle, Hsla,
+    InteractiveElement, IntoElement, KeyDownEvent, ParentElement, StatefulInteractiveElement,
+    Styled, Window, div,
+};
+use std::rc::Rc;
+
+/// Tab change handler receiving the new index.
+pub type TabChangeHandler = Rc<dyn Fn(usize, &mut Window, &mut App) + 'static>;
+
+/// Tab list style.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+pub enum TabsVariant {
+    /// Underline-style tabs with a bottom border track.
+    #[default]
+    Underline,
+    /// Pill segmented control.
+    Segmented,
+}
+
+/// Controlled tabs: header row + caller-provided panel content.
+pub struct Tabs {
+    theme: Theme,
+    variant: TabsVariant,
+    entries: Vec<(ElementId, gpui::SharedString)>,
+    selected: usize,
+    panel: Option<AnyElement>,
+    disabled: bool,
+    focus_handle: Option<FocusHandle>,
+    on_change: Option<TabChangeHandler>,
+}
+
+impl std::fmt::Debug for Tabs {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Tabs")
+            .field("tabs", &self.entries.len())
+            .field("selected", &self.selected)
+            .field("disabled", &self.disabled)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Tabs {
+    /// New tab set at `selected` index (clamped when rendered).
+    #[must_use]
+    pub fn new(selected: usize) -> Tabs {
+        Tabs {
+            theme: Theme::light(),
+            variant: TabsVariant::Underline,
+            entries: Vec::new(),
+            selected,
+            panel: None,
+            disabled: false,
+            focus_handle: None,
+            on_change: None,
+        }
+    }
+
+    /// Theme.
+    #[must_use]
+    pub fn theme(mut self, theme: Theme) -> Tabs {
+        self.theme = theme;
+        self
+    }
+
+    /// Visual variant.
+    #[must_use]
+    pub fn variant(mut self, variant: TabsVariant) -> Tabs {
+        self.variant = variant;
+        self
+    }
+
+    /// Add a tab. `id` must be unique among interactive siblings.
+    #[must_use]
+    pub fn tab(mut self, id: impl Into<ElementId>, label: impl Into<gpui::SharedString>) -> Tabs {
+        self.entries.push((id.into(), label.into()));
+        self
+    }
+
+    /// Panel content for the selected tab (caller switches content by
+    /// rendering different children per index).
+    #[must_use]
+    pub fn panel(mut self, panel: impl IntoElement) -> Tabs {
+        self.panel = Some(panel.into_any_element());
+        self
+    }
+
+    /// Disabled state.
+    #[must_use]
+    pub fn disabled(mut self, disabled: bool) -> Tabs {
+        self.disabled = disabled;
+        self
+    }
+
+    /// Focus handle on the tab list enabling Left/Right/Home/End keys.
+    #[must_use]
+    pub fn focus_handle(mut self, handle: FocusHandle) -> Tabs {
+        self.focus_handle = Some(handle);
+        self
+    }
+
+    /// Change handler receiving the new index.
+    #[must_use]
+    pub fn on_change(mut self, handler: impl Fn(usize, &mut Window, &mut App) + 'static) -> Tabs {
+        self.on_change = Some(Rc::new(handler));
+        self
+    }
+}
+
+impl IntoElement for Tabs {
+    type Element = Div;
+
+    #[allow(clippy::too_many_lines)] // header assembly + keyboard wiring
+    fn into_element(self) -> Div {
+        let theme = self.theme.clone();
+        let tokens = &theme.tokens;
+        let colors = &theme.colors;
+        let count = self.entries.len();
+        let selected = self.selected.min(count.saturating_sub(1));
+        let mut header = div().flex().flex_row();
+        if self.variant == TabsVariant::Underline {
+            header = header
+                .border_b_1()
+                .border_color(colors.get(SemanticColor::Border))
+                .gap(tokens.spacing(1.0));
+        } else {
+            header = header
+                .gap(tokens.spacing(1.0))
+                .p(tokens.spacing(1.0))
+                .rounded_token(tokens, Radius::Md)
+                .bg(colors.get(SemanticColor::Muted));
+        }
+        for (index, (id, label)) in self.entries.iter().enumerate() {
+            let is_selected = index == selected && count > 0;
+            let (background, foreground): (Hsla, Hsla) =
+                match (self.variant, is_selected, self.disabled) {
+                    (_, _, true) => (
+                        colors.get(SemanticColor::Disabled),
+                        colors.get(SemanticColor::DisabledForeground),
+                    ),
+                    (TabsVariant::Segmented, true, false) => (
+                        colors.get(SemanticColor::Surface),
+                        colors.get(SemanticColor::Foreground),
+                    ),
+                    (TabsVariant::Segmented, false, false) => (
+                        colors.get(SemanticColor::Muted),
+                        colors.get(SemanticColor::MutedForeground),
+                    ),
+                    (TabsVariant::Underline, true, false) => (colors.primary, colors.primary),
+                    (TabsVariant::Underline, false, false) => (
+                        colors.get(SemanticColor::MutedForeground),
+                        colors.get(SemanticColor::MutedForeground),
+                    ),
+                };
+            // Underline tabs use colour + a bottom bar instead of a pill bg.
+            let mut tab = div()
+                .id(id.clone())
+                .flex()
+                .items_center()
+                .px(tokens.spacing(3.0))
+                .py(tokens.spacing(2.0))
+                .typography_token(tokens, TextSize::Base, Weight::Medium, LineHeight::Snug)
+                .cursor(if self.disabled {
+                    CursorStyle::OperationNotAllowed
+                } else {
+                    CursorStyle::PointingHand
+                })
+                .child(label.clone());
+            tab = match self.variant {
+                TabsVariant::Underline => tab
+                    .text_color(if is_selected && !self.disabled {
+                        colors.primary
+                    } else {
+                        background
+                    })
+                    .border_b_2()
+                    .border_color(if is_selected && !self.disabled {
+                        colors.primary
+                    } else {
+                        Hsla {
+                            h: 0.0,
+                            s: 0.0,
+                            l: 0.0,
+                            a: 0.0,
+                        }
+                    }),
+                TabsVariant::Segmented => tab
+                    .rounded_token(tokens, Radius::Sm)
+                    .bg(background)
+                    .text_color(foreground),
+            };
+            if !self.disabled
+                && let Some(handler) = &self.on_change
+            {
+                let handler = handler.clone();
+                tab = tab.on_click(move |_event: &ClickEvent, window, cx| {
+                    handler(index, window, cx);
+                });
+            }
+            header = header.child(tab);
+        }
+        if !self.disabled
+            && let Some(handle) = &self.focus_handle
+        {
+            header = header.track_focus(handle).tab_stop(true);
+            let handler = self.on_change.clone();
+            let current = selected;
+            header = header.on_key_down(move |event: &KeyDownEvent, window, cx| {
+                let Some(handler) = &handler else { return };
+                if count == 0 {
+                    return;
+                }
+                let next = match event.keystroke.key.as_str() {
+                    "right" => Some((current + 1) % count),
+                    "left" => Some(current.checked_sub(1).unwrap_or(count - 1)),
+                    "home" => Some(0),
+                    "end" => Some(count - 1),
+                    _ => None,
+                };
+                if let Some(next) = next {
+                    handler(next, window, cx);
+                }
+            });
+        }
+
+        let mut root = div()
+            .flex()
+            .flex_col()
+            .gap(tokens.spacing(4.0))
+            .child(header);
+        if let Some(panel) = self.panel {
+            root = root.child(panel);
+        }
+        root
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::{ParentElement, TestAppContext, point, px};
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    struct Root {
+        seen: Rc<Cell<Option<usize>>>,
+    }
+
+    impl gpui::Render for Root {
+        fn render(
+            &mut self,
+            _window: &mut Window,
+            _cx: &mut gpui::Context<Self>,
+        ) -> impl IntoElement {
+            let seen = self.seen.clone();
+            div().size_full().child(
+                Tabs::new(0)
+                    .tab("t-first", "First")
+                    .tab("t-second", "Second")
+                    .on_change(move |index, _window, _cx| {
+                        seen.set(Some(index));
+                    }),
+            )
+        }
+    }
+
+    #[gpui::test]
+    fn clicking_second_tab_reports_index(cx: &mut TestAppContext) {
+        let seen = Rc::new(Cell::new(None));
+        let (_root, cx) = cx.add_window_view(|_window, _cx| Root { seen: seen.clone() });
+        cx.simulate_click(point(px(110.0), px(18.0)), gpui::Modifiers::default());
+        assert_eq!(seen.get(), Some(1));
+    }
+}

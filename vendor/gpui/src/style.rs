@@ -271,6 +271,23 @@ pub struct Style {
     /// The grid location of this element
     pub grid_location: Option<GridLocation>,
 
+    /// Explicit column track template (PlainUI patch: empty falls
+    /// back to the `grid_cols` repeat count).
+    pub grid_template_columns: Vec<GridTemplateComponent>,
+
+    /// Explicit row track template (PlainUI patch: empty falls
+    /// back to the `grid_rows` repeat count).
+    pub grid_template_rows: Vec<GridTemplateComponent>,
+
+    /// Track sizing for implicitly created columns (PlainUI patch).
+    pub grid_auto_columns: Vec<GridTrackSizingFunction>,
+
+    /// Track sizing for implicitly created rows (PlainUI patch).
+    pub grid_auto_rows: Vec<GridTrackSizingFunction>,
+
+    /// Auto-placement flow direction (PlainUI patch).
+    pub grid_auto_flow: GridAutoFlow,
+
     /// Whether to draw a red debugging outline around this element
     #[cfg(debug_assertions)]
     pub debug: bool,
@@ -291,6 +308,67 @@ impl StyleRefinement {
     pub fn grid_location_mut(&mut self) -> &mut GridLocation {
         self.grid_location.get_or_insert_default()
     }
+}
+
+/// One track sizing function in a grid template (PlainUI patch).
+#[derive(
+    Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema,
+)]
+pub enum GridTrackSizingFunction {
+    /// Fixed length in logical pixels.
+    Length(Pixels),
+    /// Percentage of the container axis (0.0–1.0+ fraction).
+    Percent(f32),
+    /// Flexible fraction of free space.
+    Fr(f32),
+    /// Automatic sizing.
+    #[default]
+    Auto,
+    /// Minimum content size.
+    MinContent,
+    /// Maximum content size.
+    MaxContent,
+    /// Fit-content with a length clamp (logical px).
+    FitContent(Pixels),
+    /// minmax(min, max).
+    MinMax(Box<GridTrackSizingFunction>, Box<GridTrackSizingFunction>),
+}
+
+/// Repetition count for a repeated grid template fragment
+/// (PlainUI patch).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub enum GridRepeatCount {
+    /// Repeat exactly N times.
+    Count(u16),
+    /// Auto-fill: create as many tracks as fit.
+    AutoFill,
+    /// Auto-fit: like auto-fill, collapsing empty tracks.
+    AutoFit,
+}
+
+/// One component of a grid track template (PlainUI patch).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub enum GridTemplateComponent {
+    /// A single track.
+    Single(GridTrackSizingFunction),
+    /// A repeated fragment.
+    Repeat(GridRepeatCount, Vec<GridTrackSizingFunction>),
+}
+
+/// Auto-placement flow for grid items (PlainUI patch).
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema,
+)]
+pub enum GridAutoFlow {
+    /// Fill rows left-to-right (default).
+    #[default]
+    Row,
+    /// Fill columns top-to-bottom.
+    Column,
+    /// Row flow with dense packing (backfills holes).
+    RowDense,
+    /// Column flow with dense packing.
+    ColumnDense,
 }
 
 /// The value of the visibility property, similar to the CSS property `visibility`
@@ -772,6 +850,11 @@ impl Default for Style {
             grid_rows: None,
             grid_cols: None,
             grid_location: None,
+            grid_template_columns: Vec::new(),
+            grid_template_rows: Vec::new(),
+            grid_auto_columns: Vec::new(),
+            grid_auto_rows: Vec::new(),
+            grid_auto_flow: GridAutoFlow::default(),
 
             #[cfg(debug_assertions)]
             debug: false,

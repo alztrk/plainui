@@ -294,6 +294,10 @@ trait ToTaffy<Output> {
 
 impl ToTaffy<taffy::style::Style> for Style {
     fn to_taffy(&self, rem_size: Pixels, scale_factor: f32) -> taffy::style::Style {
+        use taffy::prelude::{
+            FromFr, FromLength, FromPercent, TaffyAuto, TaffyFitContent, TaffyMaxContent,
+            TaffyMinContent,
+        };
         use taffy::style_helpers::{fr, length, minmax, repeat};
 
         fn to_grid_line(
@@ -311,6 +315,118 @@ impl ToTaffy<taffy::style::Style> for Style {
             // grid-template-columns: repeat(<number>, minmax(0, 1fr));
             unit.map(|count| vec![repeat(count, vec![minmax(length(0.0), fr(1.0))])])
                 .unwrap_or_default()
+        }
+
+        // PlainUI patch: explicit track templates (take precedence
+        // over the count repeat above when non-empty).
+        fn to_track_sizing(
+            track: &crate::GridTrackSizingFunction,
+            rem_size: Pixels,
+            scale_factor: f32,
+        ) -> taffy::style::TrackSizingFunction {
+            use taffy::style::LengthPercentage;
+            let scaled = |px: Pixels| AbsoluteLength::Pixels(px).to_taffy(rem_size, scale_factor);
+            match track {
+                crate::GridTrackSizingFunction::Length(px) => {
+                    taffy::style::TrackSizingFunction {
+                        min: taffy::style::MinTrackSizingFunction::from_length(scaled(*px)),
+                        max: taffy::style::MaxTrackSizingFunction::from_length(scaled(*px)),
+                    }
+                }
+                crate::GridTrackSizingFunction::Percent(fraction) => {
+                    taffy::style::TrackSizingFunction {
+                        min: taffy::style::MinTrackSizingFunction::from_percent(*fraction),
+                        max: taffy::style::MaxTrackSizingFunction::from_percent(*fraction),
+                    }
+                }
+                crate::GridTrackSizingFunction::Fr(flex) => taffy::style::TrackSizingFunction {
+                    min: taffy::style::MinTrackSizingFunction::AUTO,
+                    max: taffy::style::MaxTrackSizingFunction::from_fr(*flex),
+                },
+                crate::GridTrackSizingFunction::Auto => taffy::style::TrackSizingFunction {
+                    min: taffy::style::MinTrackSizingFunction::AUTO,
+                    max: taffy::style::MaxTrackSizingFunction::AUTO,
+                },
+                crate::GridTrackSizingFunction::MinContent => {
+                    taffy::style::TrackSizingFunction {
+                        min: taffy::style::MinTrackSizingFunction::MIN_CONTENT,
+                        max: taffy::style::MaxTrackSizingFunction::MIN_CONTENT,
+                    }
+                }
+                crate::GridTrackSizingFunction::MaxContent => {
+                    taffy::style::TrackSizingFunction {
+                        min: taffy::style::MinTrackSizingFunction::MAX_CONTENT,
+                        max: taffy::style::MaxTrackSizingFunction::MAX_CONTENT,
+                    }
+                }
+                crate::GridTrackSizingFunction::FitContent(px) => {
+                    taffy::style::TrackSizingFunction {
+                        min: taffy::style::MinTrackSizingFunction::AUTO,
+                        max: taffy::style::MaxTrackSizingFunction::fit_content(
+                            LengthPercentage::length(scaled(*px)),
+                        ),
+                    }
+                }
+                crate::GridTrackSizingFunction::MinMax(min, max) => {
+                    let min_fn = to_track_sizing(min, rem_size, scale_factor);
+                    let max_fn = to_track_sizing(max, rem_size, scale_factor);
+                    taffy::style::TrackSizingFunction {
+                        min: min_fn.min_sizing_function(),
+                        max: max_fn.max_sizing_function(),
+                    }
+                }
+            }
+        }
+
+        fn to_grid_template<S: taffy::style::CheapCloneStr>(
+            template: &[crate::GridTemplateComponent],
+            rem_size: Pixels,
+            scale_factor: f32,
+        ) -> Vec<taffy::GridTemplateComponent<S>> {
+            template
+                .iter()
+                .map(|component| match component {
+                    crate::GridTemplateComponent::Single(track) => {
+                        taffy::GridTemplateComponent::Single(to_track_sizing(
+                            track,
+                            rem_size,
+                            scale_factor,
+                        ))
+                    }
+                    crate::GridTemplateComponent::Repeat(count, tracks) => {
+                        let repetition_count = match count {
+                            crate::GridRepeatCount::Count(n) => {
+                                taffy::style::RepetitionCount::Count(*n)
+                            }
+                            crate::GridRepeatCount::AutoFill => {
+                                taffy::style::RepetitionCount::AutoFill
+                            }
+                            crate::GridRepeatCount::AutoFit => {
+                                taffy::style::RepetitionCount::AutoFit
+                            }
+                        };
+                        taffy::GridTemplateComponent::Repeat(taffy::style::GridTemplateRepetition {
+                            count: repetition_count,
+                            tracks: tracks
+                                .iter()
+                                .map(|track| to_track_sizing(track, rem_size, scale_factor))
+                                .collect(),
+                            line_names: Vec::new(),
+                        })
+                    }
+                })
+                .collect()
+        }
+
+        fn to_auto_tracks(
+            tracks: &[crate::GridTrackSizingFunction],
+            rem_size: Pixels,
+            scale_factor: f32,
+        ) -> Vec<taffy::style::TrackSizingFunction> {
+            tracks
+                .iter()
+                .map(|track| to_track_sizing(track, rem_size, scale_factor))
+                .collect()
         }
 
         taffy::style::Style {
@@ -336,8 +452,24 @@ impl ToTaffy<taffy::style::Style> for Style {
             flex_basis: self.flex_basis.to_taffy(rem_size, scale_factor),
             flex_grow: self.flex_grow,
             flex_shrink: self.flex_shrink,
-            grid_template_rows: to_grid_repeat(&self.grid_rows),
-            grid_template_columns: to_grid_repeat(&self.grid_cols),
+            grid_template_rows: if self.grid_template_rows.is_empty() {
+                to_grid_repeat(&self.grid_rows)
+            } else {
+                to_grid_template(&self.grid_template_rows, rem_size, scale_factor)
+            },
+            grid_template_columns: if self.grid_template_columns.is_empty() {
+                to_grid_repeat(&self.grid_cols)
+            } else {
+                to_grid_template(&self.grid_template_columns, rem_size, scale_factor)
+            },
+            grid_auto_rows: to_auto_tracks(&self.grid_auto_rows, rem_size, scale_factor),
+            grid_auto_columns: to_auto_tracks(&self.grid_auto_columns, rem_size, scale_factor),
+            grid_auto_flow: match self.grid_auto_flow {
+                crate::GridAutoFlow::Row => taffy::style::GridAutoFlow::Row,
+                crate::GridAutoFlow::Column => taffy::style::GridAutoFlow::Column,
+                crate::GridAutoFlow::RowDense => taffy::style::GridAutoFlow::RowDense,
+                crate::GridAutoFlow::ColumnDense => taffy::style::GridAutoFlow::ColumnDense,
+            },
             grid_row: self
                 .grid_location
                 .as_ref()

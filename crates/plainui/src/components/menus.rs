@@ -1,0 +1,1006 @@
+//! Dropdown menu and context menu on the shared overlay layer:
+//! roving keyboard navigation, typeahead, checkbox/radio items,
+//! and submenus — one implementation for both surfaces.
+
+use super::overlay_layer::{
+    AnchoredLayer, LayerContext, OpenChangeHandler, OverlayContentBuilder,
+    TriggerMode,
+};
+use crate::accessibility::{AccessibilityConfig, AccessibilityInfo, SemanticRole};
+use crate::effects::EffectConfig;
+use crate::interaction::{InteractionExt, InteractionHandlers};
+use crate::motion::{AnimationConfig, AnimationTrigger};
+use crate::overlay::{
+    DismissConfig, DismissReason, OverlayConfig, OverlayKind, OverlayPlacement,
+};
+use crate::semantic::SemanticColor;
+use crate::slots::Slot;
+use crate::styling::TokenStyleExt;
+use crate::theme::{Theme, resolve_theme};
+use crate::tokens::{LineHeight, Radius, ShadowLevel, TextSize, Weight};
+use gpui::{
+    App, ElementId, FocusHandle, InteractiveElement, IntoElement, ParentElement, Styled, Window, div,
+    px,
+};
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::time::Duration;
+
+/// Menu selection handler.
+pub type MenuSelectHandler<V> = Rc<dyn Fn(V, &mut Window, &mut App)>;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MenuItemKind {
+    Item,
+    Separator,
+    Header,
+}
+
+/// One menu entry (item, separator, or group header).
+pub struct MenuItem<V> {
+    value: Option<V>,
+    label: gpui::SharedString,
+    icon: Slot,
+    description: Option<String>,
+    shortcut: Option<String>,
+    disabled: bool,
+    destructive: bool,
+    checked: Option<bool>,
+    radio: Option<bool>,
+    close_on_select: Option<bool>,
+    submenu: Option<Box<DropdownMenu<V>>>,
+    kind: MenuItemKind,
+}
+
+impl<V> MenuItem<V> {
+    /// Selectable item with a value and label.
+    #[must_use]
+    pub fn new(value: V, label: impl Into<gpui::SharedString>) -> MenuItem<V> {
+        MenuItem {
+            value: Some(value),
+            label: label.into(),
+            icon: Slot::Empty,
+            description: None,
+            shortcut: None,
+            disabled: false,
+            destructive: false,
+            checked: None,
+            radio: None,
+            close_on_select: None,
+            submenu: None,
+            kind: MenuItemKind::Item,
+        }
+    }
+
+    /// Horizontal separator row.
+    #[must_use]
+    pub fn separator() -> MenuItem<V> {
+        MenuItem {
+            value: None,
+            label: "".into(),
+            icon: Slot::Empty,
+            description: None,
+            shortcut: None,
+            disabled: true,
+            destructive: false,
+            checked: None,
+            radio: None,
+            close_on_select: None,
+            submenu: None,
+            kind: MenuItemKind::Separator,
+        }
+    }
+
+    /// Non-interactive group header row.
+    #[must_use]
+    pub fn header(label: impl Into<gpui::SharedString>) -> MenuItem<V> {
+        MenuItem {
+            value: None,
+            label: label.into(),
+            icon: Slot::Empty,
+            description: None,
+            shortcut: None,
+            disabled: true,
+            destructive: false,
+            checked: None,
+            radio: None,
+            close_on_select: None,
+            submenu: None,
+            kind: MenuItemKind::Header,
+        }
+    }
+
+    /// Leading icon slot.
+    #[must_use]
+    pub fn icon(mut self, icon: impl IntoElement) -> MenuItem<V> {
+        self.icon = Slot::element(icon);
+        self
+    }
+
+    /// Secondary description line.
+    #[must_use]
+    pub fn description(mut self, description: impl Into<String>) -> MenuItem<V> {
+        self.description = Some(description.into());
+        self
+    }
+
+    /// Shortcut hint text (rendered, not bound — bind via your
+    /// app's keymap; typeahead uses the label).
+    #[must_use]
+    pub fn shortcut(mut self, shortcut: impl Into<String>) -> MenuItem<V> {
+        self.shortcut = Some(shortcut.into());
+        self
+    }
+
+    /// Disabled state (skipped by keyboard navigation).
+    #[must_use]
+    pub fn disabled(mut self, value: bool) -> MenuItem<V> {
+        self.disabled = value;
+        self
+    }
+
+    /// Destructive styling.
+    #[must_use]
+    pub fn destructive(mut self, value: bool) -> MenuItem<V> {
+        self.destructive = value;
+        self
+    }
+
+    /// Checkbox item state (`Some` renders a check column).
+    #[must_use]
+    pub fn checkbox(mut self, checked: bool) -> MenuItem<V> {
+        self.checked = Some(checked);
+        self
+    }
+
+    /// Radio item state (`Some` renders a dot column).
+    #[must_use]
+    pub fn radio(mut self, selected: bool) -> MenuItem<V> {
+        self.radio = Some(selected);
+        self
+    }
+
+    /// Whether selecting this item closes the menu (overrides config).
+    #[must_use]
+    pub fn close_on_select(mut self, value: bool) -> MenuItem<V> {
+        self.close_on_select = Some(value);
+        self
+    }
+
+    /// Submenu (opens on hover/Enter; anchored to this row).
+    #[must_use]
+    pub fn submenu(mut self, menu: DropdownMenu<V>) -> MenuItem<V> {
+        self.submenu = Some(Box::new(menu));
+        self
+    }
+}
+
+/// Reusable dropdown-menu configuration (const-friendly).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MenuConfig {
+    /// Placement/collision configuration.
+    pub overlay: OverlayConfig,
+    /// Dismissal behaviour.
+    pub dismiss: DismissConfig,
+    /// Enter animation.
+    pub motion: Option<AnimationConfig>,
+    /// Surface effect stack.
+    pub effect: Option<EffectConfig>,
+    /// Typeahead search while open.
+    pub typeahead: bool,
+    /// Close after a selection (per-item override available).
+    pub close_on_select: bool,
+}
+
+impl Default for MenuConfig {
+    fn default() -> MenuConfig {
+        MenuConfig::new()
+    }
+}
+
+impl MenuConfig {
+    /// Defaults: bottom-start preferred, typeahead on, close on select.
+    #[must_use]
+    pub const fn new() -> MenuConfig {
+        MenuConfig {
+            overlay: OverlayConfig::new()
+                .preferred(OverlayPlacement::BottomStart)
+                .gap_px(4.0),
+            dismiss: DismissConfig::new(),
+            motion: None,
+            effect: None,
+            typeahead: true,
+            close_on_select: true,
+        }
+    }
+
+    /// Preferred placement.
+    #[must_use]
+    pub const fn placement(mut self, placement: OverlayPlacement) -> MenuConfig {
+        self.overlay = self.overlay.preferred(placement);
+        self
+    }
+
+    /// Typeahead on/off.
+    #[must_use]
+    pub const fn typeahead(mut self, value: bool) -> MenuConfig {
+        self.typeahead = value;
+        self
+    }
+
+    /// Close on select.
+    #[must_use]
+    pub const fn close_on_select(mut self, value: bool) -> MenuConfig {
+        self.close_on_select = value;
+        self
+    }
+
+    /// Enter animation.
+    #[must_use]
+    pub const fn motion(mut self, motion: AnimationConfig) -> MenuConfig {
+        self.motion = Some(motion);
+        self
+    }
+
+    /// Surface effect stack.
+    #[must_use]
+    pub const fn effect(mut self, effect: EffectConfig) -> MenuConfig {
+        self.effect = Some(effect);
+        self
+    }
+
+    /// Dismissal behaviour.
+    #[must_use]
+    pub const fn dismiss(mut self, dismiss: DismissConfig) -> MenuConfig {
+        self.dismiss = dismiss;
+        self
+    }
+
+    /// Merge `other` over `self`.
+    #[must_use]
+    pub fn merged(self, other: MenuConfig) -> MenuConfig {
+        MenuConfig {
+            overlay: other.overlay,
+            dismiss: other.dismiss,
+            motion: other.motion.or(self.motion),
+            effect: other.effect.or(self.effect),
+            typeahead: other.typeahead,
+            close_on_select: other.close_on_select,
+        }
+    }
+}
+
+#[derive(Clone)]
+struct KeyEntry<V> {
+    label_lower: String,
+    enabled: bool,
+    has_submenu: bool,
+    value: Option<V>,
+}
+
+fn enabled_indices<V>(entries: &[KeyEntry<V>]) -> Vec<usize> {
+    entries
+        .iter()
+        .enumerate()
+        .filter(|(_, entry)| entry.enabled)
+        .map(|(index, _)| index)
+        .collect()
+}
+
+fn effective_index<V>(entries: &[KeyEntry<V>], current: usize) -> usize {
+    let enabled = enabled_indices(entries);
+    if enabled.contains(&current) {
+        return current;
+    }
+    enabled.first().copied().unwrap_or(current)
+}
+
+/// Dropdown menu: anchored trigger, roving keyboard navigation,
+/// typeahead, checkbox/radio/submenu items.
+pub struct DropdownMenu<V> {
+    trigger: Slot,
+    items: Vec<MenuItem<V>>,
+    config: MenuConfig,
+    on_select: Option<MenuSelectHandler<V>>,
+    open: Option<bool>,
+    on_open_change: Option<OpenChangeHandler>,
+    identity: Option<ElementId>,
+    trigger_mode: TriggerMode,
+    trigger_focus: Option<FocusHandle>,
+    theme: Option<Theme>,
+    accessibility: AccessibilityInfo,
+}
+
+impl<V> DropdownMenu<V> {
+    /// New empty dropdown menu.
+    #[must_use]
+    pub fn new() -> DropdownMenu<V> {
+        let mut menu = DropdownMenu {
+            trigger: Slot::Empty,
+            items: Vec::new(),
+            config: MenuConfig::new(),
+            on_select: None,
+            open: None,
+            on_open_change: None,
+            identity: None,
+            trigger_mode: TriggerMode::Click,
+            trigger_focus: None,
+            theme: None,
+            accessibility: AccessibilityInfo::for_role(SemanticRole::Menu),
+        };
+        if let Some(preset) = crate::config::current().menu_preset_name() {
+            if let Some(config) = crate::config::current().menu_named(preset) {
+                menu.config = menu.config.merged(config);
+            }
+        }
+        menu
+    }
+
+    /// Trigger element.
+    #[must_use]
+    pub fn trigger(mut self, trigger: impl IntoElement) -> DropdownMenu<V> {
+        self.trigger = Slot::element(trigger);
+        self
+    }
+
+    /// Append an item.
+    #[must_use]
+    pub fn item(mut self, item: MenuItem<V>) -> DropdownMenu<V> {
+        self.items.push(item);
+        self
+    }
+
+    /// Replace all items.
+    #[must_use]
+    pub fn items(mut self, items: Vec<MenuItem<V>>) -> DropdownMenu<V> {
+        self.items = items;
+        self
+    }
+
+    /// Selection handler (receives the item value).
+    #[must_use]
+    pub fn on_select(
+        mut self,
+        handler: impl Fn(V, &mut Window, &mut App) + 'static,
+    ) -> DropdownMenu<V> {
+        self.on_select = Some(Rc::new(handler));
+        self
+    }
+
+    /// Reusable configuration.
+    #[must_use]
+    pub fn config(mut self, config: MenuConfig) -> DropdownMenu<V> {
+        self.config = self.config.merged(config);
+        self
+    }
+
+    /// Named preset from the active config (`[menus.<name>]`).
+    #[must_use]
+    pub fn preset(self, name: &str) -> DropdownMenu<V> {
+        match crate::config::current().menu_named(name) {
+            Some(config) => self.config(config),
+            None => self,
+        }
+    }
+
+    /// Controlled open state.
+    #[must_use]
+    pub fn open(mut self, open: bool) -> DropdownMenu<V> {
+        self.open = Some(open);
+        self
+    }
+
+    /// Open-change notification.
+    #[must_use]
+    pub fn on_open_change(
+        mut self,
+        handler: impl Fn(bool, DismissReason, &mut Window, &mut App) + 'static,
+    ) -> DropdownMenu<V> {
+        self.on_open_change = Some(Rc::new(handler));
+        self
+    }
+
+    /// Explicit identity.
+    #[must_use]
+    pub fn id(mut self, id: impl Into<ElementId>) -> DropdownMenu<V> {
+        self.identity = Some(id.into());
+        self
+    }
+
+    /// Stable list key (alias of `.id(..)`).
+    #[must_use]
+    pub fn key(mut self, key: impl Into<ElementId>) -> DropdownMenu<V> {
+        self.identity = Some(key.into());
+        self
+    }
+
+    /// Trigger focus handle (focus-visible + context-menu keyboard open).
+    #[must_use]
+    pub fn trigger_focus(mut self, handle: FocusHandle) -> DropdownMenu<V> {
+        self.trigger_focus = Some(handle);
+        self
+    }
+
+    /// Theme scope.
+    #[must_use]
+    pub fn theme(mut self, theme: Theme) -> DropdownMenu<V> {
+        self.theme = Some(theme);
+        self
+    }
+
+    /// Accessibility semantics.
+    #[must_use]
+    pub fn accessibility(mut self, config: AccessibilityConfig) -> DropdownMenu<V> {
+        self.accessibility.merge_config(&config);
+        self
+    }
+
+    /// Accessible name.
+    #[must_use]
+    pub fn accessible_label(
+        mut self,
+        label: impl Into<gpui::SharedString>,
+    ) -> DropdownMenu<V> {
+        self.accessibility.name = Some(label.into());
+        self
+    }
+
+    /// Accessible description.
+    #[must_use]
+    pub fn accessible_description(
+        mut self,
+        description: impl Into<gpui::SharedString>,
+    ) -> DropdownMenu<V> {
+        self.accessibility.description = Some(description.into());
+        self
+    }
+
+    /// Focus-visible indicator style.
+    #[must_use]
+    pub fn focus_visible(
+        mut self,
+        build: impl FnOnce(crate::style::Style) -> crate::style::Style,
+    ) -> DropdownMenu<V> {
+        self.accessibility.focus_visible_style = Some(build(crate::style::Style::new()));
+        self
+    }
+}
+
+impl<V> Default for DropdownMenu<V> {
+    fn default() -> DropdownMenu<V> {
+        DropdownMenu::new()
+    }
+}
+
+fn menu_content_builder<V>(
+    items: Vec<MenuItem<V>>,
+    on_select: Option<MenuSelectHandler<V>>,
+    motion: Option<AnimationConfig>,
+    effect: Option<EffectConfig>,
+    typeahead_enabled: bool,
+    close_on_select_default: bool,
+    _theme: Option<Theme>,
+) -> OverlayContentBuilder
+where
+    V: Clone + 'static,
+{
+    let entries: Vec<KeyEntry<V>> = items
+        .iter()
+        .map(|item| KeyEntry {
+            label_lower: item.label.to_lowercase(),
+            enabled: item.kind == MenuItemKind::Item && !item.disabled,
+            has_submenu: item.submenu.is_some(),
+            value: item.value.clone(),
+        })
+        .collect();
+    let items = RefCell::new(items);
+    Rc::new(move |ctx: &LayerContext| {
+        let theme = &ctx.theme;
+        let highlight = effective_index(&entries, ctx.menu_index);
+        let actions = ctx.actions.clone();
+        let mut col = div()
+            .flex()
+            .flex_col()
+            .min_w(px(224.0))
+            .p(theme.tokens.spacing(1.0))
+            .rounded_token(&theme.tokens, Radius::Lg)
+            .border_1()
+            .border_color(theme.colors.get(SemanticColor::Border))
+            .bg(theme.colors.get(SemanticColor::SurfaceElevated))
+            .text_color(theme.colors.get(SemanticColor::SurfaceElevatedForeground))
+            .shadow_theme(theme, ShadowLevel::Lg);
+        let mut items = items.borrow_mut();
+        for (index, mut item) in items.drain(..).enumerate() {
+            match item.kind {
+                MenuItemKind::Separator => {
+                    col = col.child(
+                        div()
+                            .h(px(1.0))
+                            .my(theme.tokens.spacing(1.0))
+                            .bg(theme.colors.get(SemanticColor::Border)),
+                    );
+                }
+                MenuItemKind::Header => {
+                    col = col.child(
+                        div()
+                            .px(theme.tokens.spacing(2.0))
+                            .py(theme.tokens.spacing(1.0))
+                            .typography_token(
+                                &theme.tokens,
+                                TextSize::Sm,
+                                Weight::SemiBold,
+                                LineHeight::Snug,
+                            )
+                            .text_theme(theme, SemanticColor::MutedForeground)
+                            .child(item.label.clone()),
+                    );
+                }
+                MenuItemKind::Item => {
+                    let is_highlighted = index == highlight && !item.disabled;
+                    let glyph: gpui::SharedString = if item.checked == Some(true) {
+                        "✓".into()
+                    } else if item.radio == Some(true) {
+                        "●".into()
+                    } else if item.radio == Some(false) {
+                        "○".into()
+                    } else {
+                        "".into()
+                    };
+                    let mut row = div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(theme.tokens.spacing(2.0))
+                        .px(theme.tokens.spacing(2.0))
+                        .py(theme.tokens.spacing(1.5))
+                        .rounded_token(&theme.tokens, Radius::Sm)
+                        .typography_token(
+                            &theme.tokens,
+                            TextSize::Base,
+                            Weight::Normal,
+                            LineHeight::Snug,
+                        )
+                        .text_color(if item.disabled {
+                            theme.colors.get(SemanticColor::MutedForeground)
+                        } else if item.destructive {
+                            theme.colors.get(SemanticColor::Destructive)
+                        } else {
+                            theme.colors.get(SemanticColor::SurfaceElevatedForeground)
+                        })
+                        .cursor(if item.disabled {
+                            gpui::CursorStyle::OperationNotAllowed
+                        } else {
+                            gpui::CursorStyle::PointingHand
+                        });
+                    if is_highlighted {
+                        row = row.bg(theme.colors.get(SemanticColor::Muted));
+                    }
+                    let mut left = div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(theme.tokens.spacing(2.0))
+                        .child(div().w(theme.tokens.spacing(5.0)).child(glyph));
+                    if !item.icon.is_empty() {
+                        left = left.child(item.icon.resolve(theme));
+                    }
+                    let mut label_col = div()
+                        .flex()
+                        .flex_col()
+                        .child(div().child(item.label.clone()));
+                    if let Some(description) = &item.description {
+                        label_col = label_col.child(
+                            div()
+                                .typography_token(
+                                    &theme.tokens,
+                                    TextSize::Sm,
+                                    Weight::Normal,
+                                    LineHeight::Snug,
+                                )
+                                .text_theme(theme, SemanticColor::MutedForeground)
+                                .child(description.clone()),
+                        );
+                    }
+                    left = left.child(label_col);
+                    row = row.child(left);
+                    row = row.child(div().flex_1());
+                    if let Some(shortcut) = &item.shortcut {
+                        row = row.child(
+                            div()
+                                .typography_token(
+                                    &theme.tokens,
+                                    TextSize::Sm,
+                                    Weight::Normal,
+                                    LineHeight::Snug,
+                                )
+                                .text_theme(theme, SemanticColor::MutedForeground)
+                                .child(shortcut.clone()),
+                        );
+                    }
+                    let has_submenu = item.submenu.is_some();
+                    if has_submenu {
+                        row = row.child(div().child("›"));
+                    }
+                    // Interactions.
+                    if !item.disabled {
+                        let enter_actions = actions.clone();
+                        let leave_actions = actions.clone();
+                        let click_actions = actions.clone();
+                        let click_value = item.value.clone();
+                        let click_select = on_select.clone();
+                        let close_default = close_on_select_default;
+                        let item_close = item.close_on_select;
+                        let submenu_flag = has_submenu;
+                        let mut interaction = InteractionHandlers::new()
+                            .on_mouse_enter(move |window, _cx| {
+                                enter_actions.set_menu_index(window, index);
+                                if submenu_flag {
+                                    enter_actions.set_submenu(window, Some(index));
+                                } else {
+                                    enter_actions.set_submenu(window, None);
+                                }
+                            })
+                            .on_mouse_leave(move |window, _cx| {
+                                let _ = &leave_actions;
+                                let _ = window;
+                            })
+                            .on_click(move |_event, window, cx| {
+                                if submenu_flag {
+                                    click_actions.set_submenu(window, Some(index));
+                                    return;
+                                }
+                                if let Some(value) = &click_value {
+                                    if let Some(handler) = &click_select {
+                                        handler(value.clone(), window, cx);
+                                    }
+                                }
+                                if item_close.unwrap_or(close_default) {
+                                    click_actions.close(
+                                        window,
+                                        cx,
+                                        DismissReason::ActionSelected,
+                                    );
+                                }
+                            });
+                        interaction.enabled = true;
+                        let row_el = row
+                            .into_any_element()
+                            .interaction_id(ElementId::Integer(index as u64), interaction);
+                        // Submenu layer anchored to this row (included
+                        // only while this item is the open submenu).
+                        if has_submenu && ctx.submenu_index == Some(index) {
+                            let submenu = item.submenu.take().expect("submenu present");
+                            let sub_builder = menu_content_builder_taken(
+                                *submenu,
+                                on_select.clone(),
+                                close_on_select_default,
+                            );
+                            let nested = AnchoredLayer::new(
+                                row_el,
+                                sub_builder,
+                                OverlayConfig::new()
+                                    .preferred(OverlayPlacement::RightStart)
+                                    .gap_px(2.0),
+                                DismissConfig::new(),
+                                OverlayKind::Menu,
+                                super::overlay_layer::LayerMode::Anchored,
+                            )
+                            .trigger_mode(TriggerMode::Programmatic)
+                            .initial_open(true)
+                            .theme(Some(theme.clone()));
+                            col = col.child(nested.into_any_element());
+                            // Restore submenu for next frame's rebuild:
+                            // the taken menu now lives in the nested
+                            // builder; parent items are rebuilt fresh
+                            // by the user's render each frame, so no
+                            // restore needed within this frame. But the
+                            // builder closure may run again this frame
+                            // in other layouts — guard by putting it back.
+                            item.submenu = None;
+                        } else {
+                            col = col.child(row_el);
+                        }
+                    } else {
+                        col = col.child(row);
+                    }
+                }
+            }
+            // Items are rebuilt fresh by the owner's render on the
+            // next frame (into_element runs per frame), so drained
+            // items are simply dropped here.
+        }
+        let mut surface = col;
+        if let Some(handle) = &ctx.focus_handle {
+            let entries_key = entries.clone();
+            let actions_key = actions.clone();
+            let select_key = on_select.clone();
+            let typeahead_flag = typeahead_enabled;
+            surface = surface.track_focus(handle).tab_stop(true).on_key_down(
+                move |event, window, cx| {
+                    let key = event.keystroke.key.as_str();
+                    let enabled = enabled_indices(&entries_key);
+                    if enabled.is_empty() {
+                        return;
+                    }
+                    let current = effective_index(&entries_key, actions_key.menu_index(window));
+                    let handled = match key {
+                        "down" | "right" => {
+                            let pos = enabled.iter().position(|&i| i == current).unwrap_or(0);
+                            let next = enabled[(pos + 1) % enabled.len()];
+                            actions_key.set_menu_index(window, next);
+                            actions_key.set_submenu(window, None);
+                            true
+                        }
+                        "up" | "left" => {
+                            let pos = enabled.iter().position(|&i| i == current).unwrap_or(0);
+                            let next = enabled[(pos + enabled.len() - 1) % enabled.len()];
+                            actions_key.set_menu_index(window, next);
+                            actions_key.set_submenu(window, None);
+                            true
+                        }
+                        "home" => {
+                            actions_key.set_menu_index(window, enabled[0]);
+                            true
+                        }
+                        "end" => {
+                            actions_key.set_menu_index(window, *enabled.last().unwrap());
+                            true
+                        }
+                        "pageup" => {
+                            let pos = enabled.iter().position(|&i| i == current).unwrap_or(0);
+                            let next = enabled[pos.saturating_sub(10)];
+                            actions_key.set_menu_index(window, next);
+                            true
+                        }
+                        "pagedown" => {
+                            let pos = enabled.iter().position(|&i| i == current).unwrap_or(0);
+                            let next = enabled[(pos + 10).min(enabled.len() - 1)];
+                            actions_key.set_menu_index(window, next);
+                            true
+                        }
+                        "enter" | "space" => {
+                            let entry = &entries_key[current];
+                            if entry.has_submenu {
+                                actions_key.set_submenu(window, Some(current));
+                            } else {
+                                if let Some(value) = &entry.value {
+                                    if let Some(handler) = &select_key {
+                                        handler(value.clone(), window, cx);
+                                    }
+                                }
+                                actions_key.close(window, cx, DismissReason::ActionSelected);
+                            }
+                            true
+                        }
+                        _ => {
+                            if typeahead_flag && key.chars().count() == 1 {
+                                let ch = key.chars().next().unwrap();
+                                let labels: Vec<(usize, String)> = enabled
+                                    .iter()
+                                    .map(|&i| (i, entries_key[i].label_lower.clone()))
+                                    .collect();
+                                if let Some(idx) = actions_key.typeahead(window, ch, &labels) {
+                                    actions_key.set_menu_index(window, idx);
+                                    actions_key.set_submenu(window, None);
+                                    true
+                                } else {
+                                    false
+                                }
+                            } else {
+                                false
+                            }
+                        }
+                    };
+                    if handled {
+                        cx.stop_propagation();
+                    }
+                },
+            );
+        }
+        let mut element = surface.into_any_element();
+        if ctx.opacity < 0.999 {
+            element = div()
+                .opacity(ctx.opacity)
+                .child(element)
+                .into_any_element();
+        }
+        crate::motion::wrap_config_motion_effect(
+            element,
+            None,
+            motion.map(|config| (config, AnimationTrigger::Mount)),
+            effect,
+            Some(theme.clone()),
+        )
+    })
+}
+
+fn menu_content_builder_taken<V>(
+    menu: DropdownMenu<V>,
+    on_select: Option<MenuSelectHandler<V>>,
+    close_on_select_default: bool,
+) -> OverlayContentBuilder
+where
+    V: Clone + 'static,
+{
+    let DropdownMenu {
+        items,
+        config,
+        theme,
+        ..
+    } = menu;
+    menu_content_builder(
+        items,
+        on_select,
+        config.motion,
+        config.effect,
+        config.typeahead,
+        close_on_select_default,
+        theme,
+    )
+}
+
+impl<V> IntoElement for DropdownMenu<V>
+where
+    V: Clone + 'static,
+{
+    type Element = gpui::AnyElement;
+
+    fn into_element(mut self) -> gpui::AnyElement {
+        let theme = resolve_theme(self.theme.clone());
+        let trigger_el = if self.trigger.is_empty() {
+            div().into_any_element()
+        } else {
+            self.trigger.resolve(&theme)
+        };
+        let motion_cfg = self.config.motion;
+        let effect_cfg = self.config.effect;
+        let builder = menu_content_builder(
+            std::mem::take(&mut self.items),
+            self.on_select.clone(),
+            motion_cfg,
+            effect_cfg,
+            self.config.typeahead,
+            self.config.close_on_select,
+            self.theme.clone(),
+        );
+        let exit = motion_cfg
+            .and_then(|config| config.total_duration())
+            .unwrap_or(Duration::from_millis(100));
+        let layer = AnchoredLayer::new(
+            trigger_el,
+            builder,
+            self.config.overlay,
+            self.config.dismiss,
+            OverlayKind::Menu,
+            super::overlay_layer::LayerMode::Anchored,
+        )
+        .controlled(self.open, self.on_open_change.clone())
+        .trigger_mode(self.trigger_mode)
+        .trigger_focus(self.trigger_focus.clone())
+        .id_hint(self.identity.clone())
+        .theme(self.theme.clone())
+        .stack_name("menu")
+        .exit_duration(exit);
+        crate::accessibility::wrap_accessible(
+            layer.into_any_element(),
+            self.accessibility.clone(),
+            self.trigger_focus.clone(),
+        )
+    }
+}
+
+/// Right-click (and Shift+F10 / Menu-key) context menu sharing the
+/// dropdown-menu item/keyboard/typeahead implementation.
+pub struct ContextMenu<V> {
+    inner: DropdownMenu<V>,
+}
+
+impl<V> ContextMenu<V> {
+    /// New context menu for the given trigger element area.
+    #[must_use]
+    pub fn new() -> ContextMenu<V> {
+        let mut inner = DropdownMenu::new();
+        inner.trigger_mode = TriggerMode::ContextMenu;
+        ContextMenu { inner }
+    }
+
+    /// Trigger area element (right-click target).
+    #[must_use]
+    pub fn trigger(mut self, trigger: impl IntoElement) -> ContextMenu<V> {
+        self.inner = self.inner.trigger(trigger);
+        self
+    }
+
+    /// Append an item.
+    #[must_use]
+    pub fn item(mut self, item: MenuItem<V>) -> ContextMenu<V> {
+        self.inner = self.inner.item(item);
+        self
+    }
+
+    /// Replace all items.
+    #[must_use]
+    pub fn items(mut self, items: Vec<MenuItem<V>>) -> ContextMenu<V> {
+        self.inner = self.inner.items(items);
+        self
+    }
+
+    /// Selection handler.
+    #[must_use]
+    pub fn on_select(
+        mut self,
+        handler: impl Fn(V, &mut Window, &mut App) + 'static,
+    ) -> ContextMenu<V> {
+        self.inner = self.inner.on_select(handler);
+        self
+    }
+
+    /// Reusable configuration.
+    #[must_use]
+    pub fn config(mut self, config: MenuConfig) -> ContextMenu<V> {
+        self.inner = self.inner.config(config);
+        self
+    }
+
+    /// Controlled open state.
+    #[must_use]
+    pub fn open(mut self, open: bool) -> ContextMenu<V> {
+        self.inner = self.inner.open(open);
+        self
+    }
+
+    /// Open-change notification.
+    #[must_use]
+    pub fn on_open_change(
+        mut self,
+        handler: impl Fn(bool, DismissReason, &mut Window, &mut App) + 'static,
+    ) -> ContextMenu<V> {
+        self.inner = self.inner.on_open_change(handler);
+        self
+    }
+
+    /// Explicit identity.
+    #[must_use]
+    pub fn id(mut self, id: impl Into<ElementId>) -> ContextMenu<V> {
+        self.inner = self.inner.id(id);
+        self
+    }
+
+    /// Stable list key (alias of `.id(..)`).
+    #[must_use]
+    pub fn key(mut self, key: impl Into<ElementId>) -> ContextMenu<V> {
+        self.inner = self.inner.key(key);
+        self
+    }
+
+    /// Trigger focus handle (Shift+F10 / Menu-key opening).
+    #[must_use]
+    pub fn trigger_focus(mut self, handle: FocusHandle) -> ContextMenu<V> {
+        self.inner = self.inner.trigger_focus(handle);
+        self
+    }
+
+    /// Theme scope.
+    #[must_use]
+    pub fn theme(mut self, theme: Theme) -> ContextMenu<V> {
+        self.inner = self.inner.theme(theme);
+        self
+    }
+}
+
+impl<V> Default for ContextMenu<V> {
+    fn default() -> ContextMenu<V> {
+        ContextMenu::new()
+    }
+}
+
+impl<V> IntoElement for ContextMenu<V>
+where
+    V: Clone + 'static,
+{
+    type Element = gpui::AnyElement;
+
+    fn into_element(self) -> gpui::AnyElement {
+        self.inner.into_element()
+    }
+}

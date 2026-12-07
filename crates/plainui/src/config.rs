@@ -347,6 +347,10 @@ pub struct PlainUIConfig {
     pub drawer_preset: Option<String>,
     /// Default hover-card preset name (`[components.hover_card] preset`).
     pub hover_card_preset: Option<String>,
+    /// Named menu presets ([menus.<name>]).
+    pub menus: Vec<(String, crate::components::menus::MenuConfig)>,
+    /// Default menu preset name (`[components.dropdown_menu] preset`).
+    pub menu_preset: Option<String>,
     /// Global motion defaults ([motion]).
     pub motion: crate::motion::MotionConfig,
     /// Named easing curves ([easings.<name>]).
@@ -676,6 +680,29 @@ impl PlainUIConfig {
     #[must_use]
     pub fn hover_card_preset_name(&self) -> Option<&str> {
         self.hover_card_preset.as_deref()
+    }
+
+    /// Register/replace a named menu preset.
+    #[must_use]
+    pub fn menu_preset(
+        mut self,
+        name: impl Into<String>,
+        config: crate::components::menus::MenuConfig,
+    ) -> PlainUIConfig {
+        upsert(&mut self.menus, name.into(), config);
+        self
+    }
+
+    /// Look up a named menu preset.
+    #[must_use]
+    pub fn menu_named(&self, name: &str) -> Option<crate::components::menus::MenuConfig> {
+        self.menus.iter().find(|(n, _)| n == name).map(|(_, v)| *v)
+    }
+
+    /// The `[components.dropdown_menu] preset` name, if set.
+    #[must_use]
+    pub fn menu_preset_name(&self) -> Option<&str> {
+        self.menu_preset.as_deref()
     }
 
     /// Set global motion defaults (whole-struct override).
@@ -1104,6 +1131,10 @@ impl PlainUIConfig {
         }
         if overrides.hover_card_preset.is_some() {
             self.hover_card_preset = overrides.hover_card_preset;
+        }
+        merge_vec(&mut self.menus, overrides.menus);
+        if overrides.menu_preset.is_some() {
+            self.menu_preset = overrides.menu_preset;
         }
         if overrides.motion != crate::motion::MotionConfig::default() {
             self.motion = overrides.motion;

@@ -39,8 +39,9 @@ pub use crate::effects::{
 pub use crate::gpui;
 pub use crate::icons::{CombinedAssets, Icon, IconConfig, IconKind, PlainUiAssets};
 pub use crate::layout::{
-    Box as PlainBox, Center, Container, Flex, Grid, HStack, LayoutAlignContent, LayoutAlignItems,
-    LayoutConfig, LayoutDirection, LayoutJustify, Spacer, Split, Stack, VStack, Wrap,
+    Box as PlainBox, Center, Container, Flex, Grid, GridFlow, GridRepeat, GridTemplatePart,
+    GridTrackSize, HStack, LayoutAlignContent, LayoutAlignItems, LayoutConfig, LayoutDirection,
+    LayoutJustify, Spacer, Split, Stack, VStack, Wrap,
 };
 pub use crate::motion::{
     Animated, AnimatedView, AnimationConfig, AnimationDirection, AnimationFillMode,

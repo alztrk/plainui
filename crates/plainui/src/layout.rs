@@ -3,9 +3,13 @@
 //! [`Wrap`], [`Split`], [`Box`], and the theme/config-scoping
 //! [`Container`].
 //!
-//! GPUI 0.2.2 exposes flex fully, but grid only as column/row
-//! *counts* (`Style::grid_cols`/`grid_rows`, no template tracks) —
-//! the [`Grid`] component is honest about that limit.
+//! GPUI 0.2.2 exposes flex fully; grid shipped as counts only
+//! upstream, so PlainUI's vendored GPUI carries a minimal patch
+//! adding explicit track templates (`Style::grid_template_*`,
+//! see `vendor/gpui/README-PLAINUI.md`) — [`Grid`] exposes
+//! px/fr/percent/auto/min-content/max-content/minmax tracks,
+//! repeats (count/auto-fit/auto-fill), implicit tracks, and
+//! auto-flow on top of the existing count/placement APIs.
 //!
 //! Layout definitions are reusable const data ([`LayoutConfig`]),
 //! the same definitions load from `plainui.toml` presets
@@ -1129,13 +1133,142 @@ impl IntoElement for Box {
     }
 }
 
-/// Grid container. GPUI 0.2.2 exposes grid as column/row *counts*
-/// only (no template track sizing), so this component offers
-/// counts, gaps, and alignment — honest about the platform limit
-/// (see `GPUI_CAPABILITIES.md`).
+/// One grid track size (maps to the vendored GPUI's
+/// `GridTrackSizingFunction`).
+#[derive(Clone, Debug, PartialEq)]
+pub enum GridTrackSize {
+    /// Fixed length (logical px).
+    Px(f32),
+    /// Percentage of the container axis (fraction, 1.0 = 100%).
+    Percent(f32),
+    /// Flexible fraction of free space.
+    Fr(f32),
+    /// Automatic (content-based).
+    Auto,
+    /// Minimum content size.
+    MinContent,
+    /// Maximum content size.
+    MaxContent,
+    /// Fit-content clamped to a length (logical px).
+    FitContent(f32),
+    /// minmax(min, max).
+    MinMax(std::boxed::Box<GridTrackSize>, std::boxed::Box<GridTrackSize>),
+}
+
+impl GridTrackSize {
+    /// Fixed px track.
+    #[must_use]
+    pub const fn px(value: f32) -> GridTrackSize {
+        GridTrackSize::Px(value)
+    }
+
+    /// Fractional (fr) track.
+    #[must_use]
+    pub const fn fr(value: f32) -> GridTrackSize {
+        GridTrackSize::Fr(value)
+    }
+
+    /// Percentage track (fraction of container).
+    #[must_use]
+    pub const fn percent(value: f32) -> GridTrackSize {
+        GridTrackSize::Percent(value)
+    }
+
+    fn to_gpui(&self) -> gpui::GridTrackSizingFunction {
+        match self {
+            GridTrackSize::Px(v) => gpui::GridTrackSizingFunction::Length(px(*v)),
+            GridTrackSize::Percent(f) => gpui::GridTrackSizingFunction::Percent(*f),
+            GridTrackSize::Fr(f) => gpui::GridTrackSizingFunction::Fr(*f),
+            GridTrackSize::Auto => gpui::GridTrackSizingFunction::Auto,
+            GridTrackSize::MinContent => gpui::GridTrackSizingFunction::MinContent,
+            GridTrackSize::MaxContent => gpui::GridTrackSizingFunction::MaxContent,
+            GridTrackSize::FitContent(v) => gpui::GridTrackSizingFunction::FitContent(px(*v)),
+            GridTrackSize::MinMax(min, max) => gpui::GridTrackSizingFunction::MinMax(
+                std::boxed::Box::new(min.to_gpui()),
+                std::boxed::Box::new(max.to_gpui()),
+            ),
+        }
+    }
+}
+
+/// Repetition behaviour for [`Grid`] track templates.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GridRepeat {
+    /// Repeat exactly N times.
+    Count(u16),
+    /// Create as many tracks as fit (empty tracks kept).
+    AutoFill,
+    /// Create as many tracks as fit (empty tracks collapse).
+    AutoFit,
+}
+
+/// One component of a grid track template.
+#[derive(Clone, Debug, PartialEq)]
+pub enum GridTemplatePart {
+    /// A single track.
+    Single(GridTrackSize),
+    /// A repeated fragment.
+    Repeat(GridRepeat, Vec<GridTrackSize>),
+}
+
+impl GridTemplatePart {
+    fn to_gpui(&self) -> gpui::GridTemplateComponent {
+        match self {
+            GridTemplatePart::Single(track) => {
+                gpui::GridTemplateComponent::Single(track.to_gpui())
+            }
+            GridTemplatePart::Repeat(count, tracks) => {
+                let gpui_count = match count {
+                    GridRepeat::Count(n) => gpui::GridRepeatCount::Count(*n),
+                    GridRepeat::AutoFill => gpui::GridRepeatCount::AutoFill,
+                    GridRepeat::AutoFit => gpui::GridRepeatCount::AutoFit,
+                };
+                gpui::GridTemplateComponent::Repeat(
+                    gpui_count,
+                    tracks.iter().map(GridTrackSize::to_gpui).collect(),
+                )
+            }
+        }
+    }
+}
+
+/// Auto-placement flow for grid items.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum GridFlow {
+    /// Fill rows first (default).
+    #[default]
+    Row,
+    /// Fill columns first.
+    Column,
+    /// Row flow, backfilling holes.
+    RowDense,
+    /// Column flow, backfilling holes.
+    ColumnDense,
+}
+
+impl GridFlow {
+    fn to_gpui(self) -> gpui::GridAutoFlow {
+        match self {
+            GridFlow::Row => gpui::GridAutoFlow::Row,
+            GridFlow::Column => gpui::GridAutoFlow::Column,
+            GridFlow::RowDense => gpui::GridAutoFlow::RowDense,
+            GridFlow::ColumnDense => gpui::GridAutoFlow::ColumnDense,
+        }
+    }
+}
+
+/// Grid container: counts, explicit track templates (px/fr/
+/// percent/auto/min-content/max-content/minmax, repeats incl.
+/// auto-fit/auto-fill), implicit tracks, auto-flow, gaps, and
+/// explicit child placement over GPUI's Taffy grid.
 pub struct Grid {
     cols: Option<u16>,
     rows: Option<u16>,
+    column_template: Vec<GridTemplatePart>,
+    row_template: Vec<GridTemplatePart>,
+    auto_columns: Vec<GridTrackSize>,
+    auto_rows: Vec<GridTrackSize>,
+    auto_flow: Option<GridFlow>,
     gap: Option<f32>,
     row_gap: Option<f32>,
     column_gap: Option<f32>,
@@ -1152,6 +1285,11 @@ impl Grid {
         Grid {
             cols: None,
             rows: None,
+            column_template: Vec::new(),
+            row_template: Vec::new(),
+            auto_columns: Vec::new(),
+            auto_rows: Vec::new(),
+            auto_flow: None,
             gap: None,
             row_gap: None,
             column_gap: None,
@@ -1173,6 +1311,91 @@ impl Grid {
     #[must_use]
     pub fn rows(mut self, rows: u16) -> Grid {
         self.rows = Some(rows.max(1));
+        self
+    }
+
+    /// Explicit column track template (wins over `cols` count when
+    /// non-empty). Tracks are sized by Taffy grid semantics.
+    #[must_use]
+    pub fn column_tracks(mut self, tracks: impl IntoIterator<Item = GridTrackSize>) -> Grid {
+        self.column_template = tracks
+            .into_iter()
+            .map(GridTemplatePart::Single)
+            .collect();
+        self
+    }
+
+    /// Explicit row track template (wins over `rows` count when
+    /// non-empty).
+    #[must_use]
+    pub fn row_tracks(mut self, tracks: impl IntoIterator<Item = GridTrackSize>) -> Grid {
+        self.row_template = tracks
+            .into_iter()
+            .map(GridTemplatePart::Single)
+            .collect();
+        self
+    }
+
+    /// Full column template parts (includes repeats).
+    #[must_use]
+    pub fn column_template(mut self, parts: impl IntoIterator<Item = GridTemplatePart>) -> Grid {
+        self.column_template = parts.into_iter().collect();
+        self
+    }
+
+    /// Full row template parts (includes repeats).
+    #[must_use]
+    pub fn row_template(mut self, parts: impl IntoIterator<Item = GridTemplatePart>) -> Grid {
+        self.row_template = parts.into_iter().collect();
+        self
+    }
+
+    /// `repeat(auto-fit, minmax(<min_px>, 1fr))` columns: as many
+    /// equal tracks as fit, empty tracks collapse.
+    #[must_use]
+    pub fn columns_auto_fit(mut self, min_px: f32) -> Grid {
+        self.column_template = vec![GridTemplatePart::Repeat(
+            GridRepeat::AutoFit,
+            vec![GridTrackSize::MinMax(
+                std::boxed::Box::new(GridTrackSize::Px(min_px)),
+                std::boxed::Box::new(GridTrackSize::Fr(1.0)),
+            )],
+        )];
+        self
+    }
+
+    /// `repeat(auto-fill, minmax(<min_px>, 1fr))` columns: as many
+    /// equal tracks as fit, empty tracks kept.
+    #[must_use]
+    pub fn columns_auto_fill(mut self, min_px: f32) -> Grid {
+        self.column_template = vec![GridTemplatePart::Repeat(
+            GridRepeat::AutoFill,
+            vec![GridTrackSize::MinMax(
+                std::boxed::Box::new(GridTrackSize::Px(min_px)),
+                std::boxed::Box::new(GridTrackSize::Fr(1.0)),
+            )],
+        )];
+        self
+    }
+
+    /// Track sizing for implicitly created columns.
+    #[must_use]
+    pub fn auto_columns(mut self, tracks: impl IntoIterator<Item = GridTrackSize>) -> Grid {
+        self.auto_columns = tracks.into_iter().collect();
+        self
+    }
+
+    /// Track sizing for implicitly created rows.
+    #[must_use]
+    pub fn auto_rows(mut self, tracks: impl IntoIterator<Item = GridTrackSize>) -> Grid {
+        self.auto_rows = tracks.into_iter().collect();
+        self
+    }
+
+    /// Auto-placement flow.
+    #[must_use]
+    pub fn auto_flow(mut self, flow: GridFlow) -> Grid {
+        self.auto_flow = Some(flow);
         self
     }
 
@@ -1289,6 +1512,35 @@ impl IntoElement for Grid {
         }
         if let Some(rows) = self.rows {
             style.grid_rows = Some(rows);
+        }
+        if !self.column_template.is_empty() {
+            style.grid_template_columns = Some(
+                self.column_template
+                    .iter()
+                    .map(GridTemplatePart::to_gpui)
+                    .collect(),
+            );
+        }
+        if !self.row_template.is_empty() {
+            style.grid_template_rows = Some(
+                self.row_template
+                    .iter()
+                    .map(GridTemplatePart::to_gpui)
+                    .collect(),
+            );
+        }
+        if !self.auto_columns.is_empty() {
+            style.grid_auto_columns = Some(
+                self.auto_columns.iter().map(GridTrackSize::to_gpui).collect(),
+            );
+        }
+        if !self.auto_rows.is_empty() {
+            style.grid_auto_rows = Some(
+                self.auto_rows.iter().map(GridTrackSize::to_gpui).collect(),
+            );
+        }
+        if let Some(flow) = self.auto_flow {
+            style.grid_auto_flow = Some(flow.to_gpui());
         }
         if self.gap.is_some() || self.row_gap.is_some() || self.column_gap.is_some() {
             let gap = self.gap;

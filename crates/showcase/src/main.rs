@@ -13,6 +13,7 @@
 mod components_pages;
 mod foundation;
 mod guide_pages;
+mod motion_pages;
 
 use plainui::gpui::{
     App, AppContext, Application, Bounds, ClickEvent, Context, CursorStyle, Div, Entity,
@@ -46,6 +47,8 @@ pub enum Page {
     Shadows,
     Themes,
     Tokens,
+    Motion,
+    Effects,
     // Components
     Button,
     IconButton,
@@ -82,7 +85,7 @@ impl Page {
         Page::Interaction,
     ];
 
-    pub const FOUNDATION: [Page; 8] = [
+    pub const FOUNDATION: [Page; 10] = [
         Page::Colors,
         Page::SemanticColors,
         Page::Typography,
@@ -91,6 +94,8 @@ impl Page {
         Page::Shadows,
         Page::Themes,
         Page::Tokens,
+        Page::Motion,
+        Page::Effects,
     ];
 
     pub const COMPONENTS: [Page; 22] = [
@@ -136,6 +141,8 @@ impl Page {
             Page::Shadows => "Shadows",
             Page::Themes => "Themes",
             Page::Tokens => "Tokens",
+            Page::Motion => "Motion",
+            Page::Effects => "Effects",
             Page::Button => "Button",
             Page::IconButton => "Icon Button",
             Page::ButtonGroup => "Button Group",
@@ -193,6 +200,12 @@ impl Page {
             Page::Shadows => "Elevation shadows coloured by the theme shadow role.",
             Page::Themes => "Light, dark, custom themes, and live accent switching.",
             Page::Tokens => "Every token value, with live density and spacing controls.",
+            Page::Motion => {
+                "Shared Motion Engine: enter/hover/focus animations, springs, stagger, presence, and programmatic control."
+            }
+            Page::Effects => {
+                "Shared Effects Engine: linear gradients, layered shadows, glass/glow compositions, transforms, and capability truth."
+            }
             Page::Button => {
                 "Text button with visual variants, sizes, icons, loading and disabled states."
             }
@@ -269,6 +282,9 @@ pub struct Showcase {
     pub(crate) split_focus: FocusHandle,
     pub(crate) tooltip_focus: FocusHandle,
     pub(crate) slider_handle: SliderHandle,
+    pub(crate) motion_visible: bool,
+    pub(crate) motion_handle: AnimationHandle,
+    pub(crate) motion_focus: FocusHandle,
 }
 
 /// Small showcase-local view used as a text-input slot (slots are
@@ -393,6 +409,9 @@ impl Showcase {
             split_focus: cx.focus_handle(),
             tooltip_focus: cx.focus_handle(),
             slider_handle: SliderHandle::new(35.0),
+            motion_visible: true,
+            motion_handle: AnimationHandle::new(),
+            motion_focus: cx.focus_handle(),
         }
     }
 
@@ -757,6 +776,8 @@ impl Showcase {
             Page::Shadows => self.shadows_page(),
             Page::Themes => self.themes_page(cx),
             Page::Tokens => self.tokens_page(cx),
+            Page::Motion => self.motion_page(cx),
+            Page::Effects => self.effects_page(),
             Page::Button => self.button_page(cx),
             Page::IconButton => self.icon_button_page(cx),
             Page::ButtonGroup => self.button_group_page(cx),
@@ -836,7 +857,27 @@ fn main() {
     Application::new()
         .with_assets(plainui::icons::PlainUiAssets::new())
         .run(|cx: &mut App| {
-            if let Err(error) = plainui::config::PlainUI::init(cx) {
+            // Demo presets for the Motion/Effects pages (merged
+            // over plainui.toml discovery; same names as the
+            // example [animations.*]/[effects.*] tables).
+            let demo_overrides = plainui::config::PlainUIConfig::default()
+                .animation_preset(
+                    "demo-enter",
+                    AnimationConfig::new()
+                        .duration(500)
+                        .translate_y(-8.0)
+                        .fill_forwards(),
+                )
+                .effect_preset(
+                    "demo-glow",
+                    EffectConfig::glow(StyleColor::Custom(Theme::light().colors.get(
+                        SemanticColor::Primary,
+                    ))),
+                );
+            if let Err(error) = plainui::config::PlainUI::builder()
+                .overrides(demo_overrides)
+                .init()
+            {
                 eprintln!("PlainUI configuration: {error}");
             }
             plainui::components::bind_text_input_keys(cx);

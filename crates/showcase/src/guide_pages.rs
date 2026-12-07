@@ -27,7 +27,7 @@ const SAVE_BUTTON_CONFIG: ButtonConfig = ButtonConfig::new()
     .style(PRIMARY_STYLE)
     .tooltip(TooltipConfig::new("Save changes"));
 
-fn snippet(theme: &Theme, code: &str) -> Div {
+pub(crate) fn snippet(theme: &Theme, code: &str) -> Div {
     div()
         .p(theme.tokens.spacing(3.0))
         .rounded_token(&theme.tokens, Radius::Md)
@@ -37,7 +37,7 @@ fn snippet(theme: &Theme, code: &str) -> Div {
         .child(code.to_string())
 }
 
-fn note(theme: &Theme, text: &str) -> Div {
+pub(crate) fn note(theme: &Theme, text: &str) -> Div {
     div()
         .typography_token(
             &theme.tokens,

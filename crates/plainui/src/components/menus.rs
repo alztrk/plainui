@@ -866,11 +866,16 @@ where
         let exit = motion_cfg
             .and_then(|config| config.total_duration())
             .unwrap_or(Duration::from_millis(100));
+        let mut overlay_cfg = self.config.overlay;
+        let mut dismiss_cfg = self.config.dismiss;
+        crate::config::current()
+            .overlay_defaults
+            .apply(&mut overlay_cfg, &mut dismiss_cfg);
         let layer = AnchoredLayer::new(
             trigger_el,
             builder,
-            self.config.overlay,
-            self.config.dismiss,
+            overlay_cfg,
+            dismiss_cfg,
             OverlayKind::Menu,
             super::overlay_layer::LayerMode::Anchored,
         )

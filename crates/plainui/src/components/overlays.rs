@@ -389,11 +389,16 @@ impl IntoElement for Popover {
         let exit = motion_cfg
             .and_then(|config| config.total_duration())
             .unwrap_or(Duration::from_millis(120));
+        let mut overlay_cfg = self.config.overlay;
+        let mut dismiss_cfg = self.config.dismiss;
+        crate::config::current()
+            .overlay_defaults
+            .apply(&mut overlay_cfg, &mut dismiss_cfg);
         let layer = AnchoredLayer::new(
             trigger_el,
             builder,
-            self.config.overlay,
-            self.config.dismiss,
+            overlay_cfg,
+            dismiss_cfg,
             OverlayKind::Anchored,
             super::overlay_layer::LayerMode::Anchored,
         )
@@ -887,11 +892,15 @@ impl IntoElement for Dialog {
             .or(self.config.motion)
             .and_then(|config| config.total_duration())
             .unwrap_or(Duration::from_millis(150));
+        let mut dismiss_cfg = self.config.dismiss;
+        crate::config::current()
+            .overlay_defaults
+            .apply(&mut OverlayConfig::new(), &mut dismiss_cfg);
         let layer = AnchoredLayer::new(
             trigger_el,
             builder,
             OverlayConfig::new(),
-            self.config.dismiss,
+            dismiss_cfg,
             self.kind,
             super::overlay_layer::LayerMode::Center,
         )
@@ -1492,11 +1501,15 @@ impl IntoElement for Drawer {
         let exit = motion_cfg
             .and_then(|config| config.total_duration())
             .unwrap_or(Duration::from_millis(150));
+        let mut dismiss_cfg = self.config.dismiss;
+        crate::config::current()
+            .overlay_defaults
+            .apply(&mut OverlayConfig::new(), &mut dismiss_cfg);
         let layer = AnchoredLayer::new(
             div().into_any_element(),
             builder,
             OverlayConfig::new(),
-            self.config.dismiss,
+            dismiss_cfg,
             OverlayKind::Drawer,
             super::overlay_layer::LayerMode::Edge(side),
         )
@@ -1788,11 +1801,16 @@ impl IntoElement for HoverCard {
         let exit = motion_cfg
             .and_then(|config| config.total_duration())
             .unwrap_or(Duration::from_millis(120));
+        let mut overlay_cfg = self.config.overlay;
+        let mut dismiss_cfg = self.config.dismiss;
+        crate::config::current()
+            .overlay_defaults
+            .apply(&mut overlay_cfg, &mut dismiss_cfg);
         let layer = AnchoredLayer::new(
             trigger_el,
             builder,
-            self.config.overlay,
-            self.config.dismiss,
+            overlay_cfg,
+            dismiss_cfg,
             OverlayKind::HoverCard,
             super::overlay_layer::LayerMode::Anchored,
         )

@@ -430,6 +430,14 @@ fn set_component_accessible_description(
     *slot = Some(description);
 }
 
+fn parse_overlay_placement(
+    raw: &str,
+    path: &str,
+) -> Result<crate::overlay::OverlayPlacement> {
+    crate::overlay::OverlayPlacement::from_name(raw)
+        .ok_or_else(|| validation(format!("{path}: unknown placement {raw:?}")))
+}
+
 fn parse_track_parts(
     values: &mut HashMap<String, TomlValue>,
     path: &str,
@@ -922,6 +930,222 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
             grid.auto_rows = parse_track_sizes(&mut values, &format!("{prefix}auto_rows"))?;
             config = config.grid_preset(name.clone(), grid);
         }
+    }
+
+    // Named overlay presets + global overlay defaults.
+    let mut dialog_backdrop_refs: Vec<(String, String)> = Vec::new();
+    let mut dialog_animation_refs: Vec<(String, Option<String>, Option<String>)> = Vec::new();
+    {
+        use crate::components::menus::MenuConfig;
+        use crate::components::overlay_layer::{EdgeSide, ToastPosition};
+        use crate::components::overlays::{
+            DialogConfig, DrawerConfig, HoverCardConfig, PopoverConfig,
+        };
+        use crate::overlay::OverlayDefaults;
+
+        // [overlays] + [overlays.defaults]
+        {
+            let mut defaults = OverlayDefaults::default();
+            defaults.padding = want_nonnegative(&mut values, "overlays.viewport_padding")?;
+            defaults.gap = want_nonnegative(&mut values, "overlays.anchor_gap")?;
+            if let Some(raw) = want_str(&mut values, "overlays.defaults.placement")? {
+                defaults.placement = Some(parse_overlay_placement(
+                    &raw,
+                    "overlays.defaults.placement",
+                )?);
+            }
+            if let Some(raw) = want_str(&mut values, "overlays.defaults.collision")? {
+                match raw.trim().to_lowercase().as_str() {
+                    "flip-shift" => {
+                        defaults.auto_flip = Some(true);
+                        defaults.auto_shift = Some(true);
+                    }
+                    "flip" => {
+                        defaults.auto_flip = Some(true);
+                        defaults.auto_shift = Some(false);
+                    }
+                    "shift" => {
+                        defaults.auto_flip = Some(false);
+                        defaults.auto_shift = Some(true);
+                    }
+                    "none" => {
+                        defaults.auto_flip = Some(false);
+                        defaults.auto_shift = Some(false);
+                    }
+                    other => {
+                        return Err(validation(format!(
+                            "overlays.defaults.collision: unknown value {other:?} (expected flip-shift, flip, shift, or none)"
+                        )));
+                    }
+                }
+            }
+            defaults.dismiss_on_escape =
+                want_bool(&mut values, "overlays.defaults.dismiss_on_escape")?;
+            config.overlay_defaults = defaults;
+        }
+
+        // [popovers.<name>]
+        for name in section_names(&doc.tables, "popovers.") {
+            let prefix = format!("popovers.{name}.");
+            let mut preset = PopoverConfig::new();
+            if let Some(raw) = want_str(&mut values, &format!("{prefix}placement"))? {
+                preset = preset.placement(parse_overlay_placement(
+                    &raw,
+                    &format!("{prefix}placement"),
+                )?);
+            }
+            if let Some(gap) = want_nonnegative(&mut values, &format!("{prefix}gap"))? {
+                preset = preset.gap_px(gap);
+            }
+            if let Some(v) = want_bool(&mut values, &format!("{prefix}dismiss_on_escape"))? {
+                preset.dismiss.on_escape = v;
+            }
+            if let Some(v) =
+                want_bool(&mut values, &format!("{prefix}dismiss_on_outside_click"))?
+            {
+                preset.dismiss.on_outside_click = v;
+            }
+            config = config.popover_preset(name, preset);
+        }
+
+        // [dialogs.<name>] (backdrop_effect/animations resolve later)
+        for name in section_names(&doc.tables, "dialogs.") {
+            let prefix = format!("dialogs.{name}.");
+            let mut preset = DialogConfig::new();
+            if let Some(v) = want_bool(&mut values, &format!("{prefix}modal"))? {
+                preset.modal = v;
+            }
+            if let Some(v) = want_bool(&mut values, &format!("{prefix}focus_trap"))? {
+                preset.trap.enabled = v;
+            }
+            if let Some(v) = want_bool(&mut values, &format!("{prefix}restore_focus"))? {
+                preset.trap.restore_on_close = v;
+            }
+            if let Some(alpha) = want_nonnegative(&mut values, &format!("{prefix}backdrop_alpha"))? {
+                if alpha > 1.0 {
+                    return Err(validation(format!(
+                        "{prefix}backdrop_alpha: must be within 0..=1"
+                    )));
+                }
+                preset.backdrop_alpha = alpha;
+            }
+            if let Some(blur) = want_nonnegative(&mut values, &format!("{prefix}backdrop_blur"))? {
+                preset.backdrop_blur = Some(blur);
+            }
+            preset.max_width = want_nonnegative(&mut values, &format!("{prefix}max_width"))?;
+            preset.max_height = want_nonnegative(&mut values, &format!("{prefix}max_height"))?;
+            if let Some(raw) = want_str(&mut values, &format!("{prefix}backdrop_effect"))? {
+                dialog_backdrop_refs.push((name.clone(), raw));
+            }
+            let enter_name = want_str(&mut values, &format!("{prefix}enter_animation"))?;
+            let exit_name = want_str(&mut values, &format!("{prefix}exit_animation"))?;
+            if enter_name.is_some() || exit_name.is_some() {
+                dialog_animation_refs.push((name.clone(), enter_name, exit_name));
+            }
+            config = config.dialog_preset(name, preset);
+        }
+
+        // [drawers.<name>]
+        for name in section_names(&doc.tables, "drawers.") {
+            let prefix = format!("drawers.{name}.");
+            let mut preset = DrawerConfig::new();
+            if let Some(raw) = want_str(&mut values, &format!("{prefix}side"))? {
+                preset.side = EdgeSide::from_name(&raw).ok_or_else(|| {
+                    validation(format!(
+                        "{prefix}side: unknown side {raw:?} (expected left, right, top, or bottom)"
+                    ))
+                })?;
+            }
+            preset.width = want_nonnegative(&mut values, &format!("{prefix}width"))?;
+            preset.height = want_nonnegative(&mut values, &format!("{prefix}height"))?;
+            if let Some(v) = want_bool(&mut values, &format!("{prefix}modal"))? {
+                preset.modal = v;
+            }
+            config = config.drawer_preset(name, preset);
+        }
+
+        // [menus.<name>]
+        for name in section_names(&doc.tables, "menus.") {
+            let prefix = format!("menus.{name}.");
+            let mut preset = MenuConfig::new();
+            if let Some(raw) = want_str(&mut values, &format!("{prefix}placement"))? {
+                preset = preset.placement(parse_overlay_placement(
+                    &raw,
+                    &format!("{prefix}placement"),
+                )?);
+            }
+            if let Some(gap) = want_nonnegative(&mut values, &format!("{prefix}gap"))? {
+                preset.overlay = preset.overlay.gap_px(gap);
+            }
+            if let Some(v) = want_bool(&mut values, &format!("{prefix}dismiss_on_escape"))? {
+                preset.dismiss.on_escape = v;
+            }
+            if let Some(v) =
+                want_bool(&mut values, &format!("{prefix}dismiss_on_outside_click"))?
+            {
+                preset.dismiss.on_outside_click = v;
+            }
+            if let Some(v) = want_bool(&mut values, &format!("{prefix}typeahead"))? {
+                preset.typeahead = v;
+            }
+            if let Some(v) = want_bool(&mut values, &format!("{prefix}close_on_select"))? {
+                preset.close_on_select = v;
+            }
+            config = config.menu_preset(name, preset);
+        }
+
+        // [hover_cards.<name>]
+        for name in section_names(&doc.tables, "hover_cards.") {
+            let prefix = format!("hover_cards.{name}.");
+            let mut preset = HoverCardConfig::new();
+            if let Some(raw) = want_str(&mut values, &format!("{prefix}placement"))? {
+                preset = preset.placement(parse_overlay_placement(
+                    &raw,
+                    &format!("{prefix}placement"),
+                )?);
+            }
+            if let Some(gap) = want_nonnegative(&mut values, &format!("{prefix}gap"))? {
+                preset.overlay = preset.overlay.gap_px(gap);
+            }
+            if let Some(ms) = want_u64(&mut values, &format!("{prefix}show_delay_ms"))? {
+                preset = preset.show_delay(std::time::Duration::from_millis(ms));
+            }
+            if let Some(ms) = want_u64(&mut values, &format!("{prefix}hide_delay_ms"))? {
+                preset = preset.hide_delay(std::time::Duration::from_millis(ms));
+            }
+            config = config.hover_card_preset(name, preset);
+        }
+
+        // [notifications]
+        {
+            let mut notifications = crate::components::toast::NotificationDefaults::default();
+            if let Some(raw) = want_str(&mut values, "notifications.position")? {
+                notifications.position = ToastPosition::from_name(&raw).ok_or_else(|| {
+                    validation(format!(
+                        "notifications.position: unknown value {raw:?} (expected top-start, top-center, top-end, bottom-start, bottom-center, or bottom-end)"
+                    ))
+                })?;
+            }
+            if let Some(ms) = want_u64(&mut values, "notifications.duration_ms")? {
+                notifications.duration_ms = ms;
+            }
+            if let Some(n) = want_u64(&mut values, "notifications.max_visible")? {
+                notifications.max_visible = usize::try_from(n)
+                    .map_err(|_| validation("notifications.max_visible: value too large"))?
+                    .max(1);
+            }
+            if let Some(v) = want_bool(&mut values, "notifications.pause_on_hover")? {
+                notifications.pause_on_hover = v;
+            }
+            config.notifications = notifications;
+        }
+
+        // [components.<overlay>] preset selections
+        config.popover_preset = want_str(&mut values, "components.popover.preset")?;
+        config.dialog_preset = want_str(&mut values, "components.dialog.preset")?;
+        config.drawer_preset = want_str(&mut values, "components.drawer.preset")?;
+        config.menu_preset = want_str(&mut values, "components.dropdown_menu.preset")?;
+        config.hover_card_preset = want_str(&mut values, "components.hover_card.preset")?;
     }
 
     // --- Badge / Tabs custom variant registries (parsed first so
@@ -2103,6 +2327,56 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
             return Err(validation(format!(
                 "components.button.effect: unknown effect preset {effect_name:?} (no [effects.{effect_name}] table)"
             )));
+        }
+    }
+    for (dialog_name, effect_name) in &dialog_backdrop_refs {
+        let effect = config.effect_named(effect_name).ok_or_else(|| {
+            validation(format!(
+                "dialogs.{dialog_name}.backdrop_effect: unknown effect preset {effect_name:?} (no [effects.{effect_name}] table)"
+            ))
+        })?;
+        if let Some((_, preset)) = config
+            .dialogs
+            .iter_mut()
+            .find(|(name, _)| name == dialog_name)
+        {
+            if effect.backdrop_blur.is_some() {
+                preset.backdrop_blur = effect.backdrop_blur;
+            }
+        }
+    }
+    for (dialog_name, enter_name, exit_name) in &dialog_animation_refs {
+        let enter = enter_name
+            .as_ref()
+            .map(|name| {
+                config.animation_named(name).ok_or_else(|| {
+                    validation(format!(
+                        "dialogs.{dialog_name}.enter_animation: unknown animation preset {name:?} (no [animations.{name}] table)"
+                    ))
+                })
+            })
+            .transpose()?;
+        let exit = exit_name
+            .as_ref()
+            .map(|name| {
+                config.animation_named(name).ok_or_else(|| {
+                    validation(format!(
+                        "dialogs.{dialog_name}.exit_animation: unknown animation preset {name:?} (no [animations.{name}] table)"
+                    ))
+                })
+            })
+            .transpose()?;
+        if let Some((_, preset)) = config
+            .dialogs
+            .iter_mut()
+            .find(|(name, _)| name == dialog_name)
+        {
+            if enter.is_some() {
+                preset.motion = enter;
+            }
+            if exit.is_some() {
+                preset.exit_animation = exit;
+            }
         }
     }
     for (name, motion_name) in &component_motion_refs {

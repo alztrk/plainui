@@ -72,6 +72,7 @@ pub use checkbox::{Checkbox, CheckboxConfig, CheckboxHandle, CheckboxState};
 pub use focus_watcher::FocusHandler;
 pub use label::{Label, LabelConfig};
 pub use menus::{ContextMenu, DropdownMenu, MenuConfig, MenuItem};
+pub use overlay_layer::{EdgeSide, ToastPosition, TriggerMode};
 pub use overlays::{
     AlertDialog, Dialog, DialogConfig, Drawer, DrawerConfig, HoverCard, HoverCardConfig, Popover,
     PopoverConfig, Sheet, SheetConfig,

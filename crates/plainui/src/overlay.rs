@@ -212,6 +212,29 @@ impl OverlayPlacement {
     pub const fn opposite(self) -> OverlayPlacement {
         OverlayPlacement::from_side_alignment(self.side().opposite(), self.alignment())
     }
+
+    /// Parse a placement name (`top`, `top-start`, `bottom-end`, …;
+    /// underscores accepted; also accepts `auto` → `None` sentinel
+    /// handled by callers via [`OverlayPlacement::from_name`] only
+    /// for concrete placements).
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<OverlayPlacement> {
+        Some(match name.trim().to_lowercase().replace('_', "-").as_str() {
+            "top" => OverlayPlacement::Top,
+            "top-start" => OverlayPlacement::TopStart,
+            "top-end" => OverlayPlacement::TopEnd,
+            "bottom" => OverlayPlacement::Bottom,
+            "bottom-start" => OverlayPlacement::BottomStart,
+            "bottom-end" => OverlayPlacement::BottomEnd,
+            "left" => OverlayPlacement::Left,
+            "left-start" => OverlayPlacement::LeftStart,
+            "left-end" => OverlayPlacement::LeftEnd,
+            "right" => OverlayPlacement::Right,
+            "right-start" => OverlayPlacement::RightStart,
+            "right-end" => OverlayPlacement::RightEnd,
+            _ => return None,
+        })
+    }
 }
 
 /// How an overlay chooses its placement.
@@ -715,6 +738,58 @@ pub fn compute_overlay(
         size: size(px(width), px(height)),
         placement,
         visible: true,
+    }
+}
+
+/// Global overlay defaults from `[overlays]` / `[overlays.defaults]`
+/// TOML. Applied by overlay components when their own config still
+/// carries the built-in defaults (explicit config wins).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct OverlayDefaults {
+    /// Viewport padding (logical px).
+    pub padding: Option<f32>,
+    /// Anchor gap (logical px).
+    pub gap: Option<f32>,
+    /// Preferred placement (applied when mode is `Auto`).
+    pub placement: Option<OverlayPlacement>,
+    /// Collision: allow side flipping.
+    pub auto_flip: Option<bool>,
+    /// Collision: allow cross-axis shifting.
+    pub auto_shift: Option<bool>,
+    /// Dismiss on Escape.
+    pub dismiss_on_escape: Option<bool>,
+}
+
+impl OverlayDefaults {
+    /// Apply to a component's overlay/dismiss configs (explicit
+    /// non-default values win).
+    pub fn apply(&self, config: &mut OverlayConfig, dismiss: &mut DismissConfig) {
+        if let Some(padding) = self.padding {
+            if f32::from(config.padding) == DEFAULT_OVERLAY_PADDING {
+                config.padding = px(padding);
+            }
+        }
+        if let Some(gap) = self.gap {
+            if f32::from(config.gap) == DEFAULT_OVERLAY_GAP {
+                config.gap = px(gap);
+            }
+        }
+        if let Some(placement) = self.placement {
+            if config.mode == OverlayMode::Auto {
+                config.mode = OverlayMode::Preferred(placement);
+            }
+        }
+        if let Some(flip) = self.auto_flip {
+            config.auto_flip = flip;
+        }
+        if let Some(shift) = self.auto_shift {
+            config.auto_shift = shift;
+        }
+        if let Some(escape) = self.dismiss_on_escape {
+            if dismiss.on_escape {
+                dismiss.on_escape = escape;
+            }
+        }
     }
 }
 

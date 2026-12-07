@@ -386,6 +386,8 @@ pub struct PlainUIConfig {
     pub focus: crate::focus::FocusConfig,
     /// Notification defaults ([notifications]).
     pub notifications: crate::components::toast::NotificationDefaults,
+    /// Global overlay defaults ([overlays] / [overlays.defaults]).
+    pub overlay_defaults: crate::overlay::OverlayDefaults,
 }
 
 impl PlainUIConfig {
@@ -1163,6 +1165,9 @@ impl PlainUIConfig {
         }
         if overrides.notifications != crate::components::toast::NotificationDefaults::default() {
             self.notifications = overrides.notifications;
+        }
+        if overrides.overlay_defaults != crate::overlay::OverlayDefaults::default() {
+            self.overlay_defaults = overrides.overlay_defaults;
         }
         if overrides.spacing_unit.is_some() {
             self.spacing_unit = overrides.spacing_unit;

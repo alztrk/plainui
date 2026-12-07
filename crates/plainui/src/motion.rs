@@ -1130,6 +1130,10 @@ pub struct AnimationConfig {
     pub translate_y: Option<f32>,
     /// Target rotation, degrees (target mode; capability-gated).
     pub rotate: Option<f32>,
+    /// FLIP layout animation: when the element's layout bounds
+    /// change between frames, animate transform from the previous
+    /// bounds to the new ones (paint-only; layout itself snaps).
+    pub layout_flip: bool,
 }
 
 impl AnimationConfig {
@@ -1150,6 +1154,7 @@ impl AnimationConfig {
             translate_x: None,
             translate_y: None,
             rotate: None,
+            layout_flip: false,
         }
     }
 
@@ -1281,6 +1286,13 @@ impl AnimationConfig {
     #[must_use]
     pub const fn rotate(mut self, degrees: f32) -> AnimationConfig {
         self.rotate = Some(degrees);
+        self
+    }
+
+    /// Enable FLIP layout animation (see `layout_flip` field).
+    #[must_use]
+    pub const fn flip_layout(mut self) -> AnimationConfig {
+        self.layout_flip = true;
         self
     }
 
@@ -1954,6 +1966,36 @@ impl TransitionDriver {
     }
 }
 
+/// Window-scoped frame scheduler (Faz 9): coalesces per-element
+/// `request_animation_frame` calls into at most one pending frame
+/// request per window per tick. Elements that are running call
+/// this from prepaint; idle windows schedule nothing.
+pub(crate) fn request_frame_coalesced(window: &Window) {
+    let id = window.window_handle().window_id();
+    let should_request = FRAME_PENDING.with(|pending| pending.borrow_mut().insert(id));
+    if should_request {
+        window.request_animation_frame();
+        window.on_next_frame(move |_window, _cx| {
+            FRAME_PENDING.with(|pending| {
+                pending.borrow_mut().remove(&id);
+            });
+        });
+    }
+}
+
+thread_local! {
+    static FRAME_PENDING: RefCell<std::collections::HashSet<gpui::WindowId>> =
+        RefCell::new(std::collections::HashSet::new());
+}
+
+#[derive(Clone, Copy)]
+struct FlipDelta {
+    dx: f32,
+    dy: f32,
+    sx: f32,
+    sy: f32,
+}
+
 #[derive(Default)]
 struct AnimatedRuntime {
     elapsed: Duration,
@@ -1963,6 +2005,8 @@ struct AnimatedRuntime {
     cancelled: bool,
     started: bool,
     last_sample: AnimSample,
+    last_bounds: Option<Bounds<Pixels>>,
+    flip: Option<FlipDelta>,
 }
 
 /// Custom element backing [`MotionExt`]: computes the animated
@@ -2107,6 +2151,64 @@ impl AnimatedView {
         active: bool,
         now: Instant,
         window: &mut Window,
+        bounds: Bounds<Pixels>,
+    ) -> AnimSample {
+        // FLIP detection: layout bounds moved/resized since last
+        // frame while no flip is in flight.
+        if self.config.layout_flip {
+            if let Some(prev) = state.last_bounds {
+                let moved = (f32::from(bounds.origin.x - prev.origin.x)).abs() > 0.5
+                    || (f32::from(bounds.origin.y - prev.origin.y)).abs() > 0.5
+                    || (f32::from(bounds.size.width - prev.size.width)).abs() > 0.5
+                    || (f32::from(bounds.size.height - prev.size.height)).abs() > 0.5;
+                if moved && state.flip.is_none() {
+                    state.flip = Some(FlipDelta {
+                        dx: f32::from(prev.origin.x - bounds.origin.x),
+                        dy: f32::from(prev.origin.y - bounds.origin.y),
+                        sx: if f32::from(bounds.size.width) > 0.0 {
+                            f32::from(prev.size.width) / f32::from(bounds.size.width)
+                        } else {
+                            1.0
+                        },
+                        sy: if f32::from(bounds.size.height) > 0.0 {
+                            f32::from(prev.size.height) / f32::from(bounds.size.height)
+                        } else {
+                            1.0
+                        },
+                    });
+                    state.elapsed = Duration::ZERO;
+                    state.started = true;
+                }
+            }
+            state.last_bounds = Some(bounds);
+        }
+        let mut sample = self.advance_inner(state, active, now, window);
+        if let Some(flip) = state.flip {
+            let progress = sanitize(sample.progress).clamp(0.0, 1.0);
+            let k = 1.0 - progress;
+            sample.translate_x += flip.dx * k;
+            sample.translate_y += flip.dy * k;
+            let base_scale = sample.scale.unwrap_or(1.0);
+            sample.scale = Some(
+                base_scale
+                    * (flip.sx.interpolate(1.0, progress)
+                        + flip.sy.interpolate(1.0, progress))
+                    / 2.0,
+            );
+            if progress >= 1.0 {
+                state.flip = None;
+            }
+            state.last_sample = sample;
+        }
+        sample
+    }
+
+    fn advance_inner(
+        &self,
+        state: &mut AnimatedRuntime,
+        active: bool,
+        now: Instant,
+        window: &mut Window,
     ) -> AnimSample {
         let preference = self.effective_preference();
         if !preference.animations_enabled() {
@@ -2201,8 +2303,8 @@ impl AnimatedView {
                 // (GPUI invalidator gate); request_animation_frame
                 // is the mechanism that schedules the next frame
                 // from inside prepaint (same as GPUI's own
-                // AnimationElement).
-                window.request_animation_frame();
+                // AnimationElement). Coalesced per window.
+                request_frame_coalesced(window);
             }
             return sample;
         }
@@ -2239,10 +2341,28 @@ impl AnimatedView {
         state.last_sample = sample;
         self.report(sample, false, finished, false);
         if !finished {
-            window.request_animation_frame();
+            request_frame_coalesced(window);
         }
         sample
     }
+}
+
+/// Forward paint matrix for an animation sample about the
+    /// element centre (translate ∘ rotate ∘ scale), shared by
+    /// prepaint hit-testing and paint compositing.
+fn sample_matrix(
+    bounds: Bounds<Pixels>,
+    sample: &AnimSample,
+) -> crate::rendering::Transform2D {
+    use crate::rendering::Transform2D;
+    let center = bounds.center();
+    let (ccx, ccy) = (f32::from(center.x), f32::from(center.y));
+    let scale = sample.scale.unwrap_or(1.0);
+    Transform2D::translation(sample.translate_x, sample.translate_y)
+        .compose(Transform2D::translation(ccx, ccy))
+        .compose(Transform2D::rotate_degrees(sample.rotate))
+        .compose(Transform2D::scale(scale, scale))
+        .compose(Transform2D::translation(-ccx, -ccy))
 }
 
 impl Element for AnimatedView {
@@ -2322,7 +2442,7 @@ impl Element for AnimatedView {
                 let view: &AnimatedView = self;
                 window.with_element_state::<AnimatedRuntime, AnimSample>(global_id, |state, w| {
                     let mut state = state.unwrap_or_default();
-                    let sample = view.advance(&mut state, active, now, w);
+                    let sample = view.advance(&mut state, active, now, w, bounds);
                     (sample, state)
                 })
             }
@@ -2330,11 +2450,23 @@ impl Element for AnimatedView {
                 // Stateless fallback (no element id): trigger state
                 // still renders, but elapsed time cannot persist.
                 let mut state = AnimatedRuntime::default();
-                self.advance(&mut state, active, now, window)
+                self.advance(&mut state, active, now, window, bounds)
             }
         };
         let offset = point(px(sample.translate_x), px(sample.translate_y));
-        if offset.x != px(0.0) || offset.y != px(0.0) {
+        let scale_now = sample.scale.unwrap_or(1.0);
+        let nontrivial = (scale_now - 1.0).abs() > 1e-6 || sample.rotate.abs() > 1e-6;
+        if nontrivial && window.fx_supported() {
+            // Transformed hit-testing: hitboxes inserted during
+            // child prepaint carry the inverse paint matrix.
+            let matrix = sample_matrix(bounds, &sample);
+            window.with_transformed_hitbox(
+                crate::effects::to_gpui_matrix(matrix),
+                |window| {
+                    self.child.prepaint(window, cx);
+                },
+            );
+        } else if offset.x != px(0.0) || offset.y != px(0.0) {
             window.with_element_offset(offset, |window| {
                 self.child.prepaint(window, cx);
             });
@@ -2362,14 +2494,7 @@ impl Element for AnimatedView {
             // Real subtree transform: capture the child offscreen
             // and composite it scaled/rotated about the centre
             // (translation included in the same matrix).
-            use crate::rendering::Transform2D;
-            let center = bounds.center();
-            let (ccx, ccy) = (f32::from(center.x), f32::from(center.y));
-            let matrix = Transform2D::translation(sample.translate_x, sample.translate_y)
-                .compose(Transform2D::translation(ccx, ccy))
-                .compose(Transform2D::rotate_degrees(sample.rotate))
-                .compose(Transform2D::scale(scale, scale))
-                .compose(Transform2D::translation(-ccx, -ccy));
+            let matrix = sample_matrix(bounds, &sample);
             let dest = crate::effects::transformed_bounds(bounds, matrix);
             let token = window.fx_begin_capture();
             self.child.paint(window, cx);
@@ -2877,7 +3002,7 @@ impl Element for PresenceView {
                         state.phase,
                         PresencePhase::Entering | PresencePhase::Exiting
                     ) {
-                        w.request_animation_frame();
+                        request_frame_coalesced(w);
                     }
                     (sample, state)
                 })

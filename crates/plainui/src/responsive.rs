@@ -699,7 +699,7 @@ impl Element for ContainerMeasure {
                 // freeze above guarantee this converges).
                 // request_animation_frame, not refresh(): refresh()
                 // is a no-op while drawing in GPUI 0.2.2.
-                window.request_animation_frame();
+                crate::motion::request_frame_coalesced(window);
             }
         }
         self.child.prepaint(window, cx);

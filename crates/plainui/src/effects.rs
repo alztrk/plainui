@@ -1610,7 +1610,19 @@ impl Element for EffectView {
         let (tx, ty) = self.config.offset();
         let (ox, oy) = self.transform.offset();
         let offset = point(px(tx + ox), px(ty + oy));
-        if offset.x != px(0.0) || offset.y != px(0.0) {
+        let transform_matrix = self.transform.to_matrix(Some(_bounds.center()));
+        if !transform_matrix.is_identity() && window.fx_supported() {
+            // Transformed hit-testing (matrix includes translation,
+            // so no separate element-offset wrap here).
+            let combined = crate::rendering::Transform2D::translation(tx + ox, ty + oy)
+                .compose(transform_matrix);
+            window.with_transformed_hitbox(
+                to_gpui_matrix(combined),
+                |window| {
+                    self.child.prepaint(window, cx);
+                },
+            );
+        } else if offset.x != px(0.0) || offset.y != px(0.0) {
             window.with_element_offset(offset, |window| {
                 self.child.prepaint(window, cx);
             });
@@ -1716,8 +1728,10 @@ impl Element for EffectView {
         let capture_content = fx_supported
             && (self.config.blur.is_some() || filter_matrix.is_some() || transform_nontrivial);
         if capture_content {
+            // Matrix (below) carries translation, so paint the
+            // child without the offset wrapper inside the capture.
             let token = window.fx_begin_capture();
-            self.paint_child_with_offset(window, cx);
+            self.child.paint(window, cx);
             let dest = if transform_nontrivial {
                 transformed_bounds(bounds, transform_matrix)
             } else {
@@ -2332,7 +2346,7 @@ impl Element for TransitionView {
             cx,
         );
         if !request_layout.finished {
-            window.request_animation_frame();
+            crate::motion::request_frame_coalesced(window);
         }
     }
 

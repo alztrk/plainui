@@ -357,7 +357,7 @@ impl GpuiElement for ScrollbarPaint {
             && !hovered
             && max_amount > 0.0;
         if extent_changed || counting_down {
-            window.request_animation_frame();
+            crate::motion::request_frame_coalesced(window);
         }
     }
 

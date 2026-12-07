@@ -895,7 +895,32 @@ impl Element for TooltipLayer {
         cx: &mut App,
     ) {
         let trigger_bounds = window.layout_bounds(request_layout.trigger_layout);
-        let hovered = trigger_bounds.contains(&window.mouse_position());
+        // Transformed-subtree support: hover is tested in local
+        // space (inverse paint transform), while overlay
+        // anchoring uses the transformed screen-space bounds.
+        let current = window.current_transform();
+        let forward = crate::rendering::Transform2D {
+            a: current.rotation_scale[0][0],
+            c: current.rotation_scale[0][1],
+            b: current.rotation_scale[1][0],
+            d: current.rotation_scale[1][1],
+            e: current.translation[0],
+            f: current.translation[1],
+        };
+        let (hovered, anchor_bounds) = if forward.is_identity() {
+            (
+                trigger_bounds.contains(&window.mouse_position()),
+                trigger_bounds,
+            )
+        } else {
+            let local_mouse = forward
+                .inverse()
+                .map_or(window.mouse_position(), |inv| inv.apply(window.mouse_position()));
+            (
+                trigger_bounds.contains(&local_mouse),
+                crate::effects::transformed_bounds(trigger_bounds, forward),
+            )
+        };
         let focused = self
             .focus_handle
             .as_ref()
@@ -931,7 +956,7 @@ impl Element for TooltipLayer {
         {
             let mut shared = self.shared.borrow_mut();
             let was_visible = shared.visible;
-            shared.trigger_bounds = Some(trigger_bounds);
+            shared.trigger_bounds = Some(anchor_bounds);
             shared.visible = visible;
             drop(shared);
             if was_visible != visible {
@@ -943,7 +968,7 @@ impl Element for TooltipLayer {
                 // and the tooltip stayed hidden until unrelated
                 // mouse movement. request_animation_frame is the
                 // correct in-draw scheduling mechanism.
-                window.request_animation_frame();
+                crate::motion::request_frame_coalesced(window);
             }
         }
         self.trigger.prepaint(window, cx);

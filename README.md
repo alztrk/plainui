@@ -49,6 +49,9 @@ Implemented today (Phase 0 foundation + Phase 1):
   `.tooltip(Tooltip::text("…"))` on components and raw GPUI elements;
   Auto/Preferred/Fixed/Custom placement, 12 placements, 8px default
   gap, flip/shift collision handling, never covering the trigger.
+  Per-trigger runtime state lives in GPUI element state (keyed by
+  the trigger's element identity), with configurable hover/hide
+  delays and keyboard-focus triggering.
 - The native showcase: `cargo run -p plainui-showcase`.
 - GPUI pinned exactly (`gpui = "=0.2.2"`) with a committed `Cargo.lock` —
   see “GPUI version” below for why, and what current GPUI `main` adds.

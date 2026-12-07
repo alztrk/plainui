@@ -175,7 +175,16 @@ frame (scroll/resize/DPI/movement/content changes are picked up
 automatically), and rendering goes through GPUI's deferred overlay
 path so parent clipping cannot affect it. Attachments are data-first:
 static `Copy` configs (usable as `const`) carry no runtime state;
-hover/timer/positioning state is per-trigger, keyed by element id.
+hover/timer/positioning state is per-trigger, keyed by element id. Tooltip runtime state
+(hover/focus activity, pending show/hide timer tasks) lives in
+GPUI's own element-state store (`Window::with_element_state`),
+keyed by the layer's `GlobalElementId` — the trigger's element-id
+path — so state is independent per trigger instance, stable across
+frames, and dropped (timers cancelled) when the trigger leaves the
+tree. Measurement and placement happen in the same frame via a
+bounds-recording layer element plus a deferred bubble clipped to
+the computed frame: nothing paints before a valid measurement, and
+there is no one-frame-late size budget.
 
 ### Phase 1 status of the map above
 

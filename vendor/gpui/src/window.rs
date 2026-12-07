@@ -5,8 +5,8 @@ use crate::{
     AsyncWindowContext, AvailableSpace, Background, BorderStyle, Bounds, BoxShadow, Capslock,
     Context, Corners, CursorStyle, Decorations, DevicePixels, DispatchActionListener,
     DispatchNodeId, DispatchTree, DisplayId, Edges, Effect, Entity, EntityId, EventEmitter,
-    FileDropEvent, FontId, FxCapture, FxQuad, Global, GlobalElementId, GlyphId, GpuSpecs,
-    GradientQuad, Hsla, InputHandler, IsZero, KeyBinding, KeyContext, KeyDownEvent, KeyEvent,
+    CustomCapture, CustomQuad, FileDropEvent, FontId, FxCapture, FxQuad, Global,
+    GlobalElementId, GlyphId, GpuSpecs, GradientQuad, Hsla, InputHandler, IsZero, KeyBinding, KeyContext, KeyDownEvent, KeyEvent,
     Keystroke, KeystrokeEvent, LayoutId, LineLayoutIndex, Modifiers, ModifiersChangedEvent,
     MonochromeSprite, MouseButton, MouseEvent, MouseMoveEvent, MouseUpEvent, Path, Pixels,
     PlatformAtlas, PlatformDisplay, PlatformInput, PlatformInputHandler, PlatformWindow, Point,
@@ -3067,6 +3067,106 @@ impl Window {
         self.platform_window.fx_supported()
     }
 
+    /// PlainUI patch: whether user custom fragment shaders can
+    /// run on this window's renderer (DirectX only for now).
+    pub fn custom_shaders_supported(&self) -> bool {
+        self.platform_window.custom_shaders_supported()
+    }
+
+    /// PlainUI patch: paint a quad through a user-supplied HLSL
+    /// fragment shader (DirectX; no-op elsewhere). The shader
+    /// samples the captured frame region (`t_sprite` at t0) like
+    /// the fx backdrop pass and reads per-quad uniforms from the
+    /// `CustomQuad` structured buffer (t1). See
+    /// `plainui::shaders` for the shader contract.
+    ///
+    /// This method should only be called as part of the paint phase.
+    pub fn paint_custom_quad(&mut self, input: CustomQuadInput) {
+        self.invalidator.debug_assert_paint();
+        if !self.platform_window.custom_shaders_supported() {
+            return;
+        }
+        let hash = custom_shader_hash(&input.fragment_source);
+        self.next_frame
+            .scene
+            .register_custom_shader_source(hash, &input.fragment_source);
+        let scale_factor = self.scale_factor();
+        let content_mask = self.content_mask();
+        let opacity = self.element_opacity() * input.opacity.clamp(0.0, 1.0);
+        let transform_inv = Self::fx_invert_transform(&input.transform);
+        let mut uniforms = [[0.0f32; 4]; 8];
+        for (index, uniform) in input.uniforms.iter().take(8).enumerate() {
+            uniforms[index] = *uniform;
+        }
+        self.next_frame.scene.insert_primitive(CustomQuad {
+            order: 0,
+            shader_hash_lo: hash as u32,
+            shader_hash_hi: (hash >> 32) as u32,
+            uniform_count: input.uniforms.len().min(8) as u32,
+            uniform_offset: 0,
+            pad0: 0,
+            pad1: 0,
+            pad2: 0,
+            bounds: input.bounds.scale(scale_factor),
+            content_mask: content_mask.scale(scale_factor),
+            source_bounds: input.source_bounds.scale(scale_factor),
+            corner_radii: input.corner_radii.scale(scale_factor),
+            transform: input.transform,
+            transform_inv,
+            opacity,
+            pad3: 0,
+            pad4: 0,
+            pad5: 0,
+            uniforms,
+        });
+    }
+
+    /// PlainUI patch: finish a capture started by
+    /// [`Window::fx_begin_capture`], compositing the captured
+    /// sub-scene through a user custom fragment shader instead of
+    /// the fx shader. No-op (content dropped) where custom
+    /// shaders are unsupported — check
+    /// [`Window::custom_shaders_supported`] first.
+    ///
+    /// This method should only be called as part of the paint phase.
+    #[allow(clippy::too_many_arguments)]
+    pub fn fx_end_capture_custom(
+        &mut self,
+        token: FxCaptureToken,
+        dest: Bounds<Pixels>,
+        corner_radii: Corners<Pixels>,
+        transform: TransformationMatrix,
+        fragment_source: &str,
+        uniforms: Vec<[f32; 4]>,
+        opacity: f32,
+    ) {
+        self.invalidator.debug_assert_paint();
+        let captured = std::mem::take(&mut self.next_frame.scene);
+        self.next_frame.scene = token.scene;
+        if !self.platform_window.custom_shaders_supported() {
+            return;
+        }
+        let hash = custom_shader_hash(fragment_source);
+        self.next_frame
+            .scene
+            .register_custom_shader_source(hash, fragment_source);
+        let scale_factor = self.scale_factor();
+        let transform_inv = Self::fx_invert_transform(&transform);
+        self.next_frame.scene.push_custom_capture(CustomCapture {
+            order: 0,
+            scene: Box::new(captured),
+            dest: dest.scale(scale_factor),
+            corner_radii: corner_radii.scale(scale_factor),
+            transform,
+            transform_inv,
+            shader_hash_lo: hash as u32,
+            shader_hash_hi: (hash >> 32) as u32,
+            source: fragment_source.to_owned(),
+            uniforms,
+            opacity: self.element_opacity() * opacity.clamp(0.0, 1.0),
+        });
+    }
+
     /// PlainUI patch: paint a procedural GPU gradient quad
     /// (multi-stop / radial / elliptical / conic computed in the
     /// fragment shader from instance data — no texture upload).
@@ -5411,6 +5511,38 @@ pub struct GradientQuadInput {
     pub repeating: bool,
     /// Opacity multiplier (0..1).
     pub opacity: f32,
+}
+
+/// PlainUI patch: input for [`Window::paint_custom_quad`].
+/// `fragment_source` is HLSL for a `custom_fragment` entry point
+/// (see `plainui::shaders` for the binding contract);
+/// `uniforms` holds up to 8 `float4` values read by the shader
+/// from the quad's structured-buffer slot.
+#[derive(Clone)]
+pub struct CustomQuadInput {
+    /// Quad bounds.
+    pub bounds: Bounds<Pixels>,
+    /// Corner radii.
+    pub corner_radii: Corners<Pixels>,
+    /// Source→destination transform.
+    pub transform: TransformationMatrix,
+    /// Frame region sampled as `t_sprite`.
+    pub source_bounds: Bounds<Pixels>,
+    /// Opacity multiplier (0..1).
+    pub opacity: f32,
+    /// HLSL fragment source (compiled once per distinct source).
+    pub fragment_source: std::borrow::Cow<'static, str>,
+    /// Up to 8 uniform values (extras ignored).
+    pub uniforms: Vec<[f32; 4]>,
+}
+
+/// PlainUI patch: stable content hash for a custom shader source
+/// (in-process only; used as the pipeline-cache key).
+fn custom_shader_hash(source: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    source.hash(&mut hasher);
+    hasher.finish()
 }
 
 /// PlainUI patch: opaque token returned by

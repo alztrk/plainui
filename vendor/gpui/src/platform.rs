@@ -554,6 +554,12 @@ pub(crate) trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
         false
     }
 
+    /// PlainUI patch: whether user custom fragment shaders can be
+    /// compiled and run (DirectX only in this patch series).
+    fn custom_shaders_supported(&self) -> bool {
+        false
+    }
+
     fn update_ime_position(&self, _bounds: Bounds<Pixels>);
 
     #[cfg(any(test, feature = "test-support"))]

@@ -39,6 +39,13 @@ pub(crate) struct FontInfo {
 pub(crate) struct DirectXRenderer {
     // PlainUI patch: true while drawing into the fx capture target.
     capturing: bool,
+    // PlainUI patch: custom-shader pipeline cache (hash -> compiled
+    // pixel shader; None = compile failed, logged once).
+    custom_pipelines: std::collections::HashMap<u64, Option<ID3D11PixelShader>>,
+    custom_vertex_shader: Option<ID3D11VertexShader>,
+    custom_instance_buffer: Option<ID3D11Buffer>,
+    custom_instance_view: [Option<ID3D11ShaderResourceView>; 1],
+    custom_instance_capacity: usize,
     hwnd: HWND,
     atlas: Arc<DirectXAtlas>,
     devices: ManuallyDrop<DirectXRendererDevices>,
@@ -171,6 +178,11 @@ impl DirectXRenderer {
 
         Ok(DirectXRenderer {
             capturing: false,
+            custom_pipelines: std::collections::HashMap::new(),
+            custom_vertex_shader: None,
+            custom_instance_buffer: None,
+            custom_instance_view: [None],
+            custom_instance_capacity: 0,
             hwnd,
             atlas,
             devices,
@@ -314,14 +326,41 @@ impl DirectXRenderer {
         // instead of all at frame end. Nested captures flush
         // recursively via draw_fx_capture -> draw_batches.
         let mut capture_idx = 0usize;
+        let mut custom_capture_idx = 0usize;
         for batch in scene.batches() {
             let batch_order = fx_batch_min_order(&batch);
-            while capture_idx < scene.fx_captures.len()
-                && scene.fx_captures[capture_idx].order < batch_order
-            {
-                let capture = &scene.fx_captures[capture_idx];
-                capture_idx += 1;
-                self.draw_fx_capture(capture)?;
+            loop {
+                let fx_next = scene.fx_captures.get(capture_idx).map(|c| c.order);
+                let custom_next = scene
+                    .custom_captures
+                    .get(custom_capture_idx)
+                    .map(|c| c.order);
+                match (fx_next, custom_next) {
+                    (Some(fx_order), Some(custom_order))
+                        if fx_order < batch_order && custom_order < batch_order =>
+                    {
+                        if fx_order <= custom_order {
+                            let capture = &scene.fx_captures[capture_idx];
+                            capture_idx += 1;
+                            self.draw_fx_capture(capture)?;
+                        } else {
+                            let capture = &scene.custom_captures[custom_capture_idx];
+                            custom_capture_idx += 1;
+                            self.draw_custom_capture(capture)?;
+                        }
+                    }
+                    (Some(fx_order), None) if fx_order < batch_order => {
+                        let capture = &scene.fx_captures[capture_idx];
+                        capture_idx += 1;
+                        self.draw_fx_capture(capture)?;
+                    }
+                    (None, Some(custom_order)) if custom_order < batch_order => {
+                        let capture = &scene.custom_captures[custom_capture_idx];
+                        custom_capture_idx += 1;
+                        self.draw_custom_capture(capture)?;
+                    }
+                    _ => break,
+                }
             }
             match batch {
                 PrimitiveBatch::Shadows(shadows) => self.draw_shadows(shadows),
@@ -344,6 +383,9 @@ impl DirectXRenderer {
                 PrimitiveBatch::GradientQuads(gradient_quads) => {
                     self.draw_gradient_quads(gradient_quads)
                 }
+                PrimitiveBatch::CustomQuads(custom_quads) => {
+                    self.draw_custom_quads(custom_quads, &scene.custom_shader_sources)
+                }
             }.context(format!("scene too large: {} paths, {} shadows, {} quads, {} underlines, {} mono, {} poly, {} surfaces",
                     scene.paths.len(),
                     scene.shadows.len(),
@@ -353,10 +395,34 @@ impl DirectXRenderer {
                     scene.polychrome_sprites.len(),
                     scene.surfaces.len(),))?;
         }
-        while capture_idx < scene.fx_captures.len() {
-            let capture = &scene.fx_captures[capture_idx];
-            capture_idx += 1;
-            self.draw_fx_capture(capture)?;
+        while capture_idx < scene.fx_captures.len()
+            || custom_capture_idx < scene.custom_captures.len()
+        {
+            let fx_order = scene
+                .fx_captures
+                .get(capture_idx)
+                .map(|capture| capture.order);
+            let custom_order = scene
+                .custom_captures
+                .get(custom_capture_idx)
+                .map(|capture| capture.order);
+            match (fx_order, custom_order) {
+                (Some(fx_order), Some(custom_order)) if fx_order <= custom_order => {
+                    let capture = &scene.fx_captures[capture_idx];
+                    capture_idx += 1;
+                    self.draw_fx_capture(capture)?;
+                }
+                (Some(_), None) => {
+                    let capture = &scene.fx_captures[capture_idx];
+                    capture_idx += 1;
+                    self.draw_fx_capture(capture)?;
+                }
+                _ => {
+                    let capture = &scene.custom_captures[custom_capture_idx];
+                    custom_capture_idx += 1;
+                    self.draw_custom_capture(capture)?;
+                }
+            }
         }
         Ok(())
     }
@@ -438,6 +504,183 @@ impl DirectXRenderer {
             self.draw_fx_quad_instances(std::slice::from_ref(quad))?;
         }
         Ok(())
+    }
+
+
+    /// PlainUI patch: compile (once) and return the pixel shader
+    /// for a custom-shader hash; `None` on compile failure
+    /// (logged once, cached negatively).
+    fn custom_pixel_shader(
+        &mut self,
+        hash: u64,
+        source: Option<&str>,
+    ) -> Option<ID3D11PixelShader> {
+        if let Some(cached) = self.custom_pipelines.get(&hash) {
+            return cached.clone();
+        }
+        let compiled = (|| -> Result<ID3D11PixelShader> {
+            let source = source.ok_or_else(|| anyhow::anyhow!("custom shader source missing"))?;
+            let blob = compile_hlsl(source, "custom_fragment", "ps_5_0")?;
+            let bytes = unsafe {
+                std::slice::from_raw_parts(
+                    blob.GetBufferPointer() as *const u8,
+                    blob.GetBufferSize(),
+                )
+            };
+            create_fragment_shader(&self.devices.device, bytes)
+        })();
+        let shader = match compiled {
+            Ok(shader) => Some(shader),
+            Err(error) => {
+                log::error!("PlainUI custom shader compile failed: {error}");
+                None
+            }
+        };
+        self.custom_pipelines.insert(hash, shader.clone());
+        shader
+    }
+
+    fn custom_vertex(&mut self) -> Result<ID3D11VertexShader> {
+        if let Some(shader) = &self.custom_vertex_shader {
+            return Ok(shader.clone());
+        }
+        let blob = compile_hlsl(CUSTOM_VERTEX_SOURCE, "custom_vertex", "vs_5_0")?;
+        let bytes = unsafe {
+            std::slice::from_raw_parts(
+                blob.GetBufferPointer() as *const u8,
+                blob.GetBufferSize(),
+            )
+        };
+        let shader = create_vertex_shader(&self.devices.device, bytes)?;
+        self.custom_vertex_shader = Some(shader.clone());
+        Ok(shader)
+    }
+
+    /// PlainUI patch: draw custom-shader quads one by one (each
+    /// copies its source region into the capture texture first,
+    /// exactly like fx backdrop quads).
+    fn draw_custom_quads(
+        &mut self,
+        custom_quads: &[CustomQuad],
+        sources: &std::collections::HashMap<u64, String>,
+    ) -> Result<()> {
+        for quad in custom_quads {
+            self.copy_region_to_capture_bounds(&quad.source_bounds)?;
+            let hash = ((quad.shader_hash_hi as u64) << 32) | quad.shader_hash_lo as u64;
+            let source = sources.get(&hash).map(|text| text.as_str());
+            self.draw_custom_quad_instance(quad, hash, source)?;
+        }
+        Ok(())
+    }
+
+    fn draw_custom_quad_instance(
+        &mut self,
+        quad: &CustomQuad,
+        hash: u64,
+        source: Option<&str>,
+    ) -> Result<()> {
+        let Some(pixel) = self.custom_pixel_shader(hash, source) else {
+            return Ok(());
+        };
+        let vertex = self.custom_vertex()?;
+        if self.custom_instance_capacity < 1 {
+            let buffer = create_buffer(&self.devices.device, std::mem::size_of::<CustomQuad>(), 16)?;
+            let view = create_buffer_view(&self.devices.device, &buffer)?;
+            self.custom_instance_buffer = Some(buffer);
+            self.custom_instance_view = view;
+            self.custom_instance_capacity = 16;
+        }
+        let buffer = self.custom_instance_buffer.as_ref().unwrap();
+        update_buffer(
+            &self.devices.device_context,
+            buffer,
+            std::slice::from_ref(quad),
+        )?;
+        let blend = self.pipelines.fx_quad_pipeline.blend_state.clone();
+        set_pipeline_state(
+            &self.devices.device_context,
+            &self.custom_instance_view,
+            D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP,
+            &self.resources.viewport,
+            &vertex,
+            &pixel,
+            &self.globals.global_params_buffer,
+            &blend,
+        );
+        unsafe {
+            self.devices
+                .device_context
+                .PSSetSamplers(0, Some(&self.globals.sampler));
+            self.devices
+                .device_context
+                .VSSetShaderResources(0, Some(&self.resources.fx_capture_srv));
+            self.devices
+                .device_context
+                .PSSetShaderResources(0, Some(&self.resources.fx_capture_srv));
+            self.devices.device_context.DrawInstanced(4, 1, 0, 0);
+        }
+        Ok(())
+    }
+
+    /// PlainUI patch: render a captured sub-scene into the fx
+    /// capture texture, then composite it through a user custom
+    /// fragment shader.
+    fn draw_custom_capture(&mut self, capture: &CustomCapture) -> Result<()> {
+        unsafe {
+            self.devices.device_context.ClearRenderTargetView(
+                self.resources.fx_capture_view[0].as_ref().unwrap(),
+                &[0.0; 4],
+            );
+            self.devices
+                .device_context
+                .OMSetRenderTargets(Some(&self.resources.fx_capture_view), None);
+        }
+        self.capturing = true;
+        let result = self.draw_batches(&capture.scene);
+        self.capturing = false;
+        unsafe {
+            self.devices
+                .device_context
+                .OMSetRenderTargets(Some(&self.resources.render_target_view), None);
+        }
+        result?;
+        let width = self.resources.width as f32;
+        let height = self.resources.height as f32;
+        let mut uniforms = [[0.0f32; 4]; 8];
+        for (index, uniform) in capture.uniforms.iter().take(8).enumerate() {
+            uniforms[index] = *uniform;
+        }
+        let quad = CustomQuad {
+            order: 0,
+            shader_hash_lo: capture.shader_hash_lo,
+            shader_hash_hi: capture.shader_hash_hi,
+            uniform_count: capture.uniforms.len().min(8) as u32,
+            uniform_offset: 0,
+            pad0: 0,
+            pad1: 0,
+            pad2: 0,
+            bounds: capture.dest,
+            content_mask: ContentMask {
+                bounds: Bounds::new(
+                    Point::new(ScaledPixels(0.0), ScaledPixels(0.0)),
+                    Size::new(ScaledPixels(width), ScaledPixels(height)),
+                ),
+            },
+            source_bounds: Bounds::new(
+                Point::new(ScaledPixels(0.0), ScaledPixels(0.0)),
+                Size::new(ScaledPixels(width), ScaledPixels(height)),
+            ),
+            corner_radii: capture.corner_radii,
+            transform: capture.transform,
+            transform_inv: capture.transform_inv,
+            opacity: capture.opacity,
+            pad3: 0,
+            pad4: 0,
+            pad5: 0,
+            uniforms,
+        };
+        let hash = ((quad.shader_hash_hi as u64) << 32) | quad.shader_hash_lo as u64;
+        self.draw_custom_quad_instance(&quad, hash, Some(&capture.source))
     }
 
     /// PlainUI patch: separable two-pass blur of the fx capture
@@ -550,13 +793,22 @@ impl DirectXRenderer {
     }
 
     fn copy_region_to_fx_capture(&mut self, quad: &FxQuad) -> Result<()> {
+        self.copy_region_to_capture_bounds(&quad.source_bounds)
+    }
+
+    /// PlainUI patch: copy a frame region into the fx capture
+    /// texture (shared by fx backdrop and custom-shader quads).
+    fn copy_region_to_capture_bounds(
+        &mut self,
+        source_bounds: &Bounds<ScaledPixels>,
+    ) -> Result<()> {
         let src_box = D3D11_BOX {
-            left: (quad.source_bounds.origin.x.0).max(0.0) as u32,
-            top: (quad.source_bounds.origin.y.0).max(0.0) as u32,
+            left: (source_bounds.origin.x.0).max(0.0) as u32,
+            top: (source_bounds.origin.y.0).max(0.0) as u32,
             front: 0,
-            right: ((quad.source_bounds.origin.x.0 + quad.source_bounds.size.width.0)
+            right: ((source_bounds.origin.x.0 + source_bounds.size.width.0)
                 .clamp(0.0, self.resources.width as f32)) as u32,
-            bottom: ((quad.source_bounds.origin.y.0 + quad.source_bounds.size.height.0)
+            bottom: ((source_bounds.origin.y.0 + source_bounds.size.height.0)
                 .clamp(0.0, self.resources.height as f32)) as u32,
             back: 1,
         };
@@ -1047,6 +1299,7 @@ fn fx_batch_min_order(batch: &PrimitiveBatch) -> u32 {
         PrimitiveBatch::Surfaces(values) => values.first().map(|v| v.order),
         PrimitiveBatch::FxQuads(values) => values.first().map(|v| v.order),
         PrimitiveBatch::GradientQuads(values) => values.first().map(|v| v.order),
+        PrimitiveBatch::CustomQuads(values) => values.first().map(|v| v.order),
     }
     .unwrap_or(u32::MAX)
 }
@@ -1752,6 +2005,106 @@ fn update_buffer<T>(
 }
 
 #[inline]
+
+/// PlainUI patch: compile HLSL source in-memory via D3DCompile
+/// (d3dcompiler.dll, linked through the Fxc windows feature).
+fn compile_hlsl(source: &str, entry: &str, target: &str) -> Result<windows::Win32::Graphics::Direct3D::ID3DBlob> {
+    use windows::Win32::Graphics::Direct3D::Fxc::D3DCompile;
+    use windows::core::PCSTR;
+    let entry_c = std::ffi::CString::new(entry)?;
+    let target_c = std::ffi::CString::new(target)?;
+    let name_c = std::ffi::CString::new("plainui-custom-shader")?;
+    let mut blob: Option<windows::Win32::Graphics::Direct3D::ID3DBlob> = None;
+    let mut errors: Option<windows::Win32::Graphics::Direct3D::ID3DBlob> = None;
+    let result = unsafe {
+        D3DCompile(
+            source.as_ptr() as *const std::ffi::c_void,
+            source.len(),
+            PCSTR::from_raw(name_c.as_ptr() as *const u8),
+            None,
+            None,
+            PCSTR::from_raw(entry_c.as_ptr() as *const u8),
+            PCSTR::from_raw(target_c.as_ptr() as *const u8),
+            0,
+            0,
+            &mut blob,
+            Some(&mut errors),
+        )
+    };
+    if let Err(error) = result {
+        let message = match &errors {
+            Some(blob) => unsafe {
+                std::ffi::CStr::from_ptr(blob.GetBufferPointer() as *const i8)
+                    .to_string_lossy()
+                    .into_owned()
+            },
+            None => format!("{error}"),
+        };
+        anyhow::bail!("HLSL compile failed ({entry}): {message}");
+    }
+    blob.ok_or_else(|| anyhow::anyhow!("HLSL compile produced no blob"))
+}
+
+/// PlainUI patch: fixed vertex shader for custom quads. Mirrors
+/// the fx vertex transform math; user fragment shaders declare
+/// the matching `CustomQuad` struct (see `plainui::shaders`).
+const CUSTOM_VERTEX_SOURCE: &str = r#"
+cbuffer GlobalParams : register(b0) {
+    float4 gamma_ratios;
+    float2 global_viewport_size;
+    float grayscale_enhanced_contrast;
+    uint _pad;
+};
+struct Bounds { float2 origin; float2 size; };
+struct Corners { float top_left; float top_right; float bottom_right; float bottom_left; };
+struct TransformationMatrix { float2x2 rotation_scale; float2 translation; };
+struct CustomQuad {
+    uint order;
+    uint shader_hash_lo;
+    uint shader_hash_hi;
+    uint uniform_count;
+    uint uniform_offset;
+    uint pad0; uint pad1; uint pad2;
+    Bounds bounds;
+    Bounds content_mask;
+    Bounds source_bounds;
+    Corners corner_radii;
+    TransformationMatrix transform;
+    TransformationMatrix transform_inv;
+    float opacity;
+    uint pad3; uint pad4; uint pad5;
+    float4 uniforms[8];
+};
+StructuredBuffer<CustomQuad> custom_quads : register(t1);
+struct CustomVertexOutput {
+    float4 position : SV_Position;
+    float4 clip_distance : SV_ClipDistance;
+    float2 src : TEXCOORD0;
+    uint quad_id : TEXCOORD1;
+};
+float2 custom_apply(float2 p, TransformationMatrix m) {
+    return float2(
+        m.rotation_scale[0][0] * p.x + m.rotation_scale[0][1] * p.y,
+        m.rotation_scale[1][0] * p.x + m.rotation_scale[1][1] * p.y
+    ) + m.translation;
+}
+CustomVertexOutput custom_vertex(uint vertex_id : SV_VertexID, uint quad_id : SV_InstanceID) {
+    float2 unit_vertex = float2(float(vertex_id & 1u), 0.5 * float(vertex_id & 2u));
+    CustomQuad q = custom_quads[quad_id];
+    float2 p = unit_vertex * q.bounds.size + q.bounds.origin;
+    float2 transformed = custom_apply(p, q.transform);
+    float2 screen = custom_apply(transformed, q.transform_inv);
+    CustomVertexOutput output;
+    output.position = float4(transformed / global_viewport_size * float2(2.0, -2.0) + float2(-1.0, 1.0), 0.0, 1.0);
+    float2 tl = transformed - q.content_mask.origin;
+    float2 br = q.content_mask.origin + q.content_mask.size - transformed;
+    output.clip_distance = float4(tl.x, br.x, tl.y, br.y);
+    output.src = screen;
+    output.quad_id = quad_id;
+    return output;
+}
+"#;
+
 fn set_pipeline_state(
     device_context: &ID3D11DeviceContext,
     buffer_view: &[Option<ID3D11ShaderResourceView>],

@@ -857,6 +857,10 @@ impl PlatformWindow for WindowsWindow {
         true
     }
 
+    fn custom_shaders_supported(&self) -> bool {
+        true
+    }
+
     fn gpu_specs(&self) -> Option<GpuSpecs> {
         self.0.state.borrow().renderer.gpu_specs().log_err()
     }

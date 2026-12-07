@@ -526,6 +526,8 @@ impl MetalRenderer {
                 // (fx_supported() == false gates callers; captured
                 // content composites nothing here by design).
                 PrimitiveBatch::FxQuads(_) => true,
+                PrimitiveBatch::GradientQuads(_) => true,
+                PrimitiveBatch::CustomQuads(_) => true,
             };
             if !ok {
                 command_encoder.end_encoding();

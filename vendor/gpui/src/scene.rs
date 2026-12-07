@@ -36,6 +36,11 @@ pub(crate) struct Scene {
     pub(crate) fx_quads: Vec<FxQuad>,
     pub(crate) fx_captures: Vec<FxCapture>,
     pub(crate) gradient_quads: Vec<GradientQuad>,
+    // PlainUI patch: custom-shader quads/captures + source registry
+    // (hash -> HLSL source, populated on first paint per shader).
+    pub(crate) custom_quads: Vec<CustomQuad>,
+    pub(crate) custom_captures: Vec<CustomCapture>,
+    pub(crate) custom_shader_sources: std::collections::HashMap<u64, String>,
 }
 
 impl Scene {
@@ -53,6 +58,8 @@ impl Scene {
         self.fx_quads.clear();
         self.fx_captures.clear();
         self.gradient_quads.clear();
+        self.custom_quads.clear();
+        self.custom_captures.clear();
     }
 
     pub fn len(&self) -> usize {
@@ -124,6 +131,10 @@ impl Scene {
                 gradient_quad.order = order;
                 self.gradient_quads.push(gradient_quad.clone());
             }
+            Primitive::CustomQuad(custom_quad) => {
+                custom_quad.order = order;
+                self.custom_quads.push(custom_quad.clone());
+            }
         }
         self.paint_operations
             .push(PaintOperation::Primitive(primitive));
@@ -152,11 +163,35 @@ impl Scene {
         self.fx_captures.push(capture);
     }
 
+    /// PlainUI patch: register a custom-shader captured sub-scene.
+    pub fn push_custom_capture(&mut self, capture: CustomCapture) {
+        let mut capture = capture;
+        capture.order = self
+            .layer_stack
+            .last()
+            .copied()
+            .unwrap_or_else(|| self.primitive_bounds.insert(capture.dest));
+        self.custom_captures.push(capture);
+    }
+
+    /// PlainUI patch: remember a custom shader source by hash
+    /// (first registration wins; sources live for the scene's
+    /// reused lifetime across frames via the registry map).
+    pub fn register_custom_shader_source(&mut self, hash: u64, source: &str) {
+        self.custom_shader_sources
+            .entry(hash)
+            .or_insert_with(|| source.to_owned());
+    }
+
     pub fn finish(&mut self) {
         self.fx_quads.sort_by_key(|fx_quad| fx_quad.order);
         self.gradient_quads
             .sort_by_key(|gradient_quad| gradient_quad.order);
+        self.custom_quads
+            .sort_by_key(|custom_quad| custom_quad.order);
         self.fx_captures.sort_by_key(|capture| capture.order);
+        self.custom_captures
+            .sort_by_key(|capture| capture.order);
         self.shadows.sort_by_key(|shadow| shadow.order);
         self.quads.sort_by_key(|quad| quad.order);
         self.paths.sort_by_key(|path| path.order);
@@ -204,6 +239,9 @@ impl Scene {
             gradient_quads: &self.gradient_quads,
             gradient_quads_start: 0,
             gradient_quads_iter: self.gradient_quads.iter().peekable(),
+            custom_quads: &self.custom_quads,
+            custom_quads_start: 0,
+            custom_quads_iter: self.custom_quads.iter().peekable(),
         }
     }
 }
@@ -227,6 +265,7 @@ pub(crate) enum PrimitiveKind {
     Surface,
     FxQuad,
     GradientQuad,
+    CustomQuad,
 }
 
 pub(crate) enum PaintOperation {
@@ -246,6 +285,7 @@ pub(crate) enum Primitive {
     Surface(PaintSurface),
     FxQuad(FxQuad),
     GradientQuad(GradientQuad),
+    CustomQuad(CustomQuad),
 }
 
 impl Primitive {
@@ -260,6 +300,7 @@ impl Primitive {
             Primitive::Surface(surface) => &surface.bounds,
             Primitive::FxQuad(fx_quad) => &fx_quad.bounds,
             Primitive::GradientQuad(gradient_quad) => &gradient_quad.bounds,
+            Primitive::CustomQuad(custom_quad) => &custom_quad.bounds,
         }
     }
 
@@ -274,6 +315,7 @@ impl Primitive {
             Primitive::Surface(surface) => &surface.content_mask,
             Primitive::FxQuad(fx_quad) => &fx_quad.content_mask,
             Primitive::GradientQuad(gradient_quad) => &gradient_quad.content_mask,
+            Primitive::CustomQuad(custom_quad) => &custom_quad.content_mask,
         }
     }
 }
@@ -313,6 +355,9 @@ struct BatchIterator<'a> {
     gradient_quads: &'a [GradientQuad],
     gradient_quads_start: usize,
     gradient_quads_iter: Peekable<slice::Iter<'a, GradientQuad>>,
+    custom_quads: &'a [CustomQuad],
+    custom_quads_start: usize,
+    custom_quads_iter: Peekable<slice::Iter<'a, CustomQuad>>,
 }
 
 impl<'a> Iterator for BatchIterator<'a> {
@@ -349,6 +394,10 @@ impl<'a> Iterator for BatchIterator<'a> {
             (
                 self.gradient_quads_iter.peek().map(|g| g.order),
                 PrimitiveKind::GradientQuad,
+            ),
+            (
+                self.custom_quads_iter.peek().map(|q| q.order),
+                PrimitiveKind::CustomQuad,
             ),
         ];
         orders_and_kinds.sort_by_key(|(order, kind)| (order.unwrap_or(u32::MAX), *kind));
@@ -510,6 +559,22 @@ impl<'a> Iterator for BatchIterator<'a> {
                     &self.gradient_quads[grad_start..grad_end],
                 ))
             }
+            PrimitiveKind::CustomQuad => {
+                let custom_start = self.custom_quads_start;
+                let mut custom_end = custom_start + 1;
+                self.custom_quads_iter.next();
+                while self
+                    .custom_quads_iter
+                    .next_if(|q| (q.order, batch_kind) < max_order_and_kind)
+                    .is_some()
+                {
+                    custom_end += 1;
+                }
+                self.custom_quads_start = custom_end;
+                Some(PrimitiveBatch::CustomQuads(
+                    &self.custom_quads[custom_start..custom_end],
+                ))
+            }
         }
     }
 }
@@ -538,6 +603,7 @@ pub(crate) enum PrimitiveBatch<'a> {
     Surfaces(&'a [PaintSurface]),
     FxQuads(&'a [FxQuad]),
     GradientQuads(&'a [GradientQuad]),
+    CustomQuads(&'a [CustomQuad]),
 }
 
 #[derive(Default, Debug, Clone)]
@@ -649,6 +715,57 @@ impl From<GradientQuad> for Primitive {
     fn from(gradient_quad: GradientQuad) -> Self {
         Primitive::GradientQuad(gradient_quad)
     }
+}
+
+/// PlainUI patch: user custom-shader quad. GPU layout is shared
+/// verbatim with the fixed custom vertex shader in the DirectX
+/// renderer (see `CUSTOM_VERTEX_SOURCE`): user fragment shaders
+/// read this struct via `StructuredBuffer<CustomQuad>` at t1 plus
+/// up to 8 inline `float4` uniforms.
+#[derive(Debug, Clone)]
+#[repr(C)]
+pub(crate) struct CustomQuad {
+    pub order: DrawOrder,
+    pub shader_hash_lo: u32,
+    pub shader_hash_hi: u32,
+    pub uniform_count: u32,
+    pub uniform_offset: u32,
+    pub pad0: u32,
+    pub pad1: u32,
+    pub pad2: u32,
+    pub bounds: Bounds<ScaledPixels>,
+    pub content_mask: ContentMask<ScaledPixels>,
+    pub source_bounds: Bounds<ScaledPixels>,
+    pub corner_radii: Corners<ScaledPixels>,
+    pub transform: TransformationMatrix,
+    pub transform_inv: TransformationMatrix,
+    pub opacity: f32,
+    pub pad3: u32,
+    pub pad4: u32,
+    pub pad5: u32,
+    pub uniforms: [[f32; 4]; 8],
+}
+
+impl From<CustomQuad> for Primitive {
+    fn from(custom_quad: CustomQuad) -> Self {
+        Primitive::CustomQuad(custom_quad)
+    }
+}
+
+/// PlainUI patch: captured sub-scene composited through a user
+/// custom fragment shader instead of the fx shader.
+pub(crate) struct CustomCapture {
+    pub order: DrawOrder,
+    pub scene: Box<Scene>,
+    pub dest: Bounds<ScaledPixels>,
+    pub corner_radii: Corners<ScaledPixels>,
+    pub transform: TransformationMatrix,
+    pub transform_inv: TransformationMatrix,
+    pub shader_hash_lo: u32,
+    pub shader_hash_hi: u32,
+    pub source: String,
+    pub uniforms: Vec<[f32; 4]>,
+    pub opacity: f32,
 }
 
 #[derive(Debug, Clone)]

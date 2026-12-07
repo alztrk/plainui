@@ -1015,6 +1015,10 @@ impl BladeRenderer {
                     );
                     encoder.draw(0, 4, 0, fx_quads.len() as u32);
                 }
+                PrimitiveBatch::CustomQuads(_) => {
+                    // PlainUI patch: custom shaders unsupported on
+                    // Blade (capability-gated at the Window API).
+                }
                 PrimitiveBatch::GradientQuads(gradient_quads) => {
                     let instance_buf =
                         unsafe { self.instance_belt.alloc_typed(gradient_quads, &self.gpu) };

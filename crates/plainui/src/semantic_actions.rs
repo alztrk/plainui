@@ -53,7 +53,12 @@ pub enum SemanticAction {
         vertical_percent: Option<f64>,
     },
     /// Scroll the element (or the dispatch target) into view.
-    ScrollIntoView,
+    /// `target_automation_id` is set when dispatched to a scroll
+    /// container on behalf of one of its items (UIA ScrollItem).
+    ScrollIntoView {
+        /// Automation id of the item to reveal, if dispatched via container.
+        target_automation_id: Option<String>,
+    },
     /// Set the text selection (UTF-8 byte offsets for PlainUI
     /// handlers; UIA conversion happens at the provider edge).
     SetTextSelection {
@@ -278,7 +283,9 @@ fn from_gpui_request(request: &gpui::SemanticActionRequest) -> Option<SemanticAc
             horizontal_percent: request.value,
             vertical_percent: request.value2,
         },
-        K::ScrollIntoView => SemanticAction::ScrollIntoView,
+        K::ScrollIntoView => SemanticAction::ScrollIntoView {
+            target_automation_id: request.text.clone(),
+        },
         K::SetTextSelection => SemanticAction::SetTextSelection {
             start: usize::try_from(request.value? as i64).ok()?,
             end: usize::try_from(request.value2? as i64).ok()?,

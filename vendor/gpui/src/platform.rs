@@ -496,6 +496,54 @@ pub struct UiaSnapshotNode {
     pub value_is_read_only: bool,
     /// RangeValue pattern data: (min, max, now, is_read_only).
     pub range_value: Option<(f64, f64, f64, bool)>,
+    /// PlainUI patch: document text for the Text pattern
+    /// (`None` = no Text pattern; never set for password fields).
+    pub text: Option<String>,
+    /// PlainUI patch: text selection in UTF-16 code units.
+    pub text_selection_utf16: Option<(i32, i32)>,
+    /// PlainUI patch: scroll-container data (Scroll pattern).
+    pub scroll: Option<UiaScrollInfo>,
+    /// PlainUI patch: containing scroll-container snapshot index
+    /// (ScrollItem pattern), when any ancestor scrolls.
+    pub scroll_container: Option<usize>,
+    /// PlainUI patch: Selection container pattern applies.
+    pub has_selection_container: bool,
+    /// PlainUI patch: multi-selection supported.
+    pub can_select_multiple: bool,
+    /// PlainUI patch: selection required (single-select containers).
+    pub is_selection_required: bool,
+    /// PlainUI patch: GridItem foundation data.
+    pub grid: Option<UiaGridInfo>,
+}
+
+/// PlainUI patch: scroll-container snapshot data (logical px).
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct UiaScrollInfo {
+    /// Horizontal scrolled amount.
+    pub offset_x: f64,
+    /// Vertical scrolled amount.
+    pub offset_y: f64,
+    /// Viewport width.
+    pub viewport_width: f64,
+    /// Viewport height.
+    pub viewport_height: f64,
+    /// Content width.
+    pub content_width: f64,
+    /// Content height.
+    pub content_height: f64,
+}
+
+/// PlainUI patch: grid-item foundation snapshot data.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct UiaGridInfo {
+    /// Row index.
+    pub row: i32,
+    /// Column index.
+    pub column: i32,
+    /// Row span.
+    pub row_span: i32,
+    /// Column span.
+    pub column_span: i32,
 }
 
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Default)]

@@ -551,6 +551,33 @@ pub struct AccessibilityInfo {
     pub value_max: Option<f64>,
     /// Range-value current value (sliders/progress).
     pub value_now: Option<f64>,
+    /// Document text for the UIA Text pattern (never set for
+    /// password fields).
+    pub text_value: Option<SharedString>,
+    /// Text selection start (UTF-8 byte offset).
+    pub selection_start: Option<usize>,
+    /// Text selection end (UTF-8 byte offset).
+    pub selection_end: Option<usize>,
+    /// Scroll container: horizontal scrolled amount (logical px).
+    pub scroll_offset_x: Option<f64>,
+    /// Scroll container: vertical scrolled amount (logical px).
+    pub scroll_offset_y: Option<f64>,
+    /// Scroll container: viewport width (logical px).
+    pub scroll_viewport_width: Option<f64>,
+    /// Scroll container: viewport height (logical px).
+    pub scroll_viewport_height: Option<f64>,
+    /// Scroll container: content width (logical px).
+    pub scroll_content_width: Option<f64>,
+    /// Scroll container: content height (logical px).
+    pub scroll_content_height: Option<f64>,
+    /// Grid foundation: row index (no component emits this yet).
+    pub grid_row: Option<i32>,
+    /// Grid foundation: column index.
+    pub grid_column: Option<i32>,
+    /// Grid foundation: row span.
+    pub grid_row_span: Option<i32>,
+    /// Grid foundation: column span.
+    pub grid_column_span: Option<i32>,
     /// Focus-visible indicator style.
     pub focus_visible_style: Option<Style>,
     pub(crate) generation: u64,
@@ -723,6 +750,19 @@ thread_local! {
     /// insert/change.
     static ACCESSIBILITY_REGISTRY: RefCell<HashMap<WindowId, Vec<AccessibilityNode>>> =
         RefCell::new(HashMap::new());
+    /// Windows whose tree changed since the last UIA snapshot
+    /// publish (dirty tracking: unchanged trees skip the build).
+    static UIA_DIRTY: RefCell<std::collections::HashSet<WindowId>> =
+        RefCell::new(std::collections::HashSet::new());
+    /// Windows that have published at least one snapshot.
+    static UIA_SYNCED: RefCell<std::collections::HashSet<WindowId>> =
+        RefCell::new(std::collections::HashSet::new());
+}
+
+fn mark_uia_dirty(window_id: WindowId) {
+    UIA_DIRTY.with(|dirty| {
+        dirty.borrow_mut().insert(window_id);
+    });
 }
 
 fn same_semantics(a: &AccessibilityInfo, b: &AccessibilityInfo) -> bool {
@@ -748,6 +788,19 @@ fn same_semantics(a: &AccessibilityInfo, b: &AccessibilityInfo) -> bool {
         && a.value_min == b.value_min
         && a.value_max == b.value_max
         && a.value_now == b.value_now
+        && a.text_value == b.text_value
+        && a.selection_start == b.selection_start
+        && a.selection_end == b.selection_end
+        && a.scroll_offset_x == b.scroll_offset_x
+        && a.scroll_offset_y == b.scroll_offset_y
+        && a.scroll_viewport_width == b.scroll_viewport_width
+        && a.scroll_viewport_height == b.scroll_viewport_height
+        && a.scroll_content_width == b.scroll_content_width
+        && a.scroll_content_height == b.scroll_content_height
+        && a.grid_row == b.grid_row
+        && a.grid_column == b.grid_column
+        && a.grid_row_span == b.grid_row_span
+        && a.grid_column_span == b.grid_column_span
         && a.focus_visible_style == b.focus_visible_style
 }
 
@@ -783,11 +836,13 @@ pub(crate) fn register_node(
                 existing.bounds = bounds;
                 existing.focused = focused;
                 existing.focusable = focusable;
+                mark_uia_dirty(window_id);
             }
             return;
         }
         let mut info = info.clone();
         info.generation = generation;
+        mark_uia_dirty(window_id);
         nodes.push(AccessibilityNode {
             window: window_id,
             path: path.to_vec(),
@@ -804,10 +859,18 @@ pub(crate) fn register_node(
 pub(crate) fn sweep_accessibility(generation: u64) {
     ACCESSIBILITY_REGISTRY.with(|registry| {
         let mut registry = registry.borrow_mut();
+        let before: HashMap<WindowId, usize> =
+            registry.iter().map(|(id, nodes)| (*id, nodes.len())).collect();
         registry.retain(|_, nodes| {
             nodes.retain(|node| generation.saturating_sub(node.info.generation) <= 1);
             !nodes.is_empty()
         });
+        for (id, len_before) in before {
+            let len_after = registry.get(&id).map_or(0, Vec::len);
+            if len_after != len_before {
+                mark_uia_dirty(id);
+            }
+        }
     });
 }
 
@@ -925,6 +988,15 @@ pub(crate) fn sync_uia_snapshot(window: &mut Window) {
     #[cfg(target_os = "windows")]
     {
         let window_id = window.window_handle().window_id();
+        // Dirty tracking: unchanged trees skip the snapshot build
+        // entirely (the platform setter also compares, but avoids
+        // the per-frame clone/sort/string work).
+        let already_synced =
+            UIA_SYNCED.with(|synced| synced.borrow().contains(&window_id));
+        let dirty = UIA_DIRTY.with(|dirty| dirty.borrow().contains(&window_id));
+        if already_synced && !dirty {
+            return;
+        }
         let viewport = window.viewport_size();
         let viewport_bounds = Bounds::new(point(px(0.0), px(0.0)), viewport);
         let nodes = accessibility_tree(window_id);
@@ -989,6 +1061,61 @@ pub(crate) fn sync_uia_snapshot(window: &mut Window) {
                 )),
                 _ => None,
             };
+            let text = info.text_value.as_ref().map(|text| text.to_string());
+            let text_selection_utf16 = match (&text, info.selection_start, info.selection_end) {
+                (Some(text), Some(start), Some(end)) => {
+                    let to_utf16 = |offset: usize| -> i32 {
+                        let clamped = offset.min(text.len());
+                        let boundary = if text.is_char_boundary(clamped) {
+                            clamped
+                        } else {
+                            text[..clamped]
+                                .char_indices()
+                                .next_back()
+                                .map_or(0, |(index, _)| index)
+                        };
+                        text[..boundary].encode_utf16().count() as i32
+                    };
+                    Some((to_utf16(start), to_utf16(end)))
+                }
+                _ => None,
+            };
+            let scroll = match (
+                info.scroll_offset_x,
+                info.scroll_offset_y,
+                info.scroll_viewport_width,
+                info.scroll_viewport_height,
+                info.scroll_content_width,
+                info.scroll_content_height,
+            ) {
+                (Some(offset_x), Some(offset_y), Some(vw), Some(vh), Some(cw), Some(ch)) => {
+                    Some(gpui::UiaScrollInfo {
+                        offset_x,
+                        offset_y,
+                        viewport_width: vw,
+                        viewport_height: vh,
+                        content_width: cw,
+                        content_height: ch,
+                    })
+                }
+                _ => None,
+            };
+            let grid = match (
+                info.grid_row,
+                info.grid_column,
+                info.grid_row_span,
+                info.grid_column_span,
+            ) {
+                (Some(row), Some(column), Some(row_span), Some(column_span)) => {
+                    Some(gpui::UiaGridInfo {
+                        row,
+                        column,
+                        row_span,
+                        column_span,
+                    })
+                }
+                _ => None,
+            };
             snapshot.push(gpui::UiaSnapshotNode {
                 control_type: uia_control_type(role),
                 name: info
@@ -1014,8 +1141,39 @@ pub(crate) fn sync_uia_snapshot(window: &mut Window) {
                 value_text: info.value_text.as_ref().map(|text| text.to_string()),
                 value_is_read_only: info.read_only,
                 range_value,
+                text,
+                text_selection_utf16,
+                scroll,
+                scroll_container: None,
+                has_selection_container: matches!(
+                    role,
+                    SemanticRole::TabList
+                        | SemanticRole::List
+                        | SemanticRole::ListBox
+                        | SemanticRole::RadioGroup
+                ),
+                can_select_multiple: info.can_select_multiple,
+                is_selection_required: info.selection_required,
+                grid,
             });
         }
+        // Second pass: nearest scroll-container ancestor per node.
+        for index in 1..snapshot.len() {
+            let mut cursor = snapshot[index].parent;
+            while let Some(parent) = cursor {
+                if snapshot[parent].scroll.is_some() {
+                    snapshot[index].scroll_container = Some(parent);
+                    break;
+                }
+                cursor = snapshot[parent].parent;
+            }
+        }
+        UIA_DIRTY.with(|dirty| {
+            dirty.borrow_mut().remove(&window_id);
+        });
+        UIA_SYNCED.with(|synced| {
+            synced.borrow_mut().insert(window_id);
+        });
         window.set_uia_snapshot(snapshot);
     }
 }

@@ -565,7 +565,46 @@ impl Render for SelectableTextState {
             .on_action(cx.listener(|_this: &mut Self, _event: &Cut, _w, _cx| {}))
             .on_action(cx.listener(|_this: &mut Self, _event: &Paste, _w, _cx| {}))
             .child(SelectablePaintElement { state: cx.entity() });
-        self.styles.apply_all(element, &theme, false)
+        let styled = self.styles.apply_all(element, &theme, false);
+        let info = crate::accessibility::AccessibilityInfo::for_role(
+            crate::accessibility::SemanticRole::StaticText,
+        );
+        let semantic_entity = cx.entity();
+        let dynamic_entity = cx.entity();
+        crate::accessibility::AccessibleElement::with_dynamic(
+            styled.into_any_element(),
+            info,
+            Some(self.focus_handle.clone()),
+            move |info, _window, cx| {
+                let state = dynamic_entity.read(cx);
+                info.text_value = Some(state.text.clone().into());
+                info.selection_start = Some(state.selected_range.start);
+                info.selection_end = Some(state.selected_range.end);
+                info.read_only = true;
+            },
+        )
+        .semantic_action(move |action, _bounds, _window, cx| {
+            use crate::semantic_actions::{ActionError, SemanticAction};
+            match action {
+                SemanticAction::SetText(_) => Err(ActionError::ReadOnly),
+                SemanticAction::SetTextSelection { start, end } => {
+                    semantic_entity.update(cx, |state, _cx| {
+                        let len = state.text.len();
+                        let mut start = start.min(len);
+                        let mut end = end.min(len).max(start);
+                        while start > 0 && !state.text.is_char_boundary(start) {
+                            start -= 1;
+                        }
+                        while end < len && !state.text.is_char_boundary(end) {
+                            end += 1;
+                        }
+                        state.selected_range = start..end;
+                    });
+                    Ok(())
+                }
+                _ => Err(ActionError::Unsupported),
+            }
+        })
     }
 }
 

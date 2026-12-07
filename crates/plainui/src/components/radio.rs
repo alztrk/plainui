@@ -711,7 +711,8 @@ where
 
     fn into_element(self) -> AnyElement {
         let comp_id = self.identity.clone();
-        let a11y_info = self.accessibility.clone();
+        let mut a11y_info = self.accessibility.clone();
+        a11y_info.selection_required = true;
         let a11y_focus: Option<gpui::FocusHandle> = None;
         let motion_cfg = self.motion;
         let effect_cfg = self.effect;

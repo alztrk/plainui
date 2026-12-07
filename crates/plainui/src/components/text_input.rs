@@ -2034,8 +2034,14 @@ impl Render for TextInputState {
                 let state = input_entity.read(cx);
                 if state.password {
                     info.value_text = Some("•".repeat(state.content.chars().count()).into());
+                    info.text_value = None;
+                    info.selection_start = None;
+                    info.selection_end = None;
                 } else {
                     info.value_text = Some(state.content.clone().into());
+                    info.text_value = Some(state.content.clone().into());
+                    info.selection_start = Some(state.selected_range.start);
+                    info.selection_end = Some(state.selected_range.end);
                 }
                 info.read_only = state.readonly;
                 info.disabled = state.disabled;

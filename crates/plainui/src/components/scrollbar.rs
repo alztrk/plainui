@@ -605,6 +605,7 @@ pub struct ScrollArea {
     thickness: Option<Pixels>,
     visibility: ScrollbarVisibility,
     style: ScrollbarStyle,
+    accessibility: crate::accessibility::AccessibilityInfo,
 }
 
 impl std::fmt::Debug for ScrollArea {
@@ -631,6 +632,9 @@ impl ScrollArea {
             thickness: None,
             visibility: ScrollbarVisibility::Auto,
             style: ScrollbarStyle::Classic,
+            accessibility: crate::accessibility::AccessibilityInfo::for_role(
+                crate::accessibility::SemanticRole::Group,
+            ),
         }
     }
 
@@ -718,6 +722,21 @@ impl ScrollArea {
         self
     }
 
+    /// Accessibility semantics (the container registers scroll
+    /// state for UIA Scroll/ScrollItem patterns).
+    #[must_use]
+    pub fn accessibility(mut self, config: crate::accessibility::AccessibilityConfig) -> ScrollArea {
+        self.accessibility.merge_config(&config);
+        self
+    }
+
+    /// Accessible name for the scroll container.
+    #[must_use]
+    pub fn accessible_label(mut self, label: impl Into<gpui::SharedString>) -> ScrollArea {
+        self.accessibility.name = Some(label.into());
+        self
+    }
+
     /// Apply a reusable [`ScrollbarConfig`] (set fields win;
     /// `style` maps to [`ScrollbarStyle`]).
     #[must_use]
@@ -736,10 +755,123 @@ impl ScrollArea {
 }
 
 impl IntoElement for ScrollArea {
-    type Element = Div;
+    type Element = AnyElement;
 
-    fn into_element(self) -> Div {
+    fn into_element(self) -> AnyElement {
         let theme = resolve_theme(self.theme.clone());
+        // Accessibility: scroll-state registration (dynamic) +
+        // semantic ScrollTo/ScrollIntoView handler on the real
+        // ScrollHandle (shared with the visible scrollbars).
+        let scroll_info = self.accessibility.clone();
+        let dynamic_handle = self.handle.clone();
+        let semantic_handle = self.handle.clone();
+        let wrap_root = move |root: Div| -> AnyElement {
+            let dynamic_handle = dynamic_handle.clone();
+            crate::accessibility::AccessibleElement::with_dynamic(
+                root.into_any_element(),
+                scroll_info.clone(),
+                None,
+                move |info, _window, _cx| {
+                    let offset = dynamic_handle.offset();
+                    let max_offset = dynamic_handle.max_offset();
+                    let viewport = dynamic_handle.bounds();
+                    info.scroll_offset_x = Some(f64::from(-f32::from(offset.x)));
+                    info.scroll_offset_y = Some(f64::from(-f32::from(offset.y)));
+                    info.scroll_viewport_width = Some(f64::from(f32::from(viewport.size.width)));
+                    info.scroll_viewport_height =
+                        Some(f64::from(f32::from(viewport.size.height)));
+                    info.scroll_content_width = Some(
+                        f64::from(f32::from(viewport.size.width))
+                            + f64::from(f32::from(max_offset.width)),
+                    );
+                    info.scroll_content_height = Some(
+                        f64::from(f32::from(viewport.size.height))
+                            + f64::from(f32::from(max_offset.height)),
+                    );
+                },
+            )
+            .semantic_action(move |action, container_bounds, window, _cx| {
+                use crate::semantic_actions::{ActionError, SemanticAction};
+                let handle = &semantic_handle;
+                let current = handle.offset();
+                let max_offset = handle.max_offset();
+                match action {
+                    SemanticAction::ScrollTo {
+                        horizontal_percent,
+                        vertical_percent,
+                    } => {
+                        let new_x = match horizontal_percent {
+                            Some(percent) => px(
+                                (-(percent.clamp(0.0, 100.0) / 100.0)
+                                    * f64::from(f32::from(max_offset.width)))
+                                    as f32,
+                            ),
+                            None => current.x,
+                        };
+                        let new_y = match vertical_percent {
+                            Some(percent) => px(
+                                (-(percent.clamp(0.0, 100.0) / 100.0)
+                                    * f64::from(f32::from(max_offset.height)))
+                                    as f32,
+                            ),
+                            None => current.y,
+                        };
+                        handle.set_offset(gpui::point(new_x, new_y));
+                        Ok(())
+                    }
+                    SemanticAction::ScrollIntoView {
+                        target_automation_id,
+                    } => {
+                        // Dispatched to the container with the item's
+                        // automation id (UIA ScrollItem): reveal the
+                        // item's current bounds inside the viewport.
+                        let Some(target_id) = target_automation_id else {
+                            return Err(ActionError::Unsupported);
+                        };
+                        let window_id = window.window_handle().window_id();
+                        let tree = crate::accessibility::accessibility_tree(window_id);
+                        let Some(child) = tree
+                            .iter()
+                            .find(|node| {
+                                crate::accessibility::path_key(&node.path) == target_id
+                            })
+                        else {
+                            return Err(ActionError::NotRegistered);
+                        };
+                        let child_bounds = child.bounds;
+                        let viewport = handle.bounds();
+                        let mut offset_x = -f32::from(current.x);
+                        let mut offset_y = -f32::from(current.y);
+                        let child_left =
+                            f32::from(child_bounds.origin.x - container_bounds.origin.x)
+                                + offset_x;
+                        let child_top =
+                            f32::from(child_bounds.origin.y - container_bounds.origin.y)
+                                + offset_y;
+                        let child_right = child_left + f32::from(child_bounds.size.width);
+                        let child_bottom = child_top + f32::from(child_bounds.size.height);
+                        let view_w = f32::from(viewport.size.width);
+                        let view_h = f32::from(viewport.size.height);
+                        if child_left < offset_x {
+                            offset_x = child_left;
+                        } else if child_right > offset_x + view_w {
+                            offset_x = child_right - view_w;
+                        }
+                        if child_top < offset_y {
+                            offset_y = child_top;
+                        } else if child_bottom > offset_y + view_h {
+                            offset_y = child_bottom - view_h;
+                        }
+                        let new_x = (-offset_x).clamp(-f32::from(max_offset.width), 0.0);
+                        let new_y = (-offset_y).clamp(-f32::from(max_offset.height), 0.0);
+                        handle.set_offset(gpui::point(px(new_x), px(new_y)));
+                        Ok(())
+                    }
+                    _ => Err(ActionError::Unsupported),
+                }
+            })
+            .into_any_element()
+        };
         let effective_visibility = if self.visibility == ScrollbarVisibility::Auto {
             crate::config::current()
                 .scrollbar
@@ -843,7 +975,7 @@ impl IntoElement for ScrollArea {
                 // Auto/AutoHide bars never appear in bounded parents.
                 root = root.h_full().min_h(px(0.0));
             }
-            return root;
+            return wrap_root(root);
         }
         let mut root = div().flex().flex_col().min_h(px(0.0));
         if let Some(width) = self.max_width {
@@ -917,7 +1049,7 @@ impl IntoElement for ScrollArea {
                     )),
             );
         }
-        root
+        wrap_root(root)
     }
 }
 

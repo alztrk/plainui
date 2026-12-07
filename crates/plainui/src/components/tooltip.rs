@@ -104,12 +104,39 @@ thread_local! {
         RefCell::new(std::collections::VecDeque::new());
     static HOVER_ORDER: RefCell<std::collections::VecDeque<ElementId>> =
         RefCell::new(std::collections::VecDeque::new());
+    static HOVER_GEN: RefCell<HashMap<ElementId, u64>> = RefCell::new(HashMap::new());
+}
+
+/// Lifecycle sweep (frame-generation callback): drop tooltip
+/// registry entries whose triggers stopped rendering.
+pub(crate) fn sweep_tooltips(generation: u64) {
+    SHARED_REGISTRY.with(|registry| {
+        let mut registry = registry.borrow_mut();
+        registry.retain(|_, shared| generation.saturating_sub(shared.borrow().generation) <= 1);
+        SHARED_ORDER.with(|order| {
+            order.borrow_mut().retain(|k| registry.contains_key(k));
+        });
+    });
+    HOVER_CELLS.with(|cells| {
+        let mut cells = cells.borrow_mut();
+        HOVER_GEN.with(|gens| {
+            let mut gens = gens.borrow_mut();
+            gens.retain(|id, last| generation.saturating_sub(*last) <= 1 && cells.contains_key(id));
+            cells.retain(|id, _| gens.contains_key(id));
+        });
+        HOVER_ORDER.with(|order| {
+            order.borrow_mut().retain(|k| cells.contains_key(k));
+        });
+    });
 }
 
 fn shared_for(id: &Option<ElementId>) -> Rc<RefCell<TooltipShared>> {
     match id {
         Some(id) => SHARED_REGISTRY.with(|registry| {
             let mut registry = registry.borrow_mut();
+            if let Some(shared) = registry.get(id) {
+                shared.borrow_mut().generation = crate::lifecycle::current_generation();
+            }
             if !registry.contains_key(id) {
                 if registry.len() >= TOOLTIP_REGISTRY_CAP {
                     SHARED_ORDER.with(|order| {
@@ -131,6 +158,10 @@ fn shared_for(id: &Option<ElementId>) -> Rc<RefCell<TooltipShared>> {
 }
 
 fn hover_cell_for(id: &ElementId) -> Rc<Cell<bool>> {
+    HOVER_GEN.with(|gens| {
+        gens.borrow_mut()
+            .insert(id.clone(), crate::lifecycle::current_generation());
+    });
     HOVER_CELLS.with(|cells| {
         let mut cells = cells.borrow_mut();
         if !cells.contains_key(id) {
@@ -724,6 +755,9 @@ impl Tooltip {
 struct TooltipShared {
     trigger_bounds: Option<Bounds<Pixels>>,
     visible: bool,
+    /// Last frame generation this trigger was constructed in
+    /// (lifecycle sweep input).
+    generation: u64,
 }
 
 /// Per-element runtime state, owned by GPUI's element-state store
@@ -894,6 +928,7 @@ impl Element for TooltipLayer {
         window: &mut Window,
         cx: &mut App,
     ) {
+        crate::lifecycle::touch_frame(window);
         let trigger_bounds = window.layout_bounds(request_layout.trigger_layout);
         // Transformed-subtree support: hover is tested in local
         // space (inverse paint transform), while overlay

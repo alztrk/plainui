@@ -59,6 +59,8 @@ pub mod effects;
 pub mod icons;
 /// Flex/Grid layout primitives and reusable layout configs.
 pub mod layout;
+/// Frame-generation lifecycle sweeps for path-keyed registries.
+pub(crate) mod lifecycle;
 /// Shared Motion Engine: easings, transitions, springs,
 /// keyframe animations, programmatic handles, stagger, and
 /// enter/exit presence (see module documentation).

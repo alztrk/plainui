@@ -287,14 +287,10 @@ struct ContainerEntry {
     path: Vec<gpui::ElementId>,
     size: Size<Pixels>,
     prev_size: Size<Pixels>,
-    /// Last publish instant (lifecycle prune: entries unseen for
-    /// this long are dropped on the next publish).
-    last_seen: std::time::Instant,
+    /// Last publish frame generation (lifecycle sweep drops
+    /// entries unseen since before the previous frame).
+    last_seen_gen: u64,
 }
-
-/// Entries not published for this long are pruned (their
-/// containers unmounted; queries can no longer match them).
-const CONTAINER_STALE_AFTER: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// Hard cap on published container entries (lifecycle hygiene):
 /// stale paths from unmounted containers are evicted FIFO once the
@@ -331,19 +327,19 @@ fn publish_container(name: &str, path: &[gpui::ElementId], size: Size<Pixels>) -
     // whether the published size changed (caller should refresh so
     // queries apply within a frame or two, never in a loop).
     let key = format!("{name}@{}", path_key(path));
-    let now = std::time::Instant::now();
+    let generation = crate::lifecycle::current_generation();
     CONTAINER_REGISTRY.with(|registry| {
         let mut registry = registry.borrow_mut();
-        // Lifecycle prune: drop entries whose container has not
-        // published recently (unmounted), then sync the FIFO order.
-        registry.retain(|_, entry| now.duration_since(entry.last_seen) < CONTAINER_STALE_AFTER);
-        CONTAINER_ORDER.with(|order| {
-            order.borrow_mut().retain(|k| registry.contains_key(k));
-        });
         let width_now = f32::from(size.width);
         let height_now = f32::from(size.height);
         if let Some(entry) = registry.get_mut(&key) {
-            entry.last_seen = now;
+            // Oscillation-freeze reset across gaps: if this
+            // container was not published last frame (unmounted in
+            // between), external size changes re-evaluate at once.
+            if generation > entry.last_seen_gen + 1 {
+                entry.prev_size = entry.size;
+            }
+            entry.last_seen_gen = generation;
             let last_w = f32::from(entry.size.width);
             let last_h = f32::from(entry.size.height);
             let prev_w = f32::from(entry.prev_size.width);
@@ -376,7 +372,7 @@ fn publish_container(name: &str, path: &[gpui::ElementId], size: Size<Pixels>) -
                     path: path.to_vec(),
                     size,
                     prev_size: size,
-                    last_seen: now,
+                    last_seen_gen: generation,
                 },
             );
             drop(registry);
@@ -396,6 +392,19 @@ fn publish_container(name: &str, path: &[gpui::ElementId], size: Size<Pixels>) -
             true
         }
     })
+}
+
+/// Lifecycle sweep (frame-generation callback): drop entries not
+/// published within the last frame (unmounted containers) and
+/// sync the FIFO order queue.
+pub(crate) fn sweep_containers(generation: u64) {
+    CONTAINER_REGISTRY.with(|registry| {
+        let mut registry = registry.borrow_mut();
+        registry.retain(|_, entry| generation.saturating_sub(entry.last_seen_gen) <= 1);
+        CONTAINER_ORDER.with(|order| {
+            order.borrow_mut().retain(|k| registry.contains_key(k));
+        });
+    });
 }
 
 /// Find the nearest ancestor container named `name` for an element
@@ -689,6 +698,7 @@ impl Element for ContainerMeasure {
         window: &mut Window,
         cx: &mut App,
     ) {
+        crate::lifecycle::touch_frame(window);
         if let Some(global_id) = id {
             let size = bounds.size;
             let name = self.name.clone();

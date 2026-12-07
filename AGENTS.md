@@ -30,9 +30,11 @@ exist; no design system or components do. Read `README.md`,
    do not create a GitHub repository, push, publish to crates.io, or
    create releases. Local git commits on `main` are expected only when
    the task's completion criteria include them.
-4. **Do not choose a licence.** The owner must approve MIT / Apache-2.0 /
-   MIT OR Apache-2.0 first (evaluation in `README.md`). Until then: no
-   `LICENSE` file, no `license` key in any `Cargo.toml`.
+4. **The licence is MIT** (selected by the project owner; see `LICENSE`
+   and `README.md`). Do not change it, remove it, or re-open the
+   MIT/Apache-2.0 evaluation without explicit owner approval. Sharing or
+   publishing the repository/crate is a separate owner decision — never
+   publish or push without explicit approval.
 5. **Do not fork GPUI, patch GPUI, or float its version.** The pin is
    exact (`=0.2.2`) for reproducibility. Any bump requires updated
    source research in `GPUI_CAPABILITIES.md` and a full green check run.
@@ -107,6 +109,6 @@ and never push or create remotes without explicit approval.
 When finishing assigned work, report: what was done, the resulting tree/
 structure, architectural decisions and their rationale, exact test/check
 results (including toolchain and platform), GPUI gaps found that affect
-later phases, licence/upgrade decisions still pending, and the next
+later phases, upgrade decisions still pending, and the next
 phase's entry conditions. Distinguish clearly between *verified by
 running/testing*, *verified in source*, and *unverified*.

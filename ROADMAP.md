@@ -32,19 +32,18 @@ components, colour palette, animation engine, or responsive engine.
 
 **Exit criteria (met):** workspace builds green from a clean checkout with
 `--locked`; docs describe the real state without claiming unimplemented
-features; license decision explicitly deferred to the owner.
+features. The licence decision was subsequently made by the owner: **MIT**
+(`LICENSE` file and `license = "MIT"` metadata).
 
 **Open decisions carried into Phase 1 (blockers, not Phase 0 work):**
 
-1. **License** — owner approval of MIT / Apache-2.0 / MIT OR Apache-2.0
-   (evaluation in `README.md`) plus the corresponding `LICENSE`(s) files
-   and `license` metadata before any publication.
-2. **GPUI upgrade gate** — re-evaluate pinning GPUI `main` (or a newer
+1. **GPUI upgrade gate** — re-evaluate pinning GPUI `main` (or a newer
    release) once it builds with an acceptable toolchain; smoke-test the
    `gpui_platform` split, springs, container queries, reduced motion, and
    accessibility on Windows. Until then, no main-only APIs.
-3. **Public repository** — owner decision on GitHub organisation/name and
-   only then: remote creation/push (explicitly forbidden in Phase 0).
+2. **Public repository** — owner decision on GitHub organisation/name and
+   only then: remote creation/push (explicitly forbidden in Phase 0; the
+   repository is not shared publicly yet).
 
 ## Phase 1 — Core styling foundation
 
@@ -170,7 +169,7 @@ needs a private shortcut, the library API is wrong.
 - Performance audit (allocations in render paths, idle behaviour,
   large-list scrolling), API ergonomics review, docs/book completion,
   semver policy for a pre-1.0 library, MSRV verification matrix.
-- License files/metadata finalised (owner decision from Phase 0 gate),
+- MIT licence file/metadata verified consistent before publication,
   crates.io publication, release process, changelog discipline.
 
 Exit criteria: a stranger can depend on `plainui`, restyle a component,

@@ -154,21 +154,14 @@ Summarised from [`DESIGN_PRINCIPLES.md`](DESIGN_PRINCIPLES.md):
 
 ## License
 
-**No license has been chosen yet.** The project owner must approve the
-license before any public release, and no `LICENSE` file exists in Phase 0
-on purpose. Options evaluated for that decision:
+PlainUI is licensed under the **MIT License** — see the
+[`LICENSE`](LICENSE) file in this repository. The project owner selected
+MIT from the options evaluated during Phase 0 (MIT, Apache-2.0, and
+MIT OR Apache-2.0); change the licence only with owner approval.
 
-| Option | Pros | Cons / notes |
-| --- | --- | --- |
-| MIT | Shortest, most permissive, universally understood | No explicit patent grant |
-| Apache-2.0 | Explicit patent licence and NOTICE conventions; matches GPUI's own licence (Apache-2.0) | Slightly longer text |
-| MIT OR Apache-2.0 | Rust-ecosystem convention; lets users pick; includes Apache's patent grant | Two license texts to ship |
-
-Working recommendation (pending owner approval, **not** a decision):
-`MIT OR Apache-2.0`, matching both Rust conventions and GPUI's Apache-2.0
-licence. Until the owner confirms, treat this repository as
-“all rights reserved / not yet licensed for redistribution” and do not
-publish the crate.
+The repository is not shared publicly yet: licensing and publication are
+separate decisions, and no public repository or crates.io release will be
+created until the owner explicitly approves it.
 
 ## Contributing
 

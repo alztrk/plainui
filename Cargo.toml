@@ -9,10 +9,8 @@ edition = "2024"
 # until they are actually verified in CI (see ARCHITECTURE.md).
 rust-version = "1.95"
 description = "PlainUI is a native, customizable UI library for GPUI"
-# License: intentionally not set in Phase 0. The owner must approve a
-# license before any publication; candidates and trade-offs are evaluated
-# in README.md. Do not publish this workspace until that decision is made
-# and a LICENSE file is added.
+# License: MIT, selected by the project owner (see LICENSE and README.md).
+license = "MIT"
 # Repository/authors: intentionally not set until the public repository
 # and ownership are decided by the project owner.
 

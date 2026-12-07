@@ -98,8 +98,8 @@ $env:RUSTC_WRAPPER = ""   RUSTC_WRAPPER="" cargo test
   exact check commands you ran with their results.
 - Do not create public repositories, remotes, or releases as part of a
   contribution without explicit owner approval (see the Phase 1 gates in
-  `ROADMAP.md`), and do not set a licence — that decision is reserved to
-  the project owner (evaluation in `README.md`).
+  `ROADMAP.md`). The project licence is MIT (selected by the owner; see
+  `LICENSE`); do not change it without explicit owner approval.
 
 ## Reporting bugs
 

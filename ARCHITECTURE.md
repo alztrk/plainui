@@ -181,7 +181,7 @@ Remarks on specific boundaries:
 | D2 | Pin `gpui = "=0.2.2"` (crates.io, exact) + commit `Cargo.lock`, build with `--locked` | Reproducible on the tested stable toolchain; `main` needs rustc 1.100.0 (see GPUI_CAPABILITIES §12) |
 | D3 | Re-export GPUI as `plainui::gpui` | Single-version guarantee for GPUI types in public signatures |
 | D4 | Edition 2024; `rust-version = "1.95"` as the tested baseline | Honest MSRV: only the verified toolchain is claimed |
-| D5 | No license set yet; owner decision required before publishing | Evaluated options in README; choosing unilaterally was explicitly out of scope |
+| D5 | License is MIT (`LICENSE` file + `license = "MIT"` metadata) | Selected by the project owner from the Phase 0 evaluation (MIT / Apache-2.0 / MIT OR Apache-2.0); publication/sharing remains a separate owner decision |
 | D6 | Workspace lints: `unsafe_code = deny`, curated Clippy (incl. pedantic as warn-by-default, CI `-D warnings`) | Baseline quality gate without inventing per-crate lint drift |
 | D7 | CI: format/lint one required Windows check-clippy-test job; macOS/Linux best-effort (`continue-on-error`) | Windows is verified; the other platforms' native deps are not — CI must not fake green |
 | D8 | No placeholder modules/APIs for future systems | Phase 0 ships only working code; the module map above is documentation, not stubs |

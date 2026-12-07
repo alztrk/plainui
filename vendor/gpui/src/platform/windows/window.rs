@@ -876,10 +876,17 @@ impl PlatformWindow for WindowsWindow {
     }
 
     fn set_uia_snapshot(&self, nodes: Vec<UiaSnapshotNode>) {
-        let mut state = self.0.state.borrow_mut();
-        if *state.uia_snapshot != nodes {
-            state.uia_snapshot = Arc::new(nodes);
+        // Diff + raise UIA events outside the state borrow (event
+        // raising may re-enter provider property calls), then store.
+        let old = self.0.state.borrow().uia_snapshot.clone();
+        if *old == nodes {
+            return;
         }
+        let new_snapshot = Arc::new(nodes);
+        if !old.is_empty() {
+            super::uia::raise_snapshot_diff(&self.0, &old, &new_snapshot);
+        }
+        self.0.state.borrow_mut().uia_snapshot = new_snapshot;
     }
 
     fn request_pointer_capture(&self) {

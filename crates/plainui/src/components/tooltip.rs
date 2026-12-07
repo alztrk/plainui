@@ -78,7 +78,9 @@ thread_local! {
     /// Persistent per-instance shared frames, keyed like the hover
     /// cells: lets the layer skip laying out the bubble content
     /// while hidden (previous frame's visibility). Stateless
-    /// triggers (no id) always lay out (correctness first).
+    /// triggers (no id) get a fresh cell per construction, so the
+    /// layer detects `id_hint.is_none()` and always lays out the
+    /// bubble for them (correctness first).
     static SHARED_REGISTRY: RefCell<HashMap<ElementId, Rc<RefCell<TooltipShared>>>> =
         RefCell::new(HashMap::new());
 
@@ -807,10 +809,28 @@ impl Element for TooltipLayer {
         cx: &mut App,
     ) -> (LayoutId, TooltipLayerState) {
         let trigger_layout = self.trigger.request_layout(window, cx);
-        // Skip bubble layout while hidden (previous frame said
-        // invisible and the trigger is inactive): the deferred
-        // bubble subtree is only laid out when it may be painted.
-        let layout_bubble = self.shared.borrow().visible || self.hovered_cell.get();
+        // Skip bubble layout only while certainly hidden (previous
+        // frame said invisible AND the trigger is inactive *now*):
+        // the deferred bubble subtree is laid out whenever it may
+        // be painted this frame. Activity is re-evaluated at layout
+        // time from the previous frame's trigger bounds + current
+        // mouse/focus, so a hover entry includes the bubble in the
+        // same frame instead of depending on a follow-up frame.
+        // Stateless triggers (no element id) have no persistent
+        // shared/cell state across constructions, so they ALWAYS
+        // lay out the bubble (correctness first; documented cost).
+        let stateless = self.id_hint.is_none();
+        let active_now = (self
+            .focus_handle
+            .as_ref()
+            .is_some_and(|handle| handle.is_focused(window)))
+            || self
+                .shared
+                .borrow()
+                .trigger_bounds
+                .is_some_and(|bounds| bounds.contains(&window.mouse_position()));
+        let layout_bubble =
+            stateless || active_now || self.shared.borrow().visible || self.hovered_cell.get();
         let bubble_layout = if layout_bubble {
             Some(self.bubble.request_layout(window, cx))
         } else {
@@ -880,7 +900,14 @@ impl Element for TooltipLayer {
             drop(shared);
             if was_visible != visible {
                 // Bubble layout inclusion changes next frame.
-                window.refresh();
+                // NOTE: Window::refresh() is a no-op while drawing
+                // in GPUI 0.2.2 (invalidator gate) — the previous
+                // code relied on it from prepaint, so a flip on an
+                // idle window never scheduled the follow-up frame
+                // and the tooltip stayed hidden until unrelated
+                // mouse movement. request_animation_frame is the
+                // correct in-draw scheduling mechanism.
+                window.request_animation_frame();
             }
         }
         self.trigger.prepaint(window, cx);

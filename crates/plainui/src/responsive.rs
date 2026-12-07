@@ -289,14 +289,25 @@ struct ContainerEntry {
     prev_size: Size<Pixels>,
 }
 
+/// Hard cap on published container entries (lifecycle hygiene):
+/// stale paths from unmounted containers are evicted FIFO once the
+/// cap is exceeded, so dynamic UIs with churning ids cannot grow
+/// the registry without bound. Eviction only affects containers
+/// that never publish again (live containers re-publish every
+/// frame and refresh their queue position on change).
+const CONTAINER_REGISTRY_CAP: usize = 512;
+
 thread_local! {
     /// Published container measurements from the previous frame's
     /// prepaint pass, keyed by element-id path. Paths are recycled
     /// naturally: a new container at the same path replaces the
     /// entry. Entries whose path never appears again simply stop
-    /// matching (no query element will carry that prefix).
+    /// matching (no query element will carry that prefix); the
+    /// FIFO cap above bounds their lifetime.
     static CONTAINER_REGISTRY: RefCell<HashMap<String, ContainerEntry>> =
         RefCell::new(HashMap::new());
+    static CONTAINER_ORDER: RefCell<std::collections::VecDeque<String>> =
+        RefCell::new(std::collections::VecDeque::new());
 }
 
 fn path_key(path: &[gpui::ElementId]) -> String {
@@ -332,10 +343,19 @@ fn publish_container(name: &str, path: &[gpui::ElementId], size: Size<Pixels>) -
             }
             entry.prev_size = entry.size;
             entry.size = size;
+            drop(registry);
+            // Refresh FIFO position: live containers stay young.
+            CONTAINER_ORDER.with(|order| {
+                let mut order = order.borrow_mut();
+                if let Some(pos) = order.iter().position(|k| *k == key) {
+                    let _ = order.remove(pos);
+                }
+                order.push_back(key);
+            });
             true
         } else {
             registry.insert(
-                key,
+                key.clone(),
                 ContainerEntry {
                     name: name.to_string(),
                     path: path.to_vec(),
@@ -343,6 +363,20 @@ fn publish_container(name: &str, path: &[gpui::ElementId], size: Size<Pixels>) -
                     prev_size: size,
                 },
             );
+            drop(registry);
+            CONTAINER_ORDER.with(|order| {
+                let mut order = order.borrow_mut();
+                order.push_back(key.clone());
+                while order.len() > CONTAINER_REGISTRY_CAP {
+                    if let Some(evict) = order.pop_front() {
+                        CONTAINER_REGISTRY.with(|reg| {
+                            reg.borrow_mut().remove(&evict);
+                        });
+                    } else {
+                        break;
+                    }
+                }
+            });
             true
         }
     })
@@ -647,7 +681,9 @@ impl Element for ContainerMeasure {
                 // Queries re-evaluate at layout time, so one extra
                 // frame applies the new measurement (deadband +
                 // freeze above guarantee this converges).
-                window.refresh();
+                // request_animation_frame, not refresh(): refresh()
+                // is a no-op while drawing in GPUI 0.2.2.
+                window.request_animation_frame();
             }
         }
         self.child.prepaint(window, cx);

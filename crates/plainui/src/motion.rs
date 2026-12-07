@@ -10,8 +10,9 @@
 //! `std::time::Instant` (monotonic); progress is computed from
 //! elapsed wall time, never frame counts, so 60/120/144 Hz and
 //! slow frames all produce identical durations. Frames are only
-//! requested (`Window::refresh`) while an animation is actually
-//! running — idle components cost nothing.
+//! requested (`Window::request_animation_frame` — `refresh()` is a
+//! no-op while drawing in GPUI 0.2.2) while an animation is
+//! actually running — idle components cost nothing.
 //!
 //! Capability truth (GPUI 0.2.2 public API): **opacity** and
 //! **translation** (element-offset painting) are real;
@@ -2196,7 +2197,12 @@ impl AnimatedView {
                 (active && state.elapsed < span) || (!active && state.elapsed > Duration::ZERO);
             self.report(sample, false, !moving && state.elapsed >= span, false);
             if moving {
-                window.refresh();
+                // NOTE: Window::refresh() is a no-op while drawing
+                // (GPUI invalidator gate); request_animation_frame
+                // is the mechanism that schedules the next frame
+                // from inside prepaint (same as GPUI's own
+                // AnimationElement).
+                window.request_animation_frame();
             }
             return sample;
         }
@@ -2233,7 +2239,7 @@ impl AnimatedView {
         state.last_sample = sample;
         self.report(sample, false, finished, false);
         if !finished {
-            window.refresh();
+            window.request_animation_frame();
         }
         sample
     }
@@ -2806,7 +2812,7 @@ impl Element for PresenceView {
                         state.phase,
                         PresencePhase::Entering | PresencePhase::Exiting
                     ) {
-                        w.refresh();
+                        w.request_animation_frame();
                     }
                     (sample, state)
                 })

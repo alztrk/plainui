@@ -16,7 +16,7 @@ use crate::theme::{Theme, resolve_theme};
 use gpui::{
     AnyElement, App, AppContext, Bounds, Div, Element as GpuiElement, ElementId, GlobalElementId,
     Hsla, InspectorElementId, InteractiveElement, IntoElement, LayoutId, MouseButton,
-    MouseDownEvent, ParentElement, Pixels, Render, ScrollHandle, Stateful,
+    MouseDownEvent, ParentElement, Pixels, Point, Render, ScrollHandle, Size, Stateful,
     StatefulInteractiveElement, Style, Styled, Window, div, point, px, relative, size,
 };
 use std::rc::Rc;
@@ -42,8 +42,32 @@ pub enum ScrollbarVisibility {
     /// Draw only when content overflows (auto behaviour, default).
     #[default]
     Auto,
+    /// Draw only while scrolling or hovered: appears on scroll
+    /// activity (offset change, dragging) and while the pointer is
+    /// over the bar, fades out after [`AUTO_HIDE_QUIET`] of
+    /// inactivity. Hidden entirely when content does not overflow.
+    AutoHide,
     /// Never draw (native wheel scrolling still works in ScrollArea).
     Hidden,
+}
+
+/// How long an `AutoHide` scrollbar stays visible after the last
+/// scroll activity (while not hovered).
+pub const AUTO_HIDE_QUIET: std::time::Duration = std::time::Duration::from_millis(800);
+
+/// Reusable scrollbar configuration (plain data; applied via
+/// [`Scrollbar::config`] / [`ScrollArea::config`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ScrollbarConfig {
+    /// Track thickness (logical px).
+    pub thickness: Option<Pixels>,
+    /// Visibility behaviour.
+    pub visibility: Option<ScrollbarVisibility>,
+    /// Minimum thumb length (logical px).
+    pub min_thumb: Option<Pixels>,
+    /// Presentation style (ScrollArea only; ignored by standalone
+    /// [`Scrollbar`] layout, which always reserves its own size).
+    pub style: Option<ScrollbarStyle>,
 }
 
 fn thumb_geometry(
@@ -172,6 +196,21 @@ impl Scrollbar {
         self.min_thumb = min_thumb.max(px(8.0));
         self
     }
+
+    /// Apply a reusable [`ScrollbarConfig`] (set fields win).
+    #[must_use]
+    pub fn config(mut self, config: ScrollbarConfig) -> Scrollbar {
+        if let Some(thickness) = config.thickness {
+            self.thickness = Some(thickness.max(px(4.0)));
+        }
+        if let Some(visibility) = config.visibility {
+            self.visibility = visibility;
+        }
+        if let Some(min_thumb) = config.min_thumb {
+            self.min_thumb = min_thumb.max(px(8.0));
+        }
+        self
+    }
 }
 
 struct ScrollbarDrag;
@@ -181,6 +220,41 @@ struct ScrollbarDragGhost;
 impl Render for ScrollbarDragGhost {
     fn render(&mut self, _window: &mut Window, _cx: &mut gpui::Context<Self>) -> impl IntoElement {
         div()
+    }
+}
+
+/// Mutable runtime state shared between the scrollbar root
+/// (created per build) and its paint element: scroll-activity
+/// tracking for `AutoHide` plus last-seen geometry so a changed
+/// overflow extent can schedule exactly one corrective frame.
+#[derive(Debug)]
+struct ScrollbarRuntime {
+    last_offset: Point<Pixels>,
+    last_activity: std::time::Instant,
+    last_max_offset: Size<Pixels>,
+    last_painted_bounds: Bounds<Pixels>,
+}
+
+impl ScrollbarRuntime {
+    fn new() -> ScrollbarRuntime {
+        ScrollbarRuntime {
+            last_offset: point(px(0.0), px(0.0)),
+            last_activity: std::time::Instant::now(),
+            last_max_offset: size(px(0.0), px(0.0)),
+            last_painted_bounds: Bounds::new(point(px(0.0), px(0.0)), size(px(0.0), px(0.0))),
+        }
+    }
+
+    /// Whether the bar should be visible this frame.
+    fn is_visible(&self, visibility: ScrollbarVisibility, max_amount: f32, hovered: bool) -> bool {
+        match visibility {
+            ScrollbarVisibility::Always => true,
+            ScrollbarVisibility::Hidden => false,
+            ScrollbarVisibility::Auto => max_amount > 0.0,
+            ScrollbarVisibility::AutoHide => {
+                max_amount > 0.0 && (hovered || self.last_activity.elapsed() < AUTO_HIDE_QUIET)
+            }
+        }
     }
 }
 
@@ -194,6 +268,7 @@ struct ScrollbarPaint {
     min_thumb: Pixels,
     visibility: ScrollbarVisibility,
     bounds_sink: Rc<std::cell::RefCell<Option<Bounds<Pixels>>>>,
+    runtime: Rc<std::cell::RefCell<ScrollbarRuntime>>,
 }
 
 impl IntoElement for ScrollbarPaint {
@@ -241,11 +316,49 @@ impl GpuiElement for ScrollbarPaint {
         &mut self,
         _id: Option<&GlobalElementId>,
         _inspector_id: Option<&InspectorElementId>,
-        _bounds: Bounds<Pixels>,
+        bounds: Bounds<Pixels>,
         _request_layout: &mut (),
-        _window: &mut Window,
+        window: &mut Window,
         _cx: &mut App,
     ) {
+        // Scroll-activity tracking + one-shot corrective frames.
+        // NOTE: never call Window::refresh() from here — it is a
+        // no-op while drawing in GPUI 0.2.2; request_animation_frame
+        // is the in-draw scheduling mechanism.
+        let offset = self.handle.offset();
+        let max_offset = self.handle.max_offset();
+        let hovered = bounds.contains(&window.mouse_position());
+        let mut runtime = self.runtime.borrow_mut();
+        let moved = (f32::from(offset.x - runtime.last_offset.x)).abs() > 0.01
+            || (f32::from(offset.y - runtime.last_offset.y)).abs() > 0.01;
+        if moved {
+            runtime.last_offset = offset;
+            runtime.last_activity = std::time::Instant::now();
+        }
+        let extent_changed = max_offset != runtime.last_max_offset
+            || bounds.size != runtime.last_painted_bounds.size;
+        if extent_changed {
+            runtime.last_max_offset = max_offset;
+            runtime.last_painted_bounds = bounds;
+        }
+        let vertical = self.orientation != ScrollOrientation::Horizontal;
+        let max_amount = if vertical {
+            f32::from(max_offset.height)
+        } else {
+            f32::from(max_offset.width)
+        };
+        let visible = runtime.is_visible(self.visibility, max_amount, hovered);
+        // Schedule a follow-up frame when (a) the overflow extent
+        // just changed (first-frame values can lag one layout), or
+        // (b) an AutoHide bar is counting down to hide while not
+        // hovered (bounded: stops as soon as it hides).
+        let counting_down = self.visibility == ScrollbarVisibility::AutoHide
+            && visible
+            && !hovered
+            && max_amount > 0.0;
+        if extent_changed || counting_down {
+            window.request_animation_frame();
+        }
     }
 
     fn paint(
@@ -285,14 +398,22 @@ impl GpuiElement for ScrollbarPaint {
             )
         };
         *self.bounds_sink.borrow_mut() = Some(bounds);
-        if self.visibility == ScrollbarVisibility::Auto && max_amount <= 0.0 {
+        // Visibility gate (Hidden previously fell through and still
+        // painted — fixed): Always drawings; Auto only on overflow;
+        // AutoHide only on overflow while active/hovered.
+        let bar_hovered = bounds.contains(&window.mouse_position());
+        let show = self
+            .runtime
+            .borrow()
+            .is_visible(self.visibility, max_amount, bar_hovered);
+        if !show {
             return;
         }
         let radius = self.thickness * 0.5;
         window.paint_quad(gpui::fill(bounds, track).corner_radii(radius));
-        if max_amount <= 0.0 {
-            return;
-        }
+        // No overflow (Always mode): thumb_geometry yields a
+        // full-track thumb below — painted as documented instead
+        // of skipping the thumb entirely.
         let (pos, thumb_len) = thumb_geometry(
             track_len,
             viewport_len,
@@ -358,6 +479,7 @@ impl IntoElement for Scrollbar {
             min_thumb: self.min_thumb,
             visibility: self.visibility,
             bounds_sink: bounds_sink.clone(),
+            runtime: Rc::new(std::cell::RefCell::new(ScrollbarRuntime::new())),
         });
         let handle = self.handle.clone();
         let paint_bounds_sink = bounds_sink.clone();
@@ -583,6 +705,22 @@ impl ScrollArea {
         self.visibility = visibility;
         self
     }
+
+    /// Apply a reusable [`ScrollbarConfig`] (set fields win;
+    /// `style` maps to [`ScrollbarStyle`]).
+    #[must_use]
+    pub fn config(mut self, config: ScrollbarConfig) -> ScrollArea {
+        if let Some(thickness) = config.thickness {
+            self.thickness = Some(thickness);
+        }
+        if let Some(visibility) = config.visibility {
+            self.visibility = visibility;
+        }
+        if let Some(style) = config.style {
+            self.style = style;
+        }
+        self
+    }
 }
 
 impl IntoElement for ScrollArea {
@@ -687,10 +825,15 @@ impl IntoElement for ScrollArea {
             }
             if let Some(height) = self.max_height {
                 root = root.h(height);
+            } else {
+                // Definite height chain: without this the viewport
+                // grows to content height, max_offset stays 0, and
+                // Auto/AutoHide bars never appear in bounded parents.
+                root = root.h_full().min_h(px(0.0));
             }
             return root;
         }
-        let mut root = div().flex().flex_col();
+        let mut root = div().flex().flex_col().min_h(px(0.0));
         if let Some(width) = self.max_width {
             root = root.w(width);
         } else {
@@ -698,6 +841,11 @@ impl IntoElement for ScrollArea {
         }
         if let Some(height) = self.max_height {
             root = root.h(height);
+        } else {
+            // Definite height chain (see overlay branch): bounded
+            // parents constrain the viewport so overflow (and thus
+            // the scrollbar) can actually occur.
+            root = root.h_full();
         }
         let both = self.orientation == ScrollOrientation::Both;
         let vertical_only = self.orientation == ScrollOrientation::Vertical;
@@ -705,6 +853,7 @@ impl IntoElement for ScrollArea {
         if horizontal_only {
             root = root.child(viewport).child(
                 div()
+                    .w_full()
                     .h(self.thickness.unwrap_or_else(|| theme.tokens.spacing(2.0)))
                     .child(hbar(
                         (self.id.clone(), "hbar").into(),
@@ -713,26 +862,29 @@ impl IntoElement for ScrollArea {
                     )),
             );
         } else if both {
-            root = root.child(
-                div()
-                    .flex_1()
-                    .min_h(px(0.0))
-                    .flex()
-                    .flex_row()
-                    .child(viewport)
-                    .child(
-                        div()
-                            .w(self.thickness.unwrap_or_else(|| theme.tokens.spacing(2.0)))
-                            .child(vbar(
-                                (self.id.clone(), "vbar").into(),
-                                &theme,
-                                self.thickness,
-                            )),
-                    ),
-            );
+            let mut row = div()
+                .flex_1()
+                .min_h(px(0.0))
+                .flex()
+                .flex_row()
+                .child(viewport);
+            if show_vertical {
+                row = row.child(
+                    div()
+                        .w(self.thickness.unwrap_or_else(|| theme.tokens.spacing(2.0)))
+                        .h_full()
+                        .child(vbar(
+                            (self.id.clone(), "vbar").into(),
+                            &theme,
+                            self.thickness,
+                        )),
+                );
+            }
+            root = root.child(row);
             if show_horizontal {
                 root = root.child(
                     div()
+                        .w_full()
                         .h(self.thickness.unwrap_or_else(|| theme.tokens.spacing(2.0)))
                         .child(hbar(
                             (self.id.clone(), "hbar").into(),
@@ -741,11 +893,11 @@ impl IntoElement for ScrollArea {
                         )),
                 );
             }
-            let _ = show_vertical;
         } else if vertical_only {
             root = root.flex().flex_row().child(viewport).child(
                 div()
                     .w(self.thickness.unwrap_or_else(|| theme.tokens.spacing(2.0)))
+                    .h_full()
                     .child(vbar(
                         (self.id.clone(), "vbar").into(),
                         &theme,

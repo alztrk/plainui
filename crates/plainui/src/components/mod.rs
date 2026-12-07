@@ -65,7 +65,8 @@ pub use label::{Label, LabelConfig};
 pub use progress::{ProgressBar, ProgressBarConfig};
 pub use radio::{RadioButton, RadioConfig, RadioGroup};
 pub use scrollbar::{
-    ScrollArea, ScrollOrientation, Scrollbar, ScrollbarStyle, ScrollbarVisibility,
+    AUTO_HIDE_QUIET, ScrollArea, ScrollOrientation, Scrollbar, ScrollbarConfig, ScrollbarStyle,
+    ScrollbarVisibility,
 };
 pub use select::{Select, SelectConfig};
 pub use selectable_text::SelectableTextState;

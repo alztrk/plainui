@@ -549,6 +549,9 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
         (Some(raw), _) => Some(match raw.trim().to_lowercase().as_str() {
             "auto" => crate::components::scrollbar::ScrollbarVisibility::Auto,
             "always" => crate::components::scrollbar::ScrollbarVisibility::Always,
+            "auto-hide" | "auto_hide" | "autohide" => {
+                crate::components::scrollbar::ScrollbarVisibility::AutoHide
+            }
             "hidden" => crate::components::scrollbar::ScrollbarVisibility::Hidden,
             other => {
                 return Err(validation(format!(
@@ -556,7 +559,7 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
                 )));
             }
         }),
-        (None, Some(true)) => Some(crate::components::scrollbar::ScrollbarVisibility::Auto),
+        (None, Some(true)) => Some(crate::components::scrollbar::ScrollbarVisibility::AutoHide),
         (None, Some(false)) => Some(crate::components::scrollbar::ScrollbarVisibility::Always),
         (None, None) => None,
     };

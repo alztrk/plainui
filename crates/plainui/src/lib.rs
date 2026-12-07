@@ -42,11 +42,11 @@ pub use gpui;
 pub mod colors;
 /// UI components built on the design system (see module documentation).
 pub mod components;
-/// Ergonomic prelude: the commonly used builders in one import line.
-pub mod prelude;
 /// Shared overlay positioning engine (tooltips now; popovers,
 /// dropdowns, selects, and context menus can reuse it).
 pub mod overlay;
+/// Ergonomic prelude: the commonly used builders in one import line.
+pub mod prelude;
 /// Semantic colour roles separated from the raw palette.
 pub mod semantic;
 /// Styling bridge from PlainUI tokens/themes onto GPUI `Styled` elements.

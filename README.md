@@ -14,7 +14,7 @@ layout, text, and event systems. There is:
 - **no runtime CSS parser,**
 - **no dependency on any other UI component library.**
 
-## Status: Phase 1 — Design System Foundation ✅ complete
+## Status: Phase 2 — Core components (in progress)
 
 > **PlainUI has no components, animation engine, responsive engine, or event
 > engine yet.** Phase 1 implements the design-system foundation those will

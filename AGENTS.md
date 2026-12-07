@@ -14,7 +14,10 @@ with no HTML/CSS/JS, no WebView/browser engine, no runtime CSS parser, and
 no dependence on other UI component libraries. Phase 1 (Design System
 Foundation) is complete: colour system, tokens, semantic colours, theme
 engine, styling bridge, and a native showcase binary exist; components,
-responsive/animation/event engines do not yet. Read `README.md`,
+responsive/animation/event engines do not yet. Phase 2 (owner-revised)
+builds core components and redesigns the showcase as a sade docs-style
+gallery; grid/flex/responsive/container/utility/animation engines stay
+deferred. Read `README.md`,
 `ARCHITECTURE.md`, `DESIGN_PRINCIPLES.md`, `ROADMAP.md`, and
 `GPUI_CAPABILITIES.md` before changing anything substantive.
 
@@ -24,8 +27,8 @@ responsive/animation/event engines do not yet. Read `README.md`,
    (components, responsive/animation/event engines, text editing) beyond
    the current phase's scope, and never create placeholder/stub versions
    of them. No empty module files, no dummy APIs, no dead code presented
-   as working. Phase 1 is complete; Phase 2 must not start without
-   explicit user approval.
+   as working. Phase 2 must not start grid/flex/responsive/container-query/
+   utility/animation-engine work — those are deferred roadmap tasks.
 2. **No subagents** unless the user explicitly asks for them in the
    current task.
 3. **No external publication actions** without explicit user approval:

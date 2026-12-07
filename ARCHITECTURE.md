@@ -161,6 +161,10 @@ Remarks on specific boundaries:
   bridge writes into GPUI `StyleRefinement`s so future responsive /
   container-query / conditional-modifier systems plug in without touching
   token→GPUI conversions.
+- **Phase 2 (in progress, owner-revised order):** core components
+  (`components` module) built on the Phase 1 styling bridge, and the
+  showcase redesign as a docs-style gallery. Layout/responsive/container/
+  utility/animation engines are deferred (see ROADMAP).
 - **Not yet implemented (later phases):** `core` plumbing beyond the entry
   point, `utilities` (beyond token conversions), `layout` ergonomics,
   `responsive`/`container_queries` engines (tokens + pure breakpoint
@@ -177,6 +181,10 @@ Remarks on specific boundaries:
   bridge writes into GPUI `StyleRefinement`s so future responsive /
   container-query / conditional-modifier systems plug in without touching
   token→GPUI conversions.
+- **Phase 2 (in progress, owner-revised order):** core components
+  (`components` module) built on the Phase 1 styling bridge, and the
+  showcase redesign as a docs-style gallery. Layout/responsive/container/
+  utility/animation engines are deferred (see ROADMAP).
 - **Not yet implemented (later phases):** `core` plumbing beyond the entry
   point, `utilities` (beyond token conversions), `layout` ergonomics,
   `responsive`/`container_queries` engines (tokens + pure breakpoint
@@ -193,6 +201,10 @@ Remarks on specific boundaries:
   bridge writes into GPUI `StyleRefinement`s so future responsive /
   container-query / conditional-modifier systems plug in without touching
   token→GPUI conversions.
+- **Phase 2 (in progress, owner-revised order):** core components
+  (`components` module) built on the Phase 1 styling bridge, and the
+  showcase redesign as a docs-style gallery. Layout/responsive/container/
+  utility/animation engines are deferred (see ROADMAP).
 - **Not yet implemented (later phases):** `core` plumbing beyond the entry
   point, `utilities` (beyond token conversions), `layout` ergonomics,
   `responsive`/`container_queries` engines (tokens + pure breakpoint

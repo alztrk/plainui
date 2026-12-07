@@ -87,7 +87,31 @@ Exit criteria (met): colour/token/theme logic covered by 34 unit tests
 against real GPUI style structs; showcase renders token→style→pixels
 end-to-end; no runtime parsing, no new dependencies (GPUI only).
 
-## Phase 2 — Layout & responsiveness
+## Phase 2 — Core components & component gallery (revised plan)
+
+> **Plan change (owner directive):** the layout/responsive/grid/flex/
+> container-query/utility/animation-engine work below is **deferred** and
+> kept as later-phase tasks. Phase 2 instead builds the core UI components
+> on the Phase 1 design system and redesigns the showcase into a sade,
+> docs-style native component gallery (left navigation + search, per-
+> component pages, light/dark). GPUI's own flex layout is used as the
+> rendering mechanism; no flex/grid/responsive/container/utility/animation
+> *engine* is built in this phase.
+
+Goal: real, working, fully customisable components — Button family, Input,
+Textarea, Label, Checkbox, Radio (+Group), Switch, Slider, Select, Badge,
+Avatar, Card, Separator, Progress, Spinner, Skeleton, Tabs, Tooltip —
+plus SelectableText, with variants/sizes/states, GPUI-native events,
+controlled + uncontrolled patterns, keyboard/focus support, and a
+redesigned showcase with a page per component and foundation pages kept.
+
+Exit criteria: every component demonstrably works in the showcase
+(typeable inputs, toggleable checks, movable slider, opening select,
+visible tooltip, firing buttons); behaviour covered by GPUI test-context
+tests where simulatable; release showcase builds and runs; no placeholder
+or mock components.
+
+## Deferred — Layout, responsiveness & engines (later phases)
 
 Goal: layout ergonomics and size-adaptive behaviour on GPUI/Taffy.
 
@@ -101,7 +125,7 @@ Exit criteria: breakpoint/container behaviour tested at multiple sizes
 and scale factors; no per-frame allocation regressions in benchmarks/
 render-loop tests chosen for this phase.
 
-## Phase 3 — Interaction, focus & primitives (headless core)
+## Phase 3 — Interaction, focus & primitives (headless core) — deferred
 
 Goal: behaviour before visuals — the headless layer.
 

@@ -4,12 +4,14 @@
 //! [GPUI](https://gpui.rs), the GPU-accelerated UI framework developed
 //! for the Zed editor.
 //!
-//! **Status: Phase 1 (Design System Foundation).** The colour system
-//! ([`colors`]) is implemented; design tokens, semantic colours, theming,
-//! and the styling bridge follow within this phase. No components,
-//! animation engine, responsive engine, or event engine exists yet —
-//! those arrive in later phases (see `ROADMAP.md`), only once their GPUI
-//! foundations have been verified (see `GPUI_CAPABILITIES.md`).
+//! **Status: Phase 1 (Design System Foundation) — complete.** Implemented:
+//! the OKLCH colour system ([`colors`]), design tokens and semantic
+//! colours ([`tokens`], [`semantic`]), the theme engine ([`theme`]), and
+//! the GPUI styling bridge ([`styling`]). A native GPUI showcase binary
+//! (`crates/showcase`) exercises the public API. No components, animation
+//! engine, responsive engine, or event engine exists yet — those arrive
+//! in later phases (see `ROADMAP.md`), only once their GPUI foundations
+//! have been verified (see `GPUI_CAPABILITIES.md`).
 //!
 //! ## Why GPUI types are re-exported
 //!

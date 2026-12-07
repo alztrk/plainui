@@ -14,19 +14,29 @@ layout, text, and event systems. There is:
 - **no runtime CSS parser,**
 - **no dependency on any other UI component library.**
 
-## Status: Phase 0 — Project Foundation
+## Status: Phase 1 — Design System Foundation ✅ complete
 
-> **PlainUI has no components, styling system, theme, colours, animation, or
-> responsive engine yet.** Phase 0 establishes only the project foundation:
-> the Cargo workspace, the pinned GPUI dependency, development configuration,
-> CI, and the architecture/research documentation in this repository.
-> APIs shown in later phases will be added incrementally and only once their
-> GPUI foundations are verified (see [`GPUI_CAPABILITIES.md`](GPUI_CAPABILITIES.md)
+> **PlainUI has no components, animation engine, responsive engine, or event
+> engine yet.** Phase 1 implements the design-system foundation those will
+> be built on: the original OKLCH colour system, design tokens, semantic
+> colours, the theme engine, and the GPUI styling bridge — plus a native
+> GPUI showcase application. Later systems arrive phase by phase, only once
+> their GPUI foundations are verified (see [`GPUI_CAPABILITIES.md`](GPUI_CAPABILITIES.md)
 > and [`ROADMAP.md`](ROADMAP.md)).
 
-Phase 0 deliverables that exist today:
+Implemented today (Phase 0 foundation + Phase 1):
 
-- A single-crate Cargo workspace (`crates/plainui`) depending only on GPUI.
+- A Cargo workspace whose only published crate is `plainui`, depending only
+  on GPUI (`plainui-showcase` is a non-published binary that uses it as a user).
+- Original OKLCH colour system: 15 families × 11 perceptual steps (50–950),
+  gamut-mapped conversions (RGB/RGBA/HEX/HSL/OKLab/OKLCH), manipulation and
+  WCAG contrast helpers, custom families.
+- Type-safe, fully customisable design tokens and 38 semantic colour roles
+  with built-in light/dark themes (text pairs verified WCAG AA by test),
+  system-theme following, custom themes, overrides/scoping, accents, density.
+- A styling bridge onto GPUI's `Styled`/`StyleRefinement` (no reimplemented
+  styling engine; raw GPUI remains available via `plainui::gpui`).
+- The native showcase: `cargo run -p plainui-showcase`.
 - GPUI pinned exactly (`gpui = "=0.2.2"`) with a committed `Cargo.lock` —
   see “GPUI version” below for why, and what current GPUI `main` adds.
 - Rustfmt, Clippy, EditorConfig, `.gitignore`, and GitHub Actions CI
@@ -44,14 +54,23 @@ Phase 0 deliverables that exist today:
 ├─ Cargo.toml                 # workspace: shared metadata, lints, GPUI pin
 ├─ Cargo.lock                 # committed for reproducible resolution (--locked)
 ├─ crates/
-│  └─ plainui/                # the library (single public crate)
-│     ├─ Cargo.toml
-│     ├─ examples/
-│     │  └─ hello_world.rs    # GPUI-wiring smoke example (not a component demo)
-│     ├─ src/
-│     │  └─ lib.rs            # Phase 0 entry point; re-exports `gpui`
-│     └─ tests/
-│        └─ foundation.rs     # dependency-wiring tests
+│  ├─ plainui/                # the library (single published crate)
+│  │  ├─ Cargo.toml
+│  │  ├─ examples/
+│  │  │  └─ hello_world.rs    # GPUI-wiring smoke example (not a component demo)
+│  │  ├─ src/
+│  │  │  ├─ lib.rs            # entry point; re-exports `gpui`
+│  │  │  ├─ colors.rs         # OKLCH colour system + conversions/manipulation
+│  │  │  ├─ colors_palette_data.rs  # compile-time palette constants
+│  │  │  ├─ tokens.rs         # spacing/typography/radii/shadows/motion/…
+│  │  │  ├─ semantic.rs       # 38 semantic colour roles (light/dark)
+│  │  │  ├─ theme.rs          # light/dark/system/custom themes, overrides
+│  │  │  └─ styling.rs        # tokens/themes → GPUI Styled bridge
+│  │  └─ tests/
+│  │     └─ foundation.rs     # dependency-wiring tests
+│  └─ showcase/               # native GPUI showcase binary (not published)
+│     └─ src/main.rs          # Colors/Semantic/Typography/Spacing/Radius/
+│                             # Shadows/Themes/Tokens pages, live theming
 ├─ .github/workflows/ci.yml
 ├─ README.md / AGENTS.md / CONTRIBUTING.md
 ├─ ARCHITECTURE.md / ROADMAP.md / DESIGN_PRINCIPLES.md / GPUI_CAPABILITIES.md
@@ -77,6 +96,7 @@ not yet verified in CI (see [`GPUI_CAPABILITIES.md`](GPUI_CAPABILITIES.md) §12)
 git clone <this-repository>
 cd plainui
 cargo test
+cargo run -p plainui-showcase            # design system showcase
 cargo run --example hello_world -p plainui
 ```
 

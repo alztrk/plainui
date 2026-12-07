@@ -11,19 +11,21 @@ PlainUI is an original, native Rust UI library built **on GPUI** (pinned
 `gpui = "=0.2.2"`), inspired by Tailwind CSS utilities/responsive design,
 shadcn/ui's customisable components, and modern animation libraries —
 with no HTML/CSS/JS, no WebView/browser engine, no runtime CSS parser, and
-no dependence on other UI component libraries. The repository is currently
-**Phase 0 (Project Foundation)**: workspace, tests, CI, and documentation
-exist; no design system or components do. Read `README.md`,
+no dependence on other UI component libraries. Phase 1 (Design System
+Foundation) is complete: colour system, tokens, semantic colours, theme
+engine, styling bridge, and a native showcase binary exist; components,
+responsive/animation/event engines do not yet. Read `README.md`,
 `ARCHITECTURE.md`, `DESIGN_PRINCIPLES.md`, `ROADMAP.md`, and
 `GPUI_CAPABILITIES.md` before changing anything substantive.
 
 ## Hard scope rules
 
-1. **Stay in the assigned phase.** In Phase 0 do not implement components,
-   a colour palette, a theme system, an animation/motion engine, a
-   responsive engine, text selection/editing, or showcase code — and do
-   not create placeholder/stub versions of them either. No empty module
-   files, no dummy APIs, no dead code presented as working.
+1. **Stay in the assigned phase.** Do not implement later-phase systems
+   (components, responsive/animation/event engines, text editing) beyond
+   the current phase's scope, and never create placeholder/stub versions
+   of them. No empty module files, no dummy APIs, no dead code presented
+   as working. Phase 1 is complete; Phase 2 must not start without
+   explicit user approval.
 2. **No subagents** unless the user explicitly asks for them in the
    current task.
 3. **No external publication actions** without explicit user approval:

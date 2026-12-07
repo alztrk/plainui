@@ -1,8 +1,9 @@
 # Contributing to PlainUI
 
-PlainUI is currently in **Phase 0 (Project Foundation)**. The workspace,
-pinned GPUI dependency, CI, and documentation exist; components and design
-systems do not. Contributions should respect that phase boundary — see
+PlainUI has completed **Phase 1 (Design System Foundation)**: the colour
+system, design tokens, semantic colours, theme engine, styling bridge and
+native showcase exist; components and layout/responsive/motion engines do
+not yet. Contributions should respect that phase boundary — see
 [`ROADMAP.md`](ROADMAP.md) for what belongs to which phase, and
 [`AGENTS.md`](AGENTS.md) for the same rules written for AI agents.
 
@@ -77,9 +78,9 @@ $env:RUSTC_WRAPPER = ""   RUSTC_WRAPPER="" cargo test
   `GPUI_CAPABILITIES.md`: layout (Taffy), text shaping, cursor kinds,
   clipboard, IME protocol, action/keymap dispatch, and event propagation
   already exist. Build on them; do not fork GPUI or reimplement them.
-- **No new dependencies by default.** The only dependency in Phase 0 is
-  GPUI itself. Propose additions with a justification against the three
-  bars in `ARCHITECTURE.md` §5.
+- **No new dependencies by default.** The library's only dependency is
+  GPUI itself (the showcase depends only on `plainui`). Propose additions
+  with a justification against the three bars in `ARCHITECTURE.md` §5.
 - **Performance and idle behaviour** are review criteria: no render-path
   allocation/cloning without justification, no timers or frame requests
   at idle, no `unsafe` without a narrow written justification.

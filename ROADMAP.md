@@ -40,32 +40,52 @@ features. The licence decision was subsequently made by the owner: **MIT**
 1. **GPUI upgrade gate** — re-evaluate pinning GPUI `main` (or a newer
    release) once it builds with an acceptable toolchain; smoke-test the
    `gpui_platform` split, springs, container queries, reduced motion, and
-   accessibility on Windows. Until then, no main-only APIs.
+   accessibility on Windows. Until then, no main-only APIs. *(Re-evaluated
+   at Phase 1 start: upstream unchanged, pin retained — see
+   `GPUI_CAPABILITIES.md` §12.)*
 2. **Public repository** — owner decision on GitHub organisation/name and
    only then: remote creation/push (explicitly forbidden in Phase 0; the
-   repository is not shared publicly yet).
+   repository is not shared publicly yet). Licence was decided by the
+   owner after Phase 0: **MIT**.
 
-## Phase 1 — Core styling foundation
+## Phase 1 — Design System Foundation ✅
 
 Goal: the minimum, real design-system core everything else composes on.
+**Completed** (see the crate docs in `crates/plainui/src/`):
 
-- Original colour infrastructure: perceptually-uniform authoring space,
-  conversion to GPUI `Rgba`/`Hsla`, opacity/blend/manipulation helpers.
-  (Palette *values* are designed here from perceptual criteria; Tailwind
-  colour codes are never copied.)
-- Design tokens (spacing, radii, sizes, typography scale, motion) with
-  semantic naming.
-- Theme model: global/scoped/component-level/custom themes resolving
-  tokens to concrete values; user's own themes as first-class data.
-- Styling/utilities: static, type-safe utility builders composing
-  `StyleRefinement`s; conditional state modifiers — hover, active,
-  focus, focus-visible (incl. keyboard-detection on pinned GPUI),
-  selected, checked, disabled, loading, validation.
-- Cursor mapping exposed faithfully over GPUI `CursorStyle`.
+- [x] Original colour system: OKLCH authoring (conversion to/from GPUI
+  `Rgba`/`Hsla`, HEX and OKLab), chroma-reduction gamut mapping, shared
+  lightness ladder + chroma profile, 15 families × steps 50–950 (cool/
+  warm/neutral neutrals + Scarlet…Bloom), black/white/transparent,
+  custom families, compile-time palette constants with runtime-generation
+  equivalence tests, opacity/mix/tint/shade/lighten/darken/saturate/
+  desaturate/contrast helpers.
+- [x] Design tokens: spacing/density, typography (sizes, weights, line
+  heights, letter spacing — token only, GPUI 0.2.2 has no Styled setter),
+  radii, border widths, shadows, opacity roles, icon/control sizing,
+  layer convention, durations/delays/easing, breakpoints (pure
+  evaluation), container sizes, cursor roles. All fields public defaults.
+- [x] Semantic colours: 38 roles (`SemanticColor` + `SemanticColors`),
+  light/dark built-ins with WCAG AA text-pair tests, hover/pressed as
+  composite overlays, custom-role extension map.
+- [x] Theme engine: light/dark/system (`App::window_appearance`), custom
+  themes, `ThemeOverrides` inheritance for scoped/component-level use,
+  accent + primary-family recolouring, density. Themes are plain data;
+  the application owns storage/notify (one normal GPUI frame per change).
+- [x] Styling bridge: tokens/themes → GPUI `Styled`/`StyleRefinement`
+  (`TokenStyleExt`), leaving raw GPUI fully accessible via
+  `plainui::gpui`. Conditional state *engines* (hover/focus-visible/…)
+  remain later phases by design.
+- [x] Cursor exposed faithfully over GPUI `CursorStyle`.
+- [x] Native GPUI showcase (`crates/showcase`, non-published): Colors
+  (click-to-copy), Semantic Colors, Typography, Spacing, Radius,
+  Shadows, Themes (apply + accent switching), Tokens (live density/
+  spacing). Verified: release build runs on Windows and closes cleanly.
 
-Exit criteria: utilities/themes covered by unit + `#[gpui::test]`
-behaviour tests; a rendered smoke view (inside tests/examples, not a
-showcase) proving token→style→pixels end-to-end; no runtime parsing.
+Exit criteria (met): colour/token/theme logic covered by 34 unit tests
+(+ gamut/contrast/round-trip invariants) and bridge behaviour verified
+against real GPUI style structs; showcase renders token→style→pixels
+end-to-end; no runtime parsing, no new dependencies (GPUI only).
 
 ## Phase 2 — Layout & responsiveness
 
@@ -152,9 +172,11 @@ Goal: close the gaps the pinned GPUI leaves open.
 Exit criteria: components operable and describable by assistive tech on
 verified platforms; icon API tested for missing/invalid asset handling.
 
-## Phase 8 — Showcase & playground
+## Phase 8 — Showcase completion & playground
 
-Goal: a native GPUI showcase application (separate binary crate).
+Goal: grow the Phase 1 minimal showcase (already a separate binary crate:
+colour/token/theme inspection with live density/spacing/accent editing)
+into the full native GPUI showcase/playground.
 
 - Live previews of every component/token/theme/effect.
 - Customisation playground: edit theme tokens/variants at runtime and

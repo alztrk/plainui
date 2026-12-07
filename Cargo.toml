@@ -1,6 +1,10 @@
 [workspace]
 resolver = "2"
 members = ["crates/plainui", "crates/showcase"]
+# Vendored GPUI 0.2.2 (see vendor/gpui/README-PLAINUI.md): consumed as a
+# path dependency, not a workspace member. Future renderer patches land
+# as separate commits on top of the pristine upstream snapshot.
+exclude = ["vendor/gpui"]
 
 [workspace.package]
 version = "0.1.0"
@@ -22,7 +26,15 @@ license = "MIT"
 # already requires rustc 1.100.0 and is therefore not usable as the Phase 0
 # baseline. See GPUI_CAPABILITIES.md for the pinned-vs-main comparison
 # and the upgrade gate that must be revisited before Phase 1.
-gpui = "=0.2.2"
+#
+#_vendored (2026-12-07): the exact "=0.2.2" crates.io release is vendored
+# at vendor/gpui and consumed by path, so PlainUI's minimal renderer
+# patches (see ARCHITECTURE.md "Native Rendering Engine") reach every
+# consumer of this repository without manual patching. `version` keeps
+# the pin honest; the path wins locally. Publishing to crates.io will
+# require publishing the vendored gpui (as a fork crate) or switching
+# this dep to a git dependency — tracked in ARCHITECTURE.md.
+gpui = { version = "=0.2.2", path = "vendor/gpui" }
 
 [workspace.lints.rust]
 unsafe_code = "deny"

@@ -1,0 +1,26 @@
+# Vendored GPUI 0.2.2 — PlainUI renderer patches
+
+This directory is a verbatim copy of the crates.io `gpui 0.2.2`
+release (`src/`, `resources/`, `build.rs`, `Cargo.toml`,
+`LICENSE-APACHE`, `README.md` from the published package), plus
+this file. It is consumed by PlainUI as a path dependency
+(workspace root `Cargo.toml`), so every consumer of the PlainUI
+repository gets the patched GPUI automatically — no manual
+`[patch]` step (which Cargo does not propagate to downstream
+workspaces anyway).
+
+Patch policy:
+
+- The pristine snapshot is the first commit that adds this
+  directory. Every subsequent change here is a PlainUI renderer
+  patch in its own commit, diffable against upstream 0.2.2 with
+  plain `git log -p vendor/gpui`.
+- Patches are minimal and additive where possible: new public
+  `Window` APIs in a `plainui_fx` namespace style, new scene
+  primitive kinds, blade-renderer composite passes. Existing
+  behavior is unchanged when no fx primitives are used.
+- Upstream license: Apache-2.0 (`LICENSE-APACHE`, authors: the
+  Zed team). PlainUI's own MIT license does not relicense GPUI.
+- Re-sync procedure: replace contents with a newer crates.io
+  gpui release, re-apply patches commit-by-commit (they are
+  small), and record the new baseline in `GPUI_CAPABILITIES.md`.

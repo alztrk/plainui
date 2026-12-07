@@ -3,7 +3,7 @@
 use crate::semantic::SemanticColor;
 use crate::style::{Style, StyleProps};
 use crate::theme::{Theme, resolve_theme};
-use gpui::{Div, IntoElement, Styled, div, px};
+use gpui::{AnyElement, ElementId, IntoElement, Styled, div, px};
 
 /// Separator orientation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
@@ -29,6 +29,12 @@ pub struct SeparatorConfig {
     pub role: Option<SemanticColor>,
     /// Base + conditional styles.
     pub styles: StyleProps,
+    /// Motion applied to the whole component (config-level).
+    pub motion: Option<crate::motion::AnimationConfig>,
+    /// Trigger for `motion`.
+    pub motion_trigger: crate::motion::AnimationTrigger,
+    /// Surface effect applied to the whole component.
+    pub effect: Option<crate::effects::EffectConfig>,
 }
 
 impl SeparatorConfig {
@@ -39,6 +45,9 @@ impl SeparatorConfig {
             decorative: None,
             role: None,
             styles: StyleProps::new(),
+            motion: None,
+            motion_trigger: crate::motion::AnimationTrigger::Mount,
+            effect: None,
         }
     }
 
@@ -62,6 +71,62 @@ impl SeparatorConfig {
         self.role = Some(value);
         self
     }
+
+    /// Motion with explicit trigger.
+    #[must_use]
+    pub const fn motion(
+        mut self,
+        config: crate::motion::AnimationConfig,
+        trigger: crate::motion::AnimationTrigger,
+    ) -> SeparatorConfig {
+        self.motion = Some(config);
+        self.motion_trigger = trigger;
+        self
+    }
+
+    /// Enter (mount) motion.
+    #[must_use]
+    pub const fn enter_animation(mut self, config: crate::motion::AnimationConfig) -> SeparatorConfig {
+        self.motion = Some(config);
+        self.motion_trigger = crate::motion::AnimationTrigger::Mount;
+        self
+    }
+
+    /// Hover-scrubbed motion.
+    #[must_use]
+    pub const fn hover_animation(mut self, config: crate::motion::AnimationConfig) -> SeparatorConfig {
+        self.motion = Some(config);
+        self.motion_trigger = crate::motion::AnimationTrigger::Hover;
+        self
+    }
+
+    /// Surface effect.
+    #[must_use]
+    pub const fn effect(mut self, effect: crate::effects::EffectConfig) -> SeparatorConfig {
+        self.effect = Some(effect);
+        self
+    }
+
+    /// Named animation from the active config (`[animations.<name>]`,
+    /// resolved at call time; unknown names leave motion unset).
+    #[must_use]
+    pub fn animation_preset(mut self, name: &str) -> SeparatorConfig {
+        if let Some(animation) = crate::config::current().animation_named(name) {
+            self.motion = Some(animation);
+            self.motion_trigger = crate::motion::AnimationTrigger::Mount;
+        }
+        self
+    }
+
+    /// Named effect from the active config (`[effects.<name>]`,
+    /// resolved at call time; unknown names leave effect unset).
+    #[must_use]
+    pub fn effect_preset(mut self, name: &str) -> SeparatorConfig {
+        if let Some(effect) = crate::config::current().effect_named(name) {
+            self.effect = Some(effect);
+        }
+        self
+    }
 }
 /// Horizontal or vertical divider.
 #[derive(Clone, Debug)]
@@ -73,19 +138,42 @@ pub struct Separator {
     decorative: bool,
     role: SemanticColor,
     styles: StyleProps,
+    identity: Option<ElementId>,
+    motion: Option<(crate::motion::AnimationConfig, crate::motion::AnimationTrigger)>,
+    effect: Option<crate::effects::EffectConfig>,
 }
 
 impl Separator {
     /// New horizontal separator.
     #[must_use]
     pub fn new() -> Separator {
-        Separator {
+        let mut separator = Separator {
             styles: StyleProps::default(),
             theme: None,
             orientation: Orientation::Horizontal,
             decorative: true,
             role: SemanticColor::Divider,
+            identity: None,
+            motion: None,
+            effect: None,
+        };
+        let defaults = crate::config::current().separator;
+        if let Some(orientation) = defaults.orientation {
+            separator.orientation = orientation;
         }
+        if let Some(decorative) = defaults.decorative {
+            separator.decorative = decorative;
+        }
+        if let Some(role) = defaults.role {
+            separator.role = role;
+        }
+        if let Some(motion) = defaults.motion {
+            separator.motion = Some((motion, defaults.motion_trigger));
+        }
+        if let Some(effect) = defaults.effect {
+            separator.effect = Some(effect);
+        }
+        separator
     }
 
     /// Reusable style overrides (merged over the component defaults).
@@ -158,6 +246,12 @@ impl Separator {
             self.role = v;
         }
         self.styles = self.styles.merge(config.styles);
+        if let Some(motion) = config.motion {
+            self.motion = Some((motion, config.motion_trigger));
+        }
+        if let Some(effect) = config.effect {
+            self.effect = Some(effect);
+        }
         self
     }
     /// Theme.
@@ -166,6 +260,16 @@ impl Separator {
         self.theme = Some(theme);
         self
     }
+
+    /// Explicit element identity for config-level motion/effect
+    /// state (defaults to `plainui-separator`; set this when several instances of
+    /// this component carry motion/effect).
+    #[must_use]
+    pub fn id(mut self, id: impl Into<ElementId>) -> Separator {
+        self.identity = Some(id.into());
+        self
+    }
+
 
     /// Orientation.
     #[must_use]
@@ -202,16 +306,28 @@ impl Default for Separator {
 }
 
 impl IntoElement for Separator {
-    type Element = Div;
+    type Element = AnyElement;
 
-    fn into_element(self) -> Div {
+    fn into_element(self) -> AnyElement {
+        let comp_id = self.identity.clone().unwrap_or_else(|| {
+            ElementId::Name(gpui::SharedString::from("plainui-separator"))
+        });
+        let motion_cfg = self.motion;
+        let effect_cfg = self.effect;
+        let comp_theme = self.theme.clone();
         let theme = resolve_theme(self.theme.clone());
         let colour = theme.colors.get(self.role);
         let element = match self.orientation {
             Orientation::Horizontal => div().w_full().h(px(1.0)).bg(colour),
             Orientation::Vertical => div().h_full().w(px(1.0)).bg(colour),
         };
-        self.styles.apply_all(element, &theme, false)
+        crate::motion::wrap_config_motion_effect(
+            self.styles.apply_all(element, &theme, false).into_any_element(),
+            &comp_id,
+            motion_cfg,
+            effect_cfg,
+            comp_theme,
+        )
     }
 }
 
@@ -222,6 +338,13 @@ impl crate::config::ComponentConfigMerge for SeparatorConfig {
             decorative: other.decorative.or(self.decorative),
             role: other.role.or(self.role),
             styles: self.styles.merge(other.styles),
+            motion: other.motion.or(self.motion),
+            motion_trigger: if other.motion.is_some() {
+                other.motion_trigger
+            } else {
+                self.motion_trigger
+            },
+            effect: other.effect.or(self.effect),
         }
     }
 }

@@ -26,7 +26,7 @@
 //!   Metal/test. See `ARCHITECTURE.md` §Native Rendering Engine.
 //!
 //! Resource policy: caches are thread-local and hard-bounded
-//! (FIFO eviction). Immutable configs (effects/gradients) are
+//! (LRU eviction). Immutable configs (effects/gradients) are
 //! hashed to cache keys; runtime playback state stays in GPUI
 //! element state, fully separate. Evicting a texture drops our
 //! `Arc<Image>`; GPUI frees the atlas tile when no sprite
@@ -34,14 +34,14 @@
 //! paths in GPUI itself).
 
 use gpui::{Hsla, Image, ImageFormat, Pixels, Point, point, px};
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::sync::Arc;
 
 /// Renderer quality / cache limits (from `[rendering]` TOML or
 /// programmatic config). Defaults are conservative and bounded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RenderingConfig {
-    /// Max cached gradient textures (FIFO eviction).
+    /// Max cached gradient textures (LRU eviction).
     pub gradient_cache_entries: usize,
     /// Longest-side cap (px) for rasterized gradient textures;
     /// GPU bilinear scaling covers the rest.
@@ -304,13 +304,23 @@ impl Transform2D {
 // ---------------------------------------------------------------------------
 
 thread_local! {
-    static GRADIENT_CACHE: std::cell::RefCell<HashMap<u64, (Arc<Image>, usize)>> =
+    /// key -> (image, payload bytes, last-access counter). The
+    /// access counter implements true LRU eviction: hits refresh
+    /// recency, eviction removes the least-recently-used entry.
+    static GRADIENT_CACHE: std::cell::RefCell<HashMap<u64, (Arc<Image>, usize, u64)>> =
         std::cell::RefCell::new(HashMap::new());
-    static GRADIENT_ORDER: std::cell::RefCell<VecDeque<u64>> =
-        std::cell::RefCell::new(VecDeque::new());
+    static GRADIENT_ACCESS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
     static GRADIENT_BYTES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static RENDERING_OVERRIDES: std::cell::RefCell<RenderingConfig> =
         std::cell::RefCell::new(RenderingConfig::default());
+}
+
+fn next_gradient_access() -> u64 {
+    GRADIENT_ACCESS.with(|counter| {
+        let next = counter.get().wrapping_add(1).max(1);
+        counter.set(next);
+        next
+    })
 }
 
 /// Live rendering limits (config snapshot at init/reload; the
@@ -327,15 +337,21 @@ pub fn set_rendering_config(config: RenderingConfig) {
 
 /// Cached gradient texture for `key`, rasterizing via `make_bmp`
 /// (returns BMP bytes) on miss. Hard-bounded by
-/// [`RenderingConfig::gradient_cache_entries`] with FIFO eviction.
-/// The returned image is uploaded/deduped by GPUI's own asset
-/// pipeline (`Image::use_render_image`, keyed by content hash).
+/// [`RenderingConfig::gradient_cache_entries`] and
+/// [`RenderingConfig::gradient_cache_max_bytes`] with LRU
+/// eviction (hits refresh recency). The returned image is
+/// uploaded/deduped by GPUI's own asset pipeline
+/// (`Image::use_render_image`, keyed by content hash).
 pub fn gradient_texture(key: u64, make_bmp: impl FnOnce() -> Vec<u8>) -> Arc<Image> {
     if let Some(hit) = GRADIENT_CACHE.with(|cache| {
+        let access = next_gradient_access();
         cache
-            .borrow()
-            .get(&key)
-            .map(|(image, _bytes)| image.clone())
+            .borrow_mut()
+            .get_mut(&key)
+            .map(|(image, _bytes, last_access)| {
+                *last_access = access;
+                image.clone()
+            })
     }) {
         return hit;
     }
@@ -347,24 +363,27 @@ pub fn gradient_texture(key: u64, make_bmp: impl FnOnce() -> Vec<u8>) -> Arc<Ima
     let budget = config.gradient_cache_max_bytes.max(1);
     GRADIENT_CACHE.with(|cache| {
         let mut cache = cache.borrow_mut();
-        cache.insert(key, (image.clone(), bytes));
+        let access = next_gradient_access();
+        if let Some((_, replaced_bytes, _)) = cache.insert(key, (image.clone(), bytes, access)) {
+            GRADIENT_BYTES.with(|total| {
+                total.set(total.get().saturating_sub(replaced_bytes));
+            });
+        }
         GRADIENT_BYTES.with(|total| total.set(total.get() + bytes));
-        GRADIENT_ORDER.with(|order| {
-            let mut order = order.borrow_mut();
-            order.push_back(key);
-            while cache.len() > cap || GRADIENT_BYTES.with(|total| total.get()) > budget {
-                match order.pop_front() {
-                    Some(evict) => {
-                        if let Some((_, evicted_bytes)) = cache.remove(&evict) {
-                            GRADIENT_BYTES.with(|total| {
-                                total.set(total.get().saturating_sub(evicted_bytes));
-                            });
-                        }
-                    }
-                    None => break,
-                }
+        while cache.len() > cap || GRADIENT_BYTES.with(|total| total.get()) > budget {
+            let Some(evict) = cache
+                .iter()
+                .min_by_key(|(_, (_image, _bytes, last_access))| *last_access)
+                .map(|(key, _entry)| *key)
+            else {
+                break;
+            };
+            if let Some((_, evicted_bytes, _)) = cache.remove(&evict) {
+                GRADIENT_BYTES.with(|total| {
+                    total.set(total.get().saturating_sub(evicted_bytes));
+                });
             }
-        });
+        }
         image
     })
 }

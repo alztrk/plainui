@@ -4,7 +4,7 @@ use crate::style::{Style, StyleProps};
 use crate::styling::TokenStyleExt;
 use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{LineHeight, Radius, TextSize, Weight};
-use gpui::{AnyElement, Div, Hsla, IntoElement, ParentElement, Styled, div};
+use gpui::{AnyElement, ElementId, Hsla, IntoElement, ParentElement, Styled, div};
 
 /// Avatar diameter step.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -52,6 +52,12 @@ pub struct AvatarConfig {
     pub size: Option<AvatarSize>,
     /// Base + conditional styles.
     pub styles: StyleProps,
+    /// Motion applied to the whole component (config-level).
+    pub motion: Option<crate::motion::AnimationConfig>,
+    /// Trigger for `motion`.
+    pub motion_trigger: crate::motion::AnimationTrigger,
+    /// Surface effect applied to the whole component.
+    pub effect: Option<crate::effects::EffectConfig>,
 }
 
 impl AvatarConfig {
@@ -60,6 +66,9 @@ impl AvatarConfig {
         AvatarConfig {
             size: None,
             styles: StyleProps::new(),
+            motion: None,
+            motion_trigger: crate::motion::AnimationTrigger::Mount,
+            effect: None,
         }
     }
 
@@ -67,6 +76,62 @@ impl AvatarConfig {
     #[must_use]
     pub const fn size(mut self, value: AvatarSize) -> AvatarConfig {
         self.size = Some(value);
+        self
+    }
+
+    /// Motion with explicit trigger.
+    #[must_use]
+    pub const fn motion(
+        mut self,
+        config: crate::motion::AnimationConfig,
+        trigger: crate::motion::AnimationTrigger,
+    ) -> AvatarConfig {
+        self.motion = Some(config);
+        self.motion_trigger = trigger;
+        self
+    }
+
+    /// Enter (mount) motion.
+    #[must_use]
+    pub const fn enter_animation(mut self, config: crate::motion::AnimationConfig) -> AvatarConfig {
+        self.motion = Some(config);
+        self.motion_trigger = crate::motion::AnimationTrigger::Mount;
+        self
+    }
+
+    /// Hover-scrubbed motion.
+    #[must_use]
+    pub const fn hover_animation(mut self, config: crate::motion::AnimationConfig) -> AvatarConfig {
+        self.motion = Some(config);
+        self.motion_trigger = crate::motion::AnimationTrigger::Hover;
+        self
+    }
+
+    /// Surface effect.
+    #[must_use]
+    pub const fn effect(mut self, effect: crate::effects::EffectConfig) -> AvatarConfig {
+        self.effect = Some(effect);
+        self
+    }
+
+    /// Named animation from the active config (`[animations.<name>]`,
+    /// resolved at call time; unknown names leave motion unset).
+    #[must_use]
+    pub fn animation_preset(mut self, name: &str) -> AvatarConfig {
+        if let Some(animation) = crate::config::current().animation_named(name) {
+            self.motion = Some(animation);
+            self.motion_trigger = crate::motion::AnimationTrigger::Mount;
+        }
+        self
+    }
+
+    /// Named effect from the active config (`[effects.<name>]`,
+    /// resolved at call time; unknown names leave effect unset).
+    #[must_use]
+    pub fn effect_preset(mut self, name: &str) -> AvatarConfig {
+        if let Some(effect) = crate::config::current().effect_named(name) {
+            self.effect = Some(effect);
+        }
         self
     }
 }
@@ -78,6 +143,9 @@ pub struct Avatar {
     content: Option<AnyElement>,
     background: Option<Hsla>,
     styles: StyleProps,
+    identity: Option<ElementId>,
+    motion: Option<(crate::motion::AnimationConfig, crate::motion::AnimationTrigger)>,
+    effect: Option<crate::effects::EffectConfig>,
 }
 
 impl std::fmt::Debug for Avatar {
@@ -95,14 +163,28 @@ impl Avatar {
     /// initials like `"AL"`).
     #[must_use]
     pub fn new(initials: impl Into<gpui::SharedString>) -> Avatar {
-        Avatar {
+        let mut avatar = Avatar {
             styles: StyleProps::default(),
             theme: None,
             size: AvatarSize::Md,
             initials: initials.into(),
             content: None,
             background: None,
+            identity: None,
+            motion: None,
+            effect: None,
+        };
+        let defaults = crate::config::current().avatar;
+        if let Some(size) = defaults.size {
+            avatar.size = size;
         }
+        if let Some(motion) = defaults.motion {
+            avatar.motion = Some((motion, defaults.motion_trigger));
+        }
+        if let Some(effect) = defaults.effect {
+            avatar.effect = Some(effect);
+        }
+        avatar
     }
 
     /// Reusable style overrides (merged over the component defaults).
@@ -169,6 +251,12 @@ impl Avatar {
             self.size = v;
         }
         self.styles = self.styles.merge(config.styles);
+        if let Some(motion) = config.motion {
+            self.motion = Some((motion, config.motion_trigger));
+        }
+        if let Some(effect) = config.effect {
+            self.effect = Some(effect);
+        }
         self
     }
     /// Theme (also selects the deterministic palette shade by polarity).
@@ -177,6 +265,16 @@ impl Avatar {
         self.theme = Some(theme);
         self
     }
+
+    /// Explicit element identity for config-level motion/effect
+    /// state (defaults to the initials; set this when several instances of
+    /// this component carry motion/effect).
+    #[must_use]
+    pub fn id(mut self, id: impl Into<ElementId>) -> Avatar {
+        self.identity = Some(id.into());
+        self
+    }
+
 
     /// Diameter step.
     #[must_use]
@@ -228,9 +326,16 @@ impl Avatar {
 }
 
 impl IntoElement for Avatar {
-    type Element = Div;
+    type Element = AnyElement;
 
-    fn into_element(self) -> Div {
+    fn into_element(self) -> AnyElement {
+        let comp_id = self
+            .identity
+            .clone()
+            .unwrap_or_else(|| ElementId::from(self.initials.clone()));
+        let motion_cfg = self.motion;
+        let effect_cfg = self.effect;
+        let comp_theme = self.theme.clone();
         let theme = resolve_theme(self.theme.clone());
         let diameter = theme.tokens.control_height(self.size.control());
         let bg = self.background.unwrap_or_else(|| self.derived_background());
@@ -263,7 +368,13 @@ impl IntoElement for Avatar {
                     .child(self.derived_initials()),
             );
         }
-        self.styles.apply_all(element, &theme, false)
+        crate::motion::wrap_config_motion_effect(
+            self.styles.apply_all(element, &theme, false).into_any_element(),
+            &comp_id,
+            motion_cfg,
+            effect_cfg,
+            comp_theme,
+        )
     }
 }
 
@@ -272,6 +383,13 @@ impl crate::config::ComponentConfigMerge for AvatarConfig {
         AvatarConfig {
             size: other.size.or(self.size),
             styles: self.styles.merge(other.styles),
+            motion: other.motion.or(self.motion),
+            motion_trigger: if other.motion.is_some() {
+                other.motion_trigger
+            } else {
+                self.motion_trigger
+            },
+            effect: other.effect.or(self.effect),
         }
     }
 }

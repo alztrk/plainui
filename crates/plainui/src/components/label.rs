@@ -7,7 +7,7 @@ use crate::style::{Style, StyleProps};
 use crate::styling::TokenStyleExt;
 use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{LineHeight, TextSize, Weight};
-use gpui::{Div, Entity, IntoElement, ParentElement, Styled, div};
+use gpui::{AnyElement, ElementId, Entity, IntoElement, ParentElement, Styled, div};
 
 /// Reusable label configuration (static data only; callbacks and
 /// runtime state stay on the builder). Apply with `.config(..)`:
@@ -23,6 +23,12 @@ pub struct LabelConfig {
     pub required: Option<bool>,
     /// Base + conditional styles.
     pub styles: StyleProps,
+    /// Motion applied to the whole component (config-level).
+    pub motion: Option<crate::motion::AnimationConfig>,
+    /// Trigger for `motion`.
+    pub motion_trigger: crate::motion::AnimationTrigger,
+    /// Surface effect applied to the whole component.
+    pub effect: Option<crate::effects::EffectConfig>,
 }
 
 impl LabelConfig {
@@ -33,6 +39,9 @@ impl LabelConfig {
             weight: None,
             required: None,
             styles: StyleProps::new(),
+            motion: None,
+            motion_trigger: crate::motion::AnimationTrigger::Mount,
+            effect: None,
         }
     }
 
@@ -56,6 +65,62 @@ impl LabelConfig {
         self.required = Some(value);
         self
     }
+
+    /// Motion with explicit trigger.
+    #[must_use]
+    pub const fn motion(
+        mut self,
+        config: crate::motion::AnimationConfig,
+        trigger: crate::motion::AnimationTrigger,
+    ) -> LabelConfig {
+        self.motion = Some(config);
+        self.motion_trigger = trigger;
+        self
+    }
+
+    /// Enter (mount) motion.
+    #[must_use]
+    pub const fn enter_animation(mut self, config: crate::motion::AnimationConfig) -> LabelConfig {
+        self.motion = Some(config);
+        self.motion_trigger = crate::motion::AnimationTrigger::Mount;
+        self
+    }
+
+    /// Hover-scrubbed motion.
+    #[must_use]
+    pub const fn hover_animation(mut self, config: crate::motion::AnimationConfig) -> LabelConfig {
+        self.motion = Some(config);
+        self.motion_trigger = crate::motion::AnimationTrigger::Hover;
+        self
+    }
+
+    /// Surface effect.
+    #[must_use]
+    pub const fn effect(mut self, effect: crate::effects::EffectConfig) -> LabelConfig {
+        self.effect = Some(effect);
+        self
+    }
+
+    /// Named animation from the active config (`[animations.<name>]`,
+    /// resolved at call time; unknown names leave motion unset).
+    #[must_use]
+    pub fn animation_preset(mut self, name: &str) -> LabelConfig {
+        if let Some(animation) = crate::config::current().animation_named(name) {
+            self.motion = Some(animation);
+            self.motion_trigger = crate::motion::AnimationTrigger::Mount;
+        }
+        self
+    }
+
+    /// Named effect from the active config (`[effects.<name>]`,
+    /// resolved at call time; unknown names leave effect unset).
+    #[must_use]
+    pub fn effect_preset(mut self, name: &str) -> LabelConfig {
+        if let Some(effect) = crate::config::current().effect_named(name) {
+            self.effect = Some(effect);
+        }
+        self
+    }
 }
 /// Text label.
 #[derive(Clone)]
@@ -68,6 +133,9 @@ pub struct Label {
     required: bool,
     selectable: Option<Entity<SelectableTextState>>,
     styles: StyleProps,
+    identity: Option<ElementId>,
+    motion: Option<(crate::motion::AnimationConfig, crate::motion::AnimationTrigger)>,
+    effect: Option<crate::effects::EffectConfig>,
 }
 
 impl std::fmt::Debug for Label {
@@ -83,7 +151,7 @@ impl Label {
     /// New label with the given text.
     #[must_use]
     pub fn new(text: impl Into<gpui::SharedString>) -> Label {
-        Label {
+        let mut label = Label {
             styles: StyleProps::default(),
             text: text.into(),
             theme: None,
@@ -94,7 +162,27 @@ impl Label {
             line_height: LineHeight::Snug,
             required: false,
             selectable: None,
+            identity: None,
+            motion: None,
+            effect: None,
+        };
+        let defaults = crate::config::current().label;
+        if let Some(size) = defaults.size {
+            label.size = size;
         }
+        if let Some(weight) = defaults.weight {
+            label.weight = weight;
+        }
+        if let Some(required) = defaults.required {
+            label.required = required;
+        }
+        if let Some(motion) = defaults.motion {
+            label.motion = Some((motion, defaults.motion_trigger));
+        }
+        if let Some(effect) = defaults.effect {
+            label.effect = Some(effect);
+        }
+        label
     }
 
     /// Reusable style overrides (merged over the component defaults).
@@ -167,6 +255,12 @@ impl Label {
             self.required = v;
         }
         self.styles = self.styles.merge(config.styles);
+        if let Some(motion) = config.motion {
+            self.motion = Some((motion, config.motion_trigger));
+        }
+        if let Some(effect) = config.effect {
+            self.effect = Some(effect);
+        }
         self
     }
     /// Theme for colours/typography tokens.
@@ -175,6 +269,16 @@ impl Label {
         self.theme = Some(theme);
         self
     }
+
+    /// Explicit element identity for config-level motion/effect
+    /// state (defaults to the label text; set this when several instances of
+    /// this component carry motion/effect).
+    #[must_use]
+    pub fn id(mut self, id: impl Into<ElementId>) -> Label {
+        self.identity = Some(id.into());
+        self
+    }
+
 
     /// Font size step.
     #[must_use]
@@ -214,9 +318,16 @@ impl Label {
 }
 
 impl IntoElement for Label {
-    type Element = Div;
+    type Element = AnyElement;
 
-    fn into_element(self) -> Div {
+    fn into_element(self) -> AnyElement {
+        let comp_id = self
+            .identity
+            .clone()
+            .unwrap_or_else(|| ElementId::from(self.text.clone()));
+        let motion_cfg = self.motion;
+        let effect_cfg = self.effect;
+        let comp_theme = self.theme.clone();
         let theme = resolve_theme(self.theme.clone());
         let mut row = div()
             .flex()
@@ -241,7 +352,13 @@ impl IntoElement for Label {
                     .child("*"),
             );
         }
-        self.styles.apply_all(row, &theme, false)
+        crate::motion::wrap_config_motion_effect(
+            self.styles.apply_all(row, &theme, false).into_any_element(),
+            &comp_id,
+            motion_cfg,
+            effect_cfg,
+            comp_theme,
+        )
     }
 }
 
@@ -252,6 +369,13 @@ impl crate::config::ComponentConfigMerge for LabelConfig {
             weight: other.weight.or(self.weight),
             required: other.required.or(self.required),
             styles: self.styles.merge(other.styles),
+            motion: other.motion.or(self.motion),
+            motion_trigger: if other.motion.is_some() {
+                other.motion_trigger
+            } else {
+                self.motion_trigger
+            },
+            effect: other.effect.or(self.effect),
         }
     }
 }

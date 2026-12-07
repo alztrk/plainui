@@ -278,9 +278,10 @@ fn parse_effect_shadows(
 ) -> Result<()> {
     use crate::effects::ShadowConfig;
     if let Some(TomlValue::Array(shadows)) = values.remove(&format!("{prefix}shadows")) {
-        if shadows.len() > 8 {
+        if shadows.len() > 16 {
             return Err(validation(format!(
-                "effects.{name}.shadows: at most 8 shadow layers are supported"
+                "effects.{name}.shadows: at most 16 shadow layers are stored \
+                 (rendering.max_shadow_layers truncates further at resolve)"
             )));
         }
         for (index, entry) in shadows.iter().enumerate() {
@@ -329,6 +330,92 @@ fn parse_effect_shadows(
         }
     }
     Ok(())
+}
+
+fn set_component_motion(config: &mut PlainUIConfig, name: &str, motion: crate::motion::AnimationConfig) {
+    match name {
+        "badge" => config.badge.motion = Some(motion),
+        "card" => config.card.motion = Some(motion),
+        "checkbox" => config.checkbox.motion = Some(motion),
+        "switch" => config.switch.motion = Some(motion),
+        "slider" => config.slider.motion = Some(motion),
+        "separator" => config.separator.motion = Some(motion),
+        "progress" => config.progress.motion = Some(motion),
+        "label" => config.label.motion = Some(motion),
+        "avatar" => config.avatar.motion = Some(motion),
+        "spinner" => config.spinner.motion = Some(motion),
+        "skeleton" => config.skeleton.motion = Some(motion),
+        "tabs" => config.tabs.motion = Some(motion),
+        "select" => config.select.motion = Some(motion),
+        "radio" => config.radio.motion = Some(motion),
+        "input" => config.input.motion = Some(motion),
+        _ => {}
+    }
+}
+
+fn set_component_effect(config: &mut PlainUIConfig, name: &str, effect: crate::effects::EffectConfig) {
+    match name {
+        "badge" => config.badge.effect = Some(effect),
+        "card" => config.card.effect = Some(effect),
+        "checkbox" => config.checkbox.effect = Some(effect),
+        "switch" => config.switch.effect = Some(effect),
+        "slider" => config.slider.effect = Some(effect),
+        "separator" => config.separator.effect = Some(effect),
+        "progress" => config.progress.effect = Some(effect),
+        "label" => config.label.effect = Some(effect),
+        "avatar" => config.avatar.effect = Some(effect),
+        "spinner" => config.spinner.effect = Some(effect),
+        "skeleton" => config.skeleton.effect = Some(effect),
+        "tabs" => config.tabs.effect = Some(effect),
+        "select" => config.select.effect = Some(effect),
+        "radio" => config.radio.effect = Some(effect),
+        "input" => config.input.effect = Some(effect),
+        _ => {}
+    }
+}
+
+fn parse_inner_effect(
+    values: &mut HashMap<String, TomlValue>,
+    prefix: &str,
+    field: &str,
+) -> Result<Option<crate::effects::InnerShadowConfig>> {
+    let base = format!("{prefix}{field}");
+    let color_path = format!("{base}.color");
+    let Some(raw_color) = values.remove(&color_path) else {
+        if values.keys().any(|key| key.starts_with(&format!("{base}."))) {
+            return Err(validation(format!(
+                "{base}.color: required when {base}.* is set"
+            )));
+        }
+        return Ok(None);
+    };
+    let color = want_color(&raw_color, &color_path)?;
+    let mut inner = crate::effects::InnerShadowConfig::new(color);
+    if let Some(v) = want_nonnegative(values, &format!("{base}.blur"))? {
+        inner.blur = v;
+    }
+    for key in ["offset_x", "offset_y"] {
+        let path = format!("{base}.{key}");
+        if let Some(v) = want_f32(values, &path)? {
+            if !v.is_finite() {
+                return Err(validation(format!("{path}: must be finite, got {v}")));
+            }
+            if key == "offset_x" {
+                inner.offset_x = v;
+            } else {
+                inner.offset_y = v;
+            }
+        }
+    }
+    if let Some(v) = want_nonnegative(values, &format!("{base}.intensity"))? {
+        if v > 1.0 {
+            return Err(validation(format!(
+                "{base}.intensity: must be within 0..=1"
+            )));
+        }
+        inner.intensity = v;
+    }
+    Ok(Some(inner))
 }
 
 fn signed_num(value: &TomlValue, path: &str) -> Result<f32> {
@@ -698,6 +785,8 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
     }
 
     // --- Per-component defaults ([components.*]) ---
+    let mut component_motion_refs: Vec<(String, String)> = Vec::new();
+    let mut component_effect_refs: Vec<(String, String)> = Vec::new();
     {
         use crate::components::avatar::AvatarSize;
         use crate::components::badge::{BadgeSize, BadgeVariant};
@@ -884,6 +973,20 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
         config.input.disabled = want_bool(&mut values, "components.input.disabled")?;
         config.input.readonly = want_bool(&mut values, "components.input.readonly")?;
         config.input.password = want_bool(&mut values, "components.input.password")?;
+
+        // Motion/effect preset references resolve after the
+        // [animations.*]/[effects.*] registries are parsed.
+        for name in [
+            "badge", "card", "checkbox", "switch", "slider", "separator", "progress", "label",
+            "avatar", "spinner", "skeleton", "tabs", "select", "radio", "input",
+        ] {
+            if let Some(raw) = want_str(&mut values, &format!("components.{name}.motion"))? {
+                component_motion_refs.push((name.to_string(), raw));
+            }
+            if let Some(raw) = want_str(&mut values, &format!("components.{name}.effect"))? {
+                component_effect_refs.push((name.to_string(), raw));
+            }
+        }
     }
 
     // --- Named registries: typographies, shadows, palettes,
@@ -1070,6 +1173,20 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
         }
         if let Some(n) = want_u64(&mut values, "rendering.gradient_texture_max")? {
             rendering.gradient_texture_max_px = u32::try_from(n).unwrap_or(u32::MAX).max(1);
+        }
+        if let Some(n) = want_u64(&mut values, "rendering.gradient_cache_max_bytes")? {
+            rendering.gradient_cache_max_bytes = usize::try_from(n).unwrap_or(usize::MAX).max(1);
+        }
+        if let Some(n) = want_u64(&mut values, "rendering.max_shadow_layers")? {
+            rendering.max_shadow_layers = usize::try_from(n).unwrap_or(usize::MAX).max(1);
+        }
+        if let Some(raw) = want_str(&mut values, "rendering.blur_quality")? {
+            rendering.blur_quality = crate::effects::BlurQuality::from_name(&raw).ok_or_else(|| {
+                validation(format!(
+                    "rendering.blur_quality: unknown value {raw:?} \
+                     (expected auto, low, medium, or high)"
+                ))
+            })?;
         }
         config.rendering = rendering;
 
@@ -1400,7 +1517,8 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
         }
 
         // Named effect stacks (gradient/shadow-level are name
-        // references; shadows is an array of tables, max 8).
+        // references; shadows is an array of tables, capacity
+        // 16 stored layers).
         // Filter references resolve after [filters.*] below.
         let mut pending_filter_refs: Vec<(String, String)> = Vec::new();
         for name in section_names(&doc.tables, "effects.") {
@@ -1452,6 +1570,22 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
             }
             if let Some(v) = want_nonnegative(&mut values, &format!("{prefix}backdrop_blur"))? {
                 effect.backdrop_blur = Some(v);
+            }
+            if let Some(raw) = want_str(&mut values, &format!("{prefix}blur_quality"))? {
+                effect.blur_quality = Some(
+                    crate::effects::BlurQuality::from_name(&raw).ok_or_else(|| {
+                        validation(format!(
+                            "effects.{name}.blur_quality: unknown value {raw:?} \
+                             (expected auto, low, medium, or high)"
+                        ))
+                    })?,
+                );
+            }
+            if let Some(inner) = parse_inner_effect(&mut values, &prefix, "inner_shadow")? {
+                effect.inner_shadow = Some(inner);
+            }
+            if let Some(inner) = parse_inner_effect(&mut values, &prefix, "inner_glow")? {
+                effect.inner_glow = Some(inner);
             }
             if let Some(raw) = want_str(&mut values, &format!("{prefix}filter"))? {
                 pending_filter_refs.push((name.clone(), raw));
@@ -1734,6 +1868,22 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
                 "components.button.effect: unknown effect preset {effect_name:?} (no [effects.{effect_name}] table)"
             )));
         }
+    }
+    for (name, motion_name) in &component_motion_refs {
+        let animation = config.animation_named(motion_name).ok_or_else(|| {
+            validation(format!(
+                "components.{name}.motion: unknown animation preset {motion_name:?} (no [animations.{motion_name}] table)"
+            ))
+        })?;
+        set_component_motion(&mut config, name, animation);
+    }
+    for (name, effect_name) in &component_effect_refs {
+        let effect = config.effect_named(effect_name).ok_or_else(|| {
+            validation(format!(
+                "components.{name}.effect: unknown effect preset {effect_name:?} (no [effects.{effect_name}] table)"
+            ))
+        })?;
+        set_component_effect(&mut config, name, effect);
     }
 
     if let Some(leftover) = values.keys().min() {

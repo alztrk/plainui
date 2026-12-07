@@ -6,7 +6,7 @@ use crate::styling::TokenStyleExt;
 use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{LineHeight, Radius, TextSize, Weight};
 use gpui::{
-    AnyElement, App, ClickEvent, CursorStyle, Div, ElementId, FocusHandle, Hsla,
+    AnyElement, App, ClickEvent, CursorStyle, ElementId, FocusHandle, Hsla,
     InteractiveElement, IntoElement, KeyDownEvent, ParentElement, StatefulInteractiveElement,
     Styled, Window, div,
 };
@@ -37,6 +37,12 @@ pub struct TabsConfig {
     pub custom_variant: Option<Style>,
     /// Base + conditional styles.
     pub styles: StyleProps,
+    /// Motion applied to the whole component (config-level).
+    pub motion: Option<crate::motion::AnimationConfig>,
+    /// Trigger for `motion`.
+    pub motion_trigger: crate::motion::AnimationTrigger,
+    /// Surface effect applied to the whole component.
+    pub effect: Option<crate::effects::EffectConfig>,
 }
 
 impl TabsConfig {
@@ -46,6 +52,9 @@ impl TabsConfig {
             variant: None,
             custom_variant: None,
             styles: StyleProps::new(),
+            motion: None,
+            motion_trigger: crate::motion::AnimationTrigger::Mount,
+            effect: None,
         }
     }
 
@@ -62,6 +71,62 @@ impl TabsConfig {
         self.custom_variant = Some(value);
         self
     }
+
+    /// Motion with explicit trigger.
+    #[must_use]
+    pub const fn motion(
+        mut self,
+        config: crate::motion::AnimationConfig,
+        trigger: crate::motion::AnimationTrigger,
+    ) -> TabsConfig {
+        self.motion = Some(config);
+        self.motion_trigger = trigger;
+        self
+    }
+
+    /// Enter (mount) motion.
+    #[must_use]
+    pub const fn enter_animation(mut self, config: crate::motion::AnimationConfig) -> TabsConfig {
+        self.motion = Some(config);
+        self.motion_trigger = crate::motion::AnimationTrigger::Mount;
+        self
+    }
+
+    /// Hover-scrubbed motion.
+    #[must_use]
+    pub const fn hover_animation(mut self, config: crate::motion::AnimationConfig) -> TabsConfig {
+        self.motion = Some(config);
+        self.motion_trigger = crate::motion::AnimationTrigger::Hover;
+        self
+    }
+
+    /// Surface effect.
+    #[must_use]
+    pub const fn effect(mut self, effect: crate::effects::EffectConfig) -> TabsConfig {
+        self.effect = Some(effect);
+        self
+    }
+
+    /// Named animation from the active config (`[animations.<name>]`,
+    /// resolved at call time; unknown names leave motion unset).
+    #[must_use]
+    pub fn animation_preset(mut self, name: &str) -> TabsConfig {
+        if let Some(animation) = crate::config::current().animation_named(name) {
+            self.motion = Some(animation);
+            self.motion_trigger = crate::motion::AnimationTrigger::Mount;
+        }
+        self
+    }
+
+    /// Named effect from the active config (`[effects.<name>]`,
+    /// resolved at call time; unknown names leave effect unset).
+    #[must_use]
+    pub fn effect_preset(mut self, name: &str) -> TabsConfig {
+        if let Some(effect) = crate::config::current().effect_named(name) {
+            self.effect = Some(effect);
+        }
+        self
+    }
 }
 /// Controlled tabs: header row + caller-provided panel content.
 pub struct Tabs {
@@ -75,6 +140,9 @@ pub struct Tabs {
     on_change: Option<TabChangeHandler>,
     styles: StyleProps,
     custom_variant_style: Option<Style>,
+    identity: Option<ElementId>,
+    motion: Option<(crate::motion::AnimationConfig, crate::motion::AnimationTrigger)>,
+    effect: Option<crate::effects::EffectConfig>,
 }
 
 impl std::fmt::Debug for Tabs {
@@ -102,6 +170,9 @@ impl Tabs {
             disabled: false,
             focus_handle: None,
             on_change: None,
+            identity: None,
+            motion: None,
+            effect: None,
         };
         let defaults = crate::config::current().tabs;
         if let Some(variant) = defaults.variant {
@@ -109,6 +180,12 @@ impl Tabs {
         }
         if let Some(style) = defaults.custom_variant {
             tabs.custom_variant_style = Some(style);
+        }
+        if let Some(motion) = defaults.motion {
+            tabs.motion = Some((motion, defaults.motion_trigger));
+        }
+        if let Some(effect) = defaults.effect {
+            tabs.effect = Some(effect);
         }
         tabs
     }
@@ -180,6 +257,12 @@ impl Tabs {
             self.custom_variant_style = Some(v);
         }
         self.styles = self.styles.merge(config.styles);
+        if let Some(motion) = config.motion {
+            self.motion = Some((motion, config.motion_trigger));
+        }
+        if let Some(effect) = config.effect {
+            self.effect = Some(effect);
+        }
         self
     }
 
@@ -196,6 +279,16 @@ impl Tabs {
         self.theme = Some(theme);
         self
     }
+
+    /// Explicit element identity for config-level motion/effect
+    /// state (defaults to the first tab id, else `plainui-tabs`; set this when several instances of
+    /// this component carry motion/effect).
+    #[must_use]
+    pub fn id(mut self, id: impl Into<ElementId>) -> Tabs {
+        self.identity = Some(id.into());
+        self
+    }
+
 
     /// Visual variant.
     #[must_use]
@@ -242,10 +335,19 @@ impl Tabs {
 }
 
 impl IntoElement for Tabs {
-    type Element = Div;
+    type Element = AnyElement;
 
     #[allow(clippy::too_many_lines)] // header assembly + keyboard wiring
-    fn into_element(self) -> Div {
+    fn into_element(self) -> AnyElement {
+        let comp_id = self.identity.clone().unwrap_or_else(|| {
+            self.entries.first().map_or_else(
+                || ElementId::Name(gpui::SharedString::from("plainui-tabs")),
+                |(id, _label)| id.clone(),
+            )
+        });
+        let motion_cfg = self.motion;
+        let effect_cfg = self.effect;
+        let comp_theme = self.theme.clone();
         let theme = resolve_theme(self.theme.clone());
         let tokens = &theme.tokens;
         let colors = &theme.colors;
@@ -365,14 +467,21 @@ impl IntoElement for Tabs {
         if let Some(panel) = self.panel {
             root = root.child(panel);
         }
-        StyleProps {
+        let styled = StyleProps {
             style: self
                 .custom_variant_style
                 .unwrap_or_default()
                 .merge(self.styles.style),
             ..self.styles
         }
-        .apply_all(root, &theme, false)
+        .apply_all(root, &theme, false);
+        crate::motion::wrap_config_motion_effect(
+            styled.into_any_element(),
+            &comp_id,
+            motion_cfg,
+            effect_cfg,
+            comp_theme,
+        )
     }
 }
 
@@ -382,6 +491,13 @@ impl crate::config::ComponentConfigMerge for TabsConfig {
             variant: other.variant.or(self.variant),
             custom_variant: other.custom_variant.or(self.custom_variant),
             styles: self.styles.merge(other.styles),
+            motion: other.motion.or(self.motion),
+            motion_trigger: if other.motion.is_some() {
+                other.motion_trigger
+            } else {
+                self.motion_trigger
+            },
+            effect: other.effect.or(self.effect),
         }
     }
 }

@@ -239,6 +239,12 @@ pub struct TextInputConfig {
     pub font_size: Option<TextSize>,
     /// Base + conditional styles.
     pub styles: StyleProps,
+    /// Motion applied to the whole component (config-level).
+    pub motion: Option<crate::motion::AnimationConfig>,
+    /// Trigger for `motion`.
+    pub motion_trigger: crate::motion::AnimationTrigger,
+    /// Surface effect applied to the whole component.
+    pub effect: Option<crate::effects::EffectConfig>,
 }
 
 impl TextInputConfig {
@@ -251,6 +257,9 @@ impl TextInputConfig {
             password: None,
             font_size: None,
             styles: StyleProps::new(),
+            motion: None,
+            motion_trigger: crate::motion::AnimationTrigger::Mount,
+            effect: None,
         }
     }
 
@@ -286,6 +295,62 @@ impl TextInputConfig {
     #[must_use]
     pub const fn font_size(mut self, value: TextSize) -> TextInputConfig {
         self.font_size = Some(value);
+        self
+    }
+
+    /// Motion with explicit trigger.
+    #[must_use]
+    pub const fn motion(
+        mut self,
+        config: crate::motion::AnimationConfig,
+        trigger: crate::motion::AnimationTrigger,
+    ) -> TextInputConfig {
+        self.motion = Some(config);
+        self.motion_trigger = trigger;
+        self
+    }
+
+    /// Enter (mount) motion.
+    #[must_use]
+    pub const fn enter_animation(mut self, config: crate::motion::AnimationConfig) -> TextInputConfig {
+        self.motion = Some(config);
+        self.motion_trigger = crate::motion::AnimationTrigger::Mount;
+        self
+    }
+
+    /// Hover-scrubbed motion.
+    #[must_use]
+    pub const fn hover_animation(mut self, config: crate::motion::AnimationConfig) -> TextInputConfig {
+        self.motion = Some(config);
+        self.motion_trigger = crate::motion::AnimationTrigger::Hover;
+        self
+    }
+
+    /// Surface effect.
+    #[must_use]
+    pub const fn effect(mut self, effect: crate::effects::EffectConfig) -> TextInputConfig {
+        self.effect = Some(effect);
+        self
+    }
+
+    /// Named animation from the active config (`[animations.<name>]`,
+    /// resolved at call time; unknown names leave motion unset).
+    #[must_use]
+    pub fn animation_preset(mut self, name: &str) -> TextInputConfig {
+        if let Some(animation) = crate::config::current().animation_named(name) {
+            self.motion = Some(animation);
+            self.motion_trigger = crate::motion::AnimationTrigger::Mount;
+        }
+        self
+    }
+
+    /// Named effect from the active config (`[effects.<name>]`,
+    /// resolved at call time; unknown names leave effect unset).
+    #[must_use]
+    pub fn effect_preset(mut self, name: &str) -> TextInputConfig {
+        if let Some(effect) = crate::config::current().effect_named(name) {
+            self.effect = Some(effect);
+        }
         self
     }
 }
@@ -327,6 +392,9 @@ pub struct TextInputState {
     styles: StyleProps,
     leading: Option<AnyView>,
     trailing: Option<AnyView>,
+    identity: Option<ElementId>,
+    motion: Option<(crate::motion::AnimationConfig, crate::motion::AnimationTrigger)>,
+    effect: Option<crate::effects::EffectConfig>,
 }
 
 /// Single-line text input (entity type alias).
@@ -339,7 +407,7 @@ impl TextInputState {
     /// New empty single-line input.
     #[must_use]
     pub fn new(cx: &mut Context<Self>) -> TextInputState {
-        TextInputState {
+        let mut state = TextInputState {
             focus_handle: cx.focus_handle(),
             content: String::new(),
             placeholder: String::new(),
@@ -376,7 +444,33 @@ impl TextInputState {
             leading: None,
             styles: StyleProps::default(),
             trailing: None,
+            identity: None,
+            motion: None,
+            effect: None,
+        };
+        let defaults = crate::config::current().input;
+        if let Some(v) = defaults.placeholder {
+            state.placeholder = v.to_string();
         }
+        if let Some(v) = defaults.disabled {
+            state.disabled = v;
+        }
+        if let Some(v) = defaults.readonly {
+            state.readonly = v;
+        }
+        if let Some(v) = defaults.password {
+            state.password = v;
+        }
+        if let Some(v) = defaults.font_size {
+            state.font_size = v;
+        }
+        if let Some(motion) = defaults.motion {
+            state.motion = Some((motion, defaults.motion_trigger));
+        }
+        if let Some(effect) = defaults.effect {
+            state.effect = Some(effect);
+        }
+        state
     }
 
     /// New multi-line textarea with `rows` visible lines.
@@ -398,6 +492,15 @@ impl TextInputState {
     #[must_use]
     pub fn theme(mut self, theme: Theme) -> TextInputState {
         self.theme = Some(theme);
+        self
+    }
+
+    /// Explicit element identity for config-level motion/effect
+    /// state (defaults to `plainui-text-input`; set this when
+    /// several inputs carry motion/effect).
+    #[must_use]
+    pub fn id(mut self, id: impl Into<ElementId>) -> TextInputState {
+        self.identity = Some(id.into());
         self
     }
 
@@ -483,6 +586,12 @@ impl TextInputState {
             self.font_size = v;
         }
         self.styles = self.styles.merge(config.styles);
+        if let Some(motion) = config.motion {
+            self.motion = Some((motion, config.motion_trigger));
+        }
+        if let Some(effect) = config.effect {
+            self.effect = Some(effect);
+        }
         self
     }
     /// Leading slot view (icon/decoration before the text). Views are
@@ -1782,7 +1891,17 @@ impl Render for TextInputState {
         } else {
             element.child(text_element)
         };
-        self.styles.apply_all(element, &theme, self.disabled)
+        crate::motion::wrap_config_motion_effect(
+            self.styles
+                .apply_all(element, &theme, self.disabled)
+                .into_any_element(),
+            &self.identity.clone().unwrap_or_else(|| {
+                ElementId::Name(gpui::SharedString::from("plainui-text-input"))
+            }),
+            self.motion,
+            self.effect,
+            self.theme.clone(),
+        )
     }
 }
 
@@ -1795,6 +1914,13 @@ impl crate::config::ComponentConfigMerge for TextInputConfig {
             password: other.password.or(self.password),
             font_size: other.font_size.or(self.font_size),
             styles: self.styles.merge(other.styles),
+            motion: other.motion.or(self.motion),
+            motion_trigger: if other.motion.is_some() {
+                other.motion_trigger
+            } else {
+                self.motion_trigger
+            },
+            effect: other.effect.or(self.effect),
         }
     }
 }

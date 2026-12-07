@@ -5,7 +5,7 @@ use crate::style::{Style, StyleColor, StyleProps};
 use crate::styling::TokenStyleExt;
 use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{LineHeight, Radius, ShadowLevel, TextSize, Weight};
-use gpui::{AnyElement, Div, Hsla, IntoElement, ParentElement, Styled, div};
+use gpui::{AnyElement, ElementId, Hsla, IntoElement, ParentElement, Styled, div};
 
 /// Reusable card configuration (static data only; callbacks and
 /// runtime state stay on the builder). Apply with `.config(..)`:
@@ -20,6 +20,12 @@ pub struct CardConfig {
     pub background: Option<StyleColor>,
     /// Base + conditional styles.
     pub styles: StyleProps,
+    /// Motion applied to the whole component (config-level).
+    pub motion: Option<crate::motion::AnimationConfig>,
+    /// Trigger for `motion`.
+    pub motion_trigger: crate::motion::AnimationTrigger,
+    /// Surface effect applied to the whole component.
+    pub effect: Option<crate::effects::EffectConfig>,
 }
 
 impl CardConfig {
@@ -30,6 +36,9 @@ impl CardConfig {
             padding_steps: None,
             background: None,
             styles: StyleProps::new(),
+            motion: None,
+            motion_trigger: crate::motion::AnimationTrigger::Mount,
+            effect: None,
         }
     }
 
@@ -53,6 +62,62 @@ impl CardConfig {
         self.background = Some(value);
         self
     }
+
+    /// Motion with explicit trigger.
+    #[must_use]
+    pub const fn motion(
+        mut self,
+        config: crate::motion::AnimationConfig,
+        trigger: crate::motion::AnimationTrigger,
+    ) -> CardConfig {
+        self.motion = Some(config);
+        self.motion_trigger = trigger;
+        self
+    }
+
+    /// Enter (mount) motion.
+    #[must_use]
+    pub const fn enter_animation(mut self, config: crate::motion::AnimationConfig) -> CardConfig {
+        self.motion = Some(config);
+        self.motion_trigger = crate::motion::AnimationTrigger::Mount;
+        self
+    }
+
+    /// Hover-scrubbed motion.
+    #[must_use]
+    pub const fn hover_animation(mut self, config: crate::motion::AnimationConfig) -> CardConfig {
+        self.motion = Some(config);
+        self.motion_trigger = crate::motion::AnimationTrigger::Hover;
+        self
+    }
+
+    /// Surface effect.
+    #[must_use]
+    pub const fn effect(mut self, effect: crate::effects::EffectConfig) -> CardConfig {
+        self.effect = Some(effect);
+        self
+    }
+
+    /// Named animation from the active config (`[animations.<name>]`,
+    /// resolved at call time; unknown names leave motion unset).
+    #[must_use]
+    pub fn animation_preset(mut self, name: &str) -> CardConfig {
+        if let Some(animation) = crate::config::current().animation_named(name) {
+            self.motion = Some(animation);
+            self.motion_trigger = crate::motion::AnimationTrigger::Mount;
+        }
+        self
+    }
+
+    /// Named effect from the active config (`[effects.<name>]`,
+    /// resolved at call time; unknown names leave effect unset).
+    #[must_use]
+    pub fn effect_preset(mut self, name: &str) -> CardConfig {
+        if let Some(effect) = crate::config::current().effect_named(name) {
+            self.effect = Some(effect);
+        }
+        self
+    }
 }
 /// Surface card container.
 pub struct Card {
@@ -67,6 +132,9 @@ pub struct Card {
     background: Option<Hsla>,
     styles: StyleProps,
     background_style: Option<StyleColor>,
+    identity: Option<ElementId>,
+    motion: Option<(crate::motion::AnimationConfig, crate::motion::AnimationTrigger)>,
+    effect: Option<crate::effects::EffectConfig>,
 }
 
 impl std::fmt::Debug for Card {
@@ -95,6 +163,9 @@ impl Card {
             background: None,
             styles: StyleProps::default(),
             background_style: None,
+            identity: None,
+            motion: None,
+            effect: None,
         };
         let defaults = crate::config::current().card;
         if let Some(elevated) = defaults.elevated {
@@ -105,6 +176,12 @@ impl Card {
         }
         if let Some(background) = defaults.background {
             card.background_style = Some(background);
+        }
+        if let Some(motion) = defaults.motion {
+            card.motion = Some((motion, defaults.motion_trigger));
+        }
+        if let Some(effect) = defaults.effect {
+            card.effect = Some(effect);
         }
         card
     }
@@ -179,12 +256,27 @@ impl Card {
             self.background_style = Some(v);
         }
         self.styles = self.styles.merge(config.styles);
+        if let Some(motion) = config.motion {
+            self.motion = Some((motion, config.motion_trigger));
+        }
+        if let Some(effect) = config.effect {
+            self.effect = Some(effect);
+        }
         self
     }
     /// Theme.
     #[must_use]
     pub fn theme(mut self, theme: Theme) -> Card {
         self.theme = Some(theme);
+        self
+    }
+
+    /// Explicit element identity for config-level motion/effect
+    /// state (defaults to the title, else `plainui-card`; set
+    /// this when several cards carry motion/effect).
+    #[must_use]
+    pub fn id(mut self, id: impl Into<ElementId>) -> Card {
+        self.identity = Some(id.into());
         self
     }
 
@@ -253,9 +345,20 @@ impl Default for Card {
 }
 
 impl IntoElement for Card {
-    type Element = Div;
+    type Element = AnyElement;
 
-    fn into_element(self) -> Div {
+    fn into_element(self) -> AnyElement {
+        let comp_id = self.identity.clone().unwrap_or_else(|| {
+            self.title
+                .as_ref()
+                .map_or_else(
+                    || ElementId::Name(gpui::SharedString::from("plainui-card")),
+                    |title| ElementId::from(title.clone()),
+                )
+        });
+        let motion_cfg = self.motion;
+        let effect_cfg = self.effect;
+        let comp_theme = self.theme.clone();
         let theme = resolve_theme(self.theme.clone());
         let tokens = &theme.tokens;
         let bg = self
@@ -317,7 +420,13 @@ impl IntoElement for Card {
         if let Some(footer) = self.footer {
             card = card.child(footer);
         }
-        self.styles.apply_all(card, &theme, false)
+        crate::motion::wrap_config_motion_effect(
+            self.styles.apply_all(card, &theme, false).into_any_element(),
+            &comp_id,
+            motion_cfg,
+            effect_cfg,
+            comp_theme,
+        )
     }
 }
 
@@ -328,6 +437,13 @@ impl crate::config::ComponentConfigMerge for CardConfig {
             padding_steps: other.padding_steps.or(self.padding_steps),
             background: other.background.or(self.background),
             styles: self.styles.merge(other.styles),
+            motion: other.motion.or(self.motion),
+            motion_trigger: if other.motion.is_some() {
+                other.motion_trigger
+            } else {
+                self.motion_trigger
+            },
+            effect: other.effect.or(self.effect),
         }
     }
 }

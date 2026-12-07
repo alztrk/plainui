@@ -6,8 +6,8 @@ use crate::styling::TokenStyleExt;
 use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{LineHeight, Radius, TextSize, Weight};
 use gpui::{
-    AnyElement, App, ClickEvent, CursorStyle, Div, ElementId, FocusHandle, Hsla,
-    InteractiveElement, IntoElement, ParentElement, Stateful, StatefulInteractiveElement, Styled,
+    AnyElement, App, ClickEvent, CursorStyle, ElementId, FocusHandle, Hsla, InteractiveElement,
+    IntoElement, ParentElement, StatefulInteractiveElement, Styled,
     Window, div,
 };
 use std::rc::Rc;
@@ -24,6 +24,12 @@ pub struct RadioConfig {
     pub disabled: Option<bool>,
     /// Base + conditional styles.
     pub styles: StyleProps,
+    /// Motion applied to the whole component (config-level).
+    pub motion: Option<crate::motion::AnimationConfig>,
+    /// Trigger for `motion`.
+    pub motion_trigger: crate::motion::AnimationTrigger,
+    /// Surface effect applied to the whole component.
+    pub effect: Option<crate::effects::EffectConfig>,
 }
 
 impl RadioConfig {
@@ -32,6 +38,9 @@ impl RadioConfig {
         RadioConfig {
             disabled: None,
             styles: StyleProps::new(),
+            motion: None,
+            motion_trigger: crate::motion::AnimationTrigger::Mount,
+            effect: None,
         }
     }
 
@@ -39,6 +48,62 @@ impl RadioConfig {
     #[must_use]
     pub const fn disabled(mut self, value: bool) -> RadioConfig {
         self.disabled = Some(value);
+        self
+    }
+
+    /// Motion with explicit trigger.
+    #[must_use]
+    pub const fn motion(
+        mut self,
+        config: crate::motion::AnimationConfig,
+        trigger: crate::motion::AnimationTrigger,
+    ) -> RadioConfig {
+        self.motion = Some(config);
+        self.motion_trigger = trigger;
+        self
+    }
+
+    /// Enter (mount) motion.
+    #[must_use]
+    pub const fn enter_animation(mut self, config: crate::motion::AnimationConfig) -> RadioConfig {
+        self.motion = Some(config);
+        self.motion_trigger = crate::motion::AnimationTrigger::Mount;
+        self
+    }
+
+    /// Hover-scrubbed motion.
+    #[must_use]
+    pub const fn hover_animation(mut self, config: crate::motion::AnimationConfig) -> RadioConfig {
+        self.motion = Some(config);
+        self.motion_trigger = crate::motion::AnimationTrigger::Hover;
+        self
+    }
+
+    /// Surface effect.
+    #[must_use]
+    pub const fn effect(mut self, effect: crate::effects::EffectConfig) -> RadioConfig {
+        self.effect = Some(effect);
+        self
+    }
+
+    /// Named animation from the active config (`[animations.<name>]`,
+    /// resolved at call time; unknown names leave motion unset).
+    #[must_use]
+    pub fn animation_preset(mut self, name: &str) -> RadioConfig {
+        if let Some(animation) = crate::config::current().animation_named(name) {
+            self.motion = Some(animation);
+            self.motion_trigger = crate::motion::AnimationTrigger::Mount;
+        }
+        self
+    }
+
+    /// Named effect from the active config (`[effects.<name>]`,
+    /// resolved at call time; unknown names leave effect unset).
+    #[must_use]
+    pub fn effect_preset(mut self, name: &str) -> RadioConfig {
+        if let Some(effect) = crate::config::current().effect_named(name) {
+            self.effect = Some(effect);
+        }
         self
     }
 }
@@ -55,6 +120,8 @@ pub struct RadioButton<V> {
     styles: StyleProps,
     leading_slot: Option<AnyElement>,
     trailing_slot: Option<AnyElement>,
+    motion: Option<(crate::motion::AnimationConfig, crate::motion::AnimationTrigger)>,
+    effect: Option<crate::effects::EffectConfig>,
 }
 
 impl<V> std::fmt::Debug for RadioButton<V>
@@ -74,7 +141,7 @@ impl<V> RadioButton<V> {
     /// New radio button with the given value identity.
     #[must_use]
     pub fn new(id: impl Into<ElementId>, value: V, selected: bool) -> RadioButton<V> {
-        RadioButton {
+        let mut radio = RadioButton {
             styles: StyleProps::default(),
             leading_slot: None,
             trailing_slot: None,
@@ -86,7 +153,20 @@ impl<V> RadioButton<V> {
             disabled: false,
             focus_handle: None,
             on_select: None,
+            motion: None,
+            effect: None,
+        };
+        let defaults = crate::config::current().radio;
+        if let Some(v) = defaults.disabled {
+            radio.disabled = v;
         }
+        if let Some(motion) = defaults.motion {
+            radio.motion = Some((motion, defaults.motion_trigger));
+        }
+        if let Some(effect) = defaults.effect {
+            radio.effect = Some(effect);
+        }
+        radio
     }
 
     /// Reusable style overrides (merged over the component defaults).
@@ -153,6 +233,12 @@ impl<V> RadioButton<V> {
             self.disabled = v;
         }
         self.styles = self.styles.merge(config.styles);
+        if let Some(motion) = config.motion {
+            self.motion = Some((motion, config.motion_trigger));
+        }
+        if let Some(effect) = config.effect {
+            self.effect = Some(effect);
+        }
         self
     }
     /// Theme.
@@ -201,9 +287,13 @@ impl<V> IntoElement for RadioButton<V>
 where
     V: Clone + 'static,
 {
-    type Element = Stateful<Div>;
+    type Element = AnyElement;
 
-    fn into_element(mut self) -> Stateful<Div> {
+    fn into_element(mut self) -> AnyElement {
+        let comp_id = self.id.clone();
+        let motion_cfg = self.motion;
+        let effect_cfg = self.effect;
+        let comp_theme = self.theme.clone();
         let leading_el = self
             .leading_slot
             .take()
@@ -290,7 +380,15 @@ where
             }
         }
         let element = self.styles.apply_all(element, &theme, self.disabled);
-        self.styles.apply_active(element, &theme, self.disabled)
+        crate::motion::wrap_config_motion_effect(
+            self.styles
+                .apply_active(element, &theme, self.disabled)
+                .into_any_element(),
+            &comp_id,
+            motion_cfg,
+            effect_cfg,
+            comp_theme,
+        )
     }
 }
 
@@ -302,20 +400,37 @@ pub struct RadioGroup<V> {
     disabled: bool,
     on_change: Option<ValueChangeHandler<V>>,
     styles: StyleProps,
+    identity: Option<ElementId>,
+    motion: Option<(crate::motion::AnimationConfig, crate::motion::AnimationTrigger)>,
+    effect: Option<crate::effects::EffectConfig>,
 }
 
 impl<V> RadioGroup<V> {
     /// New group with the currently selected value.
     #[must_use]
     pub fn new(selected: V) -> RadioGroup<V> {
-        RadioGroup {
+        let mut group = RadioGroup {
             styles: StyleProps::default(),
             theme: None,
             selected,
             options: Vec::new(),
             disabled: false,
             on_change: None,
+            identity: None,
+            motion: None,
+            effect: None,
+        };
+        let defaults = crate::config::current().radio;
+        if let Some(v) = defaults.disabled {
+            group.disabled = v;
         }
+        if let Some(motion) = defaults.motion {
+            group.motion = Some((motion, defaults.motion_trigger));
+        }
+        if let Some(effect) = defaults.effect {
+            group.effect = Some(effect);
+        }
+        group
     }
 
     /// Reusable style overrides (merged over the component defaults).
@@ -382,6 +497,12 @@ impl<V> RadioGroup<V> {
             self.disabled = v;
         }
         self.styles = self.styles.merge(config.styles);
+        if let Some(motion) = config.motion {
+            self.motion = Some((motion, config.motion_trigger));
+        }
+        if let Some(effect) = config.effect {
+            self.effect = Some(effect);
+        }
         self
     }
     /// Theme.
@@ -390,6 +511,16 @@ impl<V> RadioGroup<V> {
         self.theme = Some(theme);
         self
     }
+
+    /// Explicit element identity for config-level motion/effect
+    /// state (defaults to `plainui-radio-group`; set this when several instances of
+    /// this component carry motion/effect).
+    #[must_use]
+    pub fn id(mut self, id: impl Into<ElementId>) -> RadioGroup<V> {
+        self.identity = Some(id.into());
+        self
+    }
+
 
     /// Add an option. `id` must be unique among interactive siblings.
     #[must_use]
@@ -425,9 +556,15 @@ impl<V> IntoElement for RadioGroup<V>
 where
     V: PartialEq + Clone + 'static,
 {
-    type Element = Div;
+    type Element = AnyElement;
 
-    fn into_element(self) -> Div {
+    fn into_element(self) -> AnyElement {
+        let comp_id = self.identity.clone().unwrap_or_else(|| {
+            ElementId::Name(gpui::SharedString::from("plainui-radio-group"))
+        });
+        let motion_cfg = self.motion;
+        let effect_cfg = self.effect;
+        let comp_theme = self.theme.clone();
         let theme = resolve_theme(self.theme.clone());
         let mut column = div().flex().flex_col().gap(theme.tokens.spacing(2.0));
         for (id, value, label) in self.options {
@@ -444,7 +581,13 @@ where
             }
             column = column.child(radio);
         }
-        self.styles.apply_all(column, &theme, self.disabled)
+        crate::motion::wrap_config_motion_effect(
+            self.styles.apply_all(column, &theme, self.disabled).into_any_element(),
+            &comp_id,
+            motion_cfg,
+            effect_cfg,
+            comp_theme,
+        )
     }
 }
 
@@ -453,6 +596,13 @@ impl crate::config::ComponentConfigMerge for RadioConfig {
         RadioConfig {
             disabled: other.disabled.or(self.disabled),
             styles: self.styles.merge(other.styles),
+            motion: other.motion.or(self.motion),
+            motion_trigger: if other.motion.is_some() {
+                other.motion_trigger
+            } else {
+                self.motion_trigger
+            },
+            effect: other.effect.or(self.effect),
         }
     }
 }

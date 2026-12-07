@@ -7,8 +7,8 @@ use crate::styling::TokenStyleExt;
 use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{Radius, TextSize, Weight};
 use gpui::{
-    AnyElement, App, ClickEvent, CursorStyle, Div, ElementId, FocusHandle, Hsla,
-    InteractiveElement, IntoElement, ParentElement, Stateful, StatefulInteractiveElement, Styled,
+    AnyElement, App, ClickEvent, CursorStyle, ElementId, FocusHandle, Hsla,
+    InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement, Styled,
     Window, div, px,
 };
 use std::rc::Rc;
@@ -120,6 +120,12 @@ pub struct CheckboxConfig {
     pub disabled: Option<bool>,
     /// Base + conditional styles.
     pub styles: StyleProps,
+    /// Motion applied to the whole component (config-level).
+    pub motion: Option<crate::motion::AnimationConfig>,
+    /// Trigger for `motion`.
+    pub motion_trigger: crate::motion::AnimationTrigger,
+    /// Surface effect applied to the whole component.
+    pub effect: Option<crate::effects::EffectConfig>,
 }
 
 impl CheckboxConfig {
@@ -130,6 +136,9 @@ impl CheckboxConfig {
             indeterminate: None,
             disabled: None,
             styles: StyleProps::new(),
+            motion: None,
+            motion_trigger: crate::motion::AnimationTrigger::Mount,
+            effect: None,
         }
     }
 
@@ -153,6 +162,62 @@ impl CheckboxConfig {
         self.disabled = Some(value);
         self
     }
+
+    /// Motion with explicit trigger.
+    #[must_use]
+    pub const fn motion(
+        mut self,
+        config: crate::motion::AnimationConfig,
+        trigger: crate::motion::AnimationTrigger,
+    ) -> CheckboxConfig {
+        self.motion = Some(config);
+        self.motion_trigger = trigger;
+        self
+    }
+
+    /// Enter (mount) motion.
+    #[must_use]
+    pub const fn enter_animation(mut self, config: crate::motion::AnimationConfig) -> CheckboxConfig {
+        self.motion = Some(config);
+        self.motion_trigger = crate::motion::AnimationTrigger::Mount;
+        self
+    }
+
+    /// Hover-scrubbed motion.
+    #[must_use]
+    pub const fn hover_animation(mut self, config: crate::motion::AnimationConfig) -> CheckboxConfig {
+        self.motion = Some(config);
+        self.motion_trigger = crate::motion::AnimationTrigger::Hover;
+        self
+    }
+
+    /// Surface effect.
+    #[must_use]
+    pub const fn effect(mut self, effect: crate::effects::EffectConfig) -> CheckboxConfig {
+        self.effect = Some(effect);
+        self
+    }
+
+    /// Named animation from the active config (`[animations.<name>]`,
+    /// resolved at call time; unknown names leave motion unset).
+    #[must_use]
+    pub fn animation_preset(mut self, name: &str) -> CheckboxConfig {
+        if let Some(animation) = crate::config::current().animation_named(name) {
+            self.motion = Some(animation);
+            self.motion_trigger = crate::motion::AnimationTrigger::Mount;
+        }
+        self
+    }
+
+    /// Named effect from the active config (`[effects.<name>]`,
+    /// resolved at call time; unknown names leave effect unset).
+    #[must_use]
+    pub fn effect_preset(mut self, name: &str) -> CheckboxConfig {
+        if let Some(effect) = crate::config::current().effect_named(name) {
+            self.effect = Some(effect);
+        }
+        self
+    }
 }
 /// Checkbox with optional label text.
 pub struct Checkbox {
@@ -173,6 +238,8 @@ pub struct Checkbox {
     on_blur: Option<crate::components::focus_watcher::FocusHandler>,
     on_mouse_enter: Option<crate::components::focus_watcher::FocusHandler>,
     on_mouse_leave: Option<crate::components::focus_watcher::FocusHandler>,
+    motion: Option<(crate::motion::AnimationConfig, crate::motion::AnimationTrigger)>,
+    effect: Option<crate::effects::EffectConfig>,
 }
 
 impl std::fmt::Debug for Checkbox {
@@ -190,7 +257,7 @@ impl Checkbox {
     /// New checkbox (controlled `checked` value).
     #[must_use]
     pub fn new(id: impl Into<ElementId>, checked: bool) -> Checkbox {
-        Checkbox {
+        let mut checkbox = Checkbox {
             id: id.into(),
             theme: None,
             checked,
@@ -208,7 +275,26 @@ impl Checkbox {
             on_blur: None,
             on_mouse_enter: None,
             on_mouse_leave: None,
+            motion: None,
+            effect: None,
+        };
+        let defaults = crate::config::current().checkbox;
+        if let Some(v) = defaults.checked {
+            checkbox.checked = v;
         }
+        if let Some(v) = defaults.indeterminate {
+            checkbox.indeterminate = v;
+        }
+        if let Some(v) = defaults.disabled {
+            checkbox.disabled = v;
+        }
+        if let Some(motion) = defaults.motion {
+            checkbox.motion = Some((motion, defaults.motion_trigger));
+        }
+        if let Some(effect) = defaults.effect {
+            checkbox.effect = Some(effect);
+        }
+        checkbox
     }
 
     /// Uncontrolled checkbox backed by a shared [`CheckboxHandle`]:
@@ -331,6 +417,12 @@ impl Checkbox {
             self.disabled = v;
         }
         self.styles = self.styles.merge(config.styles);
+        if let Some(motion) = config.motion {
+            self.motion = Some((motion, config.motion_trigger));
+        }
+        if let Some(effect) = config.effect {
+            self.effect = Some(effect);
+        }
         self
     }
     /// Theme for colours/tokens.
@@ -394,10 +486,14 @@ impl Checkbox {
 }
 
 impl IntoElement for Checkbox {
-    type Element = Stateful<Div>;
+    type Element = AnyElement;
 
     #[allow(clippy::too_many_lines)] // box + label assembly in one pass
-    fn into_element(mut self) -> Stateful<Div> {
+    fn into_element(mut self) -> AnyElement {
+        let comp_id = self.id.clone();
+        let motion_cfg = self.motion;
+        let effect_cfg = self.effect;
+        let comp_theme = self.theme.clone();
         let theme = resolve_theme(self.theme.clone());
         let tokens = &theme.tokens;
         let colors = &theme.colors;
@@ -549,16 +645,24 @@ impl IntoElement for Checkbox {
                 );
             }
         }
-        match self.tooltip {
+        let wrapped = match self.tooltip {
             Some(spec) => crate::components::tooltip::wrap_trigger(
                 (self.id.clone(), "tooltip").into(),
                 self.theme.clone(),
                 self.focus_handle.clone(),
                 spec,
                 element.into_any_element(),
-            ),
-            None => element,
-        }
+            )
+            .into_any_element(),
+            None => element.into_any_element(),
+        };
+        crate::motion::wrap_config_motion_effect(
+            wrapped,
+            &comp_id,
+            motion_cfg,
+            effect_cfg,
+            comp_theme,
+        )
     }
 }
 
@@ -569,6 +673,13 @@ impl crate::config::ComponentConfigMerge for CheckboxConfig {
             indeterminate: other.indeterminate.or(self.indeterminate),
             disabled: other.disabled.or(self.disabled),
             styles: self.styles.merge(other.styles),
+            motion: other.motion.or(self.motion),
+            motion_trigger: if other.motion.is_some() {
+                other.motion_trigger
+            } else {
+                self.motion_trigger
+            },
+            effect: other.effect.or(self.effect),
         }
     }
 }

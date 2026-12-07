@@ -705,6 +705,23 @@ where
                         let row_el = row
                             .into_any_element()
                             .interaction_id(ElementId::Integer(index as u64), interaction);
+                        let mut row_info = crate::accessibility::AccessibilityInfo::for_role(
+                            if item.checked.is_some() {
+                                SemanticRole::MenuItemCheckbox
+                            } else if item.radio.is_some() {
+                                SemanticRole::MenuItemRadio
+                            } else {
+                                SemanticRole::MenuItem
+                            },
+                        );
+                        row_info.name = Some(item.label.clone());
+                        row_info.description = item.description.clone().map(Into::into);
+                        row_info.checked = item.checked;
+                        row_info.selected = item.radio;
+                        if has_submenu {
+                            row_info.expanded = Some(ctx.submenu_index == Some(index));
+                        }
+                        let row_el = crate::accessibility::wrap_accessible(row_el, row_info, None);
                         // Submenu layer anchored to this row (included
                         // only while this item is the open submenu).
                         if has_submenu && ctx.submenu_index == Some(index) {
@@ -741,7 +758,24 @@ where
                             col = col.child(row_el);
                         }
                     } else {
-                        col = col.child(row);
+                        let mut row_info = crate::accessibility::AccessibilityInfo::for_role(
+                            if item.checked.is_some() {
+                                SemanticRole::MenuItemCheckbox
+                            } else if item.radio.is_some() {
+                                SemanticRole::MenuItemRadio
+                            } else {
+                                SemanticRole::MenuItem
+                            },
+                        );
+                        row_info.name = Some(item.label.clone());
+                        row_info.checked = item.checked;
+                        row_info.selected = item.radio;
+                        row_info.disabled = true;
+                        col = col.child(crate::accessibility::wrap_accessible(
+                            row.into_any_element(),
+                            row_info,
+                            None,
+                        ));
                     }
                 }
             }

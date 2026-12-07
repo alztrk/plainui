@@ -1709,6 +1709,7 @@ impl IntoElement for Button {
         if a11y_info.name.is_none() {
             a11y_info.name = self.label.clone();
         }
+        a11y_info.disabled = self.disabled;
         let a11y_focus = self.focus_handle.clone();
         let main = match self.content {
             Some(content) => content,
@@ -2148,6 +2149,7 @@ impl IntoElement for IconButton {
         if a11y_info.name.is_none() {
             a11y_info.name = self.label.clone();
         }
+        a11y_info.disabled = self.disabled;
         let a11y_focus = self.focus_handle.clone();
         let params = CoreParams {
             id: self.id.clone(),
@@ -2579,13 +2581,21 @@ impl ToggleButton {
 }
 
 impl IntoElement for ToggleButton {
-    type Element = Stateful<Div>;
+    type Element = AnyElement;
 
-    fn into_element(self) -> Stateful<Div> {
+    fn into_element(self) -> AnyElement {
+        let mut a11y_info = crate::accessibility::AccessibilityInfo::for_role(
+            crate::accessibility::SemanticRole::ToggleButton,
+        );
+        a11y_info.name = self.label.clone();
         let selected = self
             .handle
             .as_ref()
             .map_or(self.selected, ToggleHandle::get);
+        a11y_info.checked = Some(selected);
+        a11y_info.selected = Some(selected);
+        a11y_info.disabled = self.disabled;
+        let a11y_focus = self.focus_handle.clone();
         let handle = self.handle.clone();
         let on_change = self.on_change.clone();
         let on_click = self.on_click.clone();
@@ -2654,16 +2664,18 @@ impl IntoElement for ToggleButton {
             focus_plain_style: self.styles.focus,
             active_plain_style: self.styles.active,
         });
-        match self.tooltip {
+        let wrapped = match self.tooltip {
             Some(spec) => crate::components::tooltip::wrap_trigger(
                 (self.id.clone(), "tooltip").into(),
                 self.theme.clone(),
                 tooltip_focus_handle,
                 spec,
                 core.into_any_element(),
-            ),
-            None => core,
-        }
+            )
+            .into_any_element(),
+            None => core.into_any_element(),
+        };
+        crate::accessibility::wrap_accessible(wrapped, a11y_info, a11y_focus)
     }
 }
 

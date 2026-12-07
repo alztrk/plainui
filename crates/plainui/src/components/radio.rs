@@ -349,7 +349,10 @@ where
 
     fn into_element(mut self) -> AnyElement {
         let comp_id = self.id.clone();
-        let a11y_info = self.accessibility.clone();
+        let mut a11y_info = self.accessibility.clone();
+        a11y_info.selected = Some(self.selected);
+        a11y_info.checked = Some(self.selected);
+        a11y_info.disabled = self.disabled;
         let a11y_focus = self.focus_handle.clone();
         let motion_cfg = self.motion;
         let effect_cfg = self.effect;

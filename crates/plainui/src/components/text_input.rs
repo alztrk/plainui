@@ -2016,7 +2016,8 @@ impl Render for TextInputState {
         } else {
             element.child(text_element)
         };
-        crate::accessibility::wrap_accessible(
+        let input_entity = cx.entity();
+        crate::accessibility::wrap_accessible_dynamic(
             crate::motion::wrap_config_motion_effect(
                 self.styles
                     .apply_all(element, &theme, self.disabled)
@@ -2028,6 +2029,16 @@ impl Render for TextInputState {
             ),
             self.accessibility.clone(),
             Some(self.focus_handle.clone()),
+            move |info, _window, cx| {
+                let state = input_entity.read(cx);
+                if state.password {
+                    info.value_text = Some("•".repeat(state.content.chars().count()).into());
+                } else {
+                    info.value_text = Some(state.content.clone().into());
+                }
+                info.read_only = state.readonly;
+                info.disabled = state.disabled;
+            },
         )
     }
 }

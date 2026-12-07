@@ -552,7 +552,7 @@ impl IntoElement for Checkbox {
     #[allow(clippy::too_many_lines)] // box + label assembly in one pass
     fn into_element(mut self) -> AnyElement {
         let comp_id = self.id.clone();
-        let a11y_info = self.accessibility.clone();
+        let mut a11y_info = self.accessibility.clone();
         let a11y_focus = self.focus_handle.clone();
         let motion_cfg = self.motion;
         let effect_cfg = self.effect;
@@ -567,6 +567,9 @@ impl IntoElement for Checkbox {
             }
             None => (self.checked, self.indeterminate),
         };
+        a11y_info.checked = Some(checked);
+        a11y_info.indeterminate = indeterminate;
+        a11y_info.disabled = self.disabled;
         let marked = checked || indeterminate;
         let (bg, fg, border): (Hsla, Hsla, Hsla) = if self.disabled && marked {
             (

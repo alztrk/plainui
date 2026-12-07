@@ -598,7 +598,9 @@ where
     #[allow(clippy::too_many_lines)] // trigger + panel assembly in one pass
     fn into_element(mut self) -> AnyElement {
         let comp_id = self.id.clone();
-        let a11y_info = self.accessibility.clone();
+        let mut a11y_info = self.accessibility.clone();
+        a11y_info.expanded = Some(self.open);
+        a11y_info.disabled = self.disabled;
         let a11y_focus = self.focus_handle.clone();
         let motion_cfg = self.motion;
         let effect_cfg = self.effect;
@@ -617,8 +619,11 @@ where
         let selected_label = self
             .options
             .iter()
-            .find(|(value, _label)| Some(value) == self.value.as_ref())
+            .find(|value| Some(&value.0) == self.value.as_ref())
             .map_or_else(|| self.placeholder.clone(), |(_value, label)| label.clone());
+        if self.value.is_some() {
+            a11y_info.value_text = Some(selected_label.clone().into());
+        }
         let sel_idx = self
             .options
             .iter()

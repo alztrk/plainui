@@ -477,7 +477,17 @@ impl IntoElement for Tabs {
                     handler(index, window, cx);
                 });
             }
-            header = header.child(tab);
+            let mut tab_info = crate::accessibility::AccessibilityInfo::for_role(
+                crate::accessibility::SemanticRole::Tab,
+            );
+            tab_info.name = Some(label.clone().into());
+            tab_info.selected = Some(is_selected);
+            tab_info.disabled = self.disabled;
+            header = header.child(crate::accessibility::wrap_accessible(
+                tab.into_any_element(),
+                tab_info,
+                None,
+            ));
         }
         if !self.disabled
             && let Some(handle) = &self.focus_handle

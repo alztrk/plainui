@@ -5,12 +5,14 @@
 //! Honesty boundary (see `ACCESSIBILITY.md`): this module provides
 //! the platform-independent semantic model — roles, names,
 //! descriptions, states, relationships, bounds, focus tracking —
-//! plus a snapshot/inspector API over the live tree. Native screen
-//! reader bridging (Windows UI Automation, macOS Accessibility,
-//! Linux AT-SPI) is **not** claimed: [`AccessibilityPlatform::current`]
-//! reports `MetadataOnly` until a native provider lands, and the
-//! showcase inspector says so. Metadata alone is never reported as
-//! screen-reader support.
+//! plus a snapshot/inspector API over the live tree. On Windows
+//! the tree is bridged to UI Automation
+//! ([`AccessibilityPlatform::WindowsUiAutomation`]): fragment
+//! navigation plus Invoke/Toggle/SelectionItem/ExpandCollapse/
+//! Value/RangeValue patterns dispatched as synthetic input at
+//! element centres. No UIA events are raised, and macOS/Linux
+//! report `MetadataOnly`. Metadata alone is never reported as
+//! screen-reader support on platforms without a provider.
 
 use crate::style::Style;
 use gpui::{
@@ -533,10 +535,18 @@ pub struct AccessibilityInfo {
     pub selected: Option<bool>,
     /// Checked state.
     pub checked: Option<bool>,
+    /// Indeterminate (mixed) checked state.
+    pub indeterminate: bool,
     /// Disabled state.
     pub disabled: bool,
     /// Value text (sliders, progress, inputs: current value).
     pub value_text: Option<SharedString>,
+    /// Range-value minimum (sliders/progress).
+    pub value_min: Option<f64>,
+    /// Range-value maximum (sliders/progress).
+    pub value_max: Option<f64>,
+    /// Range-value current value (sliders/progress).
+    pub value_now: Option<f64>,
     /// Focus-visible indicator style.
     pub focus_visible_style: Option<Style>,
     pub(crate) generation: u64,
@@ -696,6 +706,10 @@ pub struct AccessibilityNode {
     pub info: AccessibilityInfo,
     /// Screen-space bounds (transform applied).
     pub bounds: Bounds<Pixels>,
+    /// Whether the tracked focus handle was focused at last paint.
+    pub focused: bool,
+    /// Whether the component carries a focus handle at all.
+    pub focusable: bool,
 }
 
 thread_local! {
@@ -722,8 +736,12 @@ fn same_semantics(a: &AccessibilityInfo, b: &AccessibilityInfo) -> bool {
         && a.expanded == b.expanded
         && a.selected == b.selected
         && a.checked == b.checked
+        && a.indeterminate == b.indeterminate
         && a.disabled == b.disabled
         && a.value_text == b.value_text
+        && a.value_min == b.value_min
+        && a.value_max == b.value_max
+        && a.value_now == b.value_now
         && a.focus_visible_style == b.focus_visible_style
 }
 
@@ -735,6 +753,8 @@ pub(crate) fn register_node(
     path: &[ElementId],
     info: &AccessibilityInfo,
     bounds: Bounds<Pixels>,
+    focused: bool,
+    focusable: bool,
 ) {
     if !info.should_register() {
         return;
@@ -746,11 +766,17 @@ pub(crate) fn register_node(
         let nodes = registry.entry(window_id).or_default();
         if let Some(existing) = nodes.iter_mut().find(|node| node.path == path) {
             existing.info.generation = generation;
-            if existing.bounds != bounds || !same_semantics(&existing.info, info) {
+            if existing.bounds != bounds
+                || existing.focused != focused
+                || existing.focusable != focusable
+                || !same_semantics(&existing.info, info)
+            {
                 let mut updated = info.clone();
                 updated.generation = generation;
                 existing.info = updated;
                 existing.bounds = bounds;
+                existing.focused = focused;
+                existing.focusable = focusable;
             }
             return;
         }
@@ -761,6 +787,8 @@ pub(crate) fn register_node(
             path: path.to_vec(),
             info,
             bounds,
+            focused,
+            focusable,
         });
     });
 }
@@ -800,6 +828,184 @@ pub fn accessibility_tree(window_id: WindowId) -> Vec<AccessibilityNode> {
     nodes
 }
 
+/// UIA control-type id for a semantic role (Windows provider).
+#[must_use]
+pub fn uia_control_type(role: SemanticRole) -> i32 {
+    use SemanticRole as R;
+    match role {
+        R::Window | R::Application | R::Dialog | R::AlertDialog => 50032, // Window
+        R::Group | R::RadioGroup => 50026,                                // Group
+        R::Button | R::ToggleButton => 50000,                             // Button
+        R::Checkbox | R::Switch => 50002,                                 // CheckBox
+        R::RadioButton => 50013,                                          // RadioButton
+        R::TextInput | R::TextArea => 50004,                              // Edit
+        R::StaticText | R::Label | R::Heading | R::Alert | R::Status => 50020, // Text
+        R::Image => 50006,                                                // Image
+        R::Link => 50005,                                                 // Hyperlink
+        R::Slider => 50015,                                               // Slider
+        R::ProgressBar => 50012,                                          // ProgressBar
+        R::Scrollbar => 50014,                                            // ScrollBar
+        R::Tab => 50019,                                                  // TabItem
+        R::TabList => 50018,                                              // Tab
+        R::TabPanel => 50033,                                             // Pane
+        R::List | R::ListBox => 50008,                                    // List
+        R::ListItem | R::Option => 50007,                                 // ListItem
+        R::Menu => 50009,                                                 // Menu
+        R::MenuBar => 50010,                                              // MenuBar
+        R::MenuItem | R::MenuItemCheckbox | R::MenuItemRadio => 50011,    // MenuItem
+        R::Tooltip => 50022,                                              // ToolTip
+        R::ComboBox => 50003,                                             // ComboBox
+        R::Separator => 50038,                                            // Separator
+        R::Toolbar => 50021,                                              // ToolBar
+    }
+}
+
+fn role_has_invoke(role: SemanticRole) -> bool {
+    matches!(
+        role,
+        SemanticRole::Button
+            | SemanticRole::ToggleButton
+            | SemanticRole::Checkbox
+            | SemanticRole::Switch
+            | SemanticRole::RadioButton
+            | SemanticRole::MenuItem
+            | SemanticRole::MenuItemCheckbox
+            | SemanticRole::MenuItemRadio
+            | SemanticRole::Tab
+            | SemanticRole::Option
+            | SemanticRole::ListItem
+            | SemanticRole::Link
+    )
+}
+
+fn role_has_toggle(role: SemanticRole) -> bool {
+    matches!(
+        role,
+        SemanticRole::ToggleButton
+            | SemanticRole::Checkbox
+            | SemanticRole::Switch
+            | SemanticRole::MenuItemCheckbox
+    )
+}
+
+fn role_is_control(role: SemanticRole) -> bool {
+    !matches!(
+        role,
+        SemanticRole::Group
+            | SemanticRole::RadioGroup
+            | SemanticRole::TabList
+            | SemanticRole::TabPanel
+            | SemanticRole::List
+            | SemanticRole::ListBox
+            | SemanticRole::Menu
+            | SemanticRole::MenuBar
+            | SemanticRole::Application
+            | SemanticRole::Toolbar
+    )
+}
+
+/// Build the Windows UI Automation snapshot for `window` from the
+/// live tree and publish it to GPUI's provider (Windows only;
+/// no-op elsewhere). Called once per frame from the lifecycle
+/// sweep; the platform setter compares before storing.
+pub(crate) fn sync_uia_snapshot(window: &mut Window) {
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = window;
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let window_id = window.window_handle().window_id();
+        let viewport = window.viewport_size();
+        let viewport_bounds = Bounds::new(point(px(0.0), px(0.0)), viewport);
+        let nodes = accessibility_tree(window_id);
+        let mut snapshot: Vec<gpui::UiaSnapshotNode> = Vec::with_capacity(nodes.len() + 1);
+        snapshot.push(gpui::UiaSnapshotNode {
+            control_type: uia_control_type(SemanticRole::Window),
+            name: String::new(),
+            automation_id: "plainui-window-root".to_owned(),
+            bounds: viewport_bounds,
+            parent: None,
+            is_control_element: true,
+            is_enabled: true,
+            is_keyboard_focusable: false,
+            has_keyboard_focus: false,
+            is_offscreen: false,
+            is_window_root: true,
+            ..Default::default()
+        });
+        // Path -> snapshot index (root occupies index 0).
+        let mut index_by_path: HashMap<String, usize> = HashMap::new();
+        for (position, node) in nodes.iter().enumerate() {
+            index_by_path.insert(path_key(&node.path), position + 1);
+        }
+        for node in &nodes {
+            let info = &node.info;
+            // Longest registered proper prefix is the parent.
+            let mut parent = 0usize;
+            for prefix_len in (1..node.path.len()).rev() {
+                if let Some(&index) =
+                    index_by_path.get(&path_key(&node.path[..prefix_len]))
+                {
+                    parent = index;
+                    break;
+                }
+            }
+            let role = info.role;
+            let toggle_state = if role_has_toggle(role) {
+                Some(if info.indeterminate {
+                    2
+                } else {
+                    match info.checked {
+                        Some(true) => 1,
+                        _ => 0,
+                    }
+                })
+            } else {
+                None
+            };
+            let is_selected = matches!(
+                role,
+                SemanticRole::RadioButton
+                    | SemanticRole::Tab
+                    | SemanticRole::Option
+                    | SemanticRole::ListItem
+                    | SemanticRole::MenuItemRadio
+            )
+            .then(|| info.selected.unwrap_or(false));
+            let range_value = match (info.value_min, info.value_max, info.value_now) {
+                (Some(min), Some(max), Some(now)) => {
+                    Some((min, max, now, role == SemanticRole::ProgressBar || info.read_only))
+                }
+                _ => None,
+            };
+            snapshot.push(gpui::UiaSnapshotNode {
+                control_type: uia_control_type(role),
+                name: info.name.as_ref().map(|name| name.to_string()).unwrap_or_default(),
+                automation_id: path_key(&node.path),
+                bounds: node.bounds,
+                parent: Some(parent),
+                is_control_element: role_is_control(role),
+                is_enabled: !info.disabled,
+                is_keyboard_focusable: node.focusable,
+                has_keyboard_focus: node.focused,
+                is_offscreen: !node.bounds.intersects(&viewport_bounds),
+                is_window_root: false,
+                has_invoke: role_has_invoke(role),
+                toggle_state,
+                is_selected,
+                has_expand_collapse: info.expanded.is_some()
+                    || matches!(role, SemanticRole::ComboBox | SemanticRole::MenuItem),
+                is_expanded: info.expanded.unwrap_or(false),
+                value_text: info.value_text.as_ref().map(|text| text.to_string()),
+                value_is_read_only: info.read_only,
+                range_value,
+            });
+        }
+        window.set_uia_snapshot(snapshot);
+    }
+}
+
 fn path_key(path: &[ElementId]) -> String {
     path.iter()
         .map(|id| id.to_string())
@@ -826,7 +1032,8 @@ pub fn clear_window(window_id: WindowId) {
 pub enum AccessibilityPlatform {
     /// Semantic model + tree only; no screen-reader bridge.
     MetadataOnly,
-    /// Windows UI Automation provider (future).
+    /// Windows UI Automation provider (fragment tree + control
+    /// patterns over synthetic input; no UIA events).
     WindowsUiAutomation,
     /// macOS Accessibility API (future).
     MacOsAccessibility,
@@ -835,12 +1042,22 @@ pub enum AccessibilityPlatform {
 }
 
 impl AccessibilityPlatform {
-    /// Support available on this build: semantic metadata only.
-    /// Native providers are tracked as blocked work in
-    /// `ACCESSIBILITY.md` — never reported as available early.
+    /// Support available on this build: on Windows the live tree
+    /// is bridged to UI Automation (fragment navigation +
+    /// Invoke/Toggle/SelectionItem/ExpandCollapse/Value/
+    /// RangeValue patterns via synthetic input at element
+    /// centres); elsewhere semantic metadata only. Native events
+    /// are not raised on any platform.
     #[must_use]
     pub const fn current() -> AccessibilityPlatform {
-        AccessibilityPlatform::MetadataOnly
+        #[cfg(target_os = "windows")]
+        {
+            AccessibilityPlatform::WindowsUiAutomation
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            AccessibilityPlatform::MetadataOnly
+        }
     }
 }
 
@@ -908,6 +1125,9 @@ pub struct AccessibleElement {
     child: AnyElement,
     info: AccessibilityInfo,
     focus_handle: Option<FocusHandle>,
+    /// Optional per-paint refresh of live state fields (checked,
+    /// value, selected, ...) from entity-backed component state.
+    dynamic: Option<std::rc::Rc<dyn Fn(&mut AccessibilityInfo, &mut Window, &mut App)>>,
 }
 
 impl AccessibleElement {
@@ -922,6 +1142,24 @@ impl AccessibleElement {
             child,
             info,
             focus_handle,
+            dynamic: None,
+        }
+    }
+
+    /// Wrap with a per-paint dynamic-state refresher (runs in
+    /// prepaint with the live window/app, e.g. entity state).
+    #[must_use]
+    pub fn with_dynamic(
+        child: AnyElement,
+        info: AccessibilityInfo,
+        focus_handle: Option<FocusHandle>,
+        dynamic: impl Fn(&mut AccessibilityInfo, &mut Window, &mut App) + 'static,
+    ) -> AccessibleElement {
+        AccessibleElement {
+            child,
+            info,
+            focus_handle,
+            dynamic: Some(std::rc::Rc::new(dynamic)),
         }
     }
 }
@@ -981,7 +1219,22 @@ impl Element for AccessibleElement {
             } else {
                 crate::effects::transformed_bounds(bounds, forward)
             };
-            register_node(window, global_id, &self.info, screen_bounds);
+            let mut info = self.info.clone();
+            if let Some(dynamic) = &self.dynamic {
+                dynamic(&mut info, window, cx);
+            }
+            let focused = self
+                .focus_handle
+                .as_ref()
+                .is_some_and(|handle| handle.is_focused(window));
+            register_node(
+                window,
+                global_id,
+                &info,
+                screen_bounds,
+                focused,
+                self.focus_handle.is_some(),
+            );
             if let Some(handle) = &self.focus_handle {
                 if handle.is_focused(window) {
                     crate::focus::track(window, handle);
@@ -1058,6 +1311,23 @@ pub fn wrap_accessible(
 ) -> AnyElement {
     if info.should_register() || info.focus_visible_style.is_some() {
         AccessibleElement::new(element, info, focus_handle).into_any_element()
+    } else {
+        element
+    }
+}
+
+/// Like [`wrap_accessible`] but refreshes live state fields from
+/// entity-backed state on every paint (text inputs, handles read
+/// through the app context, ...).
+#[must_use]
+pub fn wrap_accessible_dynamic(
+    element: AnyElement,
+    info: AccessibilityInfo,
+    focus_handle: Option<FocusHandle>,
+    dynamic: impl Fn(&mut AccessibilityInfo, &mut Window, &mut App) + 'static,
+) -> AnyElement {
+    if info.should_register() || info.focus_visible_style.is_some() {
+        AccessibleElement::with_dynamic(element, info, focus_handle, dynamic).into_any_element()
     } else {
         element
     }

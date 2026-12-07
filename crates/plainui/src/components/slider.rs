@@ -634,7 +634,12 @@ impl IntoElement for Slider {
     #[allow(clippy::too_many_lines)] // paint wiring + pointer/keyboard handlers
     fn into_element(self) -> AnyElement {
         let comp_id = self.id.clone();
-        let a11y_info = self.accessibility.clone();
+        let mut a11y_info = self.accessibility.clone();
+        a11y_info.value_min = Some(f64::from(self.min));
+        a11y_info.value_max = Some(f64::from(self.max));
+        a11y_info.value_now = Some(f64::from(self.effective_value()));
+        a11y_info.value_text = Some(format!("{}", self.effective_value()).into());
+        a11y_info.disabled = self.disabled;
         let a11y_focus = self.focus_handle.clone();
         let motion_cfg = self.motion;
         let effect_cfg = self.effect;

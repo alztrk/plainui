@@ -49,6 +49,7 @@ fn register_sweep(window: &Window) {
         crate::responsive::sweep_containers(generation);
         crate::components::tooltip::sweep_tooltips(generation);
         crate::accessibility::sweep_accessibility(generation);
+        crate::accessibility::sync_uia_snapshot(window);
         crate::focus::sweep_focus(generation);
         crate::overlay::sweep_overlays(generation);
         crate::components::toast::sweep_toasts(generation);

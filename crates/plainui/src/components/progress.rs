@@ -316,7 +316,13 @@ impl IntoElement for ProgressBar {
 
     fn into_element(self) -> AnyElement {
         let comp_id = self.id.clone();
-        let a11y_info = self.accessibility.clone();
+        let mut a11y_info = self.accessibility.clone();
+        if !self.indeterminate {
+            a11y_info.value_min = Some(0.0);
+            a11y_info.value_max = Some(1.0);
+            a11y_info.value_now = Some(f64::from(self.fraction));
+            a11y_info.value_text = Some(format!("{:.0}%", self.fraction * 100.0).into());
+        }
         let a11y_focus = None;
         let comp_theme = self.theme.clone();
         let motion_cfg = self.motion;

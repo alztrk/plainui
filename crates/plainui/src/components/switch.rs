@@ -463,7 +463,7 @@ impl IntoElement for Switch {
 
     fn into_element(mut self) -> AnyElement {
         let comp_id = self.id.clone();
-        let a11y_info = self.accessibility.clone();
+        let mut a11y_info = self.accessibility.clone();
         let a11y_focus = self.focus_handle.clone();
         let motion_cfg = self.motion;
         let effect_cfg = self.effect;
@@ -475,6 +475,8 @@ impl IntoElement for Switch {
         let track_w = track_h * 1.75;
         let knob_size = track_h - tokens.spacing(2.0);
         let checked = self.handle.as_ref().map_or(self.checked, SwitchHandle::get);
+        a11y_info.checked = Some(checked);
+        a11y_info.disabled = self.disabled;
         let (track_bg, knob_bg) = if self.disabled {
             (
                 colors.get(SemanticColor::Disabled),

@@ -1,0 +1,1334 @@
+//! Button family: [`Button`], [`IconButton`], [`ButtonGroup`],
+//! [`SplitButton`], and [`ToggleButton`].
+//!
+//! All five share one rendering core ([`render_button_core`]): visual
+//! variant, size, state colours, and behaviour are independent inputs to
+//! that core, so no variant family duplicates another's implementation.
+//! Colours come from the Phase 1 theme/tokens; hover/pressed colours are
+//! derived by compositing the theme's state overlays over the base
+//! colour (no per-variant hover colour tables).
+//!
+//! Keyboard activation follows GPUI's native model: pass a
+//! [`FocusHandle`] (created in the owning view via `cx.focus_handle()`)
+//! with [`Button::focus_handle`]; the button then tracks focus, joins
+//! the tab order, shows the theme focus ring, and GPUI delivers keyboard
+//! clicks (Space/Enter) through the same click handler as the mouse.
+//! Focus-visible (keyboard-only ring) is GPUI-`main`-only; on the pinned
+//! GPUI the ring follows GPUI focus styling — see `GPUI_CAPABILITIES.md`.
+
+use super::spinner::Spinner;
+use crate::styling::TokenStyleExt;
+use crate::theme::Theme;
+use crate::tokens::{ControlSize, IconSize, Radius, TextSize};
+use gpui::{
+    AnyElement, App, ClickEvent, CursorStyle, Div, ElementId, FocusHandle, Hsla,
+    InteractiveElement, IntoElement, MouseButton, MouseDownEvent, MouseUpEvent, ParentElement,
+    Rgba, Stateful, StatefulInteractiveElement, Styled, Window, div, px,
+};
+use std::rc::Rc;
+
+/// Click/press handler shared by the button family.
+pub type ClickHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
+
+/// Mouse-down handler (left button).
+pub type MouseDownHandler = Rc<dyn Fn(&MouseDownEvent, &mut Window, &mut App) + 'static>;
+
+/// Mouse-up handler (left button).
+pub type MouseUpHandler = Rc<dyn Fn(&MouseUpEvent, &mut Window, &mut App) + 'static>;
+
+/// Hover handler receiving `true` on enter, `false` on leave.
+pub type HoverHandler = Rc<dyn Fn(&bool, &mut Window, &mut App) + 'static>;
+
+/// Escape-hatch transform applied to the fully-styled button element.
+pub type CustomizeHandler = Rc<dyn Fn(Stateful<Div>) -> Stateful<Div>>;
+
+/// Visual style of a button.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ButtonVariant {
+    /// Primary solid fill.
+    Solid,
+    /// Secondary solid fill (theme secondary role).
+    Secondary,
+    /// Translucent primary tint over the surface.
+    Soft,
+    /// Transparent fill, visible border.
+    Outline,
+    /// No fill, no border (quiet action).
+    Ghost,
+    /// Text-only link appearance.
+    Link,
+    /// Destructive action fill.
+    Destructive,
+    /// Elevated surface fill with shadow.
+    Elevated,
+    /// Primary → accent horizontal gradient.
+    Gradient,
+}
+
+/// Dimensional size of a button.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ButtonSize {
+    /// Extra-small.
+    Xs,
+    /// Small.
+    Sm,
+    /// Default.
+    Md,
+    /// Large.
+    Lg,
+    /// Extra-large.
+    Xl,
+}
+
+impl ButtonSize {
+    /// All sizes, smallest first.
+    pub const ALL: [ButtonSize; 5] = [
+        ButtonSize::Xs,
+        ButtonSize::Sm,
+        ButtonSize::Md,
+        ButtonSize::Lg,
+        ButtonSize::Xl,
+    ];
+
+    const fn control_size(self) -> ControlSize {
+        match self {
+            ButtonSize::Xs => ControlSize::Xs,
+            ButtonSize::Sm => ControlSize::Sm,
+            ButtonSize::Md => ControlSize::Md,
+            ButtonSize::Lg => ControlSize::Lg,
+            ButtonSize::Xl => ControlSize::Xl,
+        }
+    }
+
+    const fn font_size(self) -> TextSize {
+        match self {
+            ButtonSize::Xs => TextSize::Xs,
+            ButtonSize::Sm => TextSize::Sm,
+            ButtonSize::Md => TextSize::Base,
+            ButtonSize::Lg => TextSize::Md,
+            ButtonSize::Xl => TextSize::Lg,
+        }
+    }
+
+    const fn radius(self) -> Radius {
+        match self {
+            ButtonSize::Xs => Radius::Xs,
+            ButtonSize::Sm => Radius::Sm,
+            ButtonSize::Md => Radius::Md,
+            ButtonSize::Lg => Radius::Lg,
+            ButtonSize::Xl => Radius::Xl,
+        }
+    }
+
+    const fn padding_steps(self) -> f32 {
+        match self {
+            ButtonSize::Xs => 2.0,
+            ButtonSize::Sm => 2.5,
+            ButtonSize::Md => 3.0,
+            ButtonSize::Lg => 4.0,
+            ButtonSize::Xl => 5.0,
+        }
+    }
+}
+
+/// Per-instance colour overrides for a button (component-level styling).
+/// `None` fields keep the variant/theme defaults; set fields win,
+/// including over hover/pressed derivation for background.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ButtonStyleOverride {
+    /// Base background.
+    pub background: Option<Hsla>,
+    /// Foreground (label/icon colour).
+    pub foreground: Option<Hsla>,
+    /// Border colour.
+    pub border_color: Option<Hsla>,
+    /// Hover background (defaults to overlay-composited base).
+    pub hover_background: Option<Hsla>,
+    /// Pressed background (defaults to overlay-composited base).
+    pub active_background: Option<Hsla>,
+}
+
+struct Resolved {
+    background: Hsla,
+    foreground: Hsla,
+    border: Hsla,
+    hover: Hsla,
+    active: Hsla,
+    gradient_from: Option<Hsla>,
+}
+
+fn composite_over(foreground: Hsla, background: Hsla) -> Hsla {
+    crate::colors::manipulate::mix(
+        Rgba::from(background),
+        Rgba::from(foreground),
+        Rgba::from(foreground).a,
+    )
+    .into()
+}
+
+fn resolve(theme: &Theme, variant: ButtonVariant) -> Resolved {
+    let c = &theme.colors;
+    let (background, foreground, border, gradient_from) = match variant {
+        ButtonVariant::Solid => (c.primary, c.primary_foreground, transparent(), None),
+        ButtonVariant::Secondary => (c.secondary, c.secondary_foreground, transparent(), None),
+        ButtonVariant::Soft => (
+            Hsla {
+                a: 0.16,
+                ..c.primary
+            },
+            c.primary,
+            transparent(),
+            None,
+        ),
+        ButtonVariant::Outline => (transparent(), c.primary, c.border, None),
+        ButtonVariant::Ghost => (transparent(), c.foreground, transparent(), None),
+        ButtonVariant::Link => (transparent(), c.link, transparent(), None),
+        ButtonVariant::Destructive => {
+            (c.destructive, c.destructive_foreground, transparent(), None)
+        }
+        ButtonVariant::Elevated => (
+            c.surface_elevated,
+            c.surface_elevated_foreground,
+            c.border,
+            None,
+        ),
+        ButtonVariant::Gradient => (
+            c.primary,
+            c.primary_foreground,
+            transparent(),
+            Some(c.accent),
+        ),
+    };
+    let effective_bg = if background.a >= 0.99 {
+        background
+    } else {
+        composite_over(background, c.surface)
+    };
+    Resolved {
+        background,
+        foreground,
+        border,
+        hover: c.hover_over(effective_bg),
+        active: c.pressed_over(effective_bg),
+        gradient_from,
+    }
+}
+
+const fn transparent() -> Hsla {
+    Hsla {
+        h: 0.0,
+        s: 0.0,
+        l: 0.0,
+        a: 0.0,
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Join {
+    None,
+    First,
+    Middle,
+    Last,
+}
+
+#[allow(clippy::struct_excessive_bools)] // independent button state flags
+struct CoreParams {
+    id: ElementId,
+    theme: Theme,
+    variant: ButtonVariant,
+    size: ButtonSize,
+    disabled: bool,
+    loading: bool,
+    full_width: bool,
+    join: Join,
+    selected: bool,
+    leading: Option<AnyElement>,
+    main: AnyElement,
+    trailing: Option<AnyElement>,
+    focus_handle: Option<FocusHandle>,
+    cursor: Option<CursorStyle>,
+    style_override: ButtonStyleOverride,
+    customize: Option<CustomizeHandler>,
+    on_click: Option<ClickHandler>,
+    on_double_click: Option<ClickHandler>,
+    on_mouse_down: Option<MouseDownHandler>,
+    on_mouse_up: Option<MouseUpHandler>,
+    on_hover: Option<HoverHandler>,
+}
+
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)] // shared core for the whole button family
+fn render_button_core(params: CoreParams) -> Stateful<Div> {
+    let theme = &params.theme;
+    let tokens = &theme.tokens;
+    let colors = &theme.colors;
+    let mut resolved = resolve(theme, params.variant);
+    if params.selected {
+        resolved.background = colors.primary;
+        resolved.foreground = colors.primary_foreground;
+        resolved.border = transparent();
+        resolved.gradient_from = None;
+        resolved.hover = colors.hover_over(colors.primary);
+        resolved.active = colors.pressed_over(colors.primary);
+    }
+    if params.disabled {
+        resolved.background = colors.disabled;
+        resolved.foreground = colors.disabled_foreground;
+        resolved.border = colors.border;
+        resolved.gradient_from = None;
+        resolved.hover = colors.disabled;
+        resolved.active = colors.disabled;
+    }
+    let ov = params.style_override;
+    if let Some(bg) = ov.background {
+        resolved.background = bg;
+    }
+    if let Some(fg) = ov.foreground {
+        resolved.foreground = fg;
+    }
+    if let Some(border) = ov.border_color {
+        resolved.border = border;
+    }
+    if let Some(hover) = ov.hover_background {
+        resolved.hover = hover;
+    }
+    if let Some(active) = ov.active_background {
+        resolved.active = active;
+    }
+
+    let height = tokens.control_height(params.size.control_size());
+    let radius = tokens.radius(params.size.radius());
+    let icon_px = tokens.icon_size(match params.size {
+        ButtonSize::Xs => IconSize::Xs,
+        ButtonSize::Sm => IconSize::Sm,
+        ButtonSize::Md => IconSize::Md,
+        ButtonSize::Lg | ButtonSize::Xl => IconSize::Lg,
+    });
+
+    let mut row = div()
+        .flex()
+        .items_center()
+        .justify_center()
+        .gap(tokens.spacing(if params.size == ButtonSize::Xs {
+            1.0
+        } else {
+            2.0
+        }));
+
+    if params.loading {
+        let spinner = Spinner::with_element_id((params.id.clone(), "loading").into())
+            .theme(theme.clone())
+            .size(icon_px)
+            .color(resolved.foreground);
+        row = row.child(
+            div()
+                .size(icon_px)
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(spinner),
+        );
+    } else if let Some(leading) = params.leading {
+        row = row.child(
+            div()
+                .size(icon_px)
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(leading),
+        );
+    }
+    row = row.child(params.main);
+    if let Some(trailing) = params.trailing {
+        row = row.child(
+            div()
+                .size(icon_px)
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(trailing),
+        );
+    }
+
+    let mut element = div()
+        .id(params.id.clone())
+        .flex()
+        .items_center()
+        .justify_center()
+        .h(height)
+        .px(tokens.spacing(params.size.padding_steps()))
+        .text_size(tokens.font_size(params.size.font_size()))
+        .font_weight(crate::tokens::Weight::Medium.to_gpui())
+        .text_color(resolved.foreground)
+        .border_1()
+        .border_color(resolved.border)
+        .cursor(match params.cursor {
+            Some(cursor) if !params.disabled => cursor,
+            _ if params.disabled => CursorStyle::OperationNotAllowed,
+            _ => CursorStyle::PointingHand,
+        })
+        .child(row);
+
+    // Background: gradient, solid, or elevation shadow.
+    if let Some(to) = resolved.gradient_from {
+        element = element.bg(gpui::linear_gradient(
+            90.0,
+            gpui::linear_color_stop(resolved.background, 0.0),
+            gpui::linear_color_stop(to, 1.0),
+        ));
+    } else {
+        element = element.bg(resolved.background);
+    }
+    if params.variant == ButtonVariant::Elevated && !params.disabled {
+        element = element.shadow(tokens.shadow(crate::tokens::ShadowLevel::Md, colors.shadow));
+    }
+
+    // Joined-group corners and overlap.
+    {
+        let style = element.style();
+        let zero = gpui::AbsoluteLength::Pixels(px(0.0));
+        let r = gpui::AbsoluteLength::Pixels(radius);
+        style.corner_radii.top_left = Some(
+            if params.join == Join::Middle || params.join == Join::Last {
+                zero
+            } else {
+                r
+            },
+        );
+        style.corner_radii.bottom_left = Some(
+            if params.join == Join::Middle || params.join == Join::Last {
+                zero
+            } else {
+                r
+            },
+        );
+        style.corner_radii.top_right = Some(
+            if params.join == Join::Middle || params.join == Join::First {
+                zero
+            } else {
+                r
+            },
+        );
+        style.corner_radii.bottom_right = Some(
+            if params.join == Join::Middle || params.join == Join::First {
+                zero
+            } else {
+                r
+            },
+        );
+        if matches!(params.join, Join::Middle | Join::Last) {
+            style.margin.left = Some((-px(1.0)).into());
+        }
+    }
+
+    if params.full_width {
+        element = element.w_full();
+    }
+
+    let interactive = !params.disabled && !params.loading;
+    if interactive {
+        let hover_bg = resolved.hover;
+        let active_bg = resolved.active;
+        element = element
+            .hover(move |style| style.bg(hover_bg))
+            .active(move |style| style.bg(active_bg));
+    }
+
+    if let Some(handle) = &params.focus_handle {
+        element = element.track_focus(handle).tab_stop(true);
+        let ring = colors.focus_ring;
+        element = element.focus(move |style| style.border_color(ring));
+    }
+
+    if let Some(customize) = &params.customize {
+        element = customize(element);
+    }
+
+    if interactive {
+        if let Some(handler) = &params.on_mouse_down {
+            let handler = handler.clone();
+            element = element.on_mouse_down(MouseButton::Left, move |event, window, cx| {
+                handler(event, window, cx);
+            });
+        }
+        if let Some(handler) = &params.on_mouse_up {
+            let handler = handler.clone();
+            element = element.on_mouse_up(MouseButton::Left, move |event, window, cx| {
+                handler(event, window, cx);
+            });
+        }
+        if let Some(handler) = &params.on_hover {
+            let handler = handler.clone();
+            element = element.on_hover(move |hovered, window, cx| {
+                handler(hovered, window, cx);
+            });
+        }
+        if let (Some(single), Some(double)) = (&params.on_click, &params.on_double_click) {
+            let single = single.clone();
+            let double = double.clone();
+            element = element.on_click(move |event, window, cx| match event {
+                ClickEvent::Mouse(mouse) if mouse.up.click_count >= 2 => double(event, window, cx),
+                _ => single(event, window, cx),
+            });
+        } else if let Some(single) = &params.on_click {
+            let single = single.clone();
+            element = element.on_click(move |event, window, cx| single(event, window, cx));
+        }
+    }
+
+    element
+}
+
+fn label_element(theme: &Theme, text: gpui::SharedString, variant: ButtonVariant) -> AnyElement {
+    let mut label = div()
+        .typography_token(
+            &theme.tokens,
+            TextSize::Base,
+            crate::tokens::Weight::Medium,
+            crate::tokens::LineHeight::Snug,
+        )
+        .child(text);
+    if variant == ButtonVariant::Link {
+        label = label.underline();
+    }
+    label.into_any_element()
+}
+
+/// A push button: text, icon combinations, custom content, loading and
+/// disabled states, on top of GPUI mouse/keyboard click handling.
+#[allow(clippy::struct_excessive_bools)] // disabled/loading/full-width are independent UI states
+pub struct Button {
+    id: ElementId,
+    theme: Theme,
+    variant: ButtonVariant,
+    size: ButtonSize,
+    label: Option<gpui::SharedString>,
+    content: Option<AnyElement>,
+    leading: Option<AnyElement>,
+    trailing: Option<AnyElement>,
+    disabled: bool,
+    loading: bool,
+    full_width: bool,
+    join: Join,
+    focus_handle: Option<FocusHandle>,
+    cursor: Option<CursorStyle>,
+    style_override: ButtonStyleOverride,
+    customize: Option<CustomizeHandler>,
+    on_click: Option<ClickHandler>,
+    on_double_click: Option<ClickHandler>,
+    on_mouse_down: Option<MouseDownHandler>,
+    on_mouse_up: Option<MouseUpHandler>,
+    on_hover: Option<HoverHandler>,
+}
+
+impl std::fmt::Debug for Button {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Button")
+            .field("variant", &self.variant)
+            .field("size", &self.size)
+            .field("label", &self.label)
+            .field("disabled", &self.disabled)
+            .field("loading", &self.loading)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Button {
+    /// Button with a text label. `id` must be unique among interactive
+    /// siblings (GPUI addressing, as with `div().id(...)`).
+    #[must_use]
+    pub fn new(id: impl Into<ElementId>, label: impl Into<gpui::SharedString>) -> Button {
+        Button {
+            id: id.into(),
+            theme: Theme::light(),
+            variant: ButtonVariant::Solid,
+            size: ButtonSize::Md,
+            label: Some(label.into()),
+            content: None,
+            leading: None,
+            trailing: None,
+            disabled: false,
+            loading: false,
+            full_width: false,
+            join: Join::None,
+            focus_handle: None,
+            cursor: None,
+            style_override: ButtonStyleOverride::default(),
+            customize: None,
+            on_click: None,
+            on_double_click: None,
+            on_mouse_down: None,
+            on_mouse_up: None,
+            on_hover: None,
+        }
+    }
+
+    /// Theme for colours/tokens (defaults to light; pass the app theme).
+    #[must_use]
+    pub fn theme(mut self, theme: Theme) -> Button {
+        self.theme = theme;
+        self
+    }
+
+    /// Visual variant.
+    #[must_use]
+    pub fn variant(mut self, variant: ButtonVariant) -> Button {
+        self.variant = variant;
+        self
+    }
+
+    /// Dimensional size.
+    #[must_use]
+    pub fn size(mut self, size: ButtonSize) -> Button {
+        self.size = size;
+        self
+    }
+
+    /// Disabled buttons render muted, never fire events, and show the
+    /// not-allowed cursor.
+    #[must_use]
+    pub fn disabled(mut self, disabled: bool) -> Button {
+        self.disabled = disabled;
+        self
+    }
+
+    /// Loading buttons show a spinner in the leading slot and do not
+    /// fire click events.
+    #[must_use]
+    pub fn loading(mut self, loading: bool) -> Button {
+        self.loading = loading;
+        self
+    }
+
+    /// Stretch to the container width.
+    #[must_use]
+    pub fn full_width(mut self, full_width: bool) -> Button {
+        self.full_width = full_width;
+        self
+    }
+
+    /// Icon/content before the label.
+    #[must_use]
+    pub fn leading_icon(mut self, icon: impl IntoElement) -> Button {
+        self.leading = Some(icon.into_any_element());
+        self
+    }
+
+    /// Icon/content after the label.
+    #[must_use]
+    pub fn trailing_icon(mut self, icon: impl IntoElement) -> Button {
+        self.trailing = Some(icon.into_any_element());
+        self
+    }
+
+    /// Replace label+icons with fully custom content.
+    #[must_use]
+    pub fn content(mut self, content: impl IntoElement) -> Button {
+        self.content = Some(content.into_any_element());
+        self
+    }
+
+    /// Focus handle enabling tab focus, focus ring, and keyboard clicks.
+    #[must_use]
+    pub fn focus_handle(mut self, handle: FocusHandle) -> Button {
+        self.focus_handle = Some(handle);
+        self
+    }
+
+    /// Override the pointer cursor (disabled always wins).
+    #[must_use]
+    pub fn cursor(mut self, cursor: CursorStyle) -> Button {
+        self.cursor = Some(cursor);
+        self
+    }
+
+    /// Colour overrides (over variant/theme defaults).
+    #[must_use]
+    pub fn style_override(mut self, style_override: ButtonStyleOverride) -> Button {
+        self.style_override = style_override;
+        self
+    }
+
+    /// Escape hatch: transform the fully-styled GPUI element (any GPUI
+    /// style can still be applied or replaced after PlainUI defaults).
+    #[must_use]
+    pub fn customize(
+        mut self,
+        customize: impl Fn(Stateful<Div>) -> Stateful<Div> + 'static,
+    ) -> Button {
+        self.customize = Some(Rc::new(customize));
+        self
+    }
+
+    /// Click handler (mouse and keyboard clicks, when focused).
+    #[must_use]
+    pub fn on_click(
+        mut self,
+        handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Button {
+        self.on_click = Some(Rc::new(handler));
+        self
+    }
+
+    /// Double-click handler (mouse `click_count >= 2`); falls back to
+    /// the single-click handler otherwise.
+    #[must_use]
+    pub fn on_double_click(
+        mut self,
+        handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Button {
+        self.on_double_click = Some(Rc::new(handler));
+        self
+    }
+
+    /// Mouse-down handler (left button; suppressed when disabled/loading).
+    #[must_use]
+    pub fn on_mouse_down(
+        mut self,
+        handler: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
+    ) -> Button {
+        self.on_mouse_down = Some(Rc::new(handler));
+        self
+    }
+
+    /// Mouse-up handler (left button; suppressed when disabled/loading).
+    #[must_use]
+    pub fn on_mouse_up(
+        mut self,
+        handler: impl Fn(&MouseUpEvent, &mut Window, &mut App) + 'static,
+    ) -> Button {
+        self.on_mouse_up = Some(Rc::new(handler));
+        self
+    }
+
+    /// Hover handler receiving `true` on enter, `false` on leave.
+    #[must_use]
+    pub fn on_hover(mut self, handler: impl Fn(&bool, &mut Window, &mut App) + 'static) -> Button {
+        self.on_hover = Some(Rc::new(handler));
+        self
+    }
+
+    /// Mark as part of a joined group (internal; set by `ButtonGroup`).
+    pub(crate) fn joined(mut self, join: Join) -> Button {
+        self.join = join;
+        self
+    }
+}
+
+impl IntoElement for Button {
+    type Element = Stateful<Div>;
+
+    fn into_element(self) -> Stateful<Div> {
+        let main = match self.content {
+            Some(content) => content,
+            None => label_element(
+                &self.theme,
+                self.label.clone().unwrap_or_default(),
+                self.variant,
+            ),
+        };
+        render_button_core(CoreParams {
+            id: self.id.clone(),
+            theme: self.theme.clone(),
+            variant: self.variant,
+            size: self.size,
+            disabled: self.disabled,
+            loading: self.loading,
+            full_width: self.full_width,
+            join: self.join,
+            selected: false,
+            leading: self.leading,
+            main,
+            trailing: self.trailing,
+            focus_handle: self.focus_handle,
+            cursor: self.cursor,
+            style_override: self.style_override,
+            customize: self.customize,
+            on_click: self.on_click,
+            on_double_click: self.on_double_click,
+            on_mouse_down: self.on_mouse_down,
+            on_mouse_up: self.on_mouse_up,
+            on_hover: self.on_hover,
+        })
+    }
+}
+
+/// Square icon-only button.
+pub struct IconButton {
+    id: ElementId,
+    theme: Theme,
+    variant: ButtonVariant,
+    size: ButtonSize,
+    icon: AnyElement,
+    label: Option<gpui::SharedString>,
+    disabled: bool,
+    loading: bool,
+    focus_handle: Option<FocusHandle>,
+    cursor: Option<CursorStyle>,
+    style_override: ButtonStyleOverride,
+    on_click: Option<ClickHandler>,
+}
+
+impl std::fmt::Debug for IconButton {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("IconButton")
+            .field("variant", &self.variant)
+            .field("size", &self.size)
+            .field("label", &self.label)
+            .finish_non_exhaustive()
+    }
+}
+
+impl IconButton {
+    /// Icon-only button. `icon` is any element sized by the caller to
+    /// fit the button's icon token (e.g. a text glyph or SVG element).
+    #[must_use]
+    pub fn new(id: impl Into<ElementId>, icon: impl IntoElement) -> IconButton {
+        IconButton {
+            id: id.into(),
+            theme: Theme::light(),
+            variant: ButtonVariant::Ghost,
+            size: ButtonSize::Md,
+            icon: icon.into_any_element(),
+            label: None,
+            disabled: false,
+            loading: false,
+            focus_handle: None,
+            cursor: None,
+            style_override: ButtonStyleOverride::default(),
+            on_click: None,
+        }
+    }
+
+    /// Accessible/tooltip name for this action. Stored for the future
+    /// accessibility layer; GPUI 0.2.2 has no element aria-label setter.
+    #[must_use]
+    pub fn label(mut self, label: impl Into<gpui::SharedString>) -> IconButton {
+        self.label = Some(label.into());
+        self
+    }
+
+    /// Stored accessible name.
+    #[must_use]
+    pub fn aria_label(&self) -> Option<&gpui::SharedString> {
+        self.label.as_ref()
+    }
+
+    /// Theme for colours/tokens.
+    #[must_use]
+    pub fn theme(mut self, theme: Theme) -> IconButton {
+        self.theme = theme;
+        self
+    }
+
+    /// Visual variant.
+    #[must_use]
+    pub fn variant(mut self, variant: ButtonVariant) -> IconButton {
+        self.variant = variant;
+        self
+    }
+
+    /// Dimensional size (square: control height = width).
+    #[must_use]
+    pub fn size(mut self, size: ButtonSize) -> IconButton {
+        self.size = size;
+        self
+    }
+
+    /// Disabled state.
+    #[must_use]
+    pub fn disabled(mut self, disabled: bool) -> IconButton {
+        self.disabled = disabled;
+        self
+    }
+
+    /// Loading state (spinner replaces the icon).
+    #[must_use]
+    pub fn loading(mut self, loading: bool) -> IconButton {
+        self.loading = loading;
+        self
+    }
+
+    /// Focus handle for keyboard activation.
+    #[must_use]
+    pub fn focus_handle(mut self, handle: FocusHandle) -> IconButton {
+        self.focus_handle = Some(handle);
+        self
+    }
+
+    /// Cursor override.
+    #[must_use]
+    pub fn cursor(mut self, cursor: CursorStyle) -> IconButton {
+        self.cursor = Some(cursor);
+        self
+    }
+
+    /// Colour overrides.
+    #[must_use]
+    pub fn style_override(mut self, style_override: ButtonStyleOverride) -> IconButton {
+        self.style_override = style_override;
+        self
+    }
+
+    /// Click handler.
+    #[must_use]
+    pub fn on_click(
+        mut self,
+        handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> IconButton {
+        self.on_click = Some(Rc::new(handler));
+        self
+    }
+}
+
+impl IntoElement for IconButton {
+    type Element = Stateful<Div>;
+
+    fn into_element(self) -> Stateful<Div> {
+        let params = CoreParams {
+            id: self.id.clone(),
+            theme: self.theme.clone(),
+            variant: self.variant,
+            size: self.size,
+            disabled: self.disabled,
+            loading: self.loading,
+            full_width: false,
+            join: Join::None,
+            selected: false,
+            leading: None,
+            main: self.icon,
+            trailing: None,
+            focus_handle: self.focus_handle,
+            cursor: self.cursor,
+            style_override: self.style_override,
+            customize: None,
+            on_click: self.on_click,
+            on_double_click: None,
+            on_mouse_down: None,
+            on_mouse_up: None,
+            on_hover: None,
+        };
+        // Square button: width equals the control height for this size.
+        let height = params
+            .theme
+            .tokens
+            .control_height(params.size.control_size());
+        render_button_core(params).w(height)
+    }
+}
+
+/// Joined group of buttons (shared borders, squared inner corners).
+#[derive(Debug)]
+pub struct ButtonGroup {
+    buttons: Vec<Button>,
+    /// Vertical stacking instead of horizontal.
+    vertical: bool,
+}
+
+impl ButtonGroup {
+    /// Group of already-configured buttons.
+    #[must_use]
+    pub fn new(buttons: Vec<Button>) -> ButtonGroup {
+        ButtonGroup {
+            buttons,
+            vertical: false,
+        }
+    }
+
+    /// Stack vertically.
+    #[must_use]
+    pub fn vertical(mut self, vertical: bool) -> ButtonGroup {
+        self.vertical = vertical;
+        self
+    }
+}
+
+impl IntoElement for ButtonGroup {
+    type Element = Div;
+
+    fn into_element(self) -> Div {
+        let count = self.buttons.len();
+        let mut element = div().flex();
+        element = if self.vertical {
+            element.flex_col()
+        } else {
+            element.flex_row()
+        };
+        for (index, button) in self.buttons.into_iter().enumerate() {
+            let join = if count <= 1 {
+                Join::None
+            } else if index == 0 {
+                Join::First
+            } else if index + 1 == count {
+                Join::Last
+            } else {
+                Join::Middle
+            };
+            element = element.child(button.joined(join));
+        }
+        element
+    }
+}
+
+/// Toggle change handler: receives the *new* selected value.
+pub type ToggleHandler = Rc<dyn Fn(bool, &mut Window, &mut App) + 'static>;
+
+/// Pressable toggle button (controlled `selected` state).
+pub struct ToggleButton {
+    id: ElementId,
+    theme: Theme,
+    variant: ButtonVariant,
+    size: ButtonSize,
+    label: Option<gpui::SharedString>,
+    leading: Option<AnyElement>,
+    trailing: Option<AnyElement>,
+    selected: bool,
+    disabled: bool,
+    focus_handle: Option<FocusHandle>,
+    on_change: Option<ToggleHandler>,
+    on_click: Option<ClickHandler>,
+}
+
+impl std::fmt::Debug for ToggleButton {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ToggleButton")
+            .field("selected", &self.selected)
+            .field("label", &self.label)
+            .finish_non_exhaustive()
+    }
+}
+
+impl ToggleButton {
+    /// Controlled toggle button; update `selected` from `on_change`.
+    #[must_use]
+    pub fn new(
+        id: impl Into<ElementId>,
+        label: impl Into<gpui::SharedString>,
+        selected: bool,
+    ) -> ToggleButton {
+        ToggleButton {
+            id: id.into(),
+            theme: Theme::light(),
+            variant: ButtonVariant::Soft,
+            size: ButtonSize::Md,
+            label: Some(label.into()),
+            leading: None,
+            trailing: None,
+            selected,
+            disabled: false,
+            focus_handle: None,
+            on_change: None,
+            on_click: None,
+        }
+    }
+
+    /// Theme for colours/tokens.
+    #[must_use]
+    pub fn theme(mut self, theme: Theme) -> ToggleButton {
+        self.theme = theme;
+        self
+    }
+
+    /// Visual variant (selected state always renders primary).
+    #[must_use]
+    pub fn variant(mut self, variant: ButtonVariant) -> ToggleButton {
+        self.variant = variant;
+        self
+    }
+
+    /// Dimensional size.
+    #[must_use]
+    pub fn size(mut self, size: ButtonSize) -> ToggleButton {
+        self.size = size;
+        self
+    }
+
+    /// Disabled state.
+    #[must_use]
+    pub fn disabled(mut self, disabled: bool) -> ToggleButton {
+        self.disabled = disabled;
+        self
+    }
+
+    /// Icon/content before the label.
+    #[must_use]
+    pub fn leading_icon(mut self, icon: impl IntoElement) -> ToggleButton {
+        self.leading = Some(icon.into_any_element());
+        self
+    }
+
+    /// Focus handle for keyboard activation.
+    #[must_use]
+    pub fn focus_handle(mut self, handle: FocusHandle) -> ToggleButton {
+        self.focus_handle = Some(handle);
+        self
+    }
+
+    /// Toggle handler receiving the new value (controlled state).
+    #[must_use]
+    pub fn on_change(
+        mut self,
+        handler: impl Fn(bool, &mut Window, &mut App) + 'static,
+    ) -> ToggleButton {
+        self.on_change = Some(Rc::new(handler));
+        self
+    }
+
+    /// Raw click handler (in addition to `on_change`).
+    #[must_use]
+    pub fn on_click(
+        mut self,
+        handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> ToggleButton {
+        self.on_click = Some(Rc::new(handler));
+        self
+    }
+}
+
+impl IntoElement for ToggleButton {
+    type Element = Stateful<Div>;
+
+    fn into_element(self) -> Stateful<Div> {
+        let selected = self.selected;
+        let on_change = self.on_change.clone();
+        let on_click = self.on_click.clone();
+        let wrapped: Option<ClickHandler> = if self.disabled {
+            None
+        } else {
+            Some(Rc::new(
+                move |event: &ClickEvent, window: &mut Window, cx: &mut App| {
+                    if let Some(handler) = &on_click {
+                        handler(event, window, cx);
+                    }
+                    if let Some(handler) = &on_change {
+                        handler(!selected, window, cx);
+                    }
+                },
+            ))
+        };
+        render_button_core(CoreParams {
+            id: self.id.clone(),
+            theme: self.theme.clone(),
+            variant: self.variant,
+            size: self.size,
+            disabled: self.disabled,
+            loading: false,
+            full_width: false,
+            join: Join::None,
+            selected,
+            leading: self.leading,
+            main: label_element(
+                &self.theme,
+                self.label.clone().unwrap_or_default(),
+                self.variant,
+            ),
+            trailing: self.trailing,
+            focus_handle: self.focus_handle,
+            cursor: None,
+            style_override: ButtonStyleOverride::default(),
+            customize: None,
+            on_click: wrapped,
+            on_double_click: None,
+            on_mouse_down: None,
+            on_mouse_up: None,
+            on_hover: None,
+        })
+    }
+}
+
+/// Main-action + dropdown split button (controlled `open` state).
+pub struct SplitButton {
+    main: Button,
+    open: bool,
+    menu: Option<AnyElement>,
+    on_open_change: Option<ToggleHandler>,
+}
+
+impl std::fmt::Debug for SplitButton {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SplitButton")
+            .field("open", &self.open)
+            .field("main_label", &self.main.label)
+            .finish_non_exhaustive()
+    }
+}
+
+impl SplitButton {
+    /// Split button whose primary action is `main` (a configured
+    /// [`Button`]); the chevron toggles the `menu` panel.
+    #[must_use]
+    pub fn new(main: Button, open: bool) -> SplitButton {
+        SplitButton {
+            main,
+            open,
+            menu: None,
+            on_open_change: None,
+        }
+    }
+
+    /// Dropdown panel content (rendered deferred, anchored below the
+    /// button, when `open`).
+    #[must_use]
+    pub fn menu(mut self, menu: impl IntoElement) -> SplitButton {
+        self.menu = Some(menu.into_any_element());
+        self
+    }
+
+    /// Open-state change handler receiving the new value.
+    #[must_use]
+    pub fn on_open_change(
+        mut self,
+        handler: impl Fn(bool, &mut Window, &mut App) + 'static,
+    ) -> SplitButton {
+        self.on_open_change = Some(Rc::new(handler));
+        self
+    }
+}
+
+impl IntoElement for SplitButton {
+    type Element = Div;
+
+    fn into_element(self) -> Div {
+        let theme = self.main.theme.clone();
+        let main_id = self.main.id.clone();
+        let open = self.open;
+        let on_open_change = self.on_open_change.clone();
+        let main_button = self.main.joined(Join::First);
+        let main_size = main_button.size;
+        let chevron_id: ElementId = (main_id.clone(), "chevron").into();
+        let mut chevron = IconButton::new(chevron_id, div().child("▾"))
+            .theme(theme.clone())
+            .variant(self_main_variant(&main_button))
+            .size(main_button.size)
+            .disabled(main_button.disabled)
+            .label("Open menu");
+        if let Some(handler) = on_open_change {
+            chevron = chevron.on_click(move |_event, window, cx| {
+                handler(!open, window, cx);
+            });
+        }
+        // Rebuild chevron as joined-last via a Button-shaped wrapper:
+        // IconButton has no joined() API, so instead render it inside
+        // the row directly; corner joining for split buttons uses the
+        // main button's First join and a negative left margin.
+        let chevron = chevron.into_element();
+        let _ = &chevron;
+
+        let mut root = div()
+            .relative()
+            .flex()
+            .flex_row()
+            .child(main_button)
+            .child(div().ml(px(-1.0)).child(chevron));
+        if open && let Some(menu) = self.menu {
+            let panel = div()
+                .min_w(theme.tokens.control_height(main_size.control_size()) * 4.0)
+                .rounded_token(&theme.tokens, Radius::Md)
+                .bg(theme
+                    .colors
+                    .get(crate::semantic::SemanticColor::SurfaceElevated))
+                .border_1()
+                .border_theme(&theme, crate::semantic::SemanticColor::Border)
+                .shadow_theme(&theme, crate::tokens::ShadowLevel::Lg)
+                .p(theme.tokens.spacing(1.0))
+                .child(menu);
+            root = root.child(
+                gpui::deferred(
+                    gpui::anchored()
+                        .anchor(gpui::Corner::BottomLeft)
+                        .offset(gpui::point(px(0.0), theme.tokens.spacing(1.5)))
+                        .child(panel),
+                )
+                .with_priority(1),
+            );
+        }
+        root
+    }
+}
+
+fn self_main_variant(button: &Button) -> ButtonVariant {
+    button.variant
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tokens::Tokens;
+    use gpui::{TestAppContext, div, prelude::*, px};
+
+    #[test]
+    fn variant_resolution_uses_theme_roles() {
+        let theme = Theme::dark();
+        let solid = resolve(&theme, ButtonVariant::Solid);
+        assert_eq!(solid.background, theme.colors.primary);
+        let soft = resolve(&theme, ButtonVariant::Soft);
+        assert_eq!(soft.foreground, theme.colors.primary);
+        assert!(soft.background.a < 1.0);
+        let destructive = resolve(&theme, ButtonVariant::Destructive);
+        assert_eq!(destructive.background, theme.colors.destructive);
+        let gradient = resolve(&theme, ButtonVariant::Gradient);
+        assert_eq!(gradient.gradient_from, Some(theme.colors.accent));
+    }
+
+    #[test]
+    fn size_spec_is_monotonic() {
+        let tokens = Tokens::default();
+        let mut previous = px(0.0);
+        for size in ButtonSize::ALL {
+            let height = tokens.control_height(size.control_size());
+            assert!(height > previous, "{size:?}");
+            previous = height;
+        }
+    }
+
+    struct ClickRoot {
+        clicks: std::rc::Rc<std::cell::Cell<u32>>,
+        disabled: bool,
+    }
+
+    impl Render for ClickRoot {
+        fn render(
+            &mut self,
+            _window: &mut Window,
+            _cx: &mut Context<Self>,
+        ) -> impl gpui::IntoElement {
+            let counter = self.clicks.clone();
+            let id = if self.disabled {
+                "save-disabled"
+            } else {
+                "save"
+            };
+            div()
+                .size_full()
+                .child(Button::new(id, "Save").disabled(self.disabled).on_click(
+                    move |_event, _window, _cx| {
+                        counter.set(counter.get() + 1);
+                    },
+                ))
+        }
+    }
+
+    #[gpui::test]
+    fn button_click_fires_handler_and_disabled_does_not(cx: &mut TestAppContext) {
+        use std::cell::Cell;
+        use std::rc::Rc as StdRc;
+        let clicks = StdRc::new(Cell::new(0_u32));
+        let counter = clicks.clone();
+        let (_view, cx) = cx.add_window_view(|_window, _cx| ClickRoot {
+            clicks: clicks.clone(),
+            disabled: false,
+        });
+        let _ = &counter;
+        cx.simulate_click(gpui::point(px(20.0), px(18.0)), gpui::Modifiers::default());
+        assert_eq!(clicks.get(), 1);
+
+        let disabled_clicks = StdRc::new(Cell::new(0_u32));
+        let disabled_counter = disabled_clicks.clone();
+        let (_view2, cx2) = cx.add_window_view(|_window, _cx| ClickRoot {
+            clicks: disabled_clicks.clone(),
+            disabled: true,
+        });
+        let _ = &disabled_counter;
+        cx2.simulate_click(gpui::point(px(20.0), px(18.0)), gpui::Modifiers::default());
+        assert_eq!(disabled_clicks.get(), 0);
+    }
+}

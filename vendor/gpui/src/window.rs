@@ -831,6 +831,19 @@ impl Frame {
 }
 
 /// Holds the state for a specific window.
+/// PlainUI patch: the modality of the most recent input event,
+/// used for focus-visible styling decisions.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum InputModality {
+    /// No input observed yet this window.
+    #[default]
+    Unknown,
+    /// Keyboard input (key down).
+    Keyboard,
+    /// Pointer input (mouse move/down/up, scroll wheel).
+    Pointer,
+}
+
 pub struct Window {
     pub(crate) handle: AnyWindowHandle,
     pub(crate) invalidator: WindowInvalidator,
@@ -875,6 +888,8 @@ pub struct Window {
     pub(crate) focus_lost_listeners: SubscriberSet<(), AnyObserver>,
     default_prevented: bool,
     mouse_position: Point<Pixels>,
+    /// PlainUI patch: modality of the last dispatched input.
+    input_modality: InputModality,
     mouse_hit_test: HitTest,
     modifiers: Modifiers,
     capslock: Capslock,
@@ -1260,6 +1275,7 @@ impl Window {
             focus_lost_listeners: SubscriberSet::new(),
             default_prevented: true,
             mouse_position,
+            input_modality: InputModality::Unknown,
             mouse_hit_test: HitTest::default(),
             modifiers,
             capslock,
@@ -1917,6 +1933,18 @@ impl Window {
     /// The position of the mouse relative to the window.
     pub fn mouse_position(&self) -> Point<Pixels> {
         self.mouse_position
+    }
+
+    /// PlainUI patch: modality of the most recent input event
+    /// (keyboard vs pointer), for focus-visible decisions.
+    pub fn input_modality(&self) -> InputModality {
+        self.input_modality
+    }
+
+    /// PlainUI patch: whether keyboard focus should currently show
+    /// a visible indicator (last input was keyboard-driven).
+    pub fn shows_focus_visible(&self) -> bool {
+        self.input_modality == InputModality::Keyboard
     }
 
     /// The current state of the keyboard's modifiers
@@ -3887,6 +3915,19 @@ impl Window {
     #[profiling::function]
     pub fn dispatch_event(&mut self, event: PlatformInput, cx: &mut App) -> DispatchEventResult {
         self.last_input_timestamp.set(Instant::now());
+        // PlainUI patch: remember input modality for focus-visible.
+        match &event {
+            PlatformInput::MouseMove(_)
+            | PlatformInput::MouseDown(_)
+            | PlatformInput::MouseUp(_)
+            | PlatformInput::ScrollWheel(_) => {
+                self.input_modality = InputModality::Pointer;
+            }
+            PlatformInput::KeyDown(_) => {
+                self.input_modality = InputModality::Keyboard;
+            }
+            _ => {}
+        }
         // Handlers may set this to false by calling `stop_propagation`.
         cx.propagate_event = true;
         // Handlers may set this to true by calling `prevent_default`.

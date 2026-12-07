@@ -35,6 +35,7 @@
 //! viewport) are honoured in every mode that allows them.
 
 use gpui::{Bounds, Pixels, Point, Size, point, px, size};
+use std::time::Duration;
 
 /// Default gap (logical px) between trigger and floating content.
 pub const DEFAULT_OVERLAY_GAP: f32 = 8.0;
@@ -260,6 +261,12 @@ pub struct OverlayConfig {
     pub auto_flip: bool,
     /// Clamp the cross axis into the viewport.
     pub auto_shift: bool,
+    /// Delay before showing once the trigger becomes active
+    /// (hovered or focused). Default zero (immediate).
+    pub hover_delay: Duration,
+    /// Delay before hiding once the trigger becomes inactive.
+    /// Default zero (immediate).
+    pub hide_delay: Duration,
 }
 
 impl OverlayConfig {
@@ -272,6 +279,8 @@ impl OverlayConfig {
         offset: point(px(0.0), px(0.0)),
         auto_flip: true,
         auto_shift: true,
+        hover_delay: Duration::ZERO,
+        hide_delay: Duration::ZERO,
     };
 
     /// New default configuration.
@@ -363,6 +372,20 @@ impl OverlayConfig {
     #[must_use]
     pub const fn auto_shift(mut self, enabled: bool) -> OverlayConfig {
         self.auto_shift = enabled;
+        self
+    }
+
+    /// Delay before showing once the trigger becomes active.
+    #[must_use]
+    pub const fn hover_delay(mut self, delay: Duration) -> OverlayConfig {
+        self.hover_delay = delay;
+        self
+    }
+
+    /// Delay before hiding once the trigger becomes inactive.
+    #[must_use]
+    pub const fn hide_delay(mut self, delay: Duration) -> OverlayConfig {
+        self.hide_delay = delay;
         self
     }
 }

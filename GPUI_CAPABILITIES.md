@@ -182,6 +182,34 @@ breaks are expected between releases, and some `main` fixes/features
 (accessibility, springs, container queries, reduced motion) will not
 arrive until PlainUI upgrades.
 
+### Phase 1 re-evaluation (2026-12-07): pin retained
+
+The gate above was re-checked at the start of Phase 1:
+
+- `git ls-remote https://github.com/zed-industries/zed.git HEAD` still
+  resolves to `fb4fcc2084f0fe9015d68f2abac6b162c85bfd93` — upstream `main`
+  has not moved since the Phase 0 research, and its `rust-toolchain.toml`
+  still requires **rustc 1.100.0**. Phase 0 already demonstrated that this
+  revision does not compile with the project's verified stable toolchain
+  (rustc 1.95.0): `gpui_macros` uses the unstable `trim_prefix_suffix`
+  feature (`crates/gpui_macros/src/derive_inspector_reflection.rs`).
+- crates.io (`max_version`/`newest_version`) still reports **0.2.2** as
+  the latest published GPUI release; there is no newer stable to upgrade
+  to. The crate metadata timestamp changed without a new version.
+- The attractive `main`-only changes (analytic spring stepping, native
+  `container_query`, `App::reduce_motion`, AccessKit roles, the
+  `gpui_platform` backend split) remain **unreleased and moving**; no
+  performance comparison against them was possible or is claimed. Moving
+  to them now would mean requiring a bleeding-edge toolchain and tracking
+  an unreleased API — exactly what the gate forbids (“do not move merely
+  because it is newer”).
+
+**Decision: stay on `gpui = "=0.2.2"` for Phase 1.** Phase 1 systems are
+designed against pinned APIs (notably `App::window_appearance()` for
+system-theme following, which exists in 0.2.2) and must not depend on
+main-only APIs. The gate re-opens when either a newer crates.io release
+exists or `main` builds with a toolchain PlainUI is willing to require.
+
 ## 13. What PlainUI must add (summary)
 
 Derived strictly from the gaps above; this is scope for later phases

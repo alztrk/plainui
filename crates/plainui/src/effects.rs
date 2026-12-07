@@ -1212,6 +1212,10 @@ pub struct EffectConfig {
     /// If both inner shadow and glow are set, shadow wins (v1
     /// single-inner-effect shader contract).
     pub inner_glow: Option<InnerShadowConfig>,
+    /// User custom fragment shader (DirectX; see `crate::shaders`).
+    /// When supported it replaces the fx composite shader for both
+    /// captured content and backdrop paths.
+    pub custom_shader: Option<crate::shaders::ShaderConfig>,
     /// Opacity multiplier (0..1, clamped at resolve).
     pub opacity: Option<f32>,
     /// Uniform corner radius (logical px).
@@ -1246,6 +1250,7 @@ impl EffectConfig {
             blur_quality: None,
             inner_shadow: None,
             inner_glow: None,
+            custom_shader: None,
             opacity: None,
             radius: None,
             border_color: None,
@@ -1313,6 +1318,23 @@ impl EffectConfig {
     #[must_use]
     pub const fn inner_glow(mut self, glow: InnerShadowConfig) -> EffectConfig {
         self.inner_glow = Some(glow);
+        self
+    }
+
+    /// User custom fragment shader (DirectX only; skipped elsewhere).
+    #[must_use]
+    pub const fn custom_shader(mut self, shader: crate::shaders::ShaderConfig) -> EffectConfig {
+        self.custom_shader = Some(shader);
+        self
+    }
+
+    /// Named custom shader from the active config (`[shaders.<name>]`,
+    /// resolved at call time; unknown names leave it unset).
+    #[must_use]
+    pub fn custom_shader_preset(mut self, name: &str) -> EffectConfig {
+        if let Some(shader) = crate::config::current().shader_named(name) {
+            self.custom_shader = Some(shader);
+        }
         self
     }
 
@@ -1470,6 +1492,9 @@ impl EffectConfig {
         if other.inner_glow.is_some() {
             out.inner_glow = other.inner_glow;
         }
+        if other.custom_shader.is_some() {
+            out.custom_shader = other.custom_shader;
+        }
         if other.gradient.is_some() {
             out.gradient = other.gradient;
         }
@@ -1510,6 +1535,7 @@ impl EffectConfig {
             && self.blur_quality.is_none()
             && self.inner_shadow.is_none()
             && self.inner_glow.is_none()
+            && self.custom_shader.is_none()
             && self.gradient.is_none()
             && self.background.is_none()
             && self.shadows.iter().all(Option::is_none)
@@ -1950,6 +1976,23 @@ impl Element for EffectView {
                     ),
                 );
                 let (inner_kind, inner_color, inner_params) = inner_fields(&self.config, &theme);
+                if let Some(shader) = self
+                    .config
+                    .custom_shader
+                    .filter(|_| window.custom_shaders_supported())
+                {
+                    window.paint_custom_quad(gpui::CustomQuadInput {
+                        bounds,
+                        corner_radii: radii,
+                        transform: gpui::TransformationMatrix::unit(),
+                        source_bounds: grown,
+                        opacity: 1.0,
+                        fragment_source: std::borrow::Cow::Owned(shader.full_source()),
+                        uniforms: shader.resolved_uniforms(),
+                    });
+                    self.paint_child_with_offset(window, cx);
+                    return;
+                }
                 window.paint_fx_quad(gpui::FxQuadInput {
                     bounds,
                     source_bounds: grown,
@@ -1972,12 +2015,17 @@ impl Element for EffectView {
         // blur / colour filter / transform (scale/rotate/skew).
         let transform_matrix = self.transform.to_matrix(Some(bounds.center()));
         let transform_nontrivial = !transform_matrix.is_identity();
+        let custom_shader = self
+            .config
+            .custom_shader
+            .filter(|_| window.custom_shaders_supported());
         let capture_content = fx_supported
             && (self.config.blur.is_some()
                 || filter_matrix.is_some()
                 || transform_nontrivial
                 || self.config.inner_shadow.is_some()
-                || self.config.inner_glow.is_some());
+                || self.config.inner_glow.is_some()
+                || custom_shader.is_some());
         if capture_content {
             // Matrix (below) carries translation, so paint the
             // child without the offset wrapper inside the capture.
@@ -1989,6 +2037,18 @@ impl Element for EffectView {
                 bounds
             };
             let (inner_kind, inner_color, inner_params) = inner_fields(&self.config, &theme);
+            if let Some(shader) = custom_shader {
+                window.fx_end_capture_custom(
+                    token,
+                    dest,
+                    radii,
+                    to_gpui_matrix(transform_matrix),
+                    &shader.full_source(),
+                    shader.resolved_uniforms(),
+                    1.0,
+                );
+                return;
+            }
             window.fx_end_capture(
                 token,
                 dest,
@@ -2382,6 +2442,11 @@ pub fn interpolate_effect(
         from.blur_quality
     } else {
         to.blur_quality
+    };
+    out.custom_shader = if transition_progress(transition, Property::Opacity, elapsed) < 0.5 {
+        from.custom_shader
+    } else {
+        to.custom_shader
     };
     let inner_lerp = |a: &InnerShadowConfig, b: &InnerShadowConfig, t: f32| InnerShadowConfig {
         color: a.color.interpolate(b.color, t),

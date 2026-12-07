@@ -1716,6 +1716,9 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
         if let Some(n) = want_u64(&mut values, "rendering.max_shadow_layers")? {
             rendering.max_shadow_layers = usize::try_from(n).unwrap_or(usize::MAX).max(1);
         }
+        if let Some(n) = want_u64(&mut values, "rendering.texture_budget_mb")? {
+            rendering.texture_budget_mb = u32::try_from(n).unwrap_or(u32::MAX);
+        }
         if let Some(raw) = want_str(&mut values, "rendering.blur_quality")? {
             rendering.blur_quality =
                 crate::effects::BlurQuality::from_name(&raw).ok_or_else(|| {
@@ -2053,6 +2056,47 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
             config = config.gradient_preset(name, gradient);
         }
 
+        // Named custom shader presets ([shaders.<name>]; parsed
+        // before effects so custom_shader references resolve).
+        for name in section_names(&doc.tables, "shaders.") {
+            let prefix = format!("shaders.{name}.");
+            let Some(raw_source) = want_str(&mut values, &format!("{prefix}source"))? else {
+                return Err(validation(format!(
+                    "{prefix}source: required (HLSL fragment source)"
+                )));
+            };
+            let mut shader = crate::shaders::ShaderConfig::new(Box::leak(
+                raw_source.into_boxed_str(),
+            ));
+            if let Some(TomlValue::Array(uniforms)) =
+                values.remove(&format!("{prefix}uniforms"))
+            {
+                if uniforms.len() > 8 {
+                    return Err(validation(format!(
+                        "{prefix}uniforms: at most 8 uniform values are supported"
+                    )));
+                }
+                for (index, entry) in uniforms.iter().enumerate() {
+                    let TomlValue::Array(parts) = entry else {
+                        return Err(validation(format!(
+                            "{prefix}uniforms[{index}]: expected [x, y, z, w]"
+                        )));
+                    };
+                    if parts.len() != 4 {
+                        return Err(validation(format!(
+                            "{prefix}uniforms[{index}]: expected exactly 4 numbers"
+                        )));
+                    }
+                    let mut values4 = [0.0f32; 4];
+                    for (slot, part) in parts.iter().enumerate() {
+                        values4[slot] = signed_num(part, &format!("{prefix}uniforms[{index}][{slot}]"))?;
+                    }
+                    shader = shader.uniform(index, values4);
+                }
+            }
+            config = config.shader_preset(name, shader);
+        }
+
         // Named effect stacks (gradient/shadow-level are name
         // references; shadows is an array of tables, capacity
         // 16 stored layers).
@@ -2116,6 +2160,15 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
                              (expected auto, low, medium, or high)"
                         ))
                     })?);
+            }
+            if let Some(raw) = want_str(&mut values, &format!("{prefix}custom_shader"))? {
+                effect.custom_shader = Some(
+                    config.shader_named(&raw).ok_or_else(|| {
+                        validation(format!(
+                            "effects.{name}.custom_shader: unknown shader preset {raw:?} (no [shaders.{raw}] table)"
+                        ))
+                    })?,
+                );
             }
             if let Some(inner) = parse_inner_effect(&mut values, &prefix, "inner_shadow")? {
                 effect.inner_shadow = Some(inner);

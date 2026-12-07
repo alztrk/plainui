@@ -85,6 +85,9 @@ pub mod prelude;
 pub mod rendering;
 /// Responsive engine: viewport conditions and container queries.
 pub mod responsive;
+/// User custom fragment shaders (DirectX backend; see module docs
+/// for the binding contract and capability boundary).
+pub mod shaders;
 /// Reusable slot factories (element/view/factory content slots).
 pub mod slots;
 /// Semantic colour roles separated from the raw palette.

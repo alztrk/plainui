@@ -47,6 +47,7 @@ pub use crate::config::{
 pub use crate::connected::{ConnectedGeometry, GroupOrientation, GroupPosition, GroupSeparator};
 pub use crate::focus::{FocusConfig, FocusTrapConfig};
 pub use crate::interaction::{InteractionExt, InteractionHandlers};
+pub use crate::shaders::ShaderConfig;
 pub use crate::slots::Slot;
 pub use crate::effects::{
     AdvancedGradientConfig, BlurQuality, ColorFilterConfig, Effect, EffectCapabilities,

@@ -325,6 +325,8 @@ pub struct PlainUIConfig {
     pub responsive_conditions: Vec<(String, crate::responsive::ResponsiveCondition)>,
     /// Named custom badge variants.
     pub badge_variants: Vec<(String, Style)>,
+    /// Named custom shader presets ([shaders.<name>]).
+    pub shaders: Vec<(String, crate::shaders::ShaderConfig)>,
     /// Named custom tabs variants.
     pub tabs_variants: Vec<(String, Style)>,
     /// Named layout presets ([layouts.<name>]).
@@ -559,6 +561,23 @@ impl PlainUIConfig {
             .iter()
             .find(|(c, n, _)| c == component && n == name)
             .map(|(_, _, style)| *style)
+    }
+
+    /// Register/replace a named custom shader preset.
+    #[must_use]
+    pub fn shader_preset(
+        mut self,
+        name: impl Into<String>,
+        config: crate::shaders::ShaderConfig,
+    ) -> PlainUIConfig {
+        upsert(&mut self.shaders, name.into(), config);
+        self
+    }
+
+    /// Look up a named custom shader preset.
+    #[must_use]
+    pub fn shader_named(&self, name: &str) -> Option<crate::shaders::ShaderConfig> {
+        self.shaders.iter().find(|(n, _)| n == name).map(|(_, v)| *v)
     }
 
     /// Register/replace a named layout preset.
@@ -1269,6 +1288,7 @@ impl PlainUIConfig {
             overrides.responsive_conditions,
         );
         merge_vec(&mut self.badge_variants, overrides.badge_variants);
+        merge_vec(&mut self.shaders, overrides.shaders);
         merge_vec(&mut self.tabs_variants, overrides.tabs_variants);
         self.badge = merge_component_config(self.badge, overrides.badge);
         self.card = merge_component_config(self.card, overrides.card);

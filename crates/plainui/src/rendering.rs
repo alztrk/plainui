@@ -56,6 +56,12 @@ pub struct RenderingConfig {
     pub max_shadow_layers: usize,
     /// Default blur quality when an effect doesn't specify one.
     pub blur_quality: crate::effects::BlurQuality,
+    /// GPU texture budget in MiB for the gradient texture cache
+    /// (0 = derive solely from `gradient_cache_max_bytes`). When
+    /// positive, the effective byte budget is the smaller of the
+    /// two. (GPUI's own window-sized fx capture targets are fixed
+    /// pooled resources, not budgeted here.)
+    pub texture_budget_mb: u32,
 }
 
 impl Default for RenderingConfig {
@@ -66,6 +72,7 @@ impl Default for RenderingConfig {
             gradient_cache_max_bytes: 64 * 1024 * 1024,
             max_shadow_layers: 12,
             blur_quality: crate::effects::BlurQuality::Auto,
+            texture_budget_mb: 0,
         }
     }
 }
@@ -110,13 +117,17 @@ impl RendererCapabilities {
         let fx = true;
         #[cfg(not(any(windows, target_os = "linux", target_os = "freebsd")))]
         let fx = false;
+        #[cfg(windows)]
+        let custom_shader = true;
+        #[cfg(not(windows))]
+        let custom_shader = false;
         RendererCapabilities {
             linear_gradient_quad: true,
             textured_quad: true,
             path_fill: true,
             svg_monochrome: true,
             scene_readback: false,
-            custom_shader: false,
+            custom_shader,
             backdrop_sampling: fx,
             subtree_transform: fx,
             content_blur: fx,
@@ -323,6 +334,18 @@ fn next_gradient_access() -> u64 {
     })
 }
 
+/// Effective gradient-cache byte budget: the smaller of the
+/// byte cap and the optional MiB texture budget.
+#[must_use]
+pub fn effective_gradient_budget(config: &RenderingConfig) -> usize {
+    let bytes = config.gradient_cache_max_bytes.max(1);
+    if config.texture_budget_mb == 0 {
+        bytes
+    } else {
+        bytes.min((config.texture_budget_mb as usize).saturating_mul(1024 * 1024).max(1))
+    }
+}
+
 /// Live rendering limits (config snapshot at init/reload; the
 /// cache reads them on insertion).
 #[must_use]
@@ -360,7 +383,7 @@ pub fn gradient_texture(key: u64, make_bmp: impl FnOnce() -> Vec<u8>) -> Arc<Ima
     let image = Arc::new(Image::from_bytes(ImageFormat::Bmp, bmp));
     let config = rendering_config();
     let cap = config.gradient_cache_entries.max(1);
-    let budget = config.gradient_cache_max_bytes.max(1);
+    let budget = effective_gradient_budget(&config);
     GRADIENT_CACHE.with(|cache| {
         let mut cache = cache.borrow_mut();
         let access = next_gradient_access();

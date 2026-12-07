@@ -471,16 +471,17 @@ impl DirectXRenderer {
             corner_radii: Corners::default(),
             transform: TransformationMatrix::unit(),
             transform_inv: TransformationMatrix::unit(),
-            color_matrix: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0],
+            color_matrix: [
+                1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+            ],
             inner_color: [0.0; 4],
             inner_params: [0.0; 4],
         };
         // Horizontal: capture -> blur.
         unsafe {
-            self.devices.device_context.ClearRenderTargetView(
-                self.resources.fx_blur_view[0].as_ref().unwrap(),
-                &[0.0; 4],
-            );
+            self.devices
+                .device_context
+                .ClearRenderTargetView(self.resources.fx_blur_view[0].as_ref().unwrap(), &[0.0; 4]);
             self.devices
                 .device_context
                 .OMSetRenderTargets(Some(&self.resources.fx_blur_view), None);
@@ -533,13 +534,11 @@ impl DirectXRenderer {
         if gradient_quads.is_empty() {
             return Ok(());
         }
-        self.pipelines
-            .gradient_quad_pipeline
-            .update_buffer(
-                &self.devices.device,
-                &self.devices.device_context,
-                gradient_quads,
-            )?;
+        self.pipelines.gradient_quad_pipeline.update_buffer(
+            &self.devices.device,
+            &self.devices.device_context,
+            gradient_quads,
+        )?;
         self.pipelines.gradient_quad_pipeline.draw(
             &self.devices.device_context,
             &self.resources.viewport,

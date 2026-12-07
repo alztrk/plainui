@@ -4,9 +4,8 @@
 use super::{BladeAtlas, BladeContext};
 use crate::{
     Background, Bounds, ContentMask, DevicePixels, FxCapture, FxQuad, GpuSpecs, GradientQuad,
-    MonochromeSprite,
-    Path, Point, PolychromeSprite, PrimitiveBatch, Quad, ScaledPixels, Scene, Shadow, Size,
-    Underline,
+    MonochromeSprite, Path, Point, PolychromeSprite, PrimitiveBatch, Quad, ScaledPixels, Scene,
+    Shadow, Size, Underline,
 };
 use blade_graphics as gpu;
 use blade_util::{BufferBelt, BufferBeltDescriptor};
@@ -811,12 +810,7 @@ impl BladeRenderer {
             {
                 let capture = &scene.fx_captures[capture_idx];
                 capture_idx += 1;
-                self.render_fx_capture(
-                    capture,
-                    target_texture,
-                    target_view,
-                    globals,
-                );
+                self.render_fx_capture(capture, target_texture, target_view, globals);
             }
             match batch {
                 PrimitiveBatch::Quads(quads) => {

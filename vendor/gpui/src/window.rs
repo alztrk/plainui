@@ -5,19 +5,19 @@ use crate::{
     AsyncWindowContext, AvailableSpace, Background, BorderStyle, Bounds, BoxShadow, Capslock,
     Context, Corners, CursorStyle, Decorations, DevicePixels, DispatchActionListener,
     DispatchNodeId, DispatchTree, DisplayId, Edges, Effect, Entity, EntityId, EventEmitter,
-    FileDropEvent, FontId, FxCapture, FxQuad, GradientQuad, Global, GlobalElementId, GlyphId, GpuSpecs, Hsla,
-    InputHandler, IsZero, KeyBinding, KeyContext, KeyDownEvent, KeyEvent, Keystroke,
-    KeystrokeEvent, LayoutId, LineLayoutIndex, Modifiers, ModifiersChangedEvent, MonochromeSprite,
-    MouseButton, MouseEvent, MouseMoveEvent, MouseUpEvent, Path, Pixels, PlatformAtlas,
-    PlatformDisplay, PlatformInput, PlatformInputHandler, PlatformWindow, Point, PolychromeSprite,
-    PromptButton, PromptLevel, Quad, Render, RenderGlyphParams, RenderImage, RenderImageParams,
-    RenderSvgParams, Replay, ResizeEdge, SMOOTH_SVG_SCALE_FACTOR, SUBPIXEL_VARIANTS_X,
-    SUBPIXEL_VARIANTS_Y, ScaledPixels, Scene, Shadow, SharedString, Size, StrikethroughStyle,
-    Style, SubscriberSet, Subscription, SystemWindowTab, SystemWindowTabController, TabStopMap,
-    TaffyLayoutEngine, Task, TextStyle, TextStyleRefinement, TransformationMatrix, Underline,
-    UnderlineStyle, WindowAppearance, WindowBackgroundAppearance, WindowBounds, WindowControls,
-    WindowDecorations, WindowOptions, WindowParams, WindowTextSystem, point, prelude::*, px, rems,
-    size, transparent_black,
+    FileDropEvent, FontId, FxCapture, FxQuad, Global, GlobalElementId, GlyphId, GpuSpecs,
+    GradientQuad, Hsla, InputHandler, IsZero, KeyBinding, KeyContext, KeyDownEvent, KeyEvent,
+    Keystroke, KeystrokeEvent, LayoutId, LineLayoutIndex, Modifiers, ModifiersChangedEvent,
+    MonochromeSprite, MouseButton, MouseEvent, MouseMoveEvent, MouseUpEvent, Path, Pixels,
+    PlatformAtlas, PlatformDisplay, PlatformInput, PlatformInputHandler, PlatformWindow, Point,
+    PolychromeSprite, PromptButton, PromptLevel, Quad, Render, RenderGlyphParams, RenderImage,
+    RenderImageParams, RenderSvgParams, Replay, ResizeEdge, SMOOTH_SVG_SCALE_FACTOR,
+    SUBPIXEL_VARIANTS_X, SUBPIXEL_VARIANTS_Y, ScaledPixels, Scene, Shadow, SharedString, Size,
+    StrikethroughStyle, Style, SubscriberSet, Subscription, SystemWindowTab,
+    SystemWindowTabController, TabStopMap, TaffyLayoutEngine, Task, TextStyle, TextStyleRefinement,
+    TransformationMatrix, Underline, UnderlineStyle, WindowAppearance, WindowBackgroundAppearance,
+    WindowBounds, WindowControls, WindowDecorations, WindowOptions, WindowParams, WindowTextSystem,
+    point, prelude::*, px, rems, size, transparent_black,
 };
 use anyhow::{Context as _, Result, anyhow};
 use collections::{FxHashMap, FxHashSet};
@@ -3039,24 +3039,22 @@ impl Window {
         let scale_factor = self.scale_factor();
         let content_mask = self.content_mask();
         let opacity = self.element_opacity() * input.opacity.clamp(0.0, 1.0);
-        self.next_frame
-            .scene
-            .insert_primitive(GradientQuad {
-                order: 0,
-                pad: 0,
-                shape_kind: input.shape_kind,
-                stop_count: input.stop_count.clamp(1, 8),
-                bounds: input.bounds.scale(scale_factor),
-                content_mask: content_mask.scale(scale_factor),
-                corner_radii: input.corner_radii.scale(scale_factor),
-                params: input.params,
-                stops_color: input.stops_color,
-                stops_pos: input.stops_pos,
-                opacity,
-                repeating: u32::from(input.repeating),
-                pad2: 0,
-                pad3: 0,
-            });
+        self.next_frame.scene.insert_primitive(GradientQuad {
+            order: 0,
+            pad: 0,
+            shape_kind: input.shape_kind,
+            stop_count: input.stop_count.clamp(1, 8),
+            bounds: input.bounds.scale(scale_factor),
+            content_mask: content_mask.scale(scale_factor),
+            corner_radii: input.corner_radii.scale(scale_factor),
+            params: input.params,
+            stops_color: input.stops_color,
+            stops_pos: input.stops_pos,
+            opacity,
+            repeating: u32::from(input.repeating),
+            pad2: 0,
+            pad3: 0,
+        });
     }
 
     /// Paint the given `Path` into the scene for the next frame at the current z-index.

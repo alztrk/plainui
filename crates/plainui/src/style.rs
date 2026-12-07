@@ -1527,6 +1527,18 @@ impl StyleProps {
         }
     }
 
+    /// Merge `other` over `self` field-wise per sub-state (later wins).
+    #[must_use]
+    pub fn merge(self, other: StyleProps) -> StyleProps {
+        StyleProps {
+            style: self.style.merge(other.style),
+            hover: self.hover.merge(other.hover),
+            focus: self.focus.merge(other.focus),
+            active: self.active.merge(other.active),
+            disabled: self.disabled.merge(other.disabled),
+        }
+    }
+
     /// Effective base style for the given disabled state.
     #[must_use]
     pub fn effective(self, disabled: bool) -> Style {

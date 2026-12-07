@@ -52,8 +52,8 @@ pub mod tooltip;
 pub use avatar::{Avatar, AvatarSize};
 pub use badge::{Badge, BadgeSize, BadgeVariant};
 pub use button::{
-    Button, ButtonGroup, ButtonSize, ButtonStyleOverride, ButtonVariant, ClickHandler, IconButton,
-    SplitButton, ToggleButton, ToggleHandle, ToggleHandler,
+    Button, ButtonConfig, ButtonGroup, ButtonSize, ButtonStyleOverride, ButtonVariant,
+    ClickHandler, IconButton, SplitButton, ToggleButton, ToggleHandle, ToggleHandler,
 };
 pub use card::Card;
 pub use checkbox::{Checkbox, CheckboxHandle, CheckboxState};

@@ -16,12 +16,12 @@
 //! ```
 
 pub use crate::components::{
-    Avatar, AvatarSize, Badge, BadgeSize, BadgeVariant, Button, ButtonGroup, ButtonSize,
-    ButtonStyleOverride, ButtonVariant, Card, Checkbox, CheckboxHandle, CheckboxState, IconButton,
-    Input, Label, Orientation, ProgressBar, RadioButton, RadioGroup, ScrollArea, ScrollOrientation,
-    Scrollbar, ScrollbarStyle, ScrollbarVisibility, Select, SelectableTextState, Separator,
-    Skeleton, SkeletonShape, Slider, SliderHandle, Spinner, SplitButton, Switch, SwitchHandle,
-    Tabs, TabsVariant, TextInputState, Textarea, ToggleButton, ToggleHandle, Tooltip,
+    Avatar, AvatarSize, Badge, BadgeSize, BadgeVariant, Button, ButtonConfig, ButtonGroup,
+    ButtonSize, ButtonStyleOverride, ButtonVariant, Card, Checkbox, CheckboxHandle, CheckboxState,
+    IconButton, Input, Label, Orientation, ProgressBar, RadioButton, RadioGroup, ScrollArea,
+    ScrollOrientation, Scrollbar, ScrollbarStyle, ScrollbarVisibility, Select, SelectableTextState,
+    Separator, Skeleton, SkeletonShape, Slider, SliderHandle, Spinner, SplitButton, Switch,
+    SwitchHandle, Tabs, TabsVariant, TextInputState, Textarea, ToggleButton, ToggleHandle, Tooltip,
     TooltipConfig, TooltipExt, TooltipLayer, TooltipPlacement, ValidationState, WithTooltip,
 };
 pub use crate::config::{

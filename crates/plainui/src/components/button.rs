@@ -67,6 +67,11 @@ pub enum ButtonVariant {
     Gradient,
 }
 
+impl ButtonVariant {
+    /// Alias for the primary variant ([`ButtonVariant::Solid`]).
+    pub const PRIMARY: ButtonVariant = ButtonVariant::Solid;
+}
+
 /// Dimensional size of a button.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum ButtonSize {
@@ -555,6 +560,138 @@ fn label_element(theme: &Theme, text: gpui::SharedString, variant: ButtonVariant
     label.into_any_element()
 }
 
+/// Reusable, const-friendly button configuration (static data only;
+/// callbacks/state stay on the builder). Apply with [`Button::config`]:
+///
+/// ```text
+/// const SAVE_BUTTON: ButtonConfig = ButtonConfig::new()
+///     .variant(ButtonVariant::PRIMARY)
+///     .size(ButtonSize::Lg)
+///     .style(PRIMARY_STYLE)
+///     .tooltip(SAVE_TOOLTIP);
+/// ```
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ButtonConfig {
+    /// Visual variant.
+    pub variant: Option<ButtonVariant>,
+    /// Dimensional size.
+    pub size: Option<ButtonSize>,
+    /// Base + conditional styles.
+    pub styles: StyleProps,
+    /// Custom variant style payload.
+    pub custom_variant: Option<Style>,
+    /// Radius token override.
+    pub radius: Option<crate::tokens::Radius>,
+    /// Static tooltip definition.
+    pub tooltip: Option<crate::components::tooltip::TooltipConfig>,
+    /// Initial disabled state.
+    pub disabled: Option<bool>,
+    /// Initial loading state.
+    pub loading: Option<bool>,
+    /// Full-width flag.
+    pub full_width: Option<bool>,
+    /// Cursor override.
+    pub cursor: Option<CursorStyle>,
+}
+
+impl ButtonConfig {
+    /// Empty configuration (no fields set).
+    pub const fn new() -> ButtonConfig {
+        ButtonConfig {
+            variant: None,
+            size: None,
+            styles: StyleProps::new(),
+            custom_variant: None,
+            radius: None,
+            tooltip: None,
+            disabled: None,
+            loading: None,
+            full_width: None,
+            cursor: None,
+        }
+    }
+
+    /// Visual variant.
+    #[must_use]
+    pub const fn variant(mut self, variant: ButtonVariant) -> ButtonConfig {
+        self.variant = Some(variant);
+        self
+    }
+
+    /// Dimensional size.
+    #[must_use]
+    pub const fn size(mut self, size: ButtonSize) -> ButtonConfig {
+        self.size = Some(size);
+        self
+    }
+
+    /// Base style (merged into the base slot).
+    #[must_use]
+    pub fn style(mut self, style: Style) -> ButtonConfig {
+        self.styles.style = self.styles.style.merge(style);
+        self
+    }
+
+    /// Full conditional style set.
+    #[must_use]
+    pub const fn styles(mut self, styles: StyleProps) -> ButtonConfig {
+        self.styles = styles;
+        self
+    }
+
+    /// Custom variant style payload.
+    #[must_use]
+    pub const fn custom_variant(mut self, style: Style) -> ButtonConfig {
+        self.custom_variant = Some(style);
+        self
+    }
+
+    /// Radius token override.
+    #[must_use]
+    pub const fn radius(mut self, radius: crate::tokens::Radius) -> ButtonConfig {
+        self.radius = Some(radius);
+        self
+    }
+
+    /// Static tooltip definition.
+    #[must_use]
+    pub const fn tooltip(
+        mut self,
+        tooltip: crate::components::tooltip::TooltipConfig,
+    ) -> ButtonConfig {
+        self.tooltip = Some(tooltip);
+        self
+    }
+
+    /// Initial disabled state.
+    #[must_use]
+    pub const fn disabled(mut self, disabled: bool) -> ButtonConfig {
+        self.disabled = Some(disabled);
+        self
+    }
+
+    /// Initial loading state.
+    #[must_use]
+    pub const fn loading(mut self, loading: bool) -> ButtonConfig {
+        self.loading = Some(loading);
+        self
+    }
+
+    /// Full-width flag.
+    #[must_use]
+    pub const fn full_width(mut self, full_width: bool) -> ButtonConfig {
+        self.full_width = Some(full_width);
+        self
+    }
+
+    /// Cursor override.
+    #[must_use]
+    pub const fn cursor(mut self, cursor: CursorStyle) -> ButtonConfig {
+        self.cursor = Some(cursor);
+        self
+    }
+}
+
 /// A push button: text, icon combinations, custom content, loading and
 /// disabled states, on top of GPUI mouse/keyboard click handling.
 ///
@@ -732,6 +869,41 @@ impl Button {
     #[must_use]
     pub fn disabled_style(mut self, build: impl FnOnce(Style) -> Style) -> Button {
         self.styles.disabled = build(Style::new());
+        self
+    }
+
+    /// Apply a reusable [`ButtonConfig`] (only set fields are applied;
+    /// later builders override the config).
+    #[must_use]
+    pub fn config(mut self, config: ButtonConfig) -> Button {
+        if let Some(variant) = config.variant {
+            self.variant = variant;
+        }
+        if let Some(size) = config.size {
+            self.size = size;
+        }
+        self.styles = self.styles.merge(config.styles);
+        if let Some(style) = config.custom_variant {
+            self.custom_variant_style = Some(style);
+        }
+        if let Some(radius) = config.radius {
+            self.radius_override = Some(radius);
+        }
+        if let Some(disabled) = config.disabled {
+            self.disabled = disabled;
+        }
+        if let Some(loading) = config.loading {
+            self.loading = loading;
+        }
+        if let Some(full_width) = config.full_width {
+            self.full_width = full_width;
+        }
+        if let Some(cursor) = config.cursor {
+            self.cursor = Some(cursor);
+        }
+        if let Some(tooltip) = config.tooltip {
+            self = self.tooltip(tooltip);
+        }
         self
     }
 

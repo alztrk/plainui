@@ -22,7 +22,7 @@ use crate::styling::TokenStyleExt;
 use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{LineHeight, TextSize, Weight};
 use gpui::{
-    App, Bounds, ClipboardItem, Context, ElementId, ElementInputHandler, Entity,
+    AnyView, App, Bounds, ClipboardItem, Context, ElementId, ElementInputHandler, Entity,
     EntityInputHandler, FocusHandle, Focusable, GlobalElementId, Hsla, InspectorElementId,
     InteractiveElement, IntoElement, KeyBinding, LayoutId, MouseButton, MouseDownEvent,
     MouseMoveEvent, MouseUpEvent, PaintQuad, ParentElement, Pixels, Point, Render, ScrollHandle,
@@ -253,6 +253,8 @@ pub struct TextInputState {
     on_change: Option<ValueHandler>,
     on_submit: Option<ValueHandler>,
     scroll_handle: ScrollHandle,
+    leading: Option<AnyView>,
+    trailing: Option<AnyView>,
 }
 
 /// Single-line text input (entity type alias).
@@ -293,6 +295,8 @@ impl TextInputState {
             on_change: None,
             on_submit: None,
             scroll_handle: ScrollHandle::new(),
+            leading: None,
+            trailing: None,
         }
     }
 
@@ -315,6 +319,21 @@ impl TextInputState {
     #[must_use]
     pub fn theme(mut self, theme: Theme) -> TextInputState {
         self.theme = Some(theme);
+        self
+    }
+
+    /// Leading slot view (icon/decoration before the text). Views are
+    /// entity handles, so slots persist across frames correctly.
+    #[must_use]
+    pub fn leading(mut self, view: Entity<impl Render>) -> TextInputState {
+        self.leading = Some(view.into());
+        self
+    }
+
+    /// Trailing slot view (action/decoration after the text).
+    #[must_use]
+    pub fn trailing(mut self, view: Entity<impl Render>) -> TextInputState {
+        self.trailing = Some(view.into());
         self
     }
 
@@ -1604,9 +1623,24 @@ impl Render for TextInputState {
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
-            .on_mouse_move(cx.listener(Self::on_mouse_move))
+            .on_mouse_move(cx.listener(Self::on_mouse_move));
+        let text_element = div()
+            .flex_1()
+            .min_w(px(0.0))
             .child(TextPaintElement { input: cx.entity() });
-        element
+        if self.leading.is_some() || self.trailing.is_some() {
+            let mut row = element.flex_row().items_center().gap(tokens.spacing(2.0));
+            if let Some(leading) = self.leading.clone() {
+                row = row.child(div().flex().items_center().justify_center().child(leading));
+            }
+            row = row.child(text_element);
+            if let Some(trailing) = self.trailing.clone() {
+                row = row.child(div().flex().items_center().justify_center().child(trailing));
+            }
+            row
+        } else {
+            element.child(text_element)
+        }
     }
 }
 

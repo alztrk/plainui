@@ -578,7 +578,14 @@ fn preset_from(
     values: &mut HashMap<String, TomlValue>,
     name: &str,
     visiting: &mut Vec<String>,
+    memo: &mut HashMap<String, StylePreset>,
 ) -> Result<StylePreset> {
+    // Resolving a base preset consumes its keys from `values`;
+    // the memo keeps the base intact when it is itself resolved
+    // as a top-level preset afterwards.
+    if let Some(cached) = memo.get(name) {
+        return Ok(*cached);
+    }
     if visiting.iter().any(|n| n == name) {
         let chain = visiting.join(" -> ");
         return Err(validation(format!(
@@ -598,14 +605,14 @@ fn preset_from(
     let base = match &extends {
         Some(base_name) => {
             visiting.push(name.to_string());
-            let resolved = preset_from(values, base_name, visiting);
+            let resolved = preset_from(values, base_name, visiting, memo);
             visiting.pop();
             resolved?
         }
         None => StylePreset::new(),
     };
     let _ = values.remove(&format!("{prefix}.extends"));
-    Ok(StylePreset {
+    let resolved = StylePreset {
         style: base
             .style
             .merge(style_from_keys(values, &format!("{prefix}."))?),
@@ -621,7 +628,54 @@ fn preset_from(
         disabled: base
             .disabled
             .merge(style_from_keys(values, &format!("{prefix}.disabled."))?),
-    })
+    };
+    memo.insert(name.to_string(), resolved);
+    Ok(resolved)
+}
+
+/// Resolve one `[variants.<section>.<name>]` style with optional
+/// same-registry `extends` inheritance (cycle-validated, same
+/// rules as `[styles.*]` presets). `section` includes the trailing
+/// dot, e.g. `"variants.checkbox."`.
+fn variant_style_from(
+    values: &mut HashMap<String, TomlValue>,
+    section: &str,
+    name: &str,
+    visiting: &mut Vec<String>,
+    memo: &mut HashMap<String, Style>,
+) -> Result<Style> {
+    let full = format!("{section}{name}");
+    if let Some(cached) = memo.get(&full) {
+        return Ok(*cached);
+    }
+    if visiting.iter().any(|n| n == &full) {
+        let chain = visiting.join(" -> ");
+        return Err(validation(format!(
+            "cyclic custom-variant inheritance: {chain} -> {full}"
+        )));
+    }
+    let extends = match values.get(&format!("{full}.extends")) {
+        Some(TomlValue::String(base)) => Some(base.clone()),
+        Some(_) => {
+            return Err(validation(format!(
+                "{full}.extends: expected a variant name string"
+            )));
+        }
+        None => None,
+    };
+    let base = match &extends {
+        Some(base_name) => {
+            visiting.push(full.clone());
+            let resolved = variant_style_from(values, section, base_name, visiting, memo);
+            visiting.pop();
+            resolved?
+        }
+        None => Style::new(),
+    };
+    let _ = values.remove(&format!("{full}.extends"));
+    let resolved = base.merge(style_from_keys(values, &format!("{full}."))?);
+    memo.insert(full, resolved);
+    Ok(resolved)
 }
 
 /// Parse TOML text into a validated [`PlainUIConfig`].
@@ -1257,8 +1311,9 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
             }
         }
         names.sort();
+        let mut variant_memo: HashMap<String, Style> = HashMap::new();
         for name in &names {
-            let style = style_from_keys(&mut values, &format!("{section}{name}."))?;
+            let style = variant_style_from(&mut values, section, name, &mut Vec::new(), &mut variant_memo)?;
             if target == 0 {
                 config.badge_variants.push((name.clone(), style));
             } else {
@@ -1294,8 +1349,9 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
             }
         }
         names.sort();
+        let mut variant_memo: HashMap<String, Style> = HashMap::new();
         for name in &names {
-            let style = style_from_keys(&mut values, &format!("{section}{name}."))?;
+            let style = variant_style_from(&mut values, &section, name, &mut Vec::new(), &mut variant_memo)?;
             if let Some(existing) = config
                 .component_variants
                 .iter_mut()
@@ -2406,8 +2462,9 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
         }
     }
     style_names.sort();
+    let mut style_memo: HashMap<String, StylePreset> = HashMap::new();
     for name in &style_names {
-        let preset = preset_from(&mut values, name, &mut Vec::new())?;
+        let preset = preset_from(&mut values, name, &mut Vec::new(), &mut style_memo)?;
         config = config.style_preset(name.clone(), preset);
     }
 
@@ -2515,8 +2572,15 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
         }
     }
     variant_names.sort();
+    let mut button_variant_memo: HashMap<String, Style> = HashMap::new();
     for name in &variant_names {
-        let style = style_from_keys(&mut values, &format!("variants.button.{name}."))?;
+        let style = variant_style_from(
+            &mut values,
+            "variants.button.",
+            name,
+            &mut Vec::new(),
+            &mut button_variant_memo,
+        )?;
         config.button_variants.push((name.clone(), style));
     }
 

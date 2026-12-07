@@ -3081,6 +3081,14 @@ impl Window {
         self.platform_window.validate_custom_shader(source)
     }
 
+    /// PlainUI patch: publish the accessibility snapshot read by
+    /// the Windows UI Automation provider (no-op elsewhere).
+    /// Index 0 must be the window root. Calling with an unchanged
+    /// snapshot is cheap (compared before storing on Windows).
+    pub fn set_uia_snapshot(&self, nodes: Vec<crate::UiaSnapshotNode>) {
+        self.platform_window.set_uia_snapshot(nodes);
+    }
+
     /// PlainUI patch: paint a quad through a user-supplied HLSL
     /// fragment shader (DirectX; no-op elsewhere). The shader
     /// samples the captured frame region (`t_sprite` at t0) like

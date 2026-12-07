@@ -105,6 +105,7 @@ impl WindowsWindowInner {
             WM_SETTINGCHANGE => self.handle_system_settings_changed(handle, wparam, lparam),
             WM_INPUTLANGCHANGE => self.handle_input_language_changed(),
             WM_SHOWWINDOW => self.handle_window_visibility_changed(handle, wparam),
+            WM_GETOBJECT => self.handle_get_object(handle, wparam, lparam),
             WM_GPUI_CURSOR_STYLE_CHANGED => self.handle_cursor_changed(lparam),
             WM_GPUI_FORCE_UPDATE_WINDOW => self.draw_window(handle, true),
             WM_GPUI_GPU_DEVICE_LOST => self.handle_device_lost(lparam),
@@ -1261,7 +1262,7 @@ impl WindowsWindowInner {
         }
     }
 
-    fn with_input_handler<F, R>(&self, f: F) -> Option<R>
+    pub(crate) fn with_input_handler<F, R>(&self, f: F) -> Option<R>
     where
         F: FnOnce(&mut PlatformInputHandler) -> R,
     {

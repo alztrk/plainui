@@ -450,6 +450,54 @@ impl Tiling {
     }
 }
 
+/// PlainUI patch: one node of the accessibility snapshot handed
+/// to the platform (Windows UI Automation provider consumes it;
+/// other platforms ignore it). Index 0 is the window root; every
+/// other node's `parent` indexes into the same vec.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct UiaSnapshotNode {
+    /// UIA control-type id (see `UIA_*ControlTypeId` constants).
+    pub control_type: i32,
+    /// Accessible name.
+    pub name: String,
+    /// Automation id (stable per element path).
+    pub automation_id: String,
+    /// Logical-px window-space bounds.
+    pub bounds: Bounds<Pixels>,
+    /// Parent snapshot index (`None` only for the root).
+    pub parent: Option<usize>,
+    /// Whether this element is a control (vs a content-grouping).
+    pub is_control_element: bool,
+    /// Whether the element is enabled.
+    pub is_enabled: bool,
+    /// Whether it can take keyboard focus.
+    pub is_keyboard_focusable: bool,
+    /// Whether it currently holds keyboard focus.
+    pub has_keyboard_focus: bool,
+    /// Whether it lies outside the window viewport.
+    pub is_offscreen: bool,
+    /// True only for the synthetic window-root node (the provider
+    /// substitutes the native window title as its name).
+    pub is_window_root: bool,
+    /// Invoke pattern available (synthetic click at bounds centre).
+    pub has_invoke: bool,
+    /// Toggle state when the Toggle pattern applies:
+    /// 0 = off, 1 = on, 2 = indeterminate.
+    pub toggle_state: Option<i32>,
+    /// Selected state when the SelectionItem pattern applies.
+    pub is_selected: Option<bool>,
+    /// ExpandCollapse pattern applies.
+    pub has_expand_collapse: bool,
+    /// Current expanded state (when `has_expand_collapse`).
+    pub is_expanded: bool,
+    /// Value-pattern text (inputs); `None` = no Value pattern.
+    pub value_text: Option<String>,
+    /// Value pattern read-only flag.
+    pub value_is_read_only: bool,
+    /// RangeValue pattern data: (min, max, now, is_read_only).
+    pub range_value: Option<(f64, f64, f64, bool)>,
+}
+
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Default)]
 pub(crate) struct RequestFrameOptions {
     pub(crate) require_presentation: bool,
@@ -567,6 +615,10 @@ pub(crate) trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     fn validate_custom_shader(&self, _source: &str) -> Result<(), String> {
         Err("custom shaders unsupported on this platform".to_owned())
     }
+
+    /// PlainUI patch: replace the UI Automation snapshot consumed
+    /// by the Windows provider. No-op on other platforms.
+    fn set_uia_snapshot(&self, _nodes: Vec<UiaSnapshotNode>) {}
 
     fn update_ime_position(&self, _bounds: Bounds<Pixels>);
 

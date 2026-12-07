@@ -41,6 +41,8 @@ pub struct WindowsWindowState {
     pub restore_from_minimized: Option<Box<dyn FnMut(RequestFrameOptions)>>,
 
     pub callbacks: Callbacks,
+    /// PlainUI patch: UI Automation snapshot (provider source).
+    pub uia_snapshot: Arc<Vec<UiaSnapshotNode>>,
     pub input_handler: Option<PlatformInputHandler>,
     pub pending_surrogate: Option<u16>,
     pub last_reported_modifiers: Option<Modifiers>,
@@ -129,6 +131,7 @@ impl WindowsWindowState {
             restore_from_minimized,
             min_size,
             callbacks,
+            uia_snapshot: Arc::new(Vec::new()),
             input_handler,
             pending_surrogate,
             last_reported_modifiers,
@@ -865,6 +868,13 @@ impl PlatformWindow for WindowsWindow {
         compile_hlsl(source, "custom_fragment", "ps_5_0")
             .map(|_| ())
             .map_err(|error| error.to_string())
+    }
+
+    fn set_uia_snapshot(&self, nodes: Vec<UiaSnapshotNode>) {
+        let mut state = self.0.state.borrow_mut();
+        if *state.uia_snapshot != nodes {
+            state.uia_snapshot = Arc::new(nodes);
+        }
     }
 
     fn gpu_specs(&self) -> Option<GpuSpecs> {

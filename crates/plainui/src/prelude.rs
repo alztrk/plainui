@@ -53,7 +53,11 @@ pub use crate::focus::{
     spatial_focus, spatial_next,
 };
 pub use crate::gpui;
-pub use crate::icons::{CombinedAssets, Icon, IconConfig, IconKind, PlainUiAssets};
+pub use crate::icons::{
+    CombinedAssets, FluentIcon, HeroIcon, Icon, IconConfig, IconKind, IconPack, IconPackMeta,
+    IconSource, MaterialIcon, PackIcon, PhosphorIcon, PlainUiAssets, SemanticIcon,
+    pack_icon_names, pack_lookup,
+};
 pub use crate::interaction::{InteractionExt, InteractionHandlers};
 pub use crate::layout::{
     Box as PlainBox, Center, Container, Flex, Grid, GridConfig, GridFlow, GridRepeat, GridRule,

@@ -1315,6 +1315,13 @@ impl Button {
         self
     }
 
+    /// Leading icon (alias for `leading_icon`); accepts core
+    /// `Icon`s, pack icons (`lucide::Save`), and styled configs.
+    #[must_use]
+    pub fn icon(self, icon: impl IntoElement) -> Button {
+        self.leading_icon(icon)
+    }
+
     /// Alias for `leading_icon`.
     #[must_use]
     pub fn leading(self, icon: impl IntoElement) -> Button {
@@ -2596,6 +2603,12 @@ impl ToggleButton {
         self
     }
 
+    /// Leading icon (alias for `leading_icon`).
+    #[must_use]
+    pub fn icon(self, icon: impl IntoElement) -> ToggleButton {
+        self.leading_icon(icon)
+    }
+
     /// Focus handle for keyboard activation.
     #[must_use]
     pub fn focus_handle(mut self, handle: FocusHandle) -> ToggleButton {
@@ -2943,7 +2956,7 @@ impl IntoElement for SplitButton {
             .size(main_button.size)
             .disabled(main_button.disabled)
             .content(
-                crate::icons::Icon::new(crate::icons::IconKind::ChevronDown)
+                crate::icons::Icon::semantic(crate::icons::SemanticIcon::ChevronDown)
                     .size(f32::from(chevron_icon_px)),
             )
             .padding_steps(2.0)

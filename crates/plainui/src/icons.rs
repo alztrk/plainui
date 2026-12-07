@@ -1157,6 +1157,46 @@ impl Icon {
     pub const Filter: Icon = Icon::new(IconKind::Filter);
 }
 
+impl IntoElement for PackIcon {
+    type Element = AnyElement;
+
+    fn into_element(self) -> AnyElement {
+        Icon::from_source(IconSource::Pack(self)).into_element()
+    }
+}
+
+impl IntoElement for PhosphorIcon {
+    type Element = AnyElement;
+
+    fn into_element(self) -> AnyElement {
+        Icon::from_source(IconSource::Pack(self.0)).into_element()
+    }
+}
+
+impl IntoElement for HeroIcon {
+    type Element = AnyElement;
+
+    fn into_element(self) -> AnyElement {
+        Icon::from_source(IconSource::Pack(self.0)).into_element()
+    }
+}
+
+impl IntoElement for MaterialIcon {
+    type Element = AnyElement;
+
+    fn into_element(self) -> AnyElement {
+        Icon::from_source(IconSource::Pack(self.0)).into_element()
+    }
+}
+
+impl IntoElement for FluentIcon {
+    type Element = AnyElement;
+
+    fn into_element(self) -> AnyElement {
+        Icon::from_source(IconSource::Pack(self.0)).into_element()
+    }
+}
+
 /// Resolve a pack icon to its SVG bytes (lazy slice of the
 /// pack blob; `None` when the pack feature is off or the icon
 /// does not exist in the pinned pack data).

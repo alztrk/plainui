@@ -52,10 +52,23 @@ keep their own key handling (actions/keymap); overlay shortcuts
 when they actually handle the key, so typing in inputs is never
 consumed by background overlays.
 
+Directional (spatial) navigation is opt-in: `focus::spatial_next`
+(pure bounds scoring — primary-axis gap + double-weighted
+perpendicular distance, edge wrap), `focus::spatial_focus` (moves
+focus, filtered to the active focus scope when one is pushed), and
+`focus::handle_directional_key` (reads the `[focus]`
+`directional_navigation` / `wrap_navigation` TOML switches).
+`NavigationConfig` carries the same policy in Rust. The app
+supplies measured `(handle, bounds, enabled)` candidates — bounds
+may be transformed screen bounds; scoring is geometry-only.
+Disabled candidates are skipped. Text-editing components keep
+their own arrow behaviour by handling keys first (or not calling
+the helper), so caret movement is never hijacked.
+
 ## Partial/unverified
 
-- Directional (spatial) navigation is not implemented (roving index
-  covers list semantics only).
+- Spatial navigation requires the app to supply candidate bounds
+  (no auto-discovery of focusable geometry in GPUI 0.2.2).
 - Focus restoration when the original trigger was unmounted while a
   modal was open falls back to no-restore (GPUI drops the handle);
   the modal does not resurrect dead handles.

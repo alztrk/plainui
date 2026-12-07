@@ -50,10 +50,22 @@ field-wise (only explicitly set fields override:
 background = "destructive"
 border_color = "destructive"
 
+[variants.checkbox.danger-soft]
+extends = "danger"        # same-registry inheritance (cycle-validated)
+background = "muted"
+
 [components.checkbox]
 variant = "danger"        # resolves [variants.checkbox.danger]
 # motion/effect/accessible_label work the same way for every component
 ```
+
+`extends` inside any `[variants.<component>.<name>]` table (and
+`[variants.button.<name>]`) inherits from another variant in the
+**same registry**; cycles and unknown bases are load-time
+validation errors. Base resolution is memoised, so a base variant
+keeps its own keys when also resolved standalone. Precedence is
+deterministic everywhere: built-in variant → custom variant →
+conditional state styles → explicit `.style(..)` overrides.
 
 Unknown variant names are load-time validation errors naming the
 path. Variant registries: `variants.button.*`, `variants.badge.*`,
@@ -81,4 +93,4 @@ progress/label/avatar/spinner/skeleton/select/radio/input
 | Spinner/Skeleton | ✓ | size/shape/lines | duration |
 | Select | ✓ | placeholder | open/disabled/keyboard |
 | TextInput | ✓ | font size, slots | readonly/password/disabled/IME |
-| Popover/Dialog/Drawer/Menu/HoverCard/Toast | via effect/motion configs + slots | placement/side/size/max | dismiss/trap/modal/close-on-select |
+| Popover/Dialog/Drawer/Menu/HoverCard/Toast | via effect/motion configs + slots | placement/side/size/max, drawer drag/resize | dismiss/trap/modal/close-on-select, submenu hover-intent delays |

@@ -13,7 +13,7 @@ code inspected, not compiled in this environment.
 | Custom shaders | compile-verified (runtime HLSL compile; runtime behaviour owner-verified) | Absent (capability-gated) | Absent |
 | Transformed hit-testing | compile-verified (vendor patch) | source-reviewed (shared `Window` code) | shared `Window` code, renderer absent pieces gated |
 | Accessibility (metadata/tree) | implemented (all platforms share the model) | implemented (model) | implemented (model) |
-| Screen-reader bridge | **Blocked** — UIA provider not yet implemented (`MetadataOnly`) | Blocked (AT-SPI future) | Blocked (future) |
+| Screen-reader bridge | compile-verified — UIA fragment provider + Invoke/Toggle/SelectionItem/ExpandCollapse/Value/RangeValue patterns (no UIA events; runtime owner-to-verify) | `MetadataOnly` (AT-SPI future) | `MetadataOnly` (future) |
 | Reduced motion | native query implemented | env/config fallback | env/config fallback |
 | High contrast | native query implemented | `None` (unknown) | `None` (unknown) |
 
@@ -22,7 +22,8 @@ Toolchain baseline: **rustc 1.95.0**, GPUI `=0.2.2` vendored at
 (grid templates; fx capture/composite + ordered compositing;
 transformed hit-testing; procedural gradients + blur quality +
 inner effects; structural generated element ids; input-modality
-tracking; `FocusHandle::focus_id`; custom shaders). Upstream
+tracking; `FocusHandle::focus_id`; custom shaders; Windows UI
+Automation provider; IME composition-position refresh). Upstream
 licences preserved (`vendor/gpui/LICENSE-APACHE`,
 `LICENSE-MIT`).
 

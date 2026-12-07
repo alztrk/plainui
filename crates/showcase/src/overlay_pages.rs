@@ -101,7 +101,7 @@ impl Showcase {
                     )
                     .child(note(
                         theme,
-                        "Read from the Accessibility Engine registry after the previous frame (components register during paint; this page's own registrations appear next frame). Native screen-reader bridging (Windows UIA / macOS / AT-SPI) is not yet implemented — platform support is MetadataOnly, honestly reported, never faked.",
+                        "Read from the Accessibility Engine registry after the previous frame (components register during paint; this page's own registrations appear next frame). On Windows the live tree is bridged to UI Automation (AccessibilityPlatform::current()): fragment navigation plus Invoke/Toggle/SelectionItem/ExpandCollapse/Value/RangeValue patterns dispatched as synthetic clicks at element centres — try it with a screen reader or the UIA inspector. No UIA events are raised; macOS/Linux remain MetadataOnly, honestly reported.",
                     )),
             ))
             .child(self.section(
@@ -188,6 +188,13 @@ impl Showcase {
                     )),
             ))
             .child(self.section(
+                "Spatial keyboard navigation",
+                div().flex().flex_col().gap(theme.tokens.spacing(2.0)).child(note(
+                    theme,
+                    "Opt-in arrow-key spatial navigation: plainui::focus::{spatial_focus, spatial_next, handle_directional_key, Direction, NavigationConfig}. The app supplies measured (handle, bounds, enabled) candidates; scoring is directional with perpendicular weighting, wrap is configurable ([focus] directional_navigation / wrap_navigation in TOML), and an active focus scope filters candidates. Text-editing components keep their own arrow behaviour.",
+                )),
+            ))
+            .child(self.section(
                 "Transformed input (scale + rotate)",
                 div()
                     .flex()
@@ -207,7 +214,7 @@ impl Showcase {
                     )
                     .child(note(
                         theme,
-                        "Type, click, and drag-select in the scaled/rotated input: pointer coordinates are localized through the captured paint transform (caret, word selection, and drag all follow the visual text).",
+                        "Type, click, and drag-select in the scaled/rotated input: pointer coordinates are localized through the captured paint transform (caret, word selection, and drag all follow the visual text), and the IME composition/candidate window anchors at the transformed caret.",
                     )),
             ))
     }
@@ -278,7 +285,7 @@ impl Showcase {
                     .child(demo_label(theme, &format!("Last event: {}", self.last_event)))
                     .child(note(
                         theme,
-                        "Arrow keys + typeahead navigate; Enter/Space select; submenus open on hover/Enter and nest in the overlay stack (Escape closes the topmost only).",
+                        "Arrow keys + typeahead navigate; Enter/Space select; submenus open after a short hover dwell and survive the pointer crossing to them (safe triangle + close grace), nesting in the overlay stack (Escape closes the topmost only).",
                     )),
             ))
             .child(self.section(
@@ -450,7 +457,12 @@ impl Showcase {
                     )
                     .child(
                         Drawer::new()
-                            .config(DrawerConfig::new().backdrop_blur(6.0))
+                            .config(
+                                DrawerConfig::new()
+                                    .backdrop_blur(6.0)
+                                    .drag_dismiss(true)
+                                    .resizable(true),
+                            )
                             .open(self.drawer_open)
                             .on_open_change({
                                 let weak = weak_drawer.clone();
@@ -462,7 +474,7 @@ impl Showcase {
                                 }
                             })
                             .header(Label::new("Drawer"))
-                            .content(Label::new("Edge-docked panel with modal backdrop blur. Escape/outside closes.")),
+                            .content(Label::new("Edge-docked panel with modal backdrop blur. Drag it right to dismiss, drag its inner (left) edge to resize; Escape/outside also closes.")),
                     ),
             ))
             .child(self.section(

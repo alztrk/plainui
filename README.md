@@ -96,9 +96,10 @@ Implemented today (Phase 0 foundation + Phase 1):
   roles, accessible names/states, a live window-scoped tree with
   inspector API, keyboard-modality focus-visible indicators, focus
   scopes/trapping/restoration, high-contrast + reduced-motion
-  system queries, and WCAG contrast helpers. Native screen-reader
-  bridges are tracked work (metadata/tree implemented today; see
-  `ACCESSIBILITY.md`).
+  system queries, and WCAG contrast helpers. On Windows the live
+  tree is bridged to UI Automation (fragment provider + control
+  patterns; no UIA events yet); other platforms are metadata-only
+  (see `ACCESSIBILITY.md`).
 - Advanced Overlay Engine (`overlay` + `components::overlays`/
   `menus`/`toast`): Popover, Dropdown/Context menus, Dialog,
   AlertDialog, Drawer/Sheet, Toast notifications, HoverCard, and
@@ -257,8 +258,10 @@ Summarised from [`DESIGN_PRINCIPLES.md`](DESIGN_PRINCIPLES.md):
    stay idle-friendly (no busy CPU/GPU when nothing changes), avoid
    unnecessary `unsafe`.
 6. Accessibility and reduced motion are design inputs, not afterthoughts —
-   with the honest caveat that screen-reader support in GPUI currently
-   exists only on `main` (see `GPUI_CAPABILITIES.md` §11).
+   with the honest caveat that upstream GPUI 0.2.2 has no accessibility
+   tree (AccessKit exists only on `main`); PlainUI carries its own
+   semantic tree and a Windows UIA bridge in the vendored patch series
+   (see `GPUI_CAPABILITIES.md` §11 and `ACCESSIBILITY.md`).
 7. Evolve in verified phases — no placeholder APIs, dummy components, or
    dead code shipped as if it worked.
 

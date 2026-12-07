@@ -6,14 +6,24 @@ relationships, and a real window-scoped accessibility tree built from
 component registrations during paint.
 
 **Honest boundary:** the semantic model and tree are implemented and
-live (`AccessibilityPlatform::current() == MetadataOnly`). Native
-screen-reader bridges (Windows UI Automation, macOS Accessibility,
-Linux AT-SPI) are **not yet implemented** — metadata alone is never
-reported as screen-reader support. The next step is a Windows UIA
-fragment provider in the vendored GPUI Windows platform fed by this
-tree (tracked in ROADMAP Phase 7); until then screen-reader users get
-no OS-level announcements from PlainUI. Everything below describes the
-implemented metadata/tree behaviour.
+live. On Windows the tree is bridged to **UI Automation**
+(`AccessibilityPlatform::current() == WindowsUiAutomation` on
+Windows builds): a raw-element fragment provider in the vendored
+GPUI Windows platform (`WM_GETOBJECT` → fragment tree) serves
+name/control-type/bounds/focus/state properties plus the
+**Invoke, Toggle, SelectionItem, ExpandCollapse, Value and
+RangeValue** patterns, activated by synthetic pointer input at the
+element centre through the normal GPUI dispatch (so handlers,
+hit-testing and focus all behave exactly like a real click).
+macOS/Linux remain `MetadataOnly` — metadata alone is never
+reported as screen-reader support there. Limitations of the
+Windows bridge, honestly: **no UIA events are raised** (clients
+re-query; focus/value changes are picked up per interaction),
+Text/Scroll/Grid patterns are not implemented (reported as
+unsupported patterns), `BoundingRectangle` is authoritative via
+the fragment method (the property form returns empty), runtime
+ids are not provided, and RangeValue step sizes are decimated
+from the span (the snapshot carries no step model).
 
 ## Quick API
 
@@ -68,8 +78,13 @@ with the component's behaviour (e.g. don't role a button as a slider).
   it live. Hidden/decorative info registers nothing.
 - Nodes are generation-swept with the frame lifecycle: unmounted
   components' nodes disappear within a frame; `clear_window` on close.
-- Names/descriptions/states are PlainUI metadata today; a future UIA
-  provider will consume this tree without component changes.
+- Live state is wired per component at paint (`checked`, `selected`,
+  `expanded`, `disabled`, slider/progress range values, select and
+  text-input values via `wrap_accessible_dynamic`), so the tree —
+  and therefore UIA — reflects current values, not just config.
+- On Windows the lifecycle sweep publishes a `UiaSnapshotNode`
+  snapshot per frame (`sync_uia_snapshot`); the GPUI provider
+  compares before storing, so unchanged trees cost one compare.
 
 ## Labels & relationships
 
@@ -101,14 +116,15 @@ TOML: `[components.<name>] accessible_label = "..."`,
 | Component | Default role | Name source | States exposed |
 | --- | --- | --- | --- |
 | Button / IconButton | Button | label text / `.accessible_label` | disabled |
-| Checkbox | Checkbox | label / accessible_label | checked, disabled, required/invalid via config |
+| ToggleButton | ToggleButton | label text | checked (= selected), disabled |
+| Checkbox | Checkbox | label / accessible_label | checked + indeterminate, disabled, required/invalid via config |
 | Switch | Switch | label / accessible_label | checked, disabled |
-| Slider | Slider | accessible_label | disabled, value_text (via config) |
-| RadioButton / Group | RadioButton / RadioGroup | label | selected, disabled |
-| Select | ComboBox | placeholder/value via label | expanded (config), disabled |
-| Tabs | TabList | accessible_label | — (tab child states via config) |
-| TextInput/Textarea | TextInput/TextArea | accessible_label, placeholder fallback | read-only, invalid, disabled |
-| ProgressBar | ProgressBar | accessible_label | disabled |
+| Slider | Slider | accessible_label | disabled, range min/max/now + value_text |
+| RadioButton / Group | RadioButton / RadioGroup | label | selected (+checked mirror), disabled |
+| Select | ComboBox | placeholder/value via label | expanded (live open state), value_text (selection), disabled |
+| Tabs | TabList (+ per-tab Tab nodes) | per-tab labels | per-tab selected, disabled |
+| TextInput/Textarea | TextInput/TextArea | accessible_label, placeholder fallback | value_text (live content, bullets when password), read-only, invalid, disabled |
+| ProgressBar | ProgressBar | accessible_label | range 0..=1 (determinate only), read-only in UIA |
 | Separator | Separator | — (decorative default) | — |
 | Dialog / AlertDialog | Dialog / AlertDialog | title text | modal (structure) |
 | Menus | Menu / MenuItem* | item labels | checked/selected (items) |
@@ -118,6 +134,7 @@ TOML: `[components.<name>] accessible_label = "..."`,
 | Skeleton | (decorative, unregistered) | — | — |
 | Card / Popover surface | Group | accessible_label | — |
 
-Partially implemented: native provider bridges (blocked, see above),
-labelled-by *resolution* (ids carried, not yet resolved to nodes),
-live-region announcement routing (needs the native bridge).
+Partially implemented: macOS/Linux native bridges (MetadataOnly),
+UIA events and Text/Scroll/Grid patterns on Windows (see boundary
+above), labelled-by *resolution* (ids carried, not yet resolved to
+nodes), live-region announcement routing (needs UIA events).

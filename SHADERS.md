@@ -52,15 +52,35 @@ coordinates in the capture texture (divide by
 `global_viewport_size` for UVs). Output is **premultiplied** alpha
 (the pipeline blend state is premultiplied, matching fx).
 
+## Validation & diagnostics
+
+- `ShaderConfig::validate()` — static checks: non-empty source,
+  `custom_fragment` entry point present, uniform slots contiguous
+  from 0 (a gap would silently truncate at resolve).
+- `ShaderConfig::try_uniform(i, v)` — checked slot assignment
+  (`ShaderError::UniformOutOfRange` instead of a dropped value;
+  the const `uniform(..)` keeps its lenient contract).
+- `ShaderConfig::validate_with(window)` — static checks plus a
+  real HLSL compile check (`Window::validate_custom_shader`,
+  DirectX `D3DCompile`); returns `ShaderError::Compile(msg)` with
+  the compiler diagnostic, or `ShaderError::Unsupported`.
+  Call this at startup/config load instead of discovering
+  failures in the log.
+
 ## Lifecycle & safety
 
 - Compilation is lazy per distinct source (content-hash cache in
-  the renderer); failures log once and skip the quad (cached
-  negatively — no per-frame compile retries). No per-frame shader
-  compilation, no file loading: sources come from code/TOML only
+  the renderer, bounded to 32 pipelines — the cache clears rather
+  than growing without limit); failures log once and skip the quad
+  (cached negatively — no per-frame compile retries). No per-frame
+  shader compilation, no file loading: sources come from code/TOML only
   (TOML loading never reads arbitrary paths; `[shaders.<name>]
   source = """…"""`).
-- Uniforms: at most 8 `float4` per quad (`ShaderConfig::uniform`).
+- Uniforms: at most 8 `float4` per quad (`ShaderConfig::uniform`,
+  `plainui::shaders::MAX_UNIFORMS`).
+- Extra texture/sampler inputs beyond the captured sprite are
+  **not** supported in this series (no user-texture uploads);
+  shaders that need them must bake data into uniforms/source.
 - This is **not** a sandbox: your HLSL runs on the GPU with the
   fixed bindings above. Keep shaders cheap; pathological shaders
   can stall the GPU like any other shader.

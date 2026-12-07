@@ -279,27 +279,45 @@ components with TOML registries; unified `InteractionHandlers` +
 captured paint transforms; Accessibility Engine (typed roles,
 window-scoped live tree + inspector, focus-visible via vendored
 input-modality tracking, focus manager/scopes/trap, high-contrast
-queries) with native screen-reader bridges explicitly **blocked**
-(UIA provider is the next step — metadata is never reported as
-screen-reader support); Advanced Overlay Engine (shared anchored
+queries); Advanced Overlay Engine (shared anchored
 layer + stack manager + adaptive collision placement + typed
 dismissal) powering Popover, Dropdown/Context menus, Dialog,
 AlertDialog, Drawer/Sheet, HoverCard, Toast/Notification manager,
-with Tooltip integrated and Select migration to the layer tracked
-as partial; user custom fragment shaders on DirectX (runtime HLSL
-compile + pipeline cache, capability-gated elsewhere); GPU pooling
+with Tooltip integrated; user custom fragment shaders on DirectX
+(runtime HLSL compile + pipeline cache, capability-gated elsewhere); GPU pooling
 already in place (window-sized pooled fx targets, LRU gradient
 cache + `texture_budget_mb`). See `OVERLAYS.md`, `ACCESSIBILITY.md`,
 `FOCUS.md`, `COMPONENT_IDENTITY.md`, `SHADERS.md`,
 `PLATFORM_SUPPORT.md` for per-feature status and coverage matrices.
+
+**Closure package (delivered):** Select migrated onto the shared
+anchored layer (placement/collision/dismissal/typeahead/disabled
+options, `[selects.*]` presets); Windows UI Automation provider in
+the vendored GPUI (fragment tree + Invoke/Toggle/SelectionItem/
+ExpandCollapse/Value/RangeValue over synthetic input, no UIA
+events) fed by live per-component state wiring; custom-variant
+`extends` inheritance with cycle validation (+ memoised base
+resolution fixing styles/variants base-consumption); transformed
+IME caret bounds + candidate-window anchoring (PlainUI + vendor
+composition-position refresh); spatial keyboard navigation
+(`Direction`/`NavigationConfig`/`spatial_focus`, `[focus]` TOML);
+shared hover intent (show/hide delays, safe triangle, submenu
+timers); drawer drag-to-dismiss/resize (`DragSpec`, TOML);
+shader diagnostics (`ShaderConfig::validate_with`,
+`Window::validate_custom_shader`, bounded pipeline cache).
+Remaining honestly-reported partials: UIA events and
+Text/Scroll/Grid patterns, macOS/Linux bridges, Blade/Metal
+custom shaders, drawer drag outside the window (no pointer capture).
 
 ## Phase 7 — Accessibility completion & icons
 
 Goal: close the gaps the pinned GPUI leaves open.
 
 - Full semantic accessibility (roles, labels, descriptions, states,
-  actions) — requires the GPUI upgrade for the AccessKit tree (§11 of
-  `GPUI_CAPABILITIES.md`); API shaped earlier so this is additive.
+  actions) — Windows UIA bridge delivered (see closure note above);
+  remaining: UIA events/Text/Scroll patterns, macOS/Linux bridges,
+  and the upstream AccessKit path if GPUI is ever upgraded (§11 of
+  `GPUI_CAPABILITIES.md`).
 - Icon system: typed set bundled/loaded as SVG through GPUI rendering,
   with sizing/colour theming.
 

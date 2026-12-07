@@ -45,6 +45,7 @@ stacking, dismissal, focus, and lifecycle live in
 | `AlertDialog` | controlled/button | strict dismissal (outside-click off), destructive confirm styling |
 | `Drawer`/`Sheet` | controlled | right edge, modal, backdrop blur optional |
 | `HoverCard` | hover/focus (400/150 ms delays) | interactive content, safe travel grace |
+| `Select` | click / keyboard | shared layer: auto/preferred/fixed/custom placement, flip/shift, outside-click + Escape dismissal, typeahead, disabled options |
 | `Toast` + `ToastHost` | programmatic/inline | 4 s, pause-on-hover, max-visible queue |
 | `Tooltip` (existing) | hover/focus | unchanged public API, integrated placement engine |
 
@@ -54,6 +55,23 @@ with roving arrows, Home/End/PageUp/PageDown, Enter/Space, and
 typeahead. Submenus anchor to their row and nest in the stack.
 Context menus anchor at the cursor point and auto-flip at viewport
 edges.
+
+Hover intent is shared layer machinery: `OverlayConfig::hover_delay`
+dwells before a hover-triggered surface opens (leaving cancels),
+`hide_delay` graces closing, and a safe triangle from the last
+trigger/content pointer position toward the content prevents the
+hide timer while crossing the trigger→content gap. Menu submenus
+use the same timers (`MenuConfig::submenu_open_delay` /
+`submenu_close_delay`, defaults 150/300 ms; click and keyboard
+always open immediately).
+
+Drawer/Sheet gesture support (`DrawerConfig::drag_dismiss /
+resizable / drag_threshold_px`, full control via
+`plainui::DragSpec`): drag the panel toward its docked edge to
+dismiss (distance or velocity threshold, `DismissReason::Swipe`),
+or drag the inner edge to resize (min/max + snap points). TOML:
+`[drawers.*] drag_dismiss/resizable/drag_threshold_px/
+drag_velocity_px_per_ms/min_size/max_size`.
 
 Toasts: `notify_toast(cx, ToastData::success("Saved"))` queues on the
 active window (`ToastHost` renders); `ToastHandle::update/dismiss`
@@ -70,23 +88,20 @@ separate native-window portal.
 
 `[popovers.*]`, `[dialogs.*]` (modal/focus_trap/restore_focus/
 backdrop_effect/enter_animation/exit_animation/max sizes),
-`[drawers.*]` (side/width/height/modal), `[menus.*]`, `[hover_cards.*]`
-(delays), `[notifications]`, `[overlays]`/ `[overlays.defaults]`
+`[drawers.*]` (side/width/height/modal/drag_*), `[menus.*]`
+(incl. `submenu_open_delay_ms`/`submenu_close_delay_ms`),
+`[hover_cards.*]` (delays), `[selects.*]`, `[notifications]`,
+`[overlays]`/ `[overlays.defaults]`
 (padding/gap/placement/collision/dismiss), and
-`[components.popover|dialog|drawer|dropdown_menu|hover_card] preset = "…"`.
+`[components.popover|dialog|drawer|dropdown_menu|hover_card|select] preset = "…"`.
 References resolve at load; unknown presets are validation errors.
 
 ## Known partials (honest)
 
-- `Select` keeps its existing anchored popup (below-trigger,
-  keyboard-native, Escape/selection dismissal). It does **not** yet
-  use the shared layer: no flip/collision, no outside-click dismissal.
-  Migrating it is tracked work; its public API is unchanged either way.
-- Drawer drag-to-dismiss/resize: not implemented (no pointer-capture
-  drag surface in GPUI 0.2.2 for this path); edge panels resize only
-  via config/window.
-- Submenu hover intent is immediate (no open delay); close grace comes
-  from the parent menu's lifetime. `submenu_delay_ms` was considered
-  and deliberately not exposed as a fake field.
+- Drawer drags track the pointer without GPUI pointer capture:
+  releasing outside the window mid-drag leaves the drag state to
+  the next press/release cycle (offset snaps back on release).
+- RangeValue-style step modelling does not exist for drawers;
+  resize settles on release (with snap points), no live callback.
 - Backdrop blur uses the fx capture path (DirectX/Blade); on Metal
   backdrops render tint-only.

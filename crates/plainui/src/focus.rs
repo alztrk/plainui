@@ -9,7 +9,7 @@
 //! [`crate::accessibility`] registration / explicit `track` calls).
 //! All state is keyed by `WindowId` — windows never interfere.
 
-use gpui::{FocusHandle, Window, WindowId};
+use gpui::{Bounds, FocusHandle, Pixels, Window, WindowId};
 use std::cell::RefCell;
 use std::collections::HashMap;
 
@@ -23,6 +23,10 @@ pub struct FocusConfig {
     pub keyboard_navigation: bool,
     /// Show focus-visible indicators for keyboard focus.
     pub focus_visible: bool,
+    /// Directional (spatial) arrow navigation enabled.
+    pub directional_navigation: bool,
+    /// Wrap around at edges during spatial navigation.
+    pub wrap_navigation: bool,
 }
 
 impl Default for FocusConfig {
@@ -40,6 +44,8 @@ impl FocusConfig {
             restore_on_close: true,
             keyboard_navigation: true,
             focus_visible: true,
+            directional_navigation: true,
+            wrap_navigation: true,
         }
     }
 
@@ -61,6 +67,20 @@ impl FocusConfig {
     #[must_use]
     pub const fn focus_visible(mut self, value: bool) -> FocusConfig {
         self.focus_visible = value;
+        self
+    }
+
+    /// Directional (spatial) navigation.
+    #[must_use]
+    pub const fn directional_navigation(mut self, value: bool) -> FocusConfig {
+        self.directional_navigation = value;
+        self
+    }
+
+    /// Wrap around edges during spatial navigation.
+    #[must_use]
+    pub const fn wrap_navigation(mut self, value: bool) -> FocusConfig {
+        self.wrap_navigation = value;
         self
     }
 }
@@ -302,6 +322,250 @@ pub(crate) fn sweep_focus(generation: u64) {
                 .retain(|scope| generation.saturating_sub(scope.generation) <= 1);
         }
     });
+}
+
+/// Cardinal direction for spatial navigation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Direction {
+    /// Left.
+    Left,
+    /// Right.
+    Right,
+    /// Up.
+    Up,
+    /// Down.
+    Down,
+}
+
+impl Direction {
+    /// Parse a GPUI key name (`left|right|up|down`).
+    #[must_use]
+    pub fn from_key_name(key: &str) -> Option<Direction> {
+        Some(match key {
+            "left" => Direction::Left,
+            "right" => Direction::Right,
+            "up" => Direction::Up,
+            "down" => Direction::Down,
+            _ => return None,
+        })
+    }
+}
+
+/// Reusable directional-navigation policy (const-friendly).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NavigationConfig {
+    /// Master switch for spatial navigation helpers.
+    pub enabled: bool,
+    /// Wrap around at edges.
+    pub wrap: bool,
+    /// Skip disabled/hidden candidates.
+    pub skip_disabled: bool,
+}
+
+impl Default for NavigationConfig {
+    fn default() -> NavigationConfig {
+        NavigationConfig::new()
+    }
+}
+
+impl NavigationConfig {
+    /// Defaults: enabled, wrap on, skip disabled on.
+    #[must_use]
+    pub const fn new() -> NavigationConfig {
+        NavigationConfig {
+            enabled: true,
+            wrap: true,
+            skip_disabled: true,
+        }
+    }
+
+    /// Master switch.
+    #[must_use]
+    pub const fn enabled(mut self, value: bool) -> NavigationConfig {
+        self.enabled = value;
+        self
+    }
+
+    /// Wrap at edges.
+    #[must_use]
+    pub const fn wrap(mut self, value: bool) -> NavigationConfig {
+        self.wrap = value;
+        self
+    }
+
+    /// Skip disabled/hidden candidates.
+    #[must_use]
+    pub const fn skip_disabled(mut self, value: bool) -> NavigationConfig {
+        self.skip_disabled = value;
+        self
+    }
+}
+
+/// Pick the spatial successor index in `candidates` (bounds +
+/// enabled flag) moving `direction` from `current` bounds
+/// (`None` = no current focus). Pure geometry: real (possibly
+/// transformed) bounds feed the scoring, perpendicular distance
+/// is weighted double (nearest-direction wins over nearest-overall).
+#[must_use]
+pub fn spatial_next(
+    current: Option<Bounds<Pixels>>,
+    direction: Direction,
+    wrap: bool,
+    candidates: &[(Bounds<Pixels>, bool)],
+) -> Option<usize> {
+    let enabled: Vec<usize> = candidates
+        .iter()
+        .enumerate()
+        .filter(|(_, (_, enabled))| *enabled)
+        .map(|(index, _)| index)
+        .collect();
+    if enabled.is_empty() {
+        return None;
+    }
+    let center = |bounds: &Bounds<Pixels>| {
+        let c = bounds.center();
+        (f32::from(c.x), f32::from(c.y))
+    };
+    let primary = |bounds: &Bounds<Pixels>| {
+        let (x, y) = center(bounds);
+        match direction {
+            Direction::Left | Direction::Right => x,
+            Direction::Up | Direction::Down => y,
+        }
+    };
+    let secondary = |bounds: &Bounds<Pixels>| {
+        let (x, y) = center(bounds);
+        match direction {
+            Direction::Left | Direction::Right => y,
+            Direction::Up | Direction::Down => x,
+        }
+    };
+    let forward = matches!(direction, Direction::Right | Direction::Down);
+    let Some(current_bounds) = current else {
+        // No current: enter from the leading edge.
+        let mut ordered = enabled.clone();
+        ordered.sort_by(|&a, &b| {
+            let (pa, pb) = (primary(&candidates[a].0), primary(&candidates[b].0));
+            let (sa, sb) = (secondary(&candidates[a].0), secondary(&candidates[b].0));
+            if forward {
+                pa.partial_cmp(&pb).unwrap_or(std::cmp::Ordering::Equal)
+                    .then_with(|| sa.partial_cmp(&sb).unwrap_or(std::cmp::Ordering::Equal))
+            } else {
+                pb.partial_cmp(&pa).unwrap_or(std::cmp::Ordering::Equal)
+                    .then_with(|| sa.partial_cmp(&sb).unwrap_or(std::cmp::Ordering::Equal))
+            }
+        });
+        return ordered.first().copied();
+    };
+    let (cx, cy) = center(&current_bounds);
+    let mut best: Option<(f32, f32, usize)> = None;
+    for &index in &enabled {
+        let bounds = &candidates[index].0;
+        let (x, y) = center(bounds);
+        let (primary_delta, perp_delta) = match direction {
+            Direction::Right => (x - cx, (y - cy).abs()),
+            Direction::Left => (cx - x, (y - cy).abs()),
+            Direction::Down => (y - cy, (x - cx).abs()),
+            Direction::Up => (cy - y, (x - cx).abs()),
+        };
+        if primary_delta <= 0.0 {
+            continue;
+        }
+        // Primary-axis gap (0 when ranges overlap on that axis).
+        let gap = match direction {
+            Direction::Right => f32::from(bounds.origin.x - current_bounds.right()).max(0.0),
+            Direction::Left => f32::from(current_bounds.origin.x - bounds.right()).max(0.0),
+            Direction::Down => f32::from(bounds.origin.y - current_bounds.bottom()).max(0.0),
+            Direction::Up => f32::from(current_bounds.origin.y - bounds.bottom()).max(0.0),
+        };
+        let score = gap + perp_delta * 2.0;
+        let entry = (score, perp_delta, index);
+        if best.is_none_or(|current_best| entry < current_best) {
+            best = Some(entry);
+        }
+    }
+    if let Some((_, _, index)) = best {
+        return Some(index);
+    }
+    if !wrap {
+        return None;
+    }
+    // Wrap: extreme candidate on the opposite side.
+    let mut ordered = enabled;
+    ordered.sort_by(|&a, &b| {
+        let (pa, pb) = (primary(&candidates[a].0), primary(&candidates[b].0));
+        if forward {
+            pa.partial_cmp(&pb).unwrap_or(std::cmp::Ordering::Equal)
+        } else {
+            pb.partial_cmp(&pa).unwrap_or(std::cmp::Ordering::Equal)
+        }
+    });
+    ordered.first().copied()
+}
+
+/// Move focus spatially. `candidates` are (handle, bounds, enabled)
+/// in tab order; when a focus scope is active, candidates are
+/// filtered to its handles. Returns whether focus moved.
+pub fn spatial_focus(
+    window: &mut Window,
+    direction: Direction,
+    wrap: bool,
+    candidates: &[(FocusHandle, Bounds<Pixels>, bool)],
+) -> bool {
+    let window_id = window.window_handle().window_id();
+    let scope_ids: Vec<gpui::FocusId> = FOCUS_STATE.with(|state| {
+        state
+            .borrow()
+            .get(&window_id)
+            .and_then(|state| state.scopes.last())
+            .map(|scope| scope.handles.iter().map(|h| h.focus_id()).collect())
+            .unwrap_or_default()
+    });
+    let filtered: Vec<(FocusHandle, Bounds<Pixels>, bool)> = candidates
+        .iter()
+        .filter(|(handle, _, _)| scope_ids.is_empty() || scope_ids.contains(&handle.focus_id()))
+        .cloned()
+        .collect();
+    if filtered.is_empty() {
+        return false;
+    }
+    let current = filtered
+        .iter()
+        .find(|(handle, _, _)| handle.is_focused(window))
+        .map(|(_, bounds, _)| *bounds);
+    let simple: Vec<(Bounds<Pixels>, bool)> =
+        filtered.iter().map(|(_, bounds, enabled)| (*bounds, *enabled)).collect();
+    let Some(index) = spatial_next(current, direction, wrap, &simple) else {
+        return false;
+    };
+    let handle = filtered[index].0.clone();
+    handle.focus(window);
+    track(window, &handle);
+    true
+}
+
+/// Handle an arrow key spatially from the active config
+/// (`[focus]`): returns `true` when the key was consumed.
+/// Text-editing components keep their own arrow behaviour by
+/// handling keys before calling this (or not calling it).
+pub fn handle_directional_key(
+    window: &mut Window,
+    key: &str,
+    candidates: &[(FocusHandle, Bounds<Pixels>, bool)],
+) -> bool {
+    let config = crate::config::current().focus;
+    if !config.directional_navigation {
+        return false;
+    }
+    let Some(direction) = Direction::from_key_name(key) else {
+        return false;
+    };
+    spatial_focus(
+        window,
+        direction,
+        config.wrap_navigation,
+        candidates,
+    )
 }
 
 /// Shared roving-index math for menus/tabs/radio groups/select:

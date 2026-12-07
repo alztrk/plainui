@@ -1751,6 +1751,12 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
             if let Some(v) = want_bool(&mut values, "focus.focus_visible")? {
                 focus.focus_visible = v;
             }
+            if let Some(v) = want_bool(&mut values, "focus.directional_navigation")? {
+                focus.directional_navigation = v;
+            }
+            if let Some(v) = want_bool(&mut values, "focus.wrap_navigation")? {
+                focus.wrap_navigation = v;
+            }
             config.focus = focus;
         }
 

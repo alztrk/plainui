@@ -48,7 +48,10 @@ pub use crate::effects::{
     GradientShape, GradientStop, InnerShadowConfig, ShadowConfig, TransformConfig, TransitionView,
     apply_effect, interpolate_effect,
 };
-pub use crate::focus::{FocusConfig, FocusTrapConfig};
+pub use crate::focus::{
+    Direction, FocusConfig, FocusTrapConfig, NavigationConfig, handle_directional_key,
+    spatial_focus, spatial_next,
+};
 pub use crate::gpui;
 pub use crate::icons::{CombinedAssets, Icon, IconConfig, IconKind, PlainUiAssets};
 pub use crate::interaction::{InteractionExt, InteractionHandlers};

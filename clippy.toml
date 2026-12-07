@@ -1,0 +1,2 @@
+# Clippy configuration. MSRV here mirrors workspace rust-version.
+msrv = "1.95"

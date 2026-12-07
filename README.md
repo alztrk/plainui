@@ -1,0 +1,188 @@
+# PlainUI
+
+PlainUI is an open-source, modern, and fully customisable **native UI library for
+[GPUI](https://gpui.rs)** (the GPU-accelerated Rust UI framework behind the Zed
+editor), written from scratch in Rust.
+
+PlainUI takes inspiration from Tailwind CSS's utility/responsive approach,
+shadcn/ui's customisable component philosophy, and modern animation libraries —
+but it is an original design, built directly on GPUI's native rendering,
+layout, text, and event systems. There is:
+
+- **no HTML, CSS, or JavaScript,**
+- **no WebView or browser engine,**
+- **no runtime CSS parser,**
+- **no dependency on any other UI component library.**
+
+## Status: Phase 0 — Project Foundation
+
+> **PlainUI has no components, styling system, theme, colours, animation, or
+> responsive engine yet.** Phase 0 establishes only the project foundation:
+> the Cargo workspace, the pinned GPUI dependency, development configuration,
+> CI, and the architecture/research documentation in this repository.
+> APIs shown in later phases will be added incrementally and only once their
+> GPUI foundations are verified (see [`GPUI_CAPABILITIES.md`](GPUI_CAPABILITIES.md)
+> and [`ROADMAP.md`](ROADMAP.md)).
+
+Phase 0 deliverables that exist today:
+
+- A single-crate Cargo workspace (`crates/plainui`) depending only on GPUI.
+- GPUI pinned exactly (`gpui = "=0.2.2"`) with a committed `Cargo.lock` —
+  see “GPUI version” below for why, and what current GPUI `main` adds.
+- Rustfmt, Clippy, EditorConfig, `.gitignore`, and GitHub Actions CI
+  (format/lint/build/test; Windows is the required gate, macOS/Linux are
+  best-effort until their native dependencies are verified).
+- Documentation: [`ARCHITECTURE.md`](ARCHITECTURE.md),
+  [`DESIGN_PRINCIPLES.md`](DESIGN_PRINCIPLES.md),
+  [`GPUI_CAPABILITIES.md`](GPUI_CAPABILITIES.md), [`ROADMAP.md`](ROADMAP.md),
+  [`CONTRIBUTING.md`](CONTRIBUTING.md), [`AGENTS.md`](AGENTS.md).
+
+## Project structure
+
+```text
+.
+├─ Cargo.toml                 # workspace: shared metadata, lints, GPUI pin
+├─ Cargo.lock                 # committed for reproducible resolution (--locked)
+├─ crates/
+│  └─ plainui/                # the library (single public crate)
+│     ├─ Cargo.toml
+│     ├─ examples/
+│     │  └─ hello_world.rs    # GPUI-wiring smoke example (not a component demo)
+│     ├─ src/
+│     │  └─ lib.rs            # Phase 0 entry point; re-exports `gpui`
+│     └─ tests/
+│        └─ foundation.rs     # dependency-wiring tests
+├─ .github/workflows/ci.yml
+├─ README.md / AGENTS.md / CONTRIBUTING.md
+├─ ARCHITECTURE.md / ROADMAP.md / DESIGN_PRINCIPLES.md / GPUI_CAPABILITIES.md
+├─ rustfmt.toml / clippy.toml / .editorconfig / .gitignore
+```
+
+Future systems (colours, tokens, theme, styling, layout, responsive,
+primitives, events, focus, cursor, typography, motion, effects,
+accessibility, icons, platform, showcase) are planned as **modules inside
+the single `plainui` crate** — not as a fragmented crate per subsystem — so
+users keep one dependency and one coherent public API. See
+[`ARCHITECTURE.md`](ARCHITECTURE.md) for the module map and dependency rules.
+
+## Quick start (Phase 0 reality check)
+
+Prerequisites: a stable Rust toolchain. Phase 0 was verified with
+**rustc 1.95.0 on Windows**; that is the declared baseline
+(`rust-version = "1.95"`) until CI proves lower versions. Windows is the
+primary development platform; macOS and Linux are supported by design but
+not yet verified in CI (see [`GPUI_CAPABILITIES.md`](GPUI_CAPABILITIES.md) §12).
+
+```sh
+git clone <this-repository>
+cd plainui
+cargo test
+cargo run --example hello_world -p plainui
+```
+
+The example is a plain GPUI “Hello, World!” reached through PlainUI's
+`gpui` re-export. It proves the single-dependency wiring — it is **not** a
+PlainUI component showcase:
+
+```rust
+use plainui::gpui::{
+    App, Application, Bounds, Context, SharedString, Window, WindowBounds,
+    WindowOptions, div, prelude::*, px, rgb, size,
+};
+
+// ... a GPUI `Render` view using `div()` ...
+fn main() {
+    Application::new().run(|cx: &mut App| {
+        let bounds = Bounds::centered(None, size(px(500.0), px(500.0)), cx);
+        cx.open_window(
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                ..Default::default()
+            },
+            |_, cx| cx.new(|_| HelloWorld { text: "World".into() }),
+        )
+        .unwrap();
+        cx.activate(true);
+    });
+}
+```
+
+Downstream usage (once published) will be a single dependency:
+
+```toml
+[dependencies]
+plainui = "<version>"
+```
+
+PlainUI re-exports `gpui` (`plainui::gpui`) because GPUI types will appear
+in PlainUI's public signatures; this guarantees one GPUI version in your
+dependency graph instead of a second, independently-versioned one.
+
+## GPUI version
+
+PlainUI pins GPUI **exactly** (`=0.2.2`, the latest crates.io release)
+because GPUI is pre-1.0 and still has breaking changes between versions.
+Current Zed `main` was researched in Phase 0 but already requires
+rustc 1.100.0, so it cannot be the baseline with a stable 1.95 toolchain.
+`main` also adds capabilities PlainUI wants later — physical springs,
+container queries, `App::reduce_motion`, an AccessKit accessibility tree,
+and a split `gpui_platform` crate. The full, source-verified comparison is
+in [`GPUI_CAPABILITIES.md`](GPUI_CAPABILITIES.md), including an explicit
+upgrade gate to revisit before Phase 1. Do not float GPUI with
+`version = "*"` in your own projects if you depend on this pin.
+
+## Design commitments
+
+Summarised from [`DESIGN_PRINCIPLES.md`](DESIGN_PRINCIPLES.md):
+
+1. Native GPUI rendering and events only — reuse GPUI's layout (Taffy),
+   text, windowing, and event systems instead of reimplementing them.
+2. Original, perceptually-balanced colours and tokens — inspired by, never
+   copied from, Tailwind or any other palette.
+3. Visual style and component behaviour are separable (headless
+   primitives); users can restyle, extend, and build their own components,
+   variants, themes, effects, and utilities.
+4. Static, type-safe Rust APIs — no runtime style parsing.
+5. Performance by default — avoid needless allocation/cloning/rendering,
+   stay idle-friendly (no busy CPU/GPU when nothing changes), avoid
+   unnecessary `unsafe`.
+6. Accessibility and reduced motion are design inputs, not afterthoughts —
+   with the honest caveat that screen-reader support in GPUI currently
+   exists only on `main` (see `GPUI_CAPABILITIES.md` §11).
+7. Evolve in verified phases — no placeholder APIs, dummy components, or
+   dead code shipped as if it worked.
+
+## License
+
+**No license has been chosen yet.** The project owner must approve the
+license before any public release, and no `LICENSE` file exists in Phase 0
+on purpose. Options evaluated for that decision:
+
+| Option | Pros | Cons / notes |
+| --- | --- | --- |
+| MIT | Shortest, most permissive, universally understood | No explicit patent grant |
+| Apache-2.0 | Explicit patent licence and NOTICE conventions; matches GPUI's own licence (Apache-2.0) | Slightly longer text |
+| MIT OR Apache-2.0 | Rust-ecosystem convention; lets users pick; includes Apache's patent grant | Two license texts to ship |
+
+Working recommendation (pending owner approval, **not** a decision):
+`MIT OR Apache-2.0`, matching both Rust conventions and GPUI's Apache-2.0
+licence. Until the owner confirms, treat this repository as
+“all rights reserved / not yet licensed for redistribution” and do not
+publish the crate.
+
+## Contributing
+
+See [`CONTRIBUTING.md`](CONTRIBUTING.md) for setup, the required checks
+(format, Clippy, check, test), and the Phase 0 scope guardrails.
+Contributors and AI coding agents should also read [`AGENTS.md`](AGENTS.md).
+
+## Documentation map
+
+| Document | Purpose |
+| --- | --- |
+| [`ARCHITECTURE.md`](ARCHITECTURE.md) | Workspace layout, module map, dependency rules, Phase 0 decisions |
+| [`ROADMAP.md`](ROADMAP.md) | Phased plan from Foundation to Showcase, with exit criteria |
+| [`DESIGN_PRINCIPLES.md`](DESIGN_PRINCIPLES.md) | The principles every future API must satisfy |
+| [`GPUI_CAPABILITIES.md`](GPUI_CAPABILITIES.md) | Source-verified GPUI capability/gap research for the pinned version vs `main` |
+| [`CONTRIBUTING.md`](CONTRIBUTING.md) | Developer setup and quality gates |
+| [`AGENTS.md`](AGENTS.md) | Instructions for AI agents working in this repository |

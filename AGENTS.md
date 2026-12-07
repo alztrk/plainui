@@ -1,0 +1,112 @@
+# AGENTS.md — working in the PlainUI repository
+
+Instructions for AI coding agents (and humans acting as such) in this
+repository. If any instruction here conflicts with `DESIGN_PRINCIPLES.md`
+or `GPUI_CAPABILITIES.md`, stop and surface the conflict instead of
+picking silently.
+
+## Project in one paragraph
+
+PlainUI is an original, native Rust UI library built **on GPUI** (pinned
+`gpui = "=0.2.2"`), inspired by Tailwind CSS utilities/responsive design,
+shadcn/ui's customisable components, and modern animation libraries —
+with no HTML/CSS/JS, no WebView/browser engine, no runtime CSS parser, and
+no dependence on other UI component libraries. The repository is currently
+**Phase 0 (Project Foundation)**: workspace, tests, CI, and documentation
+exist; no design system or components do. Read `README.md`,
+`ARCHITECTURE.md`, `DESIGN_PRINCIPLES.md`, `ROADMAP.md`, and
+`GPUI_CAPABILITIES.md` before changing anything substantive.
+
+## Hard scope rules
+
+1. **Stay in the assigned phase.** In Phase 0 do not implement components,
+   a colour palette, a theme system, an animation/motion engine, a
+   responsive engine, text selection/editing, or showcase code — and do
+   not create placeholder/stub versions of them either. No empty module
+   files, no dummy APIs, no dead code presented as working.
+2. **No subagents** unless the user explicitly asks for them in the
+   current task.
+3. **No external publication actions** without explicit user approval:
+   do not create a GitHub repository, push, publish to crates.io, or
+   create releases. Local git commits on `main` are expected only when
+   the task's completion criteria include them.
+4. **Do not choose a licence.** The owner must approve MIT / Apache-2.0 /
+   MIT OR Apache-2.0 first (evaluation in `README.md`). Until then: no
+   `LICENSE` file, no `license` key in any `Cargo.toml`.
+5. **Do not fork GPUI, patch GPUI, or float its version.** The pin is
+   exact (`=0.2.2`) for reproducibility. Any bump requires updated
+   source research in `GPUI_CAPABILITIES.md` and a full green check run.
+   Remember: current GPUI `main` needs rustc 1.100.0 and adds
+   `gpui_platform`, springs (`with_spring`), `container_query`,
+   `App::reduce_motion`, and AccessKit accessibility — **none of which
+   exist in the pinned 0.2.2**. Never write code or docs that assume
+   main-only APIs without recording the upgrade decision first.
+
+## Engineering rules
+
+- **Reuse GPUI's systems**: Taffy layout (flex/grid/block), `Styled`/
+  `StyleRefinement`, text shaping, `CursorStyle` + `cursor_*` helpers,
+  `InteractiveElement` events, actions/keymap capture-bubble dispatch +
+  `stop_propagation`, `FocusHandle`/tab stops, clipboard,
+  `EntityInputHandler` (IME), `AnimationExt::with_animation`. Check
+  `GPUI_CAPABILITIES.md` verdicts before building anything new; respect
+  its “not found in inspected source” wording — do not upgrade
+  unverified claims into facts, and do not downgrade verified ones.
+- **Original design only.** No copying Tailwind palettes/classes,
+  shadcn/ui code, or Zed editor/UI crate code. Inspiration in approach
+  is fine; transcription is not.
+- **Performance**: GPUI rebuilds the element tree each frame. No
+  needless allocation/cloning/formatting in render paths, no idle
+  timers/frames, no full-surface repaint effects without justification.
+- **`unsafe` is denied** workspace-wide (`unsafe_code = "deny"`). Do not
+  add blanket allows. A narrow, commented exception needs explicit
+  justification in the change description.
+- **No new dependencies** by default. GPUI is the only Phase 0
+  dependency; additions must clear the bars in `ARCHITECTURE.md` §5.
+- **One published crate.** Future subsystems are modules inside
+  `crates/plainui`, added only with their real implementation. The
+  showcase, when its phase comes, is a separate non-published binary.
+- **Windows first, but never Windows-only.** Verify on Windows/rustc
+  1.95.0; keep OS specifics out of the library core; label macOS/Linux
+  status as verified or unverified truthfully.
+
+## Documentation rules
+
+- Documentation is in English. Update the affected doc in the same change
+  as the code (`ARCHITECTURE.md`, `ROADMAP.md`, `GPUI_CAPABILITIES.md`,
+  `DESIGN_PRINCIPLES.md`, `README.md`).
+- Preserve facts and commitments when rewriting existing docs; a warmer
+  or shorter rewrite must not invent new promises, owners, or deadlines.
+- `GPUI_CAPABILITIES.md` entries need source references (crate/module/
+  symbol) and a baseline tag: *pinned 0.2.2*, *main only*, *partial*, or
+  *not found in inspected source*.
+
+## Verification (required before declaring done)
+
+Run, and report the actual results of:
+
+```sh
+cargo fmt --all --check
+cargo clippy --locked --all-targets --all-features -- -D warnings
+cargo check --locked --all-targets
+cargo test --locked
+```
+
+Environment note: if a machine-local `sccache` wrapper in
+`~/.cargo/config.toml` makes every compilation fail inside the wrapper,
+re-run with the wrapper disabled **for that invocation only**
+(`RUSTC_WRAPPER=""` in bash/sh; `$env:RUSTC_WRAPPER = ""` in pwsh). Do
+not commit wrapper overrides to fix a local machine.
+
+When the task requires a foundation commit: commit only after all checks
+pass, on branch `main`, with a message describing the verified state —
+and never push or create remotes without explicit approval.
+
+## Final report checklist
+
+When finishing assigned work, report: what was done, the resulting tree/
+structure, architectural decisions and their rationale, exact test/check
+results (including toolchain and platform), GPUI gaps found that affect
+later phases, licence/upgrade decisions still pending, and the next
+phase's entry conditions. Distinguish clearly between *verified by
+running/testing*, *verified in source*, and *unverified*.

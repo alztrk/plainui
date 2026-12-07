@@ -1,0 +1,201 @@
+# PlainUI Architecture
+
+> Phase 0 baseline. This document records the intended architecture and the
+> decisions already made. It describes **planned** modules so future phases
+> can grow without redesign; no planned module exists as code yet, and no
+> placeholder files are shipped for them.
+
+## 1. Overview
+
+PlainUI is a native UI library for Rust built **on** GPUI — not a fork of
+it, and not a layer that replaces GPUI's renderer, layout engine, text
+system, windowing, or event dispatch.
+
+```text
+┌───────────────────────────────────────────────────────────────┐
+│  User application (Rust binary)                               │
+│  depends on ONE crate: plainui                                │
+├───────────────────────────────────────────────────────────────┤
+│  plainui (this repository, crates/plainui)                    │
+│                                                               │
+│  components ──► primitives ──► interaction/focus/cursor       │
+│       ▲              ▲                    ▲                   │
+│       │              │                    │                   │
+│  styling/tokens/theme/utilities    events (GPUI actions)      │
+│       ▲              ▲                    ▲                   │
+│  colours         typography/text-selection   motion/effects   │
+│       ▲              ▲                    ▲                   │
+│  layout/responsive/container-queries ─────────────────────   │
+├───────────────────────────────────────────────────────────────┤
+│  GPUI 0.2.2 (pinned, =0.2.2)                                  │
+│  Application/App/Window · Entity state · Element tree         │
+│  Taffy layout (flex/grid/block) · TextSystem · GPU rendering  │
+│  keymap/actions · focus/tab-stops · clipboard · IME protocol  │
+├───────────────────────────────────────────────────────────────┤
+│  OS backends (inside GPUI 0.2.2): Win32+DirectWrite/D3D11,    │
+│  Metal/CoreText, Wayland/X11+wGPU                             │
+└───────────────────────────────────────────────────────────────┘
+```
+
+Design rule implied by the diagram: **PlainUI adds the design system,
+component behaviour, and missing interaction semantics; GPUI keeps owning
+pixels, layout solving, text shaping, platform windows, and low-level
+input.** Anything GPUI already does well (layout, shaping, cursor kinds,
+clipboard, IME protocol, action/keymap dispatch, capture/bubble
+propagation) is reused, not reimplemented. The detailed evidence is in
+[`GPUI_CAPABILITIES.md`](GPUI_CAPABILITIES.md).
+
+## 2. Workspace and crate structure
+
+Phase 0 deliberately creates **one library crate**. Fragmenting every
+subsystem into its own crate now would multiply versioning, feature-flag,
+and circular-dependency problems (theme ↔ components ↔ styling are tightly
+coupled) for zero current benefit.
+
+```text
+plainui/                         workspace root (virtual manifest)
+├─ Cargo.toml                    workspace.package/dependencies/lints/profiles
+├─ Cargo.lock                    committed: reproducible --locked builds
+├─ crates/
+│  └─ plainui/                   THE library — the only published crate
+│     ├─ src/lib.rs              entry point (Phase 0: docs + `pub use gpui`)
+│     ├─ tests/foundation.rs     dependency-wiring tests
+│     └─ examples/hello_world.rs GPUI smoke example
+└─ .github/workflows/ci.yml
+```
+
+Rules:
+
+1. **One public dependency for users**: `plainui`. GPUI is re-exported as
+   `plainui::gpui` so GPUI types in public signatures resolve to the same
+   version PlainUI itself was built against.
+2. **No per-subsystem crates** unless a subsystem later proves it needs
+   independent release/versioning (e.g. a proc-macro crate for utilities,
+   if macro-based utilities are ever justified — not before).
+3. **Showcase is not the library.** When created (later phase), the GPUI
+   showcase/playground will be a separate *non-published* binary crate in
+   the workspace (e.g. `crates/showcase`), depending on `plainui` like a
+   user would. Phase 0 contains no showcase crate, not even an empty one.
+4. Internal modules may be split by file (`src/theme.rs`, …) as phases
+   land; the public API stays curated through `lib.rs`. Module files are
+   added **with** their implementation, never before.
+
+## 3. Planned module map (inside the single `plainui` crate)
+
+Each planned system from the project vision maps to exactly one primary
+module home. “Depends on” is the allowed direction (upper → lower);
+cycles are avoided by keeping tokens/colours at the bottom and
+components at the top.
+
+| Module (planned path) | Responsibility | Depends on | GPUI foundation it builds on |
+| --- | --- | --- | --- |
+| `core` | Shared newtypes/ids, `Entity`/config plumbing, common traits | GPUI | `App`, `Window`, `Context`, `Element` |
+| `colors` | Original perceptually-balanced palettes, colour math (OKLCH authoring), opacity/blend helpers | core | `Rgba`, `Hsla`, `ColorSpace::Oklab` gradient interpolation |
+| `tokens` | Design tokens (spacing, radii, typography scale, motion durations…) | colors, core | `Pixels`, `Rems`, lengths in `style.rs` |
+| `theme` | Global/scoped/component/custom themes resolving tokens → concrete values | tokens, colors | `StyleRefinement`, `TextStyleRefinement` |
+| `styling` | Static type-safe utilities; conditional/state modifiers (hover, active, focus, focus-visible, selected, checked, disabled, loading, validation) composing `StyleRefinement`s | theme, tokens | `Styled`, `StyleRefinement`, GPUI state refinements (`hover`, `active`, `focus`) |
+| `utilities` | Small composable helpers (spacing/sizing/typography utilities in Tailwind spirit, generated from tokens — no CSS parsing) | styling | `Styled` builder macros |
+| `layout` | Ergonomic flex/grid/block/stack wrappers and constraints | styling | Taffy via GPUI `Style` (`display`, flex/grid props) |
+| `responsive` | Window breakpoints + DPI/scale handling | layout | `Window::viewport_size()`, `Window::scale_factor()` |
+| `container_queries` (in `responsive`) | Size-driven child rendering per element bounds | layout | custom `Element` reading prepaint bounds (GPUI `main` mechanism, reimplemented for 0.2.2) |
+| `primitives` | Headless behaviour-only building blocks (focusable/toggleable/selectable-pressable cores) with **no** visual opinion | interaction, focus, styling hooks | `InteractiveElement`, `Focusable`, actions |
+| `components` | Styled composites built on primitives: button family (text, icon, text+icon, group, split, toggle) first | primitives, theme, styling | `div`, `Render`, `Stateful` elements |
+| `events` | Uniform event surface mapped to GPUI dispatch; propagation/cancellation semantics preserved | core | `DispatchPhase`, `stop_propagation`/`propagate`, `on_action`, keymap |
+| `interaction` | Pointer/hover/press/drag state machines shared by primitives | events | mouse handlers, drag/drop typed payloads in `div.rs` |
+| `focus` | Focus-visible detection, tab-order ergonomics, focus rings policy | interaction, styling | `FocusHandle`, tab stops, `focus` refinement (focus-visible is main-only in GPUI) |
+| `cursor` | Faithful mapping to GPUI cursor kinds | core | `CursorStyle`, `cursor_*` helpers (complete already) |
+| `typography` | Type scale/styles mapped to `TextStyleRefinement` | tokens, theme | `TextStyle`, text runs |
+| `text_selection` | Selectable/non-selectable text, char/word selection, caret paint+blink, keyboard navigation, clipboard, IME glue | typography, events, focus | `EntityInputHandler`, `ShapedLine` geometry, clipboard (`App::read/write_to_clipboard`) |
+| `motion` | Animation presets & user-definable animations; reduced-motion gating | core, styling | `AnimationExt::with_animation` + easings (springs are GPUI-main-only → easing-based until upgrade) |
+| `effects` | glow/lift/scale/ripple/shine/shimmer/pulse/fade/slide/shake… as composable paint/layout effects | motion, styling | `canvas`/custom elements, gradients, shadows, opacity |
+| `accessibility` | Roles/labels/descriptions/state exposure; keyboard operability now, screen-reader tree after GPUI upgrade | primitives, events, focus | keymap/focus now; AccessKit API is GPUI-main-only |
+| `icons` | Typed icon set + loading | core | GPUI `svg` element / SVG renderer |
+| `platform` | OS specifics PlainUI genuinely needs (settings such as reduced-motion detection on pinned GPUI, DPI edge cases) | core | GPUI platform traits — kept minimal; no windowing reimplementation |
+| `showcase` (future separate binary crate) | Native GPUI showcase + customisation playground | plainui (as a user) | full library |
+
+Remarks on specific boundaries:
+
+- **Style vs behaviour separation** is architectural, not cosmetic:
+  primitives own state/behaviour (focus, press, toggle, selection);
+  components own the default *look* by applying theme + styling to a
+  primitive. Users can bypass components entirely and drive primitives
+  with their own styles, or restyle components variant-by-variant.
+- **Events**: PlainUI presents a coherent event vocabulary (click,
+  double-click, pointer down/up/move/enter/leave, hover, scroll, drag,
+  drop, keyboard, focus, blur, change, input, submit, resize-as-render)
+  but dispatches exclusively through GPUI's capture/bubble + actions
+  system. `change`/`input`/`submit` are component-level concepts built
+  on actions/callbacks; GPUI has no form semantics.
+- **Responsive/container queries** evaluate during layout/render from
+  real bounds (GPUI has no resize-callback-per-element). Breakpoints use
+  `viewport_size()`; container queries use the element's own prepaint
+  bounds. Both must be allocation-light and only re-render on real
+  change (GPUI already rebuilds the element tree per frame; PlainUI work
+  is in *not* doing expensive recomputation inside it).
+- **Text editing** is the deepest subsystem: GPUI provides shaping, the
+  IME protocol (`EntityInputHandler`), and clipboard; selection geometry,
+  caret painting/blinking, grapheme/word navigation, and undo-adjacent
+  editing state are PlainUI's. Idle caret blink must use timers/
+  animation frames, never a busy loop.
+
+## 4. Public API shape (intent, not implemented surface)
+
+- Single crate, single entry point, curated prelude added only when
+  there is something real to prelude.
+- Builders follow GPUI's fluent style (`div().flex().gap_2()…`) so
+  PlainUI utilities feel native to GPUI users.
+- Variants are explicit and composable (visual / structural / functional /
+  dimensional / behavioural) rather than a single mega-enum; users can
+  override any visual or behavioural property, and define their own
+  components, variants, themes, effects, and utilities on the same
+  primitives.
+- No stringly-typed styling, no runtime parsing, no hidden globals.
+  Theme scope travels explicitly (context/parameters), so the same
+  component can render under different themes in different subtrees.
+
+## 5. Cross-cutting policies
+
+- **Performance**: construct elements cheaply (they are rebuilt every
+  frame); avoid `String`/`Vec` allocation and clones in render paths;
+  cache shaped text/layout results where GPUI lets us; schedule frames
+  only for real animation/blink work; never spin at idle.
+- **Safety**: `unsafe_code = "deny"` workspace-wide. Exceptions require
+  a local, documented justification and an `#[allow]` at the narrowest
+  scope — expected to be rare to nonexistent.
+- **Platforms**: Windows first for development/verification; no
+  architecture decisions that block macOS/Linux (no Win32-only APIs in
+  the library core; OS specifics isolated in `platform` and, mostly,
+  left to GPUI itself).
+- **Dependencies**: GPUI only, in Phase 0. New dependencies must clear
+  three bars: GPUI-unavailable functionality, measurable benefit, and
+  maintenance cost. “Convenience” is not a bar.
+- **GPUI upgrades**: pre-1.0 breakage is assumed. The pinned-version
+  comparison and upgrade gate live in `GPUI_CAPABILITIES.md` §12;
+  designs avoid main-only APIs until the gate is passed.
+
+## 6. Phase 0 decisions (ADR-style record)
+
+| # | Decision | Rationale (summary) |
+| --- | --- | --- |
+| D1 | Workspace with a single library crate `crates/plainui` | One user dependency; avoid premature crate fragmentation |
+| D2 | Pin `gpui = "=0.2.2"` (crates.io, exact) + commit `Cargo.lock`, build with `--locked` | Reproducible on the tested stable toolchain; `main` needs rustc 1.100.0 (see GPUI_CAPABILITIES §12) |
+| D3 | Re-export GPUI as `plainui::gpui` | Single-version guarantee for GPUI types in public signatures |
+| D4 | Edition 2024; `rust-version = "1.95"` as the tested baseline | Honest MSRV: only the verified toolchain is claimed |
+| D5 | No license set yet; owner decision required before publishing | Evaluated options in README; choosing unilaterally was explicitly out of scope |
+| D6 | Workspace lints: `unsafe_code = deny`, curated Clippy (incl. pedantic as warn-by-default, CI `-D warnings`) | Baseline quality gate without inventing per-crate lint drift |
+| D7 | CI: format/lint one required Windows check-clippy-test job; macOS/Linux best-effort (`continue-on-error`) | Windows is verified; the other platforms' native deps are not — CI must not fake green |
+| D8 | No placeholder modules/APIs for future systems | Phase 0 ships only working code; the module map above is documentation, not stubs |
+| D9 | Default branch `main`; initial commit only after fmt/clippy/check/test pass locally | Foundation must be green before it is history |
+
+## 7. Testing strategy (forward-looking)
+
+- **Foundation (now):** integration tests proving the pinned GPUI
+  resolves, links, and is reachable via `plainui::gpui`.
+- **Per subsystem:** unit tests for pure logic (colour math, token/theme
+  resolution, breakpoint evaluation, selection geometry) that needs no
+  window; GPUI `#[gpui::test]`/`TestAppContext` for interaction, focus,
+  and rendering-behaviour tests once components exist.
+- **Visual:** screenshot/pixel assertions only where GPUI's test-support
+  makes them deterministic; never as a substitute for behavioural tests.
+- **Platform:** Windows required in CI; macOS/Linux promoted from
+  best-effort only after a verified native-dependency setup.

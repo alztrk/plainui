@@ -1,0 +1,7 @@
+# Normalise line endings to LF in the repository on every platform
+# (Windows contributors included); matches .editorconfig.
+* text=auto eol=lf
+
+# Never let git mangle binaries.
+*.png binary
+*.ico binary

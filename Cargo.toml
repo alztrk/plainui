@@ -1,0 +1,54 @@
+[workspace]
+resolver = "2"
+members = ["crates/plainui"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+# Phase 0 baseline tested with rustc 1.95.0. Lower MSRVs are not claimed
+# until they are actually verified in CI (see ARCHITECTURE.md).
+rust-version = "1.95"
+description = "PlainUI is a native, customizable UI library for GPUI"
+# License: intentionally not set in Phase 0. The owner must approve a
+# license before any publication; candidates and trade-offs are evaluated
+# in README.md. Do not publish this workspace until that decision is made
+# and a LICENSE file is added.
+# Repository/authors: intentionally not set until the public repository
+# and ownership are decided by the project owner.
+
+[workspace.dependencies]
+# GPUI is pre-1.0 and breaking changes are expected between releases, so
+# it is pinned exactly. "=0.2.2" is the latest crates.io release that
+# builds with the Phase 0 toolchain (rustc 1.95) on Windows.
+# Zed `main` (researched 2026-12-07, rev fb4fcc2084f0fe9015d68f2abac6b162c85bfd93)
+# already requires rustc 1.100.0 and is therefore not usable as the Phase 0
+# baseline. See GPUI_CAPABILITIES.md for the pinned-vs-main comparison
+# and the upgrade gate that must be revisited before Phase 1.
+gpui = "=0.2.2"
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+missing_docs = "warn"
+
+[workspace.lints.rustdoc]
+broken_intra_doc_links = "warn"
+
+[workspace.lints.clippy]
+# Curated, stricter-than-default lint set. CI promotes warnings to errors.
+# Priority -1 lets the individual lint settings below override the group.
+pedantic = { level = "warn", priority = -1 }
+dbg_macro = "deny"
+todo = "deny"
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+wildcard_imports = "allow"
+module_name_repetitions = "allow"
+# Prose words like "PlainUI"/"WebView" in doc comments are not code
+# identifiers; backticking product names everywhere hurts readability.
+doc_markdown = "allow"
+
+[profile.dev]
+# Keep debug builds usable without hiding real defects. No global
+# opt-level overrides in Phase 0; revisit only with measurements.
+debug = "limited"

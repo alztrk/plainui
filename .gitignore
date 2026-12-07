@@ -1,0 +1,22 @@
+# Rust build output
+/target
+**/*.rs.bk
+
+# Per-developer tooling state (not shared configuration)
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+
+# Operating-system noise
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Local environment / secrets
+.env
+.env.*
+!.env.example
+
+# NOTE: Cargo.lock is intentionally committed in Phase 0 so the exact
+# resolved GPUI dependency graph is reproducible with `--locked`.

@@ -1,0 +1,77 @@
+name: CI
+
+# Phase 0 CI policy:
+# - Format and lint are platform-independent gates.
+# - Windows is the primary, required build/test gate (the platform
+#   Phase 0 was developed and verified on).
+# - macOS and Linux jobs are best-effort in Phase 0: GPUI's native
+#   system dependencies on those platforms have not been verified yet,
+#   so those jobs are allowed to fail until a dedicated verification
+#   pass adds the required packages. Do not remove `continue-on-error`
+#   without replacing it with a verified dependency setup.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  fmt:
+    name: Format
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - name: Check formatting
+        run: cargo fmt --all --check
+
+  windows:
+    name: Windows (check, clippy, test)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - name: Cargo check
+        run: cargo check --locked --all-targets
+      - name: Clippy
+        run: cargo clippy --locked --all-targets --all-features -- -D warnings
+      - name: Test
+        run: cargo test --locked
+
+  macos:
+    name: macOS (best-effort, unverified in Phase 0)
+    runs-on: macos-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Cargo check
+        run: cargo check --locked --all-targets
+
+  linux:
+    name: Linux (best-effort, unverified in Phase 0)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install GPUI Linux system dependencies (provisional)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwayland-dev libx11-dev libxkbcommon-dev libfontconfig1-dev
+      - name: Cargo check
+        run: cargo check --locked --all-targets

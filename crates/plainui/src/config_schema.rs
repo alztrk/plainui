@@ -1525,9 +1525,7 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
                     "effects.{effect_name}.filter: unknown filter preset {filter_name:?}"
                 ))
             })?;
-            if let Some((_, effect)) =
-                config.effects.iter_mut().find(|(n, _)| n == effect_name)
-            {
+            if let Some((_, effect)) = config.effects.iter_mut().find(|(n, _)| n == effect_name) {
                 effect.color_filter = Some(filter);
             }
         }

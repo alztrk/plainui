@@ -16,15 +16,14 @@
 //!   pipeline and GPU-scaled by the sprite atlas (advanced
 //!   gradients: multi-stop linear, radial, elliptical, conic —
 //!   real pixels in a texture, not per-frame rectangle strips).
-//! - **Capability-gated** (modelled, reported, not rendered):
-//!   scene readback / backdrop sampling, custom shaders, subtree
-//!   scale/rotation/skew, content & backdrop blur, colour filters
-//!   on arbitrary subtrees. GPUI 0.2.2's public API exposes no
-//!   scene-to-texture path, no shader registration, and no
-//!   transform stack; closing those gaps needs a renderer-level
-//!   GPUI extension (see `ARCHITECTURE.md` §Native Rendering
-//!   Engine for the assessed alternatives). PlainUI reports them
-//!   in the capability matrix instead of faking them.
+//! - **Vendored-patch fx path** (DirectX + Blade renderers):
+//!   `Window::fx_begin_capture`/`fx_end_capture` capture a
+//!   sub-scene offscreen; `paint_fx_quad` captures a frame region
+//!   (backdrop). Both composite through one fx shader pipeline
+//!   (transform, gaussian blur, colour matrix) — real subtree
+//!   transforms, content/backdrop blur, and colour filters on
+//!   supported renderers; skipped (capability-reported) on
+//!   Metal/test. See `ARCHITECTURE.md` §Native Rendering Engine.
 //!
 //! Resource policy: caches are thread-local and hard-bounded
 //! (FIFO eviction). Immutable configs (effects/gradients) are
@@ -345,9 +344,7 @@ pub fn gradient_texture(key: u64, make_bmp: impl FnOnce() -> Vec<u8>) -> Arc<Ima
         GRADIENT_ORDER.with(|order| {
             let mut order = order.borrow_mut();
             order.push_back(key);
-            while cache.len() > cap
-                || GRADIENT_BYTES.with(|total| total.get()) > budget
-            {
+            while cache.len() > cap || GRADIENT_BYTES.with(|total| total.get()) > budget {
                 match order.pop_front() {
                     Some(evict) => {
                         if let Some((_, evicted_bytes)) = cache.remove(&evict) {

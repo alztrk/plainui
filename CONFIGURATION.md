@@ -220,8 +220,9 @@ gradient_texture_max = 256           # longest-side texel cap (GPU scales up)
 
 [effects.lifted]
 gradient = "brand"                   # reference into [gradients.*]
-# blur = 8                           # capability-gated on GPUI 0.2.2 (reported, not rendered)
-# backdrop_blur = 20                 # capability-gated on GPUI 0.2.2
+# blur = 8                           # GPU content blur (fx capture; Windows/Linux)
+# backdrop_blur = 20                 # GPU backdrop blur (fx capture; Windows/Linux)
+# filter = "dimmed"                  # [filters.*] reference (colour matrix)
 # background = "surface"             # solid alternative
 radius = 10
 opacity = 0.95                       # 0..=1

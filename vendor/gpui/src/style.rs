@@ -311,9 +311,7 @@ impl StyleRefinement {
 }
 
 /// One track sizing function in a grid template (PlainUI patch).
-#[derive(
-    Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema,
-)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub enum GridTrackSizingFunction {
     /// Fixed length in logical pixels.
     Length(Pixels),
@@ -356,9 +354,7 @@ pub enum GridTemplateComponent {
 }
 
 /// Auto-placement flow for grid items (PlainUI patch).
-#[derive(
-    Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema,
-)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub enum GridAutoFlow {
     /// Fill rows left-to-right (default).
     #[default]

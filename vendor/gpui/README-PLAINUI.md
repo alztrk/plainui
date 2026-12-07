@@ -24,3 +24,7 @@ Patch policy:
 - Re-sync procedure: replace contents with a newer crates.io
   gpui release, re-apply patches commit-by-commit (they are
   small), and record the new baseline in `GPUI_CAPABILITIES.md`.
+- Vendoring adaptations (not patches): `[[example]]`/`[[test]]`/
+  `[[bench]]` target tables removed from `Cargo.toml` (targets
+  are not vendored); everything else is byte-identical upstream
+  except the documented patch commits.

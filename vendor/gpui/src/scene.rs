@@ -470,9 +470,7 @@ impl<'a> Iterator for BatchIterator<'a> {
                     fx_end += 1;
                 }
                 self.fx_quads_start = fx_end;
-                Some(PrimitiveBatch::FxQuads(
-                    &self.fx_quads[fx_start..fx_end],
-                ))
+                Some(PrimitiveBatch::FxQuads(&self.fx_quads[fx_start..fx_end]))
             }
         }
     }

@@ -79,10 +79,10 @@ Implemented today (Phase 0 foundation + Phase 1):
   advanced multi-stop/radial/elliptical/conic gradient textures,
   up-to-8-layer shadows, glass/glow/elevation compositions,
   borders/radii/opacity/translation, and animated effect
-  transitions (`TransitionView`) for any element, with
-  capability-gated transform/blur/filter types reported honestly
-  via `EffectCapabilities`/`RendererCapabilities` (GPUI 0.2.2 has
-  no scale/rotate/blur/filter primitives). See [`EFFECTS.md`](EFFECTS.md)
+  transitions (`TransitionView`) for any element, with real
+  GPU blur/backdrop-blur/colour-filter/subtree-transform via the
+  vendored GPUI fx capture patch (DirectX/Blade), honestly
+  capability-reported elsewhere. See [`EFFECTS.md`](EFFECTS.md)
   and [`RENDERING_CAPABILITIES.md`](RENDERING_CAPABILITIES.md).
 - Native Rendering Engine layer (`rendering` + `connected`):
   renderer capability registry, affine `Transform2D` math

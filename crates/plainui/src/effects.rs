@@ -2,21 +2,17 @@
 //! glass/glow compositions, transforms, and colour filters for
 //! every PlainUI component and raw GPUI element.
 //!
-//! Capability truth (GPUI 0.2.2 public API, verified in source):
-//! **real** — linear gradients (two-stop `Background`, angle in
-//! degrees clockwise from top), multiple box shadows (the
-//! `box_shadow` list), opacity, paint translation (element
-//! offset), borders and corner radii. **Not exposed** — scale /
-//! rotation transforms, blur, backdrop blur, radial gradients,
-//! and colour-filter primitives. Those are modelled as
-//! [`TransformConfig`] / [`ColorFilterConfig`] data and reported
-//! by [`EffectCapabilities::current`]; configs carrying them are
-//! accepted (so TOML and code stay forward-compatible) but the
-//! unsupported parts are *skipped, never faked* — no CSS-style
-//! filter string is silently dropped into a no-op that looks
-//! supported. "Glass" is therefore a documented composition
-//! (translucent surface + border + soft shadow), never a blurred
-//! backdrop; "glow" is layered same-colour shadows. See
+//! Capability truth (vendored GPUI 0.2.2 + PlainUI fx patch):
+//! **real everywhere** — linear gradients (two-stop `Background`),
+//! advanced gradient textures, box shadows, opacity, paint
+//! translation, borders/radii. **Real where `Window::fx_supported()`**
+//! (DirectX/Blade): subtree scale/rotation/skew, content blur,
+//! backdrop blur, colour filters — all via capture-and-composite
+//! through the fx shader. **Skipped + reported** elsewhere
+//! (Metal/test): those parts degrade to the translucent/identity
+//! composition, never a fake look-alike. "Glass" is frosted where
+//! supported and a documented translucent composition where not;
+//! "glow" is layered same-colour shadows. See
 //! `RENDERING_CAPABILITIES.md`.
 //!
 //! Precedence: [`EffectConfig`] values compose field-wise
@@ -1695,9 +1691,8 @@ impl Element for EffectView {
                     gpui::size(
                         (bounds.size.width + px(grow * 2.0))
                             .min(viewport.width - (bounds.origin.x - px(grow)).max(px(0.0))),
-                        (bounds.size.height + px(grow * 2.0)).min(
-                            viewport.height - (bounds.origin.y - px(grow)).max(px(0.0)),
-                        ),
+                        (bounds.size.height + px(grow * 2.0))
+                            .min(viewport.height - (bounds.origin.y - px(grow)).max(px(0.0))),
                     ),
                 );
                 window.paint_fx_quad(gpui::FxQuadInput {
@@ -1719,9 +1714,7 @@ impl Element for EffectView {
         let transform_matrix = self.transform.to_matrix(Some(bounds.center()));
         let transform_nontrivial = !transform_matrix.is_identity();
         let capture_content = fx_supported
-            && (self.config.blur.is_some()
-                || filter_matrix.is_some()
-                || transform_nontrivial);
+            && (self.config.blur.is_some() || filter_matrix.is_some() || transform_nontrivial);
         if capture_content {
             let token = window.fx_begin_capture();
             self.paint_child_with_offset(window, cx);

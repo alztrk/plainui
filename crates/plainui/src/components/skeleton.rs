@@ -109,7 +109,10 @@ pub struct Skeleton {
     id: gpui::ElementId,
     width_steps: f32,
     styles: StyleProps,
-    motion: Option<(crate::motion::AnimationConfig, crate::motion::AnimationTrigger)>,
+    motion: Option<(
+        crate::motion::AnimationConfig,
+        crate::motion::AnimationTrigger,
+    )>,
     effect: Option<crate::effects::EffectConfig>,
 }
 

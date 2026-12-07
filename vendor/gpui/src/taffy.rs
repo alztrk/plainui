@@ -327,12 +327,10 @@ impl ToTaffy<taffy::style::Style> for Style {
             use taffy::style::LengthPercentage;
             let scaled = |px: Pixels| AbsoluteLength::Pixels(px).to_taffy(rem_size, scale_factor);
             match track {
-                crate::GridTrackSizingFunction::Length(px) => {
-                    taffy::style::TrackSizingFunction {
-                        min: taffy::style::MinTrackSizingFunction::from_length(scaled(*px)),
-                        max: taffy::style::MaxTrackSizingFunction::from_length(scaled(*px)),
-                    }
-                }
+                crate::GridTrackSizingFunction::Length(px) => taffy::style::TrackSizingFunction {
+                    min: taffy::style::MinTrackSizingFunction::from_length(scaled(*px)),
+                    max: taffy::style::MaxTrackSizingFunction::from_length(scaled(*px)),
+                },
                 crate::GridTrackSizingFunction::Percent(fraction) => {
                     taffy::style::TrackSizingFunction {
                         min: taffy::style::MinTrackSizingFunction::from_percent(*fraction),
@@ -347,18 +345,14 @@ impl ToTaffy<taffy::style::Style> for Style {
                     min: taffy::style::MinTrackSizingFunction::AUTO,
                     max: taffy::style::MaxTrackSizingFunction::AUTO,
                 },
-                crate::GridTrackSizingFunction::MinContent => {
-                    taffy::style::TrackSizingFunction {
-                        min: taffy::style::MinTrackSizingFunction::MIN_CONTENT,
-                        max: taffy::style::MaxTrackSizingFunction::MIN_CONTENT,
-                    }
-                }
-                crate::GridTrackSizingFunction::MaxContent => {
-                    taffy::style::TrackSizingFunction {
-                        min: taffy::style::MinTrackSizingFunction::MAX_CONTENT,
-                        max: taffy::style::MaxTrackSizingFunction::MAX_CONTENT,
-                    }
-                }
+                crate::GridTrackSizingFunction::MinContent => taffy::style::TrackSizingFunction {
+                    min: taffy::style::MinTrackSizingFunction::MIN_CONTENT,
+                    max: taffy::style::MaxTrackSizingFunction::MIN_CONTENT,
+                },
+                crate::GridTrackSizingFunction::MaxContent => taffy::style::TrackSizingFunction {
+                    min: taffy::style::MinTrackSizingFunction::MAX_CONTENT,
+                    max: taffy::style::MaxTrackSizingFunction::MAX_CONTENT,
+                },
                 crate::GridTrackSizingFunction::FitContent(px) => {
                     taffy::style::TrackSizingFunction {
                         min: taffy::style::MinTrackSizingFunction::AUTO,

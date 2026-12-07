@@ -286,13 +286,24 @@ hashes, BMP gradient rasterizer feeding GPUI's image pipeline),
 advanced gradients (multi-stop/radial/elliptical/conic) as
 cached textures, `TransitionView` animated effects, and
 `connected` geometry (shared outer shape for grouped segments;
-SplitButton/ButtonGroup consume it). **GPUI extension proposal
-(approval-gated, not implemented):** a minimal, upstream-shaped
-patch adding (a) scene capture of a bounds region to a texture
-handle consumable by `paint_image`, (b) an optional blur pass
-flag on that capture, (c) a paint-time transform stack with
-inverse hit-testing. Until then those capabilities are
-modelled, animatable as data, and reported — never faked.
+SplitButton/ButtonGroup consume it).
+
+**Implemented via vendored GPUI patch** (owner-approved; GPUI
+0.2.2 is vendored at `vendor/gpui` and consumed as a path
+dependency so downstream consumers need no manual patching —
+Cargo `[patch]` does not propagate, hence the in-repo vendor):
+`Window::fx_begin_capture`/`fx_end_capture` (detached sub-scene
+capture), `Window::paint_fx_quad` (backdrop capture composite),
+`Window::fx_supported()`, an `FxQuad` scene primitive with
+transform + gaussian blur + 4x4 colour matrix, implemented in
+both the DirectX (Windows, HLSL `fx_quad_*`) and Blade
+(Linux/macOS-blade, WGSL `vs_fx_quad`/`fs_fx_quad`) renderers;
+the Metal renderer ignores fx primitives (capability-gated at
+runtime). Capture textures are window-sized pooled resources
+recreated on resize; captures composite after the main batch
+loop (documented v1 ordering limit). Still gated: CPU scene
+readback and user-registered custom shaders (no public
+registration point even after the patch).
 
 ### Phase 1 status of the map above
 

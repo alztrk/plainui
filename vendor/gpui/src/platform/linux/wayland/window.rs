@@ -1097,7 +1097,7 @@ impl PlatformWindow for WaylandWindow {
     fn fx_supported(&self) -> bool {
         true
     }
-    
+
     fn gpu_specs(&self) -> Option<GpuSpecs> {
         self.borrow().renderer.gpu_specs().into()
     }

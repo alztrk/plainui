@@ -1481,7 +1481,7 @@ impl PlatformWindow for MacWindow {
     fn fx_supported(&self) -> bool {
         cfg!(feature = "macos-blade")
     }
-    
+
     fn gpu_specs(&self) -> Option<crate::GpuSpecs> {
         None
     }

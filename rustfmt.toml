@@ -4,3 +4,6 @@ edition = "2024"
 max_width = 100
 use_small_heuristics = "Default"
 newline_style = "Unix"
+# Vendored GPUI keeps upstream formatting (its declared example/test
+# targets are not vendored); PlainUI patches there are formatted by
+# hand to match surrounding upstream style.

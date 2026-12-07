@@ -222,7 +222,13 @@ xl = 1280
 # scale = 1.25                   # stored; not rendered on GPUI 0.2.2
 
 # [filters.dimmed]
-# brightness = 0.8               # stored; not rendered on GPUI 0.2.2
+# brightness = 0.8               # GPU colour matrix (fx capture, Windows/Linux)
+# filter references from effects: [effects.lifted] filter = "dimmed"
+
+# [rendering]
+# gradient_cache_entries = 32
+# gradient_texture_max = 256
+# gradient_cache_max_bytes = 67108864
 
 # Per-component defaults (validated against the registries above):
 # [components.button]

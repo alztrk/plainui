@@ -69,6 +69,19 @@ to `[…; 8]` (documented paint-cost policy). Code constructing
 the array literally must update the length; TOML validation now
 allows up to 8 `[[effects.*.shadows]]` entries.
 
+## Vendored GPUI (path dependency)
+
+PlainUI now consumes GPUI from `vendor/gpui` (a pristine
+crates.io gpui 0.2.2 snapshot plus minimal, separately-committed
+renderer patches: grid templates, fx capture/composite). The
+workspace `Cargo.toml` pins `gpui = { version = "=0.2.2", path =
+"vendor/gpui" }` — consumers of this repository get the patched
+GPUI automatically. Consequence: publishing PlainUI to crates.io
+requires publishing the vendored GPUI (fork crate) or switching
+to a git dependency first; until then the crate is consumed from
+this repository. Upstream GPUI remains Apache-2.0 (see
+`vendor/gpui/LICENSE-APACHE`); PlainUI stays MIT.
+
 ## Style colours
 
 `Style::bg(..)` takes a `StyleColor` (semantic role, palette entry,

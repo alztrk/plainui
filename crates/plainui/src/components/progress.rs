@@ -111,7 +111,10 @@ pub struct ProgressBar {
     height_steps: f32,
     id: gpui::ElementId,
     styles: StyleProps,
-    motion: Option<(crate::motion::AnimationConfig, crate::motion::AnimationTrigger)>,
+    motion: Option<(
+        crate::motion::AnimationConfig,
+        crate::motion::AnimationTrigger,
+    )>,
     effect: Option<crate::effects::EffectConfig>,
 }
 

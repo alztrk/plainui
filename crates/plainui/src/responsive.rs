@@ -338,9 +338,7 @@ fn publish_container(name: &str, path: &[gpui::ElementId], size: Size<Pixels>) -
         // published recently (unmounted), then sync the FIFO order.
         registry.retain(|_, entry| now.duration_since(entry.last_seen) < CONTAINER_STALE_AFTER);
         CONTAINER_ORDER.with(|order| {
-            order
-                .borrow_mut()
-                .retain(|k| registry.contains_key(k));
+            order.borrow_mut().retain(|k| registry.contains_key(k));
         });
         let width_now = f32::from(size.width);
         let height_now = f32::from(size.height);

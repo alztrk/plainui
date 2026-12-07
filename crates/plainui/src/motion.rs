@@ -2601,24 +2601,16 @@ pub(crate) fn wrap_config_motion_effect(
 ) -> AnyElement {
     let mut element = element;
     if let Some(effect) = effect {
-        let mut view = crate::effects::EffectView::new(
-            derived_element_id(id, "effect"),
-            element,
-            effect,
-        );
+        let mut view =
+            crate::effects::EffectView::new(derived_element_id(id, "effect"), element, effect);
         if let Some(theme) = theme.clone() {
             view = view.theme(theme);
         }
         element = view.into_any_element();
     }
     if let Some((config, trigger)) = motion {
-        element = AnimatedView::new(
-            derived_element_id(id, "motion"),
-            element,
-            config,
-            trigger,
-        )
-        .into_any_element();
+        element = AnimatedView::new(derived_element_id(id, "motion"), element, config, trigger)
+            .into_any_element();
     }
     element
 }

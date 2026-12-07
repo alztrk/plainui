@@ -1152,7 +1152,10 @@ pub enum GridTrackSize {
     /// Fit-content clamped to a length (logical px).
     FitContent(f32),
     /// minmax(min, max).
-    MinMax(std::boxed::Box<GridTrackSize>, std::boxed::Box<GridTrackSize>),
+    MinMax(
+        std::boxed::Box<GridTrackSize>,
+        std::boxed::Box<GridTrackSize>,
+    ),
 }
 
 impl GridTrackSize {
@@ -1214,9 +1217,7 @@ pub enum GridTemplatePart {
 impl GridTemplatePart {
     fn to_gpui(&self) -> gpui::GridTemplateComponent {
         match self {
-            GridTemplatePart::Single(track) => {
-                gpui::GridTemplateComponent::Single(track.to_gpui())
-            }
+            GridTemplatePart::Single(track) => gpui::GridTemplateComponent::Single(track.to_gpui()),
             GridTemplatePart::Repeat(count, tracks) => {
                 let gpui_count = match count {
                     GridRepeat::Count(n) => gpui::GridRepeatCount::Count(*n),
@@ -1318,10 +1319,7 @@ impl Grid {
     /// non-empty). Tracks are sized by Taffy grid semantics.
     #[must_use]
     pub fn column_tracks(mut self, tracks: impl IntoIterator<Item = GridTrackSize>) -> Grid {
-        self.column_template = tracks
-            .into_iter()
-            .map(GridTemplatePart::Single)
-            .collect();
+        self.column_template = tracks.into_iter().map(GridTemplatePart::Single).collect();
         self
     }
 
@@ -1329,10 +1327,7 @@ impl Grid {
     /// non-empty).
     #[must_use]
     pub fn row_tracks(mut self, tracks: impl IntoIterator<Item = GridTrackSize>) -> Grid {
-        self.row_template = tracks
-            .into_iter()
-            .map(GridTemplatePart::Single)
-            .collect();
+        self.row_template = tracks.into_iter().map(GridTemplatePart::Single).collect();
         self
     }
 
@@ -1531,13 +1526,15 @@ impl IntoElement for Grid {
         }
         if !self.auto_columns.is_empty() {
             style.grid_auto_columns = Some(
-                self.auto_columns.iter().map(GridTrackSize::to_gpui).collect(),
+                self.auto_columns
+                    .iter()
+                    .map(GridTrackSize::to_gpui)
+                    .collect(),
             );
         }
         if !self.auto_rows.is_empty() {
-            style.grid_auto_rows = Some(
-                self.auto_rows.iter().map(GridTrackSize::to_gpui).collect(),
-            );
+            style.grid_auto_rows =
+                Some(self.auto_rows.iter().map(GridTrackSize::to_gpui).collect());
         }
         if let Some(flow) = self.auto_flow {
             style.grid_auto_flow = Some(flow.to_gpui());

@@ -682,8 +682,7 @@ impl BladeRenderer {
         self.gpu
             .destroy_texture_view(self.path_intermediate_texture_view);
         self.gpu.destroy_texture(self.fx_capture_texture);
-        self.gpu
-            .destroy_texture_view(self.fx_capture_texture_view);
+        self.gpu.destroy_texture_view(self.fx_capture_texture_view);
         if let Some(msaa_texture) = self.path_intermediate_msaa_texture {
             self.gpu.destroy_texture(msaa_texture);
         }
@@ -1025,7 +1024,8 @@ impl BladeRenderer {
                     }
                 }
             }
-        }        drop(pass);
+        }
+        drop(pass);
     }
 
     /// PlainUI patch: render a captured sub-scene into the fx
@@ -1080,8 +1080,10 @@ impl BladeRenderer {
             },
         );
         let _ = frame_texture;
-        let instance_buf =
-            unsafe { self.instance_belt.alloc_typed(std::slice::from_ref(&quad), &self.gpu) };
+        let instance_buf = unsafe {
+            self.instance_belt
+                .alloc_typed(std::slice::from_ref(&quad), &self.gpu)
+        };
         let mut encoder = pass.with(&self.pipelines.fx);
         encoder.bind(
             0,

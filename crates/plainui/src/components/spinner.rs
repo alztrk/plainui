@@ -117,7 +117,10 @@ pub struct Spinner {
     duration: Duration,
     styles: StyleProps,
     color_style: Option<StyleColor>,
-    motion: Option<(crate::motion::AnimationConfig, crate::motion::AnimationTrigger)>,
+    motion: Option<(
+        crate::motion::AnimationConfig,
+        crate::motion::AnimationTrigger,
+    )>,
     effect: Option<crate::effects::EffectConfig>,
 }
 
@@ -310,13 +313,7 @@ impl IntoElement for Spinner {
             .styles
             .apply_all(div().child(animated), &theme, false)
             .into_any_element();
-        crate::motion::wrap_config_motion_effect(
-            root,
-            &comp_id,
-            motion_cfg,
-            effect_cfg,
-            comp_theme,
-        )
+        crate::motion::wrap_config_motion_effect(root, &comp_id, motion_cfg, effect_cfg, comp_theme)
     }
 }
 

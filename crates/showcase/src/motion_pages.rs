@@ -884,7 +884,7 @@ impl Showcase {
                 .child(caption(
                     theme,
                     if supported {
-                        "rendered (GPUI public paint API / PlainUI texture engine)"
+                        "rendered (GPUI paint APIs / vendored fx path)"
                     } else {
                         "capability-gated — modelled & reported, not rendered (no fake)"
                     },
@@ -896,7 +896,7 @@ impl Showcase {
             .flex_col()
             .gap(theme.tokens.spacing(8.0))
             .child(self.section(
-                "Advanced gradients (texture engine)",
+                "Advanced gradients (procedural GPU + texture fallback)",
                 div()
                     .flex()
                     .flex_col()
@@ -949,7 +949,7 @@ impl Showcase {
                     )
                     .child(note(
                         theme,
-                        "Rasterized once per (definition, size bucket) into a bounded texture cache and GPU-scaled by GPUI's sprite atlas — real pixels, OKLCH interpolation, corner-radius clipping. First frame may lag while GPUI uploads the texture.",
+                        "On fx-supported renderers (Windows DirectX, Blade) stops are evaluated procedurally in the fragment shader (OKLCH interpolation, shortest-path hue, no texture upload); elsewhere a bounded LRU rasterizer cache feeds GPUI's sprite atlas. Corner-radius clipping applies either way.",
                     )),
             ))
             .child(self.section(
@@ -1142,6 +1142,99 @@ impl Showcase {
                     )),
             ))
             .child(self.section(
+                "Blur quality & inner shadow/glow",
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme.tokens.spacing(3.0))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .flex_wrap()
+                            .gap(theme.tokens.spacing(4.0))
+                            .child(
+                                plain_box(theme, "blur low")
+                                    .effect("fx-blur-low", EffectConfig::new().blur(6.0).blur_quality(BlurQuality::Low)),
+                            )
+                            .child(
+                                plain_box(theme, "blur medium")
+                                    .effect("fx-blur-medium", EffectConfig::new().blur(6.0).blur_quality(BlurQuality::Medium)),
+                            )
+                            .child(
+                                plain_box(theme, "blur high (separable)")
+                                    .effect("fx-blur-high", EffectConfig::new().blur(6.0).blur_quality(BlurQuality::High)),
+                            )
+                            .child(
+                                plain_box(theme, "inner shadow")
+                                    .effect("fx-inner-shadow", EffectConfig::new().rounded(10.0).inner_shadow(
+                                        InnerShadowConfig::new(violet).blur(10.0).offset(0.0, 4.0).intensity(0.85),
+                                    )),
+                            )
+                            .child(
+                                plain_box(theme, "inner glow")
+                                    .effect("fx-inner-glow", EffectConfig::new().rounded(10.0).inner_glow(
+                                        InnerShadowConfig::new(azure).blur(14.0).intensity(0.9),
+                                    )),
+                            ),
+                    )
+                    .child(note(
+                        theme,
+                        "Blur quality is a real algorithm choice: Low = 5-tap cross, Medium = 13-tap gaussian cross, High = separable two-pass gaussian (ping-pong textures; Auto picks by radius). Inner shadow/glow are SDF falloffs composited over the captured content in the fx shader. All render through the same ordered capture/composite path; unsupported renderers (Metal) skip them honestly.",
+                    )),
+            ))
+            .child(self.section(
+                "Component-config motion/effect",
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme.tokens.spacing(3.0))
+                    .child(snippet(
+                        theme,
+                        "Badge::new(\"Configured\").config(BadgeConfig::new()\n    .enter_animation(fade_slide)\n    .effect(EffectConfig::new().rounded(8.0)...))\n// TOML: [components.badge] motion = \"fade\", effect = \"card\"",
+                    ))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .flex_wrap()
+                            .items_center()
+                            .gap(theme.tokens.spacing(4.0))
+                            .child(
+                                Badge::new("Configured badge")
+                                    .id("showcase-config-badge")
+                                    .config(
+                                        BadgeConfig::new()
+                                            .enter_animation(
+                                                AnimationConfig::new().duration(600).keyframes(ENTER_FRAMES).fill_forwards(),
+                                            )
+                                            .effect(
+                                                EffectConfig::new()
+                                                    .rounded(8.0)
+                                                    .shadow(ShadowConfig::elevation(ShadowLevel::Md)),
+                                            ),
+                                    ),
+                            )
+                            .child(
+                                Card::new()
+                                    .id("showcase-config-card")
+                                    .title("Configured card")
+                                    .child("CardConfig carries the same motion/effect fields; TOML resolves [components.card] motion/effect preset names the same way.")
+                                    .config(
+                                        CardConfig::new().effect(
+                                            EffectConfig::new().rounded(12.0).inner_shadow(
+                                                InnerShadowConfig::new(violet).blur(12.0).offset(0.0, 3.0),
+                                            ),
+                                        ),
+                                    ),
+                            ),
+                    )
+                    .child(note(
+                        theme,
+                        "Every component's reusable config (BadgeConfig, CardConfig, CheckboxConfig, … TextInputConfig) accepts motion (with trigger) and effect stacks, applied around the whole component through the shared wrap helper. Id-less components derive identity from label/text/initials or an explicit .id(..).",
+                    )),
+            ))
+            .child(self.section(
                 "Renderer capability matrix",
                 div()
                     .flex()
@@ -1159,7 +1252,7 @@ impl Showcase {
                     .child(capability_row("subtree colour filters", caps.subtree_color_filter))
                     .child(note(
                         theme,
-                        "RendererCapabilities::current() is the machine-readable matrix (see RENDERING_CAPABILITIES.md). Transform math (compose/inverse/origin) is real in plainui::rendering; rendering of scale/rotate awaits a GPUI transform stack.",
+                        "RendererCapabilities::current() is the machine-readable matrix (see RENDERING_CAPABILITIES.md). Subtree transforms, blur, filters and procedural gradients render for real via the vendored fx capture/composite path on DirectX/Blade; Metal reports them unavailable and PlainUI skips instead of faking.",
                     )),
             ))
     }

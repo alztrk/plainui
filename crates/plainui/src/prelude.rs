@@ -17,13 +17,15 @@
 
 pub use crate::components::{
     Avatar, AvatarConfig, AvatarSize, Badge, BadgeConfig, BadgeSize, BadgeVariant, Button,
-    ButtonConfig, ButtonGroup, ButtonSize, ButtonStyleOverride, ButtonVariant, Card, Checkbox,
-    CheckboxHandle, CheckboxState, IconButton, Input, Label, Orientation, ProgressBar, RadioButton,
-    RadioGroup, ScrollArea, ScrollOrientation, Scrollbar, ScrollbarStyle, ScrollbarVisibility,
-    Select, SelectableTextState, Separator, Skeleton, SkeletonShape, Slider, SliderHandle, Spinner,
-    SplitButton, Switch, SwitchHandle, Tabs, TabsVariant, TextInputState, Textarea, ToggleButton,
-    ToggleHandle, Tooltip, TooltipConfig, TooltipExt, TooltipLayer, TooltipPlacement,
-    ValidationState, WithTooltip,
+    ButtonConfig, ButtonGroup, ButtonSize, ButtonStyleOverride, ButtonVariant, Card, CardConfig,
+    Checkbox, CheckboxConfig, CheckboxHandle, CheckboxState, IconButton, Input, Label, LabelConfig,
+    Orientation, ProgressBar, ProgressBarConfig, RadioButton, RadioConfig, RadioGroup, ScrollArea,
+    ScrollOrientation, Scrollbar, ScrollbarStyle, ScrollbarVisibility, Select, SelectConfig,
+    SelectableTextState, Separator, SeparatorConfig, Skeleton, SkeletonConfig, SkeletonShape,
+    Slider, SliderConfig, SliderHandle, Spinner, SpinnerConfig, SplitButton, Switch, SwitchConfig,
+    SwitchHandle, Tabs, TabsConfig, TabsVariant, TextInputConfig, TextInputState, Textarea,
+    ToggleButton, ToggleHandle, Tooltip, TooltipConfig, TooltipExt, TooltipLayer,
+    TooltipPlacement, ValidationState, WithTooltip,
 };
 pub use crate::config::{
     ButtonDefaults, ComponentConfigMerge, ConfigError, PalettePreset, PlainUI, PlainUIBuilder,

@@ -830,7 +830,6 @@ impl Frame {
     }
 }
 
-/// Holds the state for a specific window.
 /// PlainUI patch: the modality of the most recent input event,
 /// used for focus-visible styling decisions.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -844,6 +843,7 @@ pub enum InputModality {
     Pointer,
 }
 
+/// Holds the state for a specific window.
 pub struct Window {
     pub(crate) handle: AnyWindowHandle,
     pub(crate) invalidator: WindowInvalidator,

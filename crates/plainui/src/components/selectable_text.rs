@@ -36,6 +36,7 @@ pub struct SelectableTextState {
     selection_reversed: bool,
     is_selecting: bool,
     last_lines: Vec<PaintLine>,
+    paint_transform: Option<crate::rendering::Transform2D>,
     styles: StyleProps,
 }
 
@@ -55,6 +56,7 @@ impl SelectableTextState {
             selection_reversed: false,
             is_selecting: false,
             last_lines: Vec::new(),
+            paint_transform: None,
         }
     }
 
@@ -220,6 +222,19 @@ impl SelectableTextState {
             .unwrap_or(self.text.len())
     }
 
+    /// Map a window-space pointer position into layout space using
+    /// the paint transform captured at the last prepaint (singular
+    /// matrices fall back to the raw position). Handles scale,
+    /// rotation, skew, translation, and nested combinations.
+    fn localize_point(&self, screen: Point<Pixels>) -> Point<Pixels> {
+        match self.paint_transform {
+            Some(forward) if !forward.is_identity() => forward
+                .inverse()
+                .map_or(screen, |inverse| inverse.apply(screen)),
+            _ => screen,
+        }
+    }
+
     fn index_for_mouse_position(&self, position: Point<Pixels>) -> usize {
         if self.last_lines.is_empty() || self.text.is_empty() {
             return 0;
@@ -247,16 +262,16 @@ impl SelectableTextState {
         self.focus_handle.focus(window);
         self.is_selecting = true;
         if event.click_count >= 2 {
-            let at = self.index_for_mouse_position(event.position);
+            let at = self.index_for_mouse_position(self.localize_point(window.mouse_position()));
             let start = prev_word_boundary(&self.text, at);
             let end = next_word_boundary(&self.text, start);
             self.selected_range = start..end;
             self.selection_reversed = false;
             cx.notify();
         } else if event.modifiers.shift {
-            self.select_to(self.index_for_mouse_position(event.position), cx);
+            self.select_to(self.index_for_mouse_position(self.localize_point(window.mouse_position())), cx);
         } else {
-            self.move_to(self.index_for_mouse_position(event.position), cx);
+            self.move_to(self.index_for_mouse_position(self.localize_point(window.mouse_position())), cx);
         }
     }
 
@@ -271,12 +286,12 @@ impl SelectableTextState {
 
     fn on_mouse_move(
         &mut self,
-        event: &MouseMoveEvent,
-        _window: &mut Window,
+        _event: &MouseMoveEvent,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         if self.is_selecting {
-            self.select_to(self.index_for_mouse_position(event.position), cx);
+            self.select_to(self.index_for_mouse_position(self.localize_point(window.mouse_position())), cx);
         }
     }
 
@@ -343,6 +358,20 @@ impl gpui::Element for SelectablePaintElement {
         window: &mut Window,
         cx: &mut App,
     ) -> (Vec<PaintLine>, Vec<gpui::PaintQuad>) {
+        let paint_transform = {
+            let current = window.current_transform();
+            crate::rendering::Transform2D {
+                a: current.rotation_scale[0][0],
+                c: current.rotation_scale[0][1],
+                b: current.rotation_scale[1][0],
+                d: current.rotation_scale[1][1],
+                e: current.translation[0],
+                f: current.translation[1],
+            }
+        };
+        self.state.update(cx, |state, _cx| {
+            state.paint_transform = Some(paint_transform);
+        });
         let state = self.state.read(cx);
         let theme = resolve_theme(state.theme.clone());
         let font_size = theme.tokens.font_size(state.font_size);

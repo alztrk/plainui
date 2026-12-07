@@ -1585,9 +1585,10 @@ impl std::fmt::Debug for AnimationHandle {
 }
 
 /// What starts an animation.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum AnimationTrigger {
     /// Runs once when the element first appears.
+    #[default]
     Mount,
     /// Runs while hovered (reverses from current value on leave).
     Hover,
@@ -2452,10 +2453,12 @@ impl<E> Animated<E> {
     }
 }
 
-fn derived_view_id(id: &ElementId) -> ElementId {
+pub(crate) fn derived_element_id(id: &ElementId, suffix: &str) -> ElementId {
     match id {
-        ElementId::Name(name) => ElementId::Name(gpui::SharedString::from(format!("{name}#motion"))),
-        _ => ElementId::Name(gpui::SharedString::from("plainui-motion")),
+        ElementId::Name(name) => {
+            ElementId::Name(gpui::SharedString::from(format!("{name}#{suffix}")))
+        }
+        _ => ElementId::Name(gpui::SharedString::from(format!("plainui-{suffix}"))),
     }
 }
 
@@ -2468,7 +2471,7 @@ where
     fn into_element(self) -> Stateful<gpui::Div> {
         let element = self.child.into_element();
         let mut view = AnimatedView::new(
-            derived_view_id(&self.id),
+            derived_element_id(&self.id, "motion"),
             element.into_any_element(),
             self.config,
             self.trigger,

@@ -256,6 +256,92 @@ fn num(value: &TomlValue, path: &str) -> Result<f32> {
     Ok(v)
 }
 
+fn section_names(tables: &std::collections::HashSet<String>, prefix: &str) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    for table in tables {
+        if let Some(rest) = table.strip_prefix(prefix) {
+            let name = rest.split('.').next().unwrap_or(rest).to_string();
+            if !names.contains(&name) {
+                names.push(name);
+            }
+        }
+    }
+    names.sort();
+    names
+}
+
+fn parse_effect_shadows(
+    values: &mut HashMap<String, TomlValue>,
+    prefix: &str,
+    name: &str,
+    effect: &mut crate::effects::EffectConfig,
+) -> Result<()> {
+    use crate::effects::ShadowConfig;
+    if let Some(TomlValue::Array(shadows)) = values.remove(&format!("{prefix}shadows")) {
+        if shadows.len() > 4 {
+            return Err(validation(format!(
+                "effects.{name}.shadows: at most 4 shadow layers are supported"
+            )));
+        }
+        for (index, entry) in shadows.iter().enumerate() {
+            let path = format!("{prefix}shadows[{index}]");
+            let TomlValue::Table(map) = entry else {
+                return Err(validation(format!("{path}: expected a shadow table")));
+            };
+            let mut shadow = ShadowConfig::new();
+            match map.get("level") {
+                Some(TomlValue::String(raw)) => {
+                    let level = shadow_from_name(raw).ok_or_else(|| {
+                        validation(format!("{path}.level: unknown shadow level {raw:?}"))
+                    })?;
+                    shadow = ShadowConfig::elevation(level);
+                }
+                Some(_) => {
+                    return Err(validation(format!("{path}.level: expected a string")));
+                }
+                None => {}
+            }
+            if let Some(raw) = map.get("color") {
+                shadow = shadow.color(want_color(raw, &format!("{path}.color"))?);
+            }
+            let get_num = |key: &str| -> Result<Option<f32>> {
+                match map.get(key) {
+                    Some(value) => Ok(Some(signed_num(value, &format!("{path}.{key}"))?)),
+                    None => Ok(None),
+                }
+            };
+            if let Some(v) = get_num("offset_x")? {
+                shadow.offset_x = v;
+            }
+            if let Some(v) = get_num("offset_y")? {
+                shadow.offset_y = v;
+            }
+            if let Some(v) = get_num("blur")? {
+                if v < 0.0 {
+                    return Err(validation(format!("{path}.blur: must be >= 0")));
+                }
+                shadow.blur = v;
+            }
+            if let Some(v) = get_num("spread")? {
+                shadow.spread = v;
+            }
+            *effect = effect.shadow(shadow);
+        }
+    }
+    Ok(())
+}
+
+fn signed_num(value: &TomlValue, path: &str) -> Result<f32> {
+    let v = value
+        .as_float()
+        .or_else(|| value.as_integer().map(|i| i as f64))
+        .ok_or_else(|| validation(format!("{path}: expected a number")))? as f32;
+    if !v.is_finite() {
+        return Err(validation(format!("{path}: must be finite, got {v}")));
+    }
+    Ok(v)
+}
+
 fn preset_from(
     values: &mut HashMap<String, TomlValue>,
     name: &str,
@@ -485,6 +571,8 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
             validation(format!("components.button.radius: unknown token {raw:?}"))
         })?);
     }
+    button.motion = want_str(&mut values, "components.button.motion")?;
+    button.effect = want_str(&mut values, "components.button.effect")?;
     config.button = button.clone();
 
     // Breakpoints.
@@ -931,6 +1019,528 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
         }
     }
 
+    // --- Motion & Effects registries ([motion], [easings.*],
+    // [springs.*], [transitions.*], [animations.*], [stagger.*],
+    // [gradients.*], [effects.*], [transforms.*], [filters.*]) ---
+    {
+        use crate::effects::{
+            ColorFilterConfig, EffectConfig, GradientConfig, GradientDirection, TransformConfig,
+        };
+        use crate::motion::{
+            AnimationConfig, AnimationDirection, AnimationFillMode, AnimationRepeat, Easing,
+            Keyframe, MotionConfig, MotionPreference, Property, SpringConfig, StaggerConfig,
+            StaggerOrder, Transition,
+        };
+
+        // Global motion defaults.
+        let mut motion = MotionConfig::default();
+        if let Some(enabled) = want_bool(&mut values, "motion.enabled")? {
+            motion.enabled = enabled;
+        }
+        if let Some(raw) = want_str(&mut values, "motion.preference")? {
+            motion.preference = match raw.trim().to_lowercase().as_str() {
+                "system" => MotionPreference::System,
+                "full" => MotionPreference::Full,
+                "reduced" => MotionPreference::Reduced,
+                "disabled" => MotionPreference::Disabled,
+                other => {
+                    return Err(validation(format!(
+                        "motion.preference: unknown value {other:?} (expected system, full, reduced, or disabled)"
+                    )));
+                }
+            };
+        }
+        if let Some(d) = want_u64(&mut values, "motion.default_duration")? {
+            motion.default_duration_ms = d;
+        }
+        if let Some(raw) = want_str(&mut values, "motion.default_easing")? {
+            motion.default_easing = config.easing_named(&raw).ok_or_else(|| {
+                validation(format!(
+                    "motion.default_easing: unknown easing {raw:?}"
+                ))
+            })?;
+        }
+        config.motion = motion;
+
+        // Named easing curves: cubic_bezier = [x1, y1, x2, y2],
+        // steps = <n>, or curve = "<built-in name>".
+        for name in section_names(&doc.tables, "easings.") {
+            let prefix = format!("easings.{name}.");
+            let bezier = values.remove(&format!("{prefix}cubic_bezier"));
+            let steps = want_u64(&mut values, &format!("{prefix}steps"))?;
+            let curve = want_str(&mut values, &format!("{prefix}curve"))?;
+            let set_count = usize::from(bezier.is_some())
+                + usize::from(steps.is_some())
+                + usize::from(curve.is_some());
+            if set_count != 1 {
+                return Err(validation(format!(
+                    "easings.{name}: set exactly one of cubic_bezier, steps, or curve"
+                )));
+            }
+            let easing = if let Some(TomlValue::Array(points)) = bezier {
+                if points.len() != 4 {
+                    return Err(validation(format!(
+                        "easings.{name}.cubic_bezier: expected exactly 4 numbers [x1, y1, x2, y2]"
+                    )));
+                }
+                let mut coords = [0.0f32; 4];
+                for (i, point) in points.iter().enumerate() {
+                    coords[i] = num(point, &format!("easings.{name}.cubic_bezier"))?;
+                }
+                Easing::cubic_bezier(coords[0], coords[1], coords[2], coords[3])
+            } else if let Some(steps) = steps {
+                let steps = u32::try_from(steps)
+                    .map_err(|_| validation(format!("easings.{name}.steps: value too large")))?;
+                if steps == 0 {
+                    return Err(validation(format!(
+                        "easings.{name}.steps: must be >= 1"
+                    )));
+                }
+                Easing::steps(steps)
+            } else {
+                let curve_name = curve.unwrap_or_default();
+                Easing::from_name(&curve_name).ok_or_else(|| {
+                    validation(format!(
+                        "easings.{name}.curve: unknown easing curve {curve_name:?}"
+                    ))
+                })?
+            };
+            config = config.easing_preset(name, easing);
+        }
+
+        // Named springs.
+        for name in section_names(&doc.tables, "springs.") {
+            let prefix = format!("springs.{name}.");
+            let mut spring = SpringConfig::new();
+            if let Some(mass) = want_positive(&mut values, &format!("{prefix}mass"))? {
+                spring.mass = mass;
+            }
+            if let Some(stiffness) = want_positive(&mut values, &format!("{prefix}stiffness"))? {
+                spring.stiffness = stiffness;
+            }
+            if let Some(damping) = want_nonnegative(&mut values, &format!("{prefix}damping"))? {
+                spring.damping = damping;
+            }
+            if let Some(v) = want_nonnegative(&mut values, &format!("{prefix}rest_displacement"))? {
+                spring.rest_displacement = v;
+            }
+            if let Some(v) = want_nonnegative(&mut values, &format!("{prefix}rest_speed"))? {
+                spring.rest_speed = v;
+            }
+            config = config.spring_preset(name, spring);
+        }
+
+        // Named transitions (easing/spring are name references).
+        for name in section_names(&doc.tables, "transitions.") {
+            let prefix = format!("transitions.{name}.");
+            let mut transition = Transition::new();
+            if let Some(d) = want_u64(&mut values, &format!("{prefix}duration"))? {
+                transition.duration_ms = d;
+            }
+            if let Some(d) = want_u64(&mut values, &format!("{prefix}delay"))? {
+                transition.delay_ms = d;
+            }
+            if let Some(raw) = want_str(&mut values, &format!("{prefix}easing"))? {
+                transition.easing = config.easing_named(&raw).ok_or_else(|| {
+                    validation(format!(
+                        "transitions.{name}.easing: unknown easing {raw:?}"
+                    ))
+                })?;
+            }
+            if let Some(raw) = want_str(&mut values, &format!("{prefix}spring"))? {
+                transition.spring = Some(config.spring_named(&raw).ok_or_else(|| {
+                    validation(format!(
+                        "transitions.{name}.spring: unknown spring {raw:?}"
+                    ))
+                })?);
+            }
+            if let Some(raw) = want_str(&mut values, &format!("{prefix}properties"))? {
+                let mut properties = Vec::new();
+                for part in raw.split(',').map(str::trim).filter(|p| !p.is_empty()) {
+                    properties.push(Property::from_name(part).ok_or_else(|| {
+                        validation(format!(
+                            "transitions.{name}.properties: unknown property {part:?}"
+                        ))
+                    })?);
+                }
+                // `Transition` holds a static slice; leak the
+                // bounded config-load list (same precedent as
+                // TOML font families above).
+                transition.properties =
+                    Some(Box::leak(properties.into_boxed_slice()) as &'static [Property]);
+            }
+            config = config.transition_preset(name, transition);
+        }
+
+        // Named animations (spring/easing are name references;
+        // keyframes is an array of tables).
+        for name in section_names(&doc.tables, "animations.") {
+            let prefix = format!("animations.{name}.");
+            let mut animation = AnimationConfig::new();
+            if let Some(d) = want_u64(&mut values, &format!("{prefix}duration"))? {
+                animation.duration_ms = d;
+            }
+            if let Some(d) = want_u64(&mut values, &format!("{prefix}delay"))? {
+                animation.delay_ms = d;
+            }
+            if let Some(raw) = want_str(&mut values, &format!("{prefix}easing"))? {
+                animation.easing = config.easing_named(&raw).ok_or_else(|| {
+                    validation(format!(
+                        "animations.{name}.easing: unknown easing {raw:?}"
+                    ))
+                })?;
+            }
+            if let Some(raw) = want_str(&mut values, &format!("{prefix}spring"))? {
+                animation.spring = Some(config.spring_named(&raw).ok_or_else(|| {
+                    validation(format!(
+                        "animations.{name}.spring: unknown spring {raw:?}"
+                    ))
+                })?);
+            }
+            let repeat_raw = want_str(&mut values, &format!("{prefix}repeat"))?;
+            let repeat_count = want_u64(&mut values, &format!("{prefix}repeat_count"))?;
+            if repeat_raw.is_some() && repeat_count.is_some() {
+                return Err(validation(format!(
+                    "animations.{name}: set either repeat or repeat_count, not both"
+                )));
+            }
+            if let Some(raw) = repeat_raw {
+                animation.repeat = match raw.trim().to_lowercase().as_str() {
+                    "once" => AnimationRepeat::Once,
+                    "forever" => AnimationRepeat::Forever,
+                    other => {
+                        return Err(validation(format!(
+                            "animations.{name}.repeat: unknown value {other:?} (expected once or forever)"
+                        )));
+                    }
+                };
+            }
+            if let Some(count) = repeat_count {
+                let count = u32::try_from(count)
+                    .map_err(|_| validation(format!("animations.{name}.repeat_count: value too large")))?;
+                animation.repeat = AnimationRepeat::Count(count.max(1));
+            }
+            if let Some(raw) = want_str(&mut values, &format!("{prefix}direction"))? {
+                animation.direction = match raw.trim().to_lowercase().replace('-', "_").as_str() {
+                    "normal" => AnimationDirection::Normal,
+                    "reverse" => AnimationDirection::Reverse,
+                    "alternate" => AnimationDirection::Alternate,
+                    "alternate_reverse" => AnimationDirection::AlternateReverse,
+                    other => {
+                        return Err(validation(format!(
+                            "animations.{name}.direction: unknown value {other:?}"
+                        )));
+                    }
+                };
+            }
+            if let Some(raw) = want_str(&mut values, &format!("{prefix}fill"))? {
+                animation.fill = match raw.trim().to_lowercase().as_str() {
+                    "none" => AnimationFillMode::None,
+                    "forwards" => AnimationFillMode::Forwards,
+                    "backwards" => AnimationFillMode::Backwards,
+                    "both" => AnimationFillMode::Both,
+                    other => {
+                        return Err(validation(format!(
+                            "animations.{name}.fill: unknown value {other:?}"
+                        )));
+                    }
+                };
+            }
+            if let Some(speed) = want_positive(&mut values, &format!("{prefix}speed"))? {
+                animation.speed = speed;
+            }
+            if let Some(opacity) = want_nonnegative(&mut values, &format!("{prefix}opacity"))? {
+                if opacity > 1.0 {
+                    return Err(validation(format!(
+                        "animations.{name}.opacity: must be within 0..=1"
+                    )));
+                }
+                animation.opacity = Some(opacity);
+            }
+            if let Some(scale) = want_positive(&mut values, &format!("{prefix}scale"))? {
+                animation.scale = Some(scale);
+            }
+            if let Some(v) = want_f32(&mut values, &format!("{prefix}translate_x"))? {
+                if !v.is_finite() {
+                    return Err(validation(format!(
+                        "animations.{name}.translate_x: must be finite"
+                    )));
+                }
+                animation.translate_x = Some(v);
+            }
+            if let Some(v) = want_f32(&mut values, &format!("{prefix}translate_y"))? {
+                if !v.is_finite() {
+                    return Err(validation(format!(
+                        "animations.{name}.translate_y: must be finite"
+                    )));
+                }
+                animation.translate_y = Some(v);
+            }
+            if let Some(v) = want_f32(&mut values, &format!("{prefix}rotate"))? {
+                if !v.is_finite() {
+                    return Err(validation(format!(
+                        "animations.{name}.rotate: must be finite"
+                    )));
+                }
+                animation.rotate = Some(v);
+            }
+            if let Some(TomlValue::Array(frames)) =
+                values.remove(&format!("{prefix}keyframes"))
+            {
+                let mut keyframes: Vec<Keyframe> = Vec::new();
+                for (index, frame) in frames.iter().enumerate() {
+                    let TomlValue::Table(map) = frame else {
+                        return Err(validation(format!(
+                            "animations.{name}.keyframes[{index}]: expected a keyframe table"
+                        )));
+                    };
+                    let get_num = |key: &str| -> Result<Option<f32>> {
+                        match map.get(key) {
+                            Some(value) => Ok(Some(signed_num(
+                                value,
+                                &format!("{prefix}keyframes[{index}].{key}"),
+                            )?)),
+                            None => Ok(None),
+                        }
+                    };
+                    let offset = get_num("offset")?.ok_or_else(|| {
+                        validation(format!(
+                            "animations.{name}.keyframes[{index}].offset: required"
+                        ))
+                    })?;
+                    if !(0.0..=1.0).contains(&offset) {
+                        return Err(validation(format!(
+                            "animations.{name}.keyframes[{index}].offset: must be within 0..=1"
+                        )));
+                    }
+                    let mut keyframe = Keyframe::new(offset);
+                    if let Some(v) = get_num("opacity")? {
+                        if v > 1.0 {
+                            return Err(validation(format!(
+                                "animations.{name}.keyframes[{index}].opacity: must be within 0..=1"
+                            )));
+                        }
+                        keyframe.opacity = Some(v);
+                    }
+                    if let Some(v) = get_num("scale")? {
+                        keyframe.scale = Some(v);
+                    }
+                    if let Some(v) = get_num("translate_x")? {
+                        keyframe.translate_x = Some(v);
+                    }
+                    if let Some(v) = get_num("translate_y")? {
+                        keyframe.translate_y = Some(v);
+                    }
+                    if let Some(v) = get_num("rotate")? {
+                        keyframe.rotate = Some(v);
+                    }
+                    if let Some(TomlValue::String(raw)) = map.get("easing") {
+                        keyframe.easing = Some(config.easing_named(raw).ok_or_else(|| {
+                            validation(format!(
+                                "animations.{name}.keyframes[{index}].easing: unknown easing {raw:?}"
+                            ))
+                        })?);
+                    } else if map.contains_key("easing") {
+                        return Err(validation(format!(
+                            "animations.{name}.keyframes[{index}].easing: expected a string"
+                        )));
+                    }
+                    keyframes.push(keyframe);
+                }
+                animation.keyframes =
+                    Box::leak(keyframes.into_boxed_slice()) as &'static [Keyframe];
+            }
+            config = config.animation_preset(name, animation);
+        }
+
+            // Named gradients.
+        for name in section_names(&doc.tables, "gradients.") {
+            let prefix = format!("gradients.{name}.");
+            let from_raw = values
+                .remove(&format!("{prefix}from"))
+                .ok_or_else(|| validation(format!("gradients.{name}.from: required")))?;
+            let from = want_color(&from_raw, &format!("{prefix}from"))?;
+            let to_raw = values
+                .remove(&format!("{prefix}to"))
+                .ok_or_else(|| validation(format!("gradients.{name}.to: required")))?;
+            let to = want_color(&to_raw, &format!("{prefix}to"))?;
+            let mut gradient = GradientConfig::new(from, to);
+            if let Some(raw) = want_str(&mut values, &format!("{prefix}direction"))? {
+                gradient.direction = GradientDirection::from_name(&raw).ok_or_else(|| {
+                    validation(format!(
+                        "gradients.{name}.direction: unknown direction {raw:?}"
+                    ))
+                })?;
+            }
+            if let Some(angle) = want_f32(&mut values, &format!("{prefix}angle"))? {
+                if !angle.is_finite() {
+                    return Err(validation(format!(
+                        "gradients.{name}.angle: must be finite"
+                    )));
+                }
+                gradient.direction = GradientDirection::Angle(angle);
+            }
+            if let Some(stop) = want_nonnegative(&mut values, &format!("{prefix}from_stop"))? {
+                if stop > 1.0 {
+                    return Err(validation(format!(
+                        "gradients.{name}.from_stop: must be within 0..=1"
+                    )));
+                }
+                gradient.from_stop = stop;
+            }
+            if let Some(stop) = want_nonnegative(&mut values, &format!("{prefix}to_stop"))? {
+                if stop > 1.0 {
+                    return Err(validation(format!(
+                        "gradients.{name}.to_stop: must be within 0..=1"
+                    )));
+                }
+                gradient.to_stop = stop;
+            }
+            config = config.gradient_preset(name, gradient);
+        }
+
+        // Named effect stacks (gradient/shadow-level are name
+        // references; shadows is an array of tables, max 4).
+        for name in section_names(&doc.tables, "effects.") {
+            let prefix = format!("effects.{name}.");
+            let mut effect = EffectConfig::new();
+            if let Some(raw) = want_str(&mut values, &format!("{prefix}gradient"))? {
+                effect.gradient = Some(config.gradient_named(&raw).ok_or_else(|| {
+                    validation(format!(
+                        "effects.{name}.gradient: unknown gradient {raw:?}"
+                    ))
+                })?);
+            }
+            if let Some(raw) = values.remove(&format!("{prefix}background")) {
+                effect.background = Some(want_color(&raw, &format!("{prefix}background"))?);
+            }
+            if let Some(opacity) = want_nonnegative(&mut values, &format!("{prefix}opacity"))? {
+                if opacity > 1.0 {
+                    return Err(validation(format!(
+                        "effects.{name}.opacity: must be within 0..=1"
+                    )));
+                }
+                effect.opacity = Some(opacity);
+            }
+            if let Some(radius) = want_nonnegative(&mut values, &format!("{prefix}radius"))? {
+                effect.radius = Some(radius);
+            }
+            if let Some(raw) = values.remove(&format!("{prefix}border_color")) {
+                effect.border_color =
+                    Some(want_color(&raw, &format!("{prefix}border_color"))?);
+            }
+            if let Some(width) = want_nonnegative(&mut values, &format!("{prefix}border_width"))? {
+                effect.border_width = Some(width);
+            }
+            if let Some(v) = want_f32(&mut values, &format!("{prefix}translate_x"))? {
+                if !v.is_finite() {
+                    return Err(validation(format!(
+                        "effects.{name}.translate_x: must be finite"
+                    )));
+                }
+                effect.translate_x = v;
+            }
+            if let Some(v) = want_f32(&mut values, &format!("{prefix}translate_y"))? {
+                if !v.is_finite() {
+                    return Err(validation(format!(
+                        "effects.{name}.translate_y: must be finite"
+                    )));
+                }
+                effect.translate_y = v;
+            }
+            parse_effect_shadows(&mut values, &prefix, &name, &mut effect)?;
+            config = config.effect_preset(name, effect);
+        }
+
+        // Named transforms (scale/rotate are stored data —
+        // capability-gated at render; see EFFECTS.md).
+        for name in section_names(&doc.tables, "transforms.") {
+            let prefix = format!("transforms.{name}.");
+            let mut transform = TransformConfig::new();
+            if let Some(v) = want_f32(&mut values, &format!("{prefix}translate_x"))? {
+                transform.translate_x = v;
+            }
+            if let Some(v) = want_f32(&mut values, &format!("{prefix}translate_y"))? {
+                transform.translate_y = v;
+            }
+            if let Some(v) = want_positive(&mut values, &format!("{prefix}scale"))? {
+                transform.scale = v;
+            }
+            if let Some(v) = want_f32(&mut values, &format!("{prefix}rotate"))? {
+                transform.rotate_deg = v;
+            }
+            if let Some(v) = want_nonnegative(&mut values, &format!("{prefix}opacity"))? {
+                if v > 1.0 {
+                    return Err(validation(format!(
+                        "transforms.{name}.opacity: must be within 0..=1"
+                    )));
+                }
+                transform.opacity = v;
+            }
+            config = config.transform_preset(name, transform);
+        }
+
+        // Named colour filters (stored data; not rendered —
+        // see EffectCapabilities).
+        for name in section_names(&doc.tables, "filters.") {
+            let prefix = format!("filters.{name}.");
+            let mut filter = ColorFilterConfig::new();
+            if let Some(v) = want_nonnegative(&mut values, &format!("{prefix}brightness"))? {
+                filter.brightness = v;
+            }
+            if let Some(v) = want_nonnegative(&mut values, &format!("{prefix}contrast"))? {
+                filter.contrast = v;
+            }
+            if let Some(v) = want_nonnegative(&mut values, &format!("{prefix}saturate"))? {
+                filter.saturate = v;
+            }
+            if let Some(v) = want_nonnegative(&mut values, &format!("{prefix}grayscale"))? {
+                filter.grayscale = v;
+            }
+            if let Some(v) = want_nonnegative(&mut values, &format!("{prefix}sepia"))? {
+                filter.sepia = v;
+            }
+            if let Some(v) = want_f32(&mut values, &format!("{prefix}hue_rotate"))? {
+                filter.hue_rotate_deg = v;
+            }
+            if let Some(v) = want_nonnegative(&mut values, &format!("{prefix}invert"))? {
+                filter.invert = v;
+            }
+            config = config.filter_preset(name, filter);
+        }
+
+        // Named stagger definitions (animation is a name
+        // reference into [animations.*]; parsed last so cycles
+        // are impossible — references only point backwards).
+        for name in section_names(&doc.tables, "stagger.") {
+            let prefix = format!("stagger.{name}.");
+            let mut stagger = StaggerConfig::new();
+            if let Some(d) = want_u64(&mut values, &format!("{prefix}delay"))? {
+                stagger.delay_ms = d;
+            }
+            if let Some(raw) = want_str(&mut values, &format!("{prefix}order"))? {
+                stagger.order = match raw.trim().to_lowercase().replace('-', "_").as_str() {
+                    "forward" => StaggerOrder::Forward,
+                    "reverse" => StaggerOrder::Reverse,
+                    "center_out" => StaggerOrder::CenterOut,
+                    other => {
+                        return Err(validation(format!(
+                            "stagger.{name}.order: unknown value {other:?} (expected forward, reverse, or center_out)"
+                        )));
+                    }
+                };
+            }
+            if let Some(raw) = want_str(&mut values, &format!("{prefix}animation"))? {
+                stagger.animation = config.animation_named(&raw).ok_or_else(|| {
+                    validation(format!(
+                        "stagger.{name}.animation: unknown animation {raw:?}"
+                    ))
+                })?;
+            }
+            config = config.stagger_preset(name, stagger);
+        }
+    }
+
     // Style presets (names from the styles table and its children).
     let mut style_names: Vec<String> = Vec::new();
     for table in &doc.tables {
@@ -1084,6 +1694,23 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
         ) {
             return Err(validation(format!(
                 "components.button.size: unknown size {size:?}"
+            )));
+        }
+    }
+
+    // Validate per-component motion/effect references against
+    // the registries parsed above.
+    if let Some(motion_name) = &config.button.motion {
+        if config.animation_named(motion_name).is_none() {
+            return Err(validation(format!(
+                "components.button.motion: unknown animation preset {motion_name:?} (no [animations.{motion_name}] table)"
+            )));
+        }
+    }
+    if let Some(effect_name) = &config.button.effect {
+        if config.effect_named(effect_name).is_none() {
+            return Err(validation(format!(
+                "components.button.effect: unknown effect preset {effect_name:?} (no [effects.{effect_name}] table)"
             )));
         }
     }

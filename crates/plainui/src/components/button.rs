@@ -18,6 +18,8 @@
 
 use super::spinner::Spinner;
 use super::tooltip::{IntoTooltipSpec, TooltipSpec};
+use crate::effects::{EffectConfig, EffectView};
+use crate::motion::{AnimatedView, AnimationConfig, AnimationTrigger};
 use crate::style::{Style, StyleColor, StyleProps};
 use crate::styling::TokenStyleExt;
 use crate::theme::{Theme, resolve_theme};
@@ -883,6 +885,14 @@ pub struct ButtonConfig {
     pub full_width: Option<bool>,
     /// Cursor override.
     pub cursor: Option<CursorStyle>,
+    /// Mount/trigger animation applied to the whole button
+    /// (suppressed while disabled; see `MOTION.md`).
+    pub motion: Option<AnimationConfig>,
+    /// Trigger for `motion`.
+    pub motion_trigger: AnimationTrigger,
+    /// Surface effect stack (gradient/shadows/border/radius/
+    /// opacity/translate; see `EFFECTS.md`).
+    pub effect: Option<EffectConfig>,
 }
 
 impl ButtonConfig {
@@ -899,6 +909,9 @@ impl ButtonConfig {
             loading: None,
             full_width: None,
             cursor: None,
+            motion: None,
+            motion_trigger: AnimationTrigger::Mount,
+            effect: None,
         }
     }
 
@@ -981,6 +994,64 @@ impl ButtonConfig {
         self.cursor = Some(cursor);
         self
     }
+
+    /// Animation applied to the whole button with an explicit
+    /// trigger (suppressed while disabled).
+    #[must_use]
+    pub const fn motion(
+        mut self,
+        config: AnimationConfig,
+        trigger: AnimationTrigger,
+    ) -> ButtonConfig {
+        self.motion = Some(config);
+        self.motion_trigger = trigger;
+        self
+    }
+
+    /// Enter (mount) animation shortcut.
+    #[must_use]
+    pub const fn enter_animation(mut self, config: AnimationConfig) -> ButtonConfig {
+        self.motion = Some(config);
+        self.motion_trigger = AnimationTrigger::Mount;
+        self
+    }
+
+    /// Hover-scrubbed animation shortcut.
+    #[must_use]
+    pub const fn hover_animation(mut self, config: AnimationConfig) -> ButtonConfig {
+        self.motion = Some(config);
+        self.motion_trigger = AnimationTrigger::Hover;
+        self
+    }
+
+    /// Named animation from the active config
+    /// (`[animations.<name>]`, resolved at call time; unknown
+    /// names leave motion unset).
+    #[must_use]
+    pub fn animation_preset(mut self, name: &str) -> ButtonConfig {
+        if let Some(animation) = crate::config::current().animation_named(name) {
+            self.motion = Some(animation);
+            self.motion_trigger = AnimationTrigger::Mount;
+        }
+        self
+    }
+
+    /// Surface effect stack.
+    #[must_use]
+    pub const fn effect(mut self, effect: EffectConfig) -> ButtonConfig {
+        self.effect = Some(effect);
+        self
+    }
+
+    /// Named effect from the active config (`[effects.<name>]`,
+    /// resolved at call time; unknown names leave effect unset).
+    #[must_use]
+    pub fn effect_preset(mut self, name: &str) -> ButtonConfig {
+        if let Some(effect) = crate::config::current().effect_named(name) {
+            self.effect = Some(effect);
+        }
+        self
+    }
 }
 
 /// A push button: text, icon combinations, custom content, loading and
@@ -1047,6 +1118,8 @@ pub struct Button {
     custom_variant_style: Option<Style>,
     radius_override: Option<crate::tokens::Radius>,
     loading_indicator: Option<AnyElement>,
+    motion: Option<(AnimationConfig, AnimationTrigger)>,
+    effect: Option<EffectConfig>,
 }
 
 impl std::fmt::Debug for Button {
@@ -1109,6 +1182,8 @@ impl Button {
             on_mouse_move: None,
             custom_variant_style: None,
             radius_override: None,
+            motion: None,
+            effect: None,
         }
         .apply_config_defaults()
     }
@@ -1211,6 +1286,12 @@ impl Button {
         if let Some(tooltip) = config.tooltip {
             self = self.tooltip(tooltip);
         }
+        if let Some(motion) = config.motion {
+            self.motion = Some((motion, config.motion_trigger));
+        }
+        if let Some(effect) = config.effect {
+            self.effect = Some(effect);
+        }
         self
     }
 
@@ -1266,6 +1347,16 @@ impl Button {
         }
         if let Some(radius) = config.button.radius {
             self.radius_override = Some(radius);
+        }
+        if let Some(name) = &config.button.motion {
+            if let Some(animation) = config.animation_named(name) {
+                self.motion = Some((animation, AnimationTrigger::Mount));
+            }
+        }
+        if let Some(name) = &config.button.effect {
+            if let Some(effect) = config.effect_named(name) {
+                self.effect = Some(effect);
+            }
         }
         self
     }
@@ -1544,9 +1635,15 @@ impl Button {
 }
 
 impl IntoElement for Button {
-    type Element = Stateful<Div>;
+    type Element = AnyElement;
 
-    fn into_element(self) -> Stateful<Div> {
+    fn into_element(self) -> AnyElement {
+        let button_id = self.id.clone();
+        let motion_cfg = self.motion;
+        let effect_cfg = self.effect;
+        let is_disabled = self.disabled;
+        let motion_focus = self.focus_handle.clone();
+        let fx_theme = resolve_theme(self.theme.clone());
         let main = match self.content {
             Some(content) => content,
             None => label_element(
@@ -1605,7 +1702,7 @@ impl IntoElement for Button {
             focus_plain_style: self.styles.focus,
             active_plain_style: self.styles.active,
         });
-        match self.tooltip {
+        let wrapped = match self.tooltip {
             Some(spec) => crate::components::tooltip::wrap_trigger(
                 (self.id.clone(), "tooltip").into(),
                 self.theme.clone(),
@@ -1614,7 +1711,34 @@ impl IntoElement for Button {
                 core.into_any_element(),
             ),
             None => core,
+        };
+        let mut element = wrapped.into_any_element();
+        if let Some(effect) = effect_cfg {
+            element = EffectView::new(
+                crate::motion::derived_element_id(&button_id, "effect"),
+                element,
+                effect,
+            )
+            .theme(fx_theme)
+            .into_any_element();
         }
+        if let Some((config, trigger)) = motion_cfg {
+            if !is_disabled {
+                let mut view = AnimatedView::new(
+                    crate::motion::derived_element_id(&button_id, "motion"),
+                    element,
+                    config,
+                    trigger,
+                );
+                if trigger == AnimationTrigger::Focus {
+                    if let Some(handle) = motion_focus {
+                        view = view.focus_handle(handle);
+                    }
+                }
+                element = view.into_any_element();
+            }
+        }
+        element
     }
 }
 

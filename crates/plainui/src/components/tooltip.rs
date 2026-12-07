@@ -151,7 +151,7 @@ mod tests {
             _cx: &mut Context<Self>,
         ) -> impl IntoElement {
             let mut tooltip = Tooltip::new("tip", "Saved to favourites")
-                .child(Button::new("tip-btn", "Hover me"));
+                .child(Button::with_id("tip-btn", "Hover me"));
             tooltip.hovered = self.hovered.clone();
             div().size_full().p(px(8.0)).child(tooltip)
         }

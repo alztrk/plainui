@@ -53,10 +53,10 @@ pub use avatar::{Avatar, AvatarSize};
 pub use badge::{Badge, BadgeSize, BadgeVariant};
 pub use button::{
     Button, ButtonGroup, ButtonSize, ButtonStyleOverride, ButtonVariant, ClickHandler, IconButton,
-    SplitButton, ToggleButton, ToggleHandler,
+    SplitButton, ToggleButton, ToggleHandle, ToggleHandler,
 };
 pub use card::Card;
-pub use checkbox::{Checkbox, CheckboxState};
+pub use checkbox::{Checkbox, CheckboxHandle, CheckboxState};
 pub use label::Label;
 pub use progress::ProgressBar;
 pub use radio::{RadioButton, RadioGroup};
@@ -67,7 +67,7 @@ pub use separator::{Orientation, Separator};
 pub use skeleton::{Skeleton, SkeletonShape};
 pub use slider::Slider;
 pub use spinner::{Spinner, SpinnerElement};
-pub use switch::Switch;
+pub use switch::{Switch, SwitchHandle};
 pub use tabs::{Tabs, TabsVariant};
 pub use text_input::{
     Input, TextInputState, Textarea, ValidationState, bind_keys as bind_text_input_keys,

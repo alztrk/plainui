@@ -14,7 +14,47 @@ use std::rc::Rc;
 /// Switch change handler receiving the new on/off value.
 pub type SwitchHandler = Rc<dyn Fn(bool, &mut Window, &mut App) + 'static>;
 
+/// Shared uncontrolled state for [`Switch::uncontrolled`].
+#[derive(Clone, Debug)]
+pub struct SwitchHandle(pub std::rc::Rc<std::cell::Cell<bool>>);
+
+impl SwitchHandle {
+    /// New handle with initial value.
+    #[must_use]
+    pub fn new(checked: bool) -> SwitchHandle {
+        SwitchHandle(std::rc::Rc::new(std::cell::Cell::new(checked)))
+    }
+
+    /// Current value.
+    #[must_use]
+    pub fn get(&self) -> bool {
+        self.0.get()
+    }
+
+    /// Set value.
+    pub fn set(&self, checked: bool) {
+        self.0.set(checked);
+    }
+}
+
 /// Toggle switch.
+///
+/// Minimal (controlled):
+///
+/// ```rust
+/// use plainui::prelude::*;
+/// let notifications = Switch::new("notifications", true).label("Notifications");
+/// ```
+///
+/// Uncontrolled (state lives in a shared handle):
+///
+/// ```rust
+/// use plainui::prelude::*;
+/// let handle = SwitchHandle::new(false);
+/// let notifications = Switch::uncontrolled("notifications", handle.clone())
+///     .label("Notifications");
+/// assert!(!handle.get());
+/// ```
 pub struct Switch {
     id: ElementId,
     theme: Option<Theme>,
@@ -23,6 +63,7 @@ pub struct Switch {
     disabled: bool,
     focus_handle: Option<FocusHandle>,
     on_change: Option<SwitchHandler>,
+    handle: Option<SwitchHandle>,
 }
 
 impl std::fmt::Debug for Switch {
@@ -47,6 +88,16 @@ impl Switch {
             disabled: false,
             focus_handle: None,
             on_change: None,
+            handle: None,
+        }
+    }
+
+    /// Uncontrolled switch backed by a shared [`SwitchHandle`].
+    #[must_use]
+    pub fn uncontrolled(id: impl Into<ElementId>, handle: SwitchHandle) -> Switch {
+        Switch {
+            handle: Some(handle),
+            ..Switch::new(id, false)
         }
     }
 
@@ -96,18 +147,19 @@ impl IntoElement for Switch {
         let track_h = tokens.control_height(crate::tokens::ControlSize::Sm);
         let track_w = track_h * 1.75;
         let knob_size = track_h - tokens.spacing(2.0);
+        let checked = self.handle.as_ref().map_or(self.checked, SwitchHandle::get);
         let (track_bg, knob_bg) = if self.disabled {
             (
                 colors.get(SemanticColor::Disabled),
                 colors.get(SemanticColor::Surface),
             )
-        } else if self.checked {
+        } else if checked {
             (colors.primary, colors.primary_foreground)
         } else {
             (colors.input_border, colors.get(SemanticColor::Surface))
         };
-        let checked = self.checked;
         let on_change = self.on_change.clone();
+        let handle = self.handle.clone();
 
         let mut element = div()
             .id(self.id.clone())
@@ -134,7 +186,7 @@ impl IntoElement for Switch {
                             .size(knob_size)
                             .rounded_token(tokens, Radius::Full)
                             .bg(knob_bg)
-                            .when(self.checked, |this| {
+                            .when(checked, |this| {
                                 this.ml(track_w - knob_size - tokens.spacing(2.0))
                             }),
                     ),
@@ -162,7 +214,15 @@ impl IntoElement for Switch {
             }
             if let Some(handler) = on_change {
                 element = element.on_click(move |_event: &ClickEvent, window, cx| {
-                    handler(!checked, window, cx);
+                    let next = match &handle {
+                        Some(handle) => {
+                            let next = !handle.get();
+                            handle.set(next);
+                            next
+                        }
+                        None => !checked,
+                    };
+                    handler(next, window, cx);
                 });
             }
         }
@@ -176,6 +236,15 @@ mod tests {
     use gpui::{ParentElement, TestAppContext, point, px};
     use std::cell::Cell;
     use std::rc::Rc;
+
+    #[test]
+    fn handle_shares_uncontrolled_state() {
+        let handle = SwitchHandle::new(false);
+        let clone = handle.clone();
+        assert!(!clone.get());
+        handle.set(true);
+        assert!(clone.get());
+    }
 
     struct Root {
         seen: Rc<Cell<Option<bool>>>,

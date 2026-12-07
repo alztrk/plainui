@@ -478,6 +478,30 @@ fn render_button_core(params: CoreParams) -> Stateful<Div> {
     element
 }
 
+fn foreground_role(role: crate::semantic::SemanticColor) -> crate::semantic::SemanticColor {
+    #[allow(clippy::enum_glob_use)]
+    use crate::semantic::SemanticColor::*;
+    match role {
+        Primary => PrimaryForeground,
+        Secondary => SecondaryForeground,
+        Accent => AccentForeground,
+        Destructive => DestructiveForeground,
+        Success => SuccessForeground,
+        Warning => WarningForeground,
+        Info => InfoForeground,
+        Muted => MutedForeground,
+        Surface => SurfaceForeground,
+        SurfaceElevated => SurfaceElevatedForeground,
+        Selection => SelectionForeground,
+        Input => InputForeground,
+        Disabled => DisabledForeground,
+        other => {
+            let _ = other;
+            Foreground
+        }
+    }
+}
+
 fn label_element(theme: &Theme, text: gpui::SharedString, variant: ButtonVariant) -> AnyElement {
     let mut label = div()
         .typography_token(
@@ -495,6 +519,32 @@ fn label_element(theme: &Theme, text: gpui::SharedString, variant: ButtonVariant
 
 /// A push button: text, icon combinations, custom content, loading and
 /// disabled states, on top of GPUI mouse/keyboard click handling.
+///
+/// Minimal (id derived from the label):
+///
+/// ```rust
+/// use plainui::prelude::*;
+/// let save = Button::new("Save");
+/// ```
+///
+/// Standard (variant/size/disabled chain):
+///
+/// ```rust
+/// use plainui::prelude::*;
+/// let button = Button::new("Save")
+///     .variant(ButtonVariant::Secondary)
+///     .size(ButtonSize::Lg)
+///     .disabled(false);
+/// ```
+///
+/// Advanced (semantic colour role + click handler):
+///
+/// ```rust
+/// use plainui::prelude::*;
+/// let button = Button::new("Delete")
+///     .color_role(SemanticColor::Destructive)
+///     .on_click(|_event, _window, _cx| {});
+/// ```
 #[allow(clippy::struct_excessive_bools)] // disabled/loading/full-width are independent UI states
 pub struct Button {
     id: ElementId,
@@ -518,6 +568,7 @@ pub struct Button {
     on_mouse_down: Option<MouseDownHandler>,
     on_mouse_up: Option<MouseUpHandler>,
     on_hover: Option<HoverHandler>,
+    color_role: Option<crate::semantic::SemanticColor>,
 }
 
 impl std::fmt::Debug for Button {
@@ -533,10 +584,18 @@ impl std::fmt::Debug for Button {
 }
 
 impl Button {
-    /// Button with a text label. `id` must be unique among interactive
-    /// siblings (GPUI addressing, as with `div().id(...)`).
+    /// Button with a text label. The element id is derived from the
+    /// label (stable across frames, unique per distinct label on the
+    /// page). For duplicate labels use [`Button::with_id`].
     #[must_use]
-    pub fn new(id: impl Into<ElementId>, label: impl Into<gpui::SharedString>) -> Button {
+    pub fn new(label: impl Into<gpui::SharedString>) -> Button {
+        let label: gpui::SharedString = label.into();
+        Button::with_id(ElementId::from(label.clone()), label)
+    }
+
+    /// Button with an explicit element id (for duplicate labels).
+    #[must_use]
+    pub fn with_id(id: impl Into<ElementId>, label: impl Into<gpui::SharedString>) -> Button {
         Button {
             id: id.into(),
             theme: None,
@@ -559,7 +618,16 @@ impl Button {
             on_mouse_down: None,
             on_mouse_up: None,
             on_hover: None,
+            color_role: None,
         }
+    }
+
+    /// Semantic colour role for background/foreground (shortcut for a
+    /// `ButtonStyleOverride` pair; explicit overrides still win).
+    #[must_use]
+    pub fn color_role(mut self, role: crate::semantic::SemanticColor) -> Button {
+        self.color_role = Some(role);
+        self
     }
 
     /// Theme for colours/tokens (defaults to light; pass the app theme).
@@ -726,6 +794,16 @@ impl IntoElement for Button {
                 self.variant,
             ),
         };
+        let mut style_override = self.style_override;
+        if let Some(role) = self.color_role {
+            let theme = resolve_theme(self.theme.clone());
+            if style_override.background.is_none() {
+                style_override.background = Some(theme.colors.get(role));
+            }
+            if style_override.foreground.is_none() {
+                style_override.foreground = Some(theme.colors.get(foreground_role(role)));
+            }
+        }
         render_button_core(CoreParams {
             id: self.id.clone(),
             theme: resolve_theme(self.theme.clone()),
@@ -741,7 +819,7 @@ impl IntoElement for Button {
             trailing: self.trailing,
             focus_handle: self.focus_handle,
             cursor: self.cursor,
-            style_override: self.style_override,
+            style_override,
             customize: self.customize,
             on_click: self.on_click,
             on_double_click: self.on_double_click,
@@ -972,6 +1050,29 @@ impl IntoElement for ButtonGroup {
 /// Toggle change handler: receives the *new* selected value.
 pub type ToggleHandler = Rc<dyn Fn(bool, &mut Window, &mut App) + 'static>;
 
+/// Shared uncontrolled state for [`ToggleButton::uncontrolled`].
+#[derive(Clone, Debug)]
+pub struct ToggleHandle(pub std::rc::Rc<std::cell::Cell<bool>>);
+
+impl ToggleHandle {
+    /// New handle with initial value.
+    #[must_use]
+    pub fn new(selected: bool) -> ToggleHandle {
+        ToggleHandle(std::rc::Rc::new(std::cell::Cell::new(selected)))
+    }
+
+    /// Current value.
+    #[must_use]
+    pub fn get(&self) -> bool {
+        self.0.get()
+    }
+
+    /// Set value.
+    pub fn set(&self, selected: bool) {
+        self.0.set(selected);
+    }
+}
+
 /// Pressable toggle button (controlled `selected` state).
 pub struct ToggleButton {
     id: ElementId,
@@ -986,6 +1087,7 @@ pub struct ToggleButton {
     focus_handle: Option<FocusHandle>,
     on_change: Option<ToggleHandler>,
     on_click: Option<ClickHandler>,
+    handle: Option<ToggleHandle>,
 }
 
 impl std::fmt::Debug for ToggleButton {
@@ -1018,6 +1120,20 @@ impl ToggleButton {
             focus_handle: None,
             on_change: None,
             on_click: None,
+            handle: None,
+        }
+    }
+
+    /// Uncontrolled toggle backed by a shared [`ToggleHandle`].
+    #[must_use]
+    pub fn uncontrolled(
+        id: impl Into<ElementId>,
+        label: impl Into<gpui::SharedString>,
+        handle: ToggleHandle,
+    ) -> ToggleButton {
+        ToggleButton {
+            handle: Some(handle),
+            ..ToggleButton::new(id, label, false)
         }
     }
 
@@ -1088,7 +1204,11 @@ impl IntoElement for ToggleButton {
     type Element = Stateful<Div>;
 
     fn into_element(self) -> Stateful<Div> {
-        let selected = self.selected;
+        let selected = self
+            .handle
+            .as_ref()
+            .map_or(self.selected, ToggleHandle::get);
+        let handle = self.handle.clone();
         let on_change = self.on_change.clone();
         let on_click = self.on_click.clone();
         let wrapped: Option<ClickHandler> = if self.disabled {
@@ -1099,8 +1219,16 @@ impl IntoElement for ToggleButton {
                     if let Some(handler) = &on_click {
                         handler(event, window, cx);
                     }
+                    let next = match &handle {
+                        Some(handle) => {
+                            let next = !handle.get();
+                            handle.set(next);
+                            next
+                        }
+                        None => !selected,
+                    };
                     if let Some(handler) = &on_change {
-                        handler(!selected, window, cx);
+                        handler(next, window, cx);
                     }
                 },
             ))
@@ -1260,6 +1388,17 @@ mod tests {
     use gpui::{TestAppContext, div, prelude::*, px};
 
     #[test]
+    fn toggle_handle_shares_uncontrolled_state() {
+        let handle = ToggleHandle::new(false);
+        let clone = handle.clone();
+        assert!(!clone.get());
+        handle.set(true);
+        assert!(clone.get());
+        let _ = Button::new("Save");
+        let _ = Button::new("Save").color_role(crate::semantic::SemanticColor::Primary);
+    }
+
+    #[test]
     fn variant_resolution_uses_theme_roles() {
         let theme = Theme::dark();
         let solid = resolve(&theme, ButtonVariant::Solid);
@@ -1301,13 +1440,13 @@ mod tests {
             } else {
                 "save"
             };
-            div()
-                .size_full()
-                .child(Button::new(id, "Save").disabled(self.disabled).on_click(
-                    move |_event, _window, _cx| {
+            div().size_full().child(
+                Button::with_id(id, "Save")
+                    .disabled(self.disabled)
+                    .on_click(move |_event, _window, _cx| {
                         counter.set(counter.get() + 1);
-                    },
-                ))
+                    }),
+            )
         }
     }
 

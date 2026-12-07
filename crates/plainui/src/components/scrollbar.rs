@@ -4,7 +4,7 @@
 //!
 //! ```rust
 //! use plainui::components::ScrollArea;
-//! use plainui::gpui::{div, prelude::*};
+//! use plainui::gpui::{div, prelude::*, px};
 //!
 //! let area = ScrollArea::new("demo-scroll")
 //!     .max_height(plainui::gpui::px(240.0))

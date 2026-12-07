@@ -23,9 +23,9 @@
 //! incompatible GPUI versions in one dependency graph.
 //!
 //! This re-export is a dependency-wiring decision, not a user-facing
-//! design system: a curated `plainui` prelude and component APIs are
-//! planned for later phases and are deliberately absent here rather than
-//! shipped as placeholders.
+//! design system. For everyday component construction, prefer the
+//! curated [`prelude`] module (`use plainui::prelude::*;`), which
+//! brings the main builders in with a single import.
 //!
 //! ## Design commitments (see `DESIGN_PRINCIPLES.md`)
 //!
@@ -42,6 +42,8 @@ pub use gpui;
 pub mod colors;
 /// UI components built on the design system (see module documentation).
 pub mod components;
+/// Ergonomic prelude: the commonly used builders in one import line.
+pub mod prelude;
 /// Semantic colour roles separated from the raw palette.
 pub mod semantic;
 /// Styling bridge from PlainUI tokens/themes onto GPUI `Styled` elements.

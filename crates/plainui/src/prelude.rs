@@ -1,0 +1,30 @@
+//! Ergonomic prelude: `use plainui::prelude::*;` brings the commonly
+//! used component builders, entity text types, theme helpers, and
+//! semantic colour roles into scope in one line. Anything not listed
+//! here remains available under its full module path
+//! (`plainui::components::…`, `plainui::tokens::…`, …), and GPUI
+//! itself stays reachable as [`crate::gpui`].
+//!
+//! ```rust
+//! use plainui::prelude::*;
+//!
+//! let save = Button::new("Save");
+//! let agree = CheckboxHandle::new(false);
+//! let checkbox = Checkbox::uncontrolled("agree", agree).label("I agree");
+//! let toggle = SwitchHandle::new(true);
+//! let switch = Switch::uncontrolled("notifications", toggle).label("Notifications");
+//! ```
+
+pub use crate::components::{
+    Avatar, AvatarSize, Badge, BadgeSize, BadgeVariant, Button, ButtonGroup, ButtonSize,
+    ButtonStyleOverride, ButtonVariant, Card, Checkbox, CheckboxHandle, CheckboxState, IconButton,
+    Input, Label, Orientation, ProgressBar, RadioButton, RadioGroup, ScrollArea, ScrollOrientation,
+    Scrollbar, ScrollbarVisibility, Select, SelectableTextState, Separator, Skeleton,
+    SkeletonShape, Slider, Spinner, SplitButton, Switch, SwitchHandle, Tabs, TabsVariant,
+    TextInputState, Textarea, ToggleButton, ToggleHandle, Tooltip, TooltipPlacement,
+    ValidationState,
+};
+pub use crate::gpui;
+pub use crate::semantic::SemanticColor;
+pub use crate::theme::{Theme, ThemeMode};
+pub use crate::tokens::{ControlSize, IconSize, Radius, TextSize, Weight};

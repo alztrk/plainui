@@ -45,7 +45,65 @@ impl CheckboxState {
     }
 }
 
+/// Shared uncontrolled state for [`Checkbox::uncontrolled`]. Clone the
+/// handle into the component each render; toggles mutate the cell.
+#[derive(Clone, Debug)]
+pub struct CheckboxHandle(pub std::rc::Rc<std::cell::RefCell<CheckboxState>>);
+
+impl CheckboxHandle {
+    /// New handle with initial state.
+    #[must_use]
+    pub fn new(checked: bool) -> CheckboxHandle {
+        CheckboxHandle(std::rc::Rc::new(std::cell::RefCell::new(
+            CheckboxState::new(checked),
+        )))
+    }
+
+    /// Current checked value.
+    #[must_use]
+    pub fn checked(&self) -> bool {
+        self.0.borrow().checked
+    }
+
+    /// Current indeterminate flag.
+    #[must_use]
+    pub fn indeterminate(&self) -> bool {
+        self.0.borrow().indeterminate
+    }
+
+    /// Set checked (clears indeterminate).
+    pub fn set_checked(&self, checked: bool) {
+        let mut state = self.0.borrow_mut();
+        state.checked = checked;
+        state.indeterminate = false;
+    }
+
+    /// Toggle with native semantics; returns the new checked value.
+    #[must_use]
+    pub fn toggle(&self) -> bool {
+        let mut state = self.0.borrow_mut();
+        state.toggle();
+        state.checked
+    }
+}
+
 /// Checkbox with optional label text.
+///
+/// Minimal (controlled):
+///
+/// ```rust
+/// use plainui::prelude::*;
+/// let remember = Checkbox::new("remember", true).label("Remember me");
+/// ```
+///
+/// Uncontrolled (state lives in a shared handle):
+///
+/// ```rust
+/// use plainui::prelude::*;
+/// let handle = CheckboxHandle::new(false);
+/// let remember = Checkbox::uncontrolled("remember", handle.clone()).label("Remember me");
+/// assert!(!handle.checked());
+/// ```
 pub struct Checkbox {
     id: ElementId,
     theme: Option<Theme>,
@@ -55,6 +113,7 @@ pub struct Checkbox {
     disabled: bool,
     focus_handle: Option<FocusHandle>,
     on_change: Option<CheckedHandler>,
+    handle: Option<CheckboxHandle>,
 }
 
 impl std::fmt::Debug for Checkbox {
@@ -81,6 +140,17 @@ impl Checkbox {
             disabled: false,
             focus_handle: None,
             on_change: None,
+            handle: None,
+        }
+    }
+
+    /// Uncontrolled checkbox backed by a shared [`CheckboxHandle`]:
+    /// clicks toggle the handle (and still fire `on_change`).
+    #[must_use]
+    pub fn uncontrolled(id: impl Into<ElementId>, handle: CheckboxHandle) -> Checkbox {
+        Checkbox {
+            handle: Some(handle),
+            ..Checkbox::new(id, false)
         }
     }
 
@@ -138,7 +208,14 @@ impl IntoElement for Checkbox {
         let theme = resolve_theme(self.theme.clone());
         let tokens = &theme.tokens;
         let colors = &theme.colors;
-        let marked = self.checked || self.indeterminate;
+        let (checked, indeterminate) = match &self.handle {
+            Some(handle) => {
+                let state = handle.0.borrow();
+                (state.checked, state.indeterminate)
+            }
+            None => (self.checked, self.indeterminate),
+        };
+        let marked = checked || indeterminate;
         let (bg, fg, border): (Hsla, Hsla, Hsla) = if self.disabled && marked {
             (
                 colors.get(SemanticColor::Disabled),
@@ -161,16 +238,15 @@ impl IntoElement for Checkbox {
             )
         };
         let box_px = tokens.icon_size(crate::tokens::IconSize::Lg);
-        let glyph = if self.indeterminate {
+        let glyph = if indeterminate {
             "−"
-        } else if self.checked {
+        } else if checked {
             "✓"
         } else {
             ""
         };
         let on_change = self.on_change.clone();
-        let checked = self.checked;
-        let indeterminate = self.indeterminate;
+        let handle = self.handle.clone();
 
         let mut element = div()
             .id(self.id.clone())
@@ -232,7 +308,16 @@ impl IntoElement for Checkbox {
             }
             if let Some(handler) = on_change {
                 element = element.on_click(move |_event: &ClickEvent, window, cx| {
-                    let next = if indeterminate { true } else { !checked };
+                    let next = match &handle {
+                        Some(handle) => handle.toggle(),
+                        None => {
+                            if indeterminate {
+                                true
+                            } else {
+                                !checked
+                            }
+                        }
+                    };
                     handler(next, window, cx);
                 });
             }
@@ -245,6 +330,17 @@ impl IntoElement for Checkbox {
 mod tests {
     use super::*;
     use gpui::{ParentElement, TestAppContext, point};
+
+    #[test]
+    fn handle_shares_uncontrolled_state() {
+        let handle = CheckboxHandle::new(false);
+        let clone = handle.clone();
+        assert!(!clone.checked());
+        assert!(handle.toggle());
+        assert!(clone.checked());
+        clone.set_checked(false);
+        assert!(!handle.checked());
+    }
 
     #[test]
     fn state_toggle_semantics() {

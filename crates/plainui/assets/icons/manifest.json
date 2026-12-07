@@ -1,0 +1,104 @@
+{
+  "bootstrap": {
+    "blob_bytes": 1245329,
+    "commit": "6cfbca3118744b2f112eec7620aaf6fd0ec11465",
+    "icons": 2078,
+    "license": "MIT",
+    "styles": [
+      "regular"
+    ],
+    "upstream": "https://github.com/twbs/icons"
+  },
+  "fluent": {
+    "blob_bytes": 6736161,
+    "commit": "01621fd8adfdf16355d997c5bb144d00a9fc6ce8",
+    "icons": 4998,
+    "license": "MIT",
+    "styles": [
+      "filled",
+      "regular"
+    ],
+    "upstream": "https://github.com/microsoft/fluentui-system-icons"
+  },
+  "heroicons": {
+    "blob_bytes": 535785,
+    "commit": "616b7a4dbbf3d011760af8066262cd5c6b3868f3",
+    "icons": 972,
+    "license": "MIT",
+    "styles": [
+      "outline",
+      "solid",
+      "solid-20"
+    ],
+    "upstream": "https://github.com/tailwindlabs/heroicons"
+  },
+  "iconoir": {
+    "blob_bytes": 1343063,
+    "commit": "39834e3f193bc0cca2c36bebb6a650471977433d",
+    "icons": 1671,
+    "license": "MIT",
+    "styles": [
+      "regular",
+      "solid"
+    ],
+    "upstream": "https://github.com/iconoir-icons/iconoir"
+  },
+  "lucide": {
+    "blob_bytes": 916941,
+    "commit": "e284334dbe0a2d4ec1d6656f829b9c86355b9d8a",
+    "icons": 2181,
+    "license": "ISC",
+    "styles": [
+      "regular"
+    ],
+    "upstream": "https://github.com/lucide-icons/lucide"
+  },
+  "material": {
+    "blob_bytes": 6642324,
+    "commit": "10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7",
+    "icons": 12471,
+    "license": "Apache-2.0",
+    "styles": [
+      "outlined",
+      "rounded",
+      "sharp"
+    ],
+    "upstream": "https://github.com/google/material-design-icons"
+  },
+  "phosphor": {
+    "blob_bytes": 4767507,
+    "commit": "2b75f3ad12b420c9504ef05df8d2564a28f8500e",
+    "icons": 9072,
+    "license": "MIT",
+    "styles": [
+      "bold",
+      "duotone",
+      "fill",
+      "light",
+      "regular",
+      "thin"
+    ],
+    "upstream": "https://github.com/phosphor-icons/core"
+  },
+  "radix": {
+    "blob_bytes": 416254,
+    "commit": "112af91ad275a63c3a29b0da2588342af74ef9bf",
+    "icons": 347,
+    "license": "MIT",
+    "styles": [
+      "regular"
+    ],
+    "upstream": "https://github.com/radix-ui/icons"
+  },
+  "tabler": {
+    "blob_bytes": 4269214,
+    "commit": "bad6a483b1a7293061f2c9990fb4d5feb95025f2",
+    "icons": 6916,
+    "license": "MIT",
+    "styles": [
+      "filled",
+      "outline"
+    ],
+    "upstream": "https://github.com/tabler/tabler-icons"
+  }
+}

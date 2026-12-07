@@ -371,6 +371,14 @@ pub struct PlainUIConfig {
     pub menu: crate::components::menus::MenuConfig,
     /// Hover-card defaults ([components.hover_card]).
     pub hover_card: crate::components::overlays::HoverCardConfig,
+    /// Global default icon pack for semantic icons ([icons] pack).
+    pub icon_pack: Option<crate::icons::IconPack>,
+    /// Semantic icon overrides ([icons.semantic]).
+    pub icon_semantic: Vec<(crate::icons::SemanticIcon, crate::icons::IconSource)>,
+    /// Default icon size for semantic icons ([icons] size).
+    pub icon_default_size: Option<f32>,
+    /// Default stroke width for semantic icons ([icons] stroke).
+    pub icon_default_stroke: Option<f32>,
     /// Global motion defaults ([motion]).
     pub motion: crate::motion::MotionConfig,
     /// Named easing curves ([easings.<name>]).
@@ -825,6 +833,37 @@ impl PlainUIConfig {
         config: crate::components::overlays::HoverCardConfig,
     ) -> PlainUIConfig {
         self.hover_card = self.hover_card.merged(config);
+        self
+    }
+
+    /// Global default icon pack for `Icon::semantic(..)` icons.
+    #[must_use]
+    pub fn icons(mut self, pack: crate::icons::IconPack) -> PlainUIConfig {
+        self.icon_pack = Some(pack);
+        self
+    }
+
+    /// Semantic icon override (wins over the pack mapping).
+    #[must_use]
+    pub fn icon_semantic(
+        mut self,
+        role: crate::icons::SemanticIcon,
+        source: impl Into<crate::icons::IconSource>,
+    ) -> PlainUIConfig {
+        let source = source.into();
+        match self.icon_semantic.iter_mut().find(|(r, _)| *r == role) {
+            Some(existing) => existing.1 = source,
+            None => self.icon_semantic.push((role, source)),
+        }
+        self
+    }
+
+    /// Default size/stroke applied to semantic icons that don't
+    /// set their own.
+    #[must_use]
+    pub fn icon_defaults(mut self, size: Option<f32>, stroke: Option<f32>) -> PlainUIConfig {
+        self.icon_default_size = size;
+        self.icon_default_stroke = stroke;
         self
     }
 
@@ -1303,6 +1342,21 @@ impl PlainUIConfig {
         }
         if overrides.hover_card != crate::components::overlays::HoverCardConfig::new() {
             self.hover_card = self.hover_card.merged(overrides.hover_card);
+        }
+        if overrides.icon_pack.is_some() {
+            self.icon_pack = overrides.icon_pack;
+        }
+        for (role, source) in overrides.icon_semantic {
+            match self.icon_semantic.iter_mut().find(|(r, _)| *r == role) {
+                Some(existing) => existing.1 = source,
+                None => self.icon_semantic.push((role, source)),
+            }
+        }
+        if overrides.icon_default_size.is_some() {
+            self.icon_default_size = overrides.icon_default_size;
+        }
+        if overrides.icon_default_stroke.is_some() {
+            self.icon_default_stroke = overrides.icon_default_stroke;
         }
         if overrides.motion != crate::motion::MotionConfig::default() {
             self.motion = overrides.motion;

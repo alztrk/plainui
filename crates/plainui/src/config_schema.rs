@@ -23,6 +23,7 @@
 //! [menus.<name>]                   placement/gap/dismiss_on_*/typeahead/close_on_select/submenu_open_delay_ms/submenu_close_delay_ms
 //! [hover_cards.<name>]             placement/gap/show_delay_ms/hide_delay_ms
 //! [selects.<name>]                 placement/gap/dismiss_on_escape/dismiss_on_outside_click
+//! [icons]                          pack/size/stroke + [icons.semantic] role = "pack:icon[:style]" | "core:Kind"
 //! ```
 //!
 //! Style keys: `background`, `foreground`/`text_color`,
@@ -455,6 +456,10 @@ fn set_component_accessible_description(
         _ => return,
     };
     *slot = Some(description);
+}
+
+fn parse_icon_reference(raw: &str, key: &str) -> Result<crate::icons::IconSource> {
+    crate::icons::parse_icon_reference(raw).map_err(|error| validation(format!("{key}: {error}")))
 }
 
 fn parse_overlay_placement(raw: &str, path: &str) -> Result<crate::overlay::OverlayPlacement> {
@@ -1860,6 +1865,57 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
                     component_variant_refs.push((name.to_string(), raw));
                 }
             }
+        }
+    }
+
+    // --- Icon pack configuration ([icons] pack/size/stroke +
+    // [icons.semantic] role overrides) ---
+    {
+        use crate::icons::{IconPack, SemanticIcon};
+        if let Some(raw) = want_str(&mut values, "icons.pack")? {
+            let pack = IconPack::from_name(&raw).ok_or_else(|| {
+                validation(format!(
+                    "icons.pack: unknown pack {raw:?} (expected core, lucide, tabler, phosphor, fluent, heroicons, material, iconoir, bootstrap, or radix)"
+                ))
+            })?;
+            if !pack.enabled() {
+                return Err(validation(format!(
+                    "icons.pack: pack {} is not enabled (enable the {} Cargo feature)",
+                    pack.name(),
+                    pack.name()
+                )));
+            }
+            config.icon_pack = Some(pack);
+        }
+        if let Some(size) = want_positive(&mut values, "icons.size")? {
+            config.icon_default_size = Some(size);
+        }
+        if let Some(stroke) = want_positive(&mut values, "icons.stroke")? {
+            if let Some(pack) = config.icon_pack {
+                let any_stroke = pack
+                    .meta()
+                    .map(|meta| {
+                        meta.styles
+                            .iter()
+                            .any(|style| crate::icons::supports_stroke(pack, style))
+                    })
+                    .unwrap_or(false);
+                if !any_stroke {
+                    return Err(validation(format!(
+                        "icons.stroke: pack {} has no stroke-based styles",
+                        pack.name()
+                    )));
+                }
+            }
+            config.icon_default_stroke = Some(stroke);
+        }
+        for role in SemanticIcon::ALL {
+            let key = format!("icons.semantic.{}", role.name());
+            let Some(raw) = want_str(&mut values, &key)? else {
+                continue;
+            };
+            let source = parse_icon_reference(&raw, &key)?;
+            config = config.icon_semantic(role, source);
         }
     }
 

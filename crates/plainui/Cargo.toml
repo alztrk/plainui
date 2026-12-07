@@ -14,6 +14,28 @@ workspace = true
 # crate (standard TOML). Disable to exclude the parser entirely.
 default = ["toml-config"]
 toml-config = ["dep:toml", "dep:serde"]
+# Optional built-in icon packs (see ICONS.md). Each pack's assets
+# and generated index are compiled in only when enabled.
+lucide = []
+tabler = []
+phosphor = []
+fluent = []
+heroicons = []
+material = []
+iconoir = []
+bootstrap = []
+radix = []
+icons-all = [
+    "lucide",
+    "tabler",
+    "phosphor",
+    "fluent",
+    "heroicons",
+    "material",
+    "iconoir",
+    "bootstrap",
+    "radix",
+]
 
 [dependencies]
 gpui.workspace = true

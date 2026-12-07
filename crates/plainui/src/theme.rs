@@ -74,7 +74,8 @@ impl Default for Theme {
     }
 }
 
-static GLOBAL_THEME: std::sync::RwLock<Option<Theme>> = std::sync::RwLock::new(None);
+static GLOBAL_THEME: std::sync::RwLock<Option<std::sync::Arc<Theme>>> =
+    std::sync::RwLock::new(None);
 
 /// Set the process-wide default theme used by components that were not
 /// given an explicit `.theme(..)`.
@@ -87,14 +88,17 @@ static GLOBAL_THEME: std::sync::RwLock<Option<Theme>> = std::sync::RwLock::new(N
 /// practice and cloning a theme is cheap (colours are `Copy` values).
 pub fn set_global_theme(theme: Theme) {
     if let Ok(mut slot) = GLOBAL_THEME.write() {
-        *slot = Some(theme);
+        *slot = Some(std::sync::Arc::new(theme));
     }
 }
 
 /// Current global theme, if one was set with [`set_global_theme`].
 #[must_use]
 pub fn global_theme() -> Option<Theme> {
-    GLOBAL_THEME.read().ok().and_then(|slot| slot.clone())
+    GLOBAL_THEME
+        .read()
+        .ok()
+        .and_then(|slot| slot.as_ref().map(|rc| (**rc).clone()))
 }
 
 thread_local! {
@@ -108,15 +112,32 @@ thread_local! {
         std::cell::RefCell::new(Vec::new());
 }
 
+/// RAII guard for a scoped theme: popping is guaranteed on drop,
+/// including panic unwinding and early returns.
+pub(crate) struct ScopedThemeGuard;
+
+impl ScopedThemeGuard {
+    /// Push `theme` onto the scope stack.
+    pub(crate) fn new(theme: &Theme) -> ScopedThemeGuard {
+        THEME_SCOPES.with(|scopes| scopes.borrow_mut().push(theme.clone()));
+        ScopedThemeGuard
+    }
+}
+
+impl Drop for ScopedThemeGuard {
+    fn drop(&mut self) {
+        THEME_SCOPES.with(|scopes| {
+            scopes.borrow_mut().pop();
+        });
+    }
+}
+
 /// Run `f` with `theme` as the active scoped theme (used by
-/// container-style scopes while converting children).
+/// container-style scopes while converting children). Panic-safe:
+/// the scope is popped by RAII guard even if `f` unwinds.
 pub(crate) fn with_scoped_theme<R>(theme: &Theme, f: impl FnOnce() -> R) -> R {
-    THEME_SCOPES.with(|scopes| scopes.borrow_mut().push(theme.clone()));
-    let result = f();
-    THEME_SCOPES.with(|scopes| {
-        scopes.borrow_mut().pop();
-    });
-    result
+    let _guard = ScopedThemeGuard::new(theme);
+    f()
 }
 
 fn scoped_theme() -> Option<Theme> {

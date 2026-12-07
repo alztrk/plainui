@@ -212,6 +212,10 @@ pub struct PlainUIConfig {
     pub font_size_base: Option<f32>,
     /// Line-height multiplier override (× base font size).
     pub line_height_multiplier: Option<f32>,
+    /// Default font weight for components built without an explicit
+    /// weight (currently applied by Label and text inputs at
+    /// construction time).
+    pub font_weight_default: Option<crate::tokens::Weight>,
     /// Shadow opacity multiplier.
     pub shadow_opacity: Option<f32>,
     /// Tooltip defaults.
@@ -253,6 +257,7 @@ impl PlainUIConfig {
             || self.font_family.is_some()
             || self.font_size_base.is_some()
             || self.line_height_multiplier.is_some()
+            || self.font_weight_default.is_some()
             || self.shadow_opacity.is_some()
     }
 
@@ -295,6 +300,13 @@ impl PlainUIConfig {
     #[must_use]
     pub fn font_size(mut self, size_px: f32) -> PlainUIConfig {
         self.font_size_base = Some(size_px);
+        self
+    }
+
+    /// Override the default font weight.
+    #[must_use]
+    pub fn font_weight(mut self, weight: crate::tokens::Weight) -> PlainUIConfig {
+        self.font_weight_default = Some(weight);
         self
     }
 
@@ -443,6 +455,9 @@ impl PlainUIConfig {
         if overrides.line_height_multiplier.is_some() {
             self.line_height_multiplier = overrides.line_height_multiplier;
         }
+        if overrides.font_weight_default.is_some() {
+            self.font_weight_default = overrides.font_weight_default;
+        }
         if overrides.shadow_opacity.is_some() {
             self.shadow_opacity = overrides.shadow_opacity;
         }
@@ -537,14 +552,29 @@ pub fn current() -> Rc<PlainUIConfig> {
     })
 }
 
+/// RAII guard for a scoped configuration (panic-safe pop on drop).
+pub(crate) struct ScopedConfigGuard;
+
+impl ScopedConfigGuard {
+    /// Push `config` onto the scope stack.
+    pub(crate) fn new(config: &Rc<PlainUIConfig>) -> ScopedConfigGuard {
+        CONFIG_SCOPES.with(|scopes| scopes.borrow_mut().push(config.clone()));
+        ScopedConfigGuard
+    }
+}
+
+impl Drop for ScopedConfigGuard {
+    fn drop(&mut self) {
+        CONFIG_SCOPES.with(|scopes| {
+            scopes.borrow_mut().pop();
+        });
+    }
+}
+
 /// Run `f` with `config` as the active scoped configuration.
 pub(crate) fn with_scoped_config<R>(config: &Rc<PlainUIConfig>, f: impl FnOnce() -> R) -> R {
-    CONFIG_SCOPES.with(|scopes| scopes.borrow_mut().push(config.clone()));
-    let result = f();
-    CONFIG_SCOPES.with(|scopes| {
-        scopes.borrow_mut().pop();
-    });
-    result
+    let _guard = ScopedConfigGuard::new(config);
+    f()
 }
 
 fn set_current(config: PlainUIConfig) {

@@ -7,11 +7,10 @@
 //! (`cx.bind_keys(...)` at startup) to register the keyboard bindings
 //! for the `"PlainUiTextInput"` key context.
 //!
-//! Navigation works on **grapheme cluster boundaries** (a small
-//! built-in UAX #29 subset: CRLF pairs, combining marks, variation
-//! selectors, emoji modifiers, ZWJ sequences, and regional-indicator
-//! pairs; Hangul Jamo rules are the documented gap). No extra
-//! segmentation dependency is pulled in. Word navigation uses
+//! Navigation works on **grapheme cluster boundaries** via the
+//! `unicode-segmentation` crate (full UAX #29: CRLF pairs, combining
+//! marks, variation selectors, emoji modifiers/ZWJ sequences,
+//! regional-indicator pairs, Hangul Jamo). Word navigation uses
 //! whitespace/punctuation classes, and UTF-16 IME ranges are
 //! handled correctly for ordinary text.
 // GPUI's `actions!` macro generates undocumented action structs.
@@ -283,7 +282,9 @@ impl TextInputState {
             is_selecting: false,
             theme: None,
             font_size: TextSize::Base,
-            font_weight: Weight::Normal,
+            font_weight: crate::config::current()
+                .font_weight_default
+                .unwrap_or(Weight::Normal),
             multiline: false,
             rows: 1,
             password: false,
@@ -984,76 +985,19 @@ impl TextInputState {
     }
 }
 
-/// Combining-mark / extend ranges (simplified UAX #29 Extend set).
-fn is_grapheme_extend(ch: char) -> bool {
-    matches!(ch,
-        '\u{0300}'..='\u{036F}'
-        | '\u{0483}'..='\u{0489}'
-        | '\u{0591}'..='\u{05BD}'
-        | '\u{0610}'..='\u{061A}'
-        | '\u{064B}'..='\u{065F}'
-        | '\u{0670}'
-        | '\u{06D6}'..='\u{06DC}'
-        | '\u{0E31}' | '\u{0E34}'..='\u{0E3A}' | '\u{0E47}'..='\u{0E4E}'
-        | '\u{1AB0}'..='\u{1AFF}'
-        | '\u{1DC0}'..='\u{1DFF}'
-        | '\u{20D0}'..='\u{20FF}'
-        | '\u{FE00}'..='\u{FE0F}'
-        | '\u{FE20}'..='\u{FE2F}'
-        | '\u{1F3FB}'..='\u{1F3FF}'
-        | '\u{E0100}'..='\u{E01EF}'
-    )
-}
-
-fn is_regional_indicator(ch: char) -> bool {
-    matches!(ch, '\u{1F1E6}'..='\u{1F1FF}')
-}
-
-/// All grapheme-cluster byte boundaries of `text` (simplified
-/// UAX #29: GB3 CRLF, GB4/5 controls, GB9 extend/ZWJ, simplified
-/// GB11 ZWJ sequences, GB12/13 regional-indicator pairs).
-/// Hangul Jamo syllable rules are not modelled.
+/// All grapheme-cluster byte boundaries of `text`, via the
+/// `unicode-segmentation` crate (full UAX #29 segmentation,
+/// including Hangul Jamo, CRLF, extend, ZWJ/emoji, and
+/// regional-indicator rules).
 fn grapheme_boundaries(text: &str) -> Vec<usize> {
-    let chars: Vec<(usize, char)> = text.char_indices().collect();
-    if chars.is_empty() {
-        return vec![0];
+    use unicode_segmentation::UnicodeSegmentation;
+    let mut boundaries: Vec<usize> = text.grapheme_indices(true).map(|(i, _)| i).collect();
+    if boundaries.first() != Some(&0) {
+        boundaries.insert(0, 0);
     }
-    let mut boundaries = vec![0];
-    let mut ri_run = usize::from(is_regional_indicator(chars[0].1));
-    for i in 1..chars.len() {
-        let prev = chars[i - 1].1;
-        let cur = chars[i].1;
-        let break_here = if prev == '\r' && cur == '\n' {
-            false
-        } else if prev == '\r'
-            || prev == '\n'
-            || prev.is_control()
-            || cur == '\r'
-            || cur == '\n'
-            || cur.is_control()
-        {
-            true
-        } else if is_grapheme_extend(cur) || cur == '\u{200D}' || prev == '\u{200D}' {
-            false
-        } else if is_regional_indicator(prev) && is_regional_indicator(cur) {
-            ri_run % 2 == 0
-        } else {
-            true
-        };
-        if break_here {
-            boundaries.push(chars[i].0);
-        }
-        ri_run = if is_regional_indicator(cur) {
-            if is_regional_indicator(prev) {
-                ri_run + 1
-            } else {
-                1
-            }
-        } else {
-            0
-        };
+    if boundaries.last() != Some(&text.len()) {
+        boundaries.push(text.len());
     }
-    boundaries.push(text.len());
     boundaries
 }
 

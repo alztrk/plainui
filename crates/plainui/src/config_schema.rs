@@ -40,8 +40,8 @@ use crate::config::{
 use crate::semantic::SemanticColors;
 use crate::style::{Style, StyleColor};
 use crate::theme::{Theme, ThemeMode};
-use crate::toml_parser::{TomlDoc, TomlValue};
 use std::collections::HashMap;
+use toml::Value as TomlValue;
 
 type Result<T> = std::result::Result<T, ConfigError>;
 
@@ -55,7 +55,7 @@ fn take<'a>(values: &mut HashMap<String, TomlValue>, path: &str) -> Option<TomlV
 
 fn want_str(values: &mut HashMap<String, TomlValue>, path: &str) -> Result<Option<String>> {
     Ok(match take(values, path) {
-        Some(TomlValue::Str(s)) => Some(s),
+        Some(TomlValue::String(s)) => Some(s),
         Some(_) => return Err(validation(format!("{path}: expected a string"))),
         None => None,
     })
@@ -64,7 +64,8 @@ fn want_str(values: &mut HashMap<String, TomlValue>, path: &str) -> Result<Optio
 fn want_f32(values: &mut HashMap<String, TomlValue>, path: &str) -> Result<Option<f32>> {
     Ok(match take(values, path) {
         Some(v) => Some(
-            v.as_f64()
+            v.as_float()
+                .or_else(|| v.as_integer().map(|i| i as f64))
                 .ok_or_else(|| validation(format!("{path}: expected a number")))?
                 as f32,
         ),
@@ -98,7 +99,7 @@ fn want_positive(values: &mut HashMap<String, TomlValue>, path: &str) -> Result<
 
 fn want_bool(values: &mut HashMap<String, TomlValue>, path: &str) -> Result<Option<bool>> {
     Ok(match take(values, path) {
-        Some(TomlValue::Bool(b)) => Some(b),
+        Some(TomlValue::Boolean(b)) => Some(b),
         Some(_) => return Err(validation(format!("{path}: expected a boolean"))),
         None => None,
     })
@@ -108,7 +109,7 @@ fn want_u64(values: &mut HashMap<String, TomlValue>, path: &str) -> Result<Optio
     Ok(match take(values, path) {
         Some(v) => {
             let n = v
-                .as_i64()
+                .as_integer()
                 .ok_or_else(|| validation(format!("{path}: expected an integer")))?;
             if n < 0 {
                 return Err(validation(format!("{path}: must be >= 0, got {n}")));
@@ -120,7 +121,7 @@ fn want_u64(values: &mut HashMap<String, TomlValue>, path: &str) -> Result<Optio
 }
 
 fn want_color(value: &TomlValue, path: &str) -> Result<StyleColor> {
-    let TomlValue::Str(raw) = value else {
+    let TomlValue::String(raw) = value else {
         return Err(validation(format!("{path}: expected a colour string")));
     };
     if let Some(role) = SemanticColors::role_from_name(raw) {
@@ -190,7 +191,7 @@ fn style_from_keys(values: &mut HashMap<String, TomlValue>, prefix: &str) -> Res
                 style = style.opacity(v);
             }
             "font_family" => {
-                let TomlValue::Str(s) = &value else {
+                let TomlValue::String(s) = &value else {
                     return Err(validation(format!("{path}: expected a string")));
                 };
                 // `Style` holds a static family name; TOML strings
@@ -204,7 +205,7 @@ fn style_from_keys(values: &mut HashMap<String, TomlValue>, prefix: &str) -> Res
             "font_size" => style = style.font_size(num(&value, &path)?),
             "line_height" => style = style.line_height(num(&value, &path)?),
             "shadow" => {
-                let TomlValue::Str(s) = &value else {
+                let TomlValue::String(s) = &value else {
                     return Err(validation(format!("{path}: expected a shadow level name")));
                 };
                 let level = shadow_from_name(s)
@@ -212,19 +213,19 @@ fn style_from_keys(values: &mut HashMap<String, TomlValue>, prefix: &str) -> Res
                 style = style.shadow(level);
             }
             "underline" => {
-                let TomlValue::Bool(b) = value else {
+                let TomlValue::Boolean(b) = value else {
                     return Err(validation(format!("{path}: expected a boolean")));
                 };
                 style = style.underline(b);
             }
             "strikethrough" => {
-                let TomlValue::Bool(b) = value else {
+                let TomlValue::Boolean(b) = value else {
                     return Err(validation(format!("{path}: expected a boolean")));
                 };
                 style = style.strikethrough(b);
             }
             "visible" => {
-                let TomlValue::Bool(b) = value else {
+                let TomlValue::Boolean(b) = value else {
                     return Err(validation(format!("{path}: expected a boolean")));
                 };
                 style = style.visible(b);
@@ -244,7 +245,8 @@ fn style_from_keys(values: &mut HashMap<String, TomlValue>, prefix: &str) -> Res
 
 fn num(value: &TomlValue, path: &str) -> Result<f32> {
     let v = value
-        .as_f64()
+        .as_float()
+        .or_else(|| value.as_integer().map(|i| i as f64))
         .ok_or_else(|| validation(format!("{path}: expected a number")))? as f32;
     if v < 0.0 || !v.is_finite() {
         return Err(validation(format!(
@@ -267,7 +269,7 @@ fn preset_from(
     }
     let prefix = format!("styles.{name}");
     let extends = match values.get(&format!("{prefix}.extends")) {
-        Some(TomlValue::Str(base)) => Some(base.clone()),
+        Some(TomlValue::String(base)) => Some(base.clone()),
         Some(_) => {
             return Err(validation(format!(
                 "{prefix}.extends: expected a preset name string"
@@ -306,12 +308,20 @@ fn preset_from(
 
 /// Parse TOML text into a validated [`PlainUIConfig`].
 pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
-    let doc: TomlDoc = crate::toml_parser::parse(input).map_err(ConfigError::Parse)?;
-    let mut values = doc.values;
+    let table: toml::Table = input
+        .parse()
+        .map_err(|e: toml::de::Error| ConfigError::Parse(e.to_string()))?;
+    let mut values: HashMap<String, TomlValue> = HashMap::new();
+    let mut tables: std::collections::HashSet<String> = std::collections::HashSet::new();
+    flatten_table(&table, "", &mut values, &mut tables);
+    struct Doc {
+        tables: std::collections::HashSet<String>,
+    }
+    let doc = Doc { tables };
     let mut config = PlainUIConfig::default();
 
     if let Some(schema) = take(&mut values, "schema") {
-        match schema.as_i64() {
+        match schema.as_integer() {
             Some(1) => {}
             _ => {
                 return Err(validation(format!(
@@ -343,7 +353,7 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
                 )));
             };
             let value = take(&mut values, &path).expect("listed key");
-            let TomlValue::Str(raw) = &value else {
+            let TomlValue::String(raw) = &value else {
                 return Err(validation(format!("{path}: expected a #RRGGBB colour")));
             };
             let Some(color) = parse_hex_color(raw) else {
@@ -387,6 +397,25 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
     }
     if let Some(mult) = want_positive(&mut values, "typography.line_height")? {
         config = config.line_height(mult);
+    }
+    if let Some(raw) = want_str(&mut values, "typography.font_weight")? {
+        let weight = match raw.trim().to_lowercase().as_str() {
+            "thin" | "100" => crate::tokens::Weight::Thin,
+            "extralight" | "extra-light" | "200" => crate::tokens::Weight::ExtraLight,
+            "light" | "300" => crate::tokens::Weight::Light,
+            "normal" | "400" => crate::tokens::Weight::Normal,
+            "medium" | "500" => crate::tokens::Weight::Medium,
+            "semibold" | "semi-bold" | "600" => crate::tokens::Weight::SemiBold,
+            "bold" | "700" => crate::tokens::Weight::Bold,
+            "extrabold" | "extra-bold" | "800" => crate::tokens::Weight::ExtraBold,
+            "black" | "900" => crate::tokens::Weight::Black,
+            other => {
+                return Err(validation(format!(
+                    "typography.font_weight: unknown weight {other:?}"
+                )));
+            }
+        };
+        config = config.font_weight(weight);
     }
     if let Some(opacity) = want_nonnegative(&mut values, "shadow.opacity")? {
         if opacity > 4.0 {
@@ -585,7 +614,7 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
         let prefix = format!("tooltips.{name}.");
         values.remove(&format!("{prefix}text"));
         let text = match take(&mut values, &format!("{prefix}text")) {
-            Some(TomlValue::Str(s)) => Box::leak(s.into_boxed_str()) as &'static str,
+            Some(TomlValue::String(s)) => Box::leak(s.into_boxed_str()) as &'static str,
             Some(_) => {
                 return Err(validation(format!("{prefix}text: expected a string")));
             }
@@ -652,7 +681,7 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
                 return Err(validation(format!("{path}: unknown semantic role")));
             };
             let value = take(&mut values, &path).expect("listed key");
-            let TomlValue::Str(raw) = &value else {
+            let TomlValue::String(raw) = &value else {
                 return Err(validation(format!("{path}: expected a colour")));
             };
             let Some(color) = parse_hex_color(raw) else {
@@ -716,4 +745,28 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
     }
 
     Ok(config)
+}
+
+fn flatten_table(
+    table: &toml::Table,
+    prefix: &str,
+    values: &mut HashMap<String, TomlValue>,
+    tables: &mut std::collections::HashSet<String>,
+) {
+    for (key, value) in table {
+        let path = if prefix.is_empty() {
+            key.clone()
+        } else {
+            format!("{prefix}.{key}")
+        };
+        match value {
+            TomlValue::Table(inner) => {
+                tables.insert(path.clone());
+                flatten_table(inner, &path, values, tables);
+            }
+            other => {
+                values.insert(path, other.clone());
+            }
+        }
+    }
 }

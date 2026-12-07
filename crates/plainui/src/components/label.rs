@@ -37,7 +37,9 @@ impl Label {
             text: text.into(),
             theme: None,
             size: TextSize::Sm,
-            weight: Weight::Medium,
+            weight: crate::config::current()
+                .font_weight_default
+                .unwrap_or(Weight::Medium),
             line_height: LineHeight::Snug,
             required: false,
             selectable: None,

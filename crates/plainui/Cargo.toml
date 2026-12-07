@@ -10,13 +10,16 @@ license.workspace = true
 workspace = true
 
 [features]
-# On by default: `plainui.toml` discovery/parsing (own subset parser,
-# no external parser dependency). Disable to exclude it entirely.
+# On by default: `plainui.toml` discovery/parsing via the `toml`
+# crate (standard TOML). Disable to exclude the parser entirely.
 default = ["toml-config"]
-toml-config = []
+toml-config = ["dep:toml", "dep:serde"]
 
 [dependencies]
 gpui.workspace = true
+unicode-segmentation = "1"
+toml = { version = "0.8", optional = true }
+serde = { version = "1", features = ["derive"], optional = true }
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }

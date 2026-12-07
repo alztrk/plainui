@@ -69,5 +69,3 @@ pub mod styling;
 pub mod theme;
 /// Design tokens: spacing, typography, radii, shadows, motion, and more.
 pub mod tokens;
-#[cfg(feature = "toml-config")]
-mod toml_parser;

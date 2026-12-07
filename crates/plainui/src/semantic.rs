@@ -279,7 +279,7 @@ pub struct SemanticColors {
     /// Shadow colour.
     pub shadow: Hsla,
     /// Application-specific extra roles (`None` in built-in themes).
-    pub custom: BTreeMap<String, Hsla>,
+    pub custom: std::sync::Arc<BTreeMap<String, Hsla>>,
 }
 
 impl SemanticColors {
@@ -326,7 +326,7 @@ impl SemanticColors {
             pressed: hsla_alpha(palette::INK.get(Shade::S950), 0.12),
             link: hsla(palette::AZURE.get(Shade::S700)),
             shadow: hsla_alpha(BLACK, 0.18),
-            custom: BTreeMap::new(),
+            custom: std::sync::Arc::new(BTreeMap::new()),
         }
     }
 
@@ -373,7 +373,7 @@ impl SemanticColors {
             pressed: hsla_alpha(WHITE, 0.16),
             link: hsla(palette::AZURE.get(Shade::S300)),
             shadow: hsla_alpha(BLACK, 0.5),
-            custom: BTreeMap::new(),
+            custom: std::sync::Arc::new(BTreeMap::new()),
         }
     }
 
@@ -517,7 +517,7 @@ impl SemanticColors {
     /// Store an application-specific role (extensibility without
     /// forking the semantic struct). Allocates only on this call.
     pub fn set_custom(&mut self, name: impl Into<String>, colour: Hsla) {
-        self.custom.insert(name.into(), colour);
+        std::sync::Arc::make_mut(&mut self.custom).insert(name.into(), colour);
     }
 
     /// Look up an application-specific role.

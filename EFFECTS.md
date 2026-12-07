@@ -17,14 +17,15 @@ The full matrix is in [`RENDERING_CAPABILITIES.md`](RENDERING_CAPABILITIES.md).
 | Capability | Rendered? | Notes |
 | --- | --- | --- |
 | Linear gradient (2-stop) | Yes | GPUI `linear_gradient(angle_deg, stop, stop)`; angle clockwise from top |
-| Advanced gradients (multi-stop linear, radial, elliptical, conic, repeating) | Yes (texture path) | PlainUI rasterizes to a bounded cached texture (≤256px longest side by default, GPU bilinear upscale, OKLCH stops); wrapper path only — `apply_effect` on `Styled` uses a documented two-stop fallback |
-| Multiple box shadows | Yes | GPUI `box_shadow` list; PlainUI cap: 8 layers per effect (paint-cost policy: one scene primitive per layer) |
+| Advanced gradients (multi-stop linear, radial, elliptical, conic, repeating) | Yes (procedural GPU; texture fallback) | On fx-supported renderers stops are evaluated in-shader from instance data (OKLCH, shortest-path hue, no upload); elsewhere PlainUI rasterizes to a bounded LRU texture cache (≤256px longest side by default, GPU bilinear upscale). Wrapper path only — `apply_effect` on `Styled` uses a documented two-stop fallback |
+| Multiple box shadows | Yes | GPUI `box_shadow` list; PlainUI stores up to 16 layers per effect and truncates at resolve to `rendering.max_shadow_layers` (default 12; paint-cost policy: one scene primitive per layer) |
 | Solid background / border / radius | Yes | theme-resolved `StyleColor`s |
 | Opacity | Yes | clamped 0..1 at resolve |
 | Paint translation | Yes | element offset at prepaint |
 | Scale / rotation / skew | Yes (fx capture) | vendored-GPUI capture composite on DirectX/Blade; computed-only fallback elsewhere. Affine math (`Transform2D`) also powers inverse hit-testing data |
-| Blur / backdrop blur | Yes (fx capture) | subtree/backdrop captured offscreen and gaussian-blurred in the composite shader (Windows/Linux); skipped on Metal |
+| Blur / backdrop blur | Yes (fx capture) | subtree/backdrop captured offscreen and gaussian-blurred in the composite shader (Windows/Linux); quality modes: Low 5-tap, Medium 13-tap, High separable two-pass (Auto picks by radius; `rendering.blur_quality` sets the default); skipped on Metal |
 | Colour filters | Yes (fx capture) | 4x4 colour matrix in the composite shader (deterministic order, see `ColorFilterConfig`); skipped on Metal |
+| Inner shadow / inner glow | Yes (fx capture) | SDF falloff inside the element bounds composited over captured content (`InnerShadowConfig`: colour/blur/offset/intensity); shadow wins when both are set; skipped on Metal |
 
 ## Quick API
 
@@ -75,7 +76,7 @@ EffectConfig::new()
   component-config effects, and explicit effects layer.
 - Gradient wins over solid `background` when both are set.
 
-## Advanced gradients (texture engine)
+## Advanced gradients (procedural GPU + texture fallback)
 
 ```rust
 AdvancedGradientConfig::radial((0.5, 0.5), 0.7, from, to)
@@ -88,16 +89,27 @@ AdvancedGradientConfig::new(GradientShape::Conic {
 Shapes: `Linear { angle_deg }`, `Radial { center, radius }`,
 `Elliptical { center, radius_x, radius_y }`,
 `Conic { center, start_angle_deg }`; up to 8 stops, positions
-0..1, interpolated in OKLCH (shortest-path hue). Rendering: the
-Native Rendering Engine rasterizes the gradient once per
-(definition, size bucket) into a bounded thread-local texture
-cache (FIFO, `rendering.gradient_cache_entries`) and paints it
-through GPUI's image pipeline with the effect's corner radius —
-GPU bilinear scaling covers bounds larger than the texture cap
-(`rendering.gradient_texture_max`, default 256px). This is a
-texture, not per-frame rectangle strips. Animated gradient
-parameters re-rasterize per frame *while animating* (cache churn
-bounded by the same cap); see `TransitionView` below.
+0..1, interpolated in OKLCH (shortest-path hue).
+
+Rendering has two real paths:
+
+- **Procedural GPU** (DirectX/Blade): stops are resolved to
+  OKLCH on the CPU and evaluated in the fragment shader from
+  per-instance data (`Window::paint_gradient_quad`) — no
+  texture upload, exact at any size, corner-radius SDF clipping.
+- **Texture fallback** (Metal/test): the Native Rendering
+  Engine rasterizes once per (definition, size bucket) into a
+  bounded thread-local LRU cache
+  (`rendering.gradient_cache_entries` /
+  `rendering.gradient_cache_max_bytes`, default 32 entries /
+  64 MiB) and paints through GPUI's image pipeline; GPU
+  bilinear scaling covers bounds larger than
+  `rendering.gradient_texture_max` (default 256px).
+
+Animated gradient parameters re-evaluate per frame *while
+animating* on the GPU path (no cache churn); on the fallback
+path they re-rasterize per frame within the same cache bounds.
+See `TransitionView` below.
 
 ## Animated effects: TransitionView
 
@@ -120,10 +132,9 @@ remain capability-gated at render.
 
 - **`EffectConfig::glass()`** — translucent surface
   (white @ 55% alpha) + light border + soft shadow + 12px radius.
-  This is a *composition*, not a backdrop blur: GPUI 0.2.2 has no
-  blur or backdrop-blur, so content behind a glass surface stays
-  sharp. Naming it "glass" describes the surface treatment, and
-  the docs/showcase say so explicitly.
+  This preset remains a *composition* by design (no backdrop
+  sampling — content behind it stays sharp). For real frosted
+  glass with backdrop blur, use `GlassConfig` (next bullet).
 - **`GlassConfig`** — structured frosted glass: backdrop blur +
   saturation feed the fx backdrop path (real GPU blur on
   DirectX/Blade), tint/opacity/radius/border/highlight/shadow
@@ -139,30 +150,31 @@ remain capability-gated at render.
 
 ```rust
 element.transform("shifted", TransformConfig::new()
-    .translate(10.0, 0.0)   // rendered
-    .scale(1.25)            // stored/computed — NOT rendered
-    .rotate(12.0));         // stored/computed — NOT rendered
+    .translate(10.0, 0.0)   // rendered everywhere (paint offset)
+    .scale(1.25)            // rendered via fx capture where supported
+    .rotate(12.0));         // rendered via fx capture where supported
 ```
 
-`TransformConfig` translation and opacity render; scale/rotation
-are carried in the config (and, for animations, reported through
-`AnimationHandle::progress()`) but produce no pixels.
-`EffectCapabilities::supports_transform(..)` answers before you
-rely on them.
-
-`ColorFilterConfig` (brightness/contrast/saturate/grayscale/
-sepia/hue-rotate/invert) has the same status: it round-trips
-through code and TOML, `is_identity()` detects the no-op case,
-and rendering skips it. GPUI 0.2.2 exposes no filter primitive;
-a filter string silently doing nothing while looking supported
-would be a fake API, so PlainUI does not do that.
+`TransformConfig` translation and opacity render everywhere.
+Scale/rotation/skew render through the vendored fx
+capture/composite path on DirectX/Blade; on unsupported
+renderers (Metal/test) they are computed and reported
+(`AnimationHandle::progress()`, `EffectCapabilities::current()`)
+but produce no pixels — query
+`EffectCapabilities::supports_transform(..)` before relying on
+them. The same gating applies to `ColorFilterConfig`
+(brightness/contrast/saturate/grayscale/sepia/hue-rotate/invert):
+it round-trips through code and TOML, `is_identity()` detects
+the no-op case, and rendering happens only where fx is
+supported. A filter string silently doing nothing while looking
+supported would be a fake API, so PlainUI does not do that.
 
 ## Capability query
 
 ```rust
 let caps = EffectCapabilities::current();
 caps.linear_gradient && caps.multiple_shadows; // true on GPUI 0.2.2
-caps.scale || caps.blur || caps.color_filter;  // false on GPUI 0.2.2
+caps.scale || caps.blur || caps.color_filter;  // true where fx is supported (DirectX/Blade); false on Metal/test
 caps.supports_transform(my_transform);
 caps.supports_filter(my_filter);
 ```
@@ -175,10 +187,16 @@ Field set: `linear_gradient`, `multiple_shadows`, `opacity`,
 
 - `EffectExt::effect(id, cfg)` / `.effect_preset(id, name)` /
   `.transform(id, cfg)` on any element.
-- `Button` integrates through config:
-  `ButtonConfig::effect(cfg)` / `.effect_preset(name)`, and
-  `[components.button] effect = "<preset>"` in TOML (resolved at
-  construction). Other components use `EffectExt` directly —
+- Every component integrates through its reusable config:
+  `ButtonConfig::effect(cfg)` / `.effect_preset(name)` and the
+  same builders on `BadgeConfig`, `CardConfig`, `CheckboxConfig`,
+  `SwitchConfig`, `SliderConfig`, `SeparatorConfig`,
+  `ProgressBarConfig`, `LabelConfig`, `AvatarConfig`,
+  `SpinnerConfig`, `SkeletonConfig`, `TabsConfig`, `SelectConfig`,
+  `RadioConfig`, `TextInputConfig`. TOML mirrors this:
+  `[components.<name>] effect = "<preset>"` (and `motion = ...`)
+  resolves against `[effects.*]`/`[animations.*]` at load and
+  applies at construction. Raw elements use `EffectExt` directly —
   same engine, same configs.
 - Precedence (lowest → highest): built-in defaults (none) → TOML
   (`[effects.*]`, `[gradients.*]`, `[transforms.*]`,
@@ -208,6 +226,14 @@ direction = "to-right"        # to-bottom | to-bottom-right | to-right |
 gradient = "brand"            # reference into [gradients.*]
 radius = 10
 opacity = 0.95
+# blur = 6                    # content blur radius (logical px)
+# blur_quality = "high"       # auto | low | medium | high
+# [effects.lifted.inner_shadow]
+# color = "#000000"           # SDF inner shadow (or inner_glow)
+# blur = 10
+# offset_x = 0
+# offset_y = 4
+# intensity = 0.85
 # background = "surface"      # solid alternative to gradient
 # border_color = "border"
 # border_width = 1
@@ -225,33 +251,38 @@ level = "lg"                  # theme shadow token level
 
 [transforms.shifted]
 translate_x = 10
-scale = 1.25                  # stored; not rendered (GPUI 0.2.2)
-rotate = 12                   # stored; not rendered
+scale = 1.25                  # rendered via fx capture where supported
+rotate = 12                   # rendered via fx capture where supported
 
 [filters.dimmed]
-brightness = 0.8              # stored; not rendered (GPUI 0.2.2)
+brightness = 0.8              # rendered via fx capture where supported
 contrast = 1.0
 saturate = 1.0
 ```
 
 Unknown fields and dangling references (`effects.x.gradient =
-"missing"`) are validation errors at load. More than 4 shadow
-layers in one effect is a validation error (the builder cap made
-explicit).
+"missing"`) are validation errors at load. More than 16 shadow
+layers in one `[effects.*]` table is a validation error (the
+storage capacity made explicit); `rendering.max_shadow_layers`
+(default 12) truncates further at resolve time.
 
 ## Known limitations (owner-verification notes)
 
 - GPUI's native `Background` gradient stays two-stop linear;
-  multi-stop/radial/elliptical/conic go through the texture
-  engine (wrapper path). On the `Styled` path (`apply_effect`)
-  advanced gradients reduce to a two-stop linear fallback
-  (documented at the call site).
+  multi-stop/radial/elliptical/conic render through the
+  procedural `GradientQuad` GPU path where fx is supported and
+  the LRU texture engine elsewhere (wrapper path). On the
+  `Styled` path (`apply_effect`) advanced gradients reduce to a
+  two-stop linear fallback (documented at the call site).
 - A wrapper-applied gradient paints the *wrapper's* surface;
   if the wrapped child is fully opaque it covers the gradient
   (the gradient shows at the wrapper's edges/padding and behind
   transparent children). For full-bleed surfaces on raw divs,
   prefer `apply_effect`.
-- Glass has no backdrop blur (above). Glow is shadow layers.
+- `EffectConfig::glass()` is a deliberate translucent composition (no
+  backdrop sampling); `GlassConfig` performs real backdrop blur where
+  fx is supported. Glow presets are layered shadow compositions;
+  `inner_glow` is the separate SDF inner effect.
 - Visual results (gradient banding, shadow softness, glass over
   busy backgrounds) are **owner-verified** in the showcase;
   compilation is not runtime verification.

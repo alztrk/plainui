@@ -76,12 +76,15 @@ Implemented today (Phase 0 foundation + Phase 1):
   reduced-motion policy. Time is monotonic elapsed time; frames are
   requested only while animating. See [`MOTION.md`](MOTION.md).
 - Visual Effects Engine (`effects`): two-stop linear gradients plus
-  advanced multi-stop/radial/elliptical/conic gradient textures,
-  up-to-8-layer shadows, glass/glow/elevation compositions,
-  borders/radii/opacity/translation, and animated effect
-  transitions (`TransitionView`) for any element, with real
-  GPU blur/backdrop-blur/colour-filter/subtree-transform via the
-  vendored GPUI fx capture patch (DirectX/Blade), honestly
+  advanced multi-stop/radial/elliptical/conic gradients (procedural
+  GPU evaluation where supported, bounded LRU texture fallback
+  elsewhere), up-to-16-layer shadows (configurable resolve
+  budget), glass/glow/elevation compositions, borders/radii/
+  opacity/translation, and animated effect transitions
+  (`TransitionView`) for any element, with real GPU
+  blur (low/medium/high-separable qualities)/backdrop-blur/
+  colour-filter/subtree-transform/inner-shadow via the vendored
+  GPUI fx capture patch (DirectX/Blade), honestly
   capability-reported elsewhere. See [`EFFECTS.md`](EFFECTS.md)
   and [`RENDERING_CAPABILITIES.md`](RENDERING_CAPABILITIES.md).
 - Native Rendering Engine layer (`rendering` + `connected`):

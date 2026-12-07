@@ -250,8 +250,10 @@ there is no one-frame-late size budget.
   suppressed while disabled); TOML `[motion]`, `[easings.*]`,
   `[springs.*]`, `[transitions.*]`, `[animations.*]`,
   `[stagger.*]`, `[gradients.*]`, `[effects.*]`, `[transforms.*]`,
-  `[filters.*]` and `[components.button]` motion/effect references
-  feed the same registries (`PlainUIConfig`).
+  `[filters.*]` and `[components.<any>]` motion/effect references
+  feed the same registries (`PlainUIConfig`); every component's
+  reusable config carries motion/effect fields applied through one
+  shared wrap helper.
 
 ### Native Rendering Engine (`rendering` + `connected`)
 
@@ -281,29 +283,44 @@ rejected.
 
 Shipped on the public API: `rendering` module (capability
 registry, `Transform2D` affine math incl. inverse hit-testing,
-bounded FIFO texture/paint caches keyed by immutable config
-hashes, BMP gradient rasterizer feeding GPUI's image pipeline),
-advanced gradients (multi-stop/radial/elliptical/conic) as
-cached textures, `TransitionView` animated effects, and
-`connected` geometry (shared outer shape for grouped segments;
+bounded LRU texture/paint caches keyed by immutable config
+hashes, BMP gradient rasterizer fallback feeding GPUI's image
+pipeline), advanced gradients (multi-stop/radial/elliptical/
+conic) procedurally on fx renderers with the cached-texture
+fallback elsewhere, a coalesced frame scheduler
+(`request_animation_frame` from inside draw; `Window::refresh()`
+is a no-op there in 0.2.2), frame-generation lifecycle sweeps
+for path-keyed registries, FLIP layout-flip measurement in
+`AnimatedView`, `TransitionView` animated effects, `GridConfig`
+presets with CSS-like track parsing (`[grids.*]` TOML) and
+responsive grid rules evaluated at layout time, and `connected`
+geometry (shared outer shape for grouped segments;
 SplitButton/ButtonGroup consume it).
 
 **Implemented via vendored GPUI patch** (owner-approved; GPUI
 0.2.2 is vendored at `vendor/gpui` and consumed as a path
 dependency so downstream consumers need no manual patching —
-Cargo `[patch]` does not propagate, hence the in-repo vendor):
+Cargo `[patch]` does not propagate, hence the in-repo vendor;
+each patch lands as its own `gpui-patch:` commit):
 `Window::fx_begin_capture`/`fx_end_capture` (detached sub-scene
 capture), `Window::paint_fx_quad` (backdrop capture composite),
-`Window::fx_supported()`, an `FxQuad` scene primitive with
-transform + gaussian blur + 4x4 colour matrix, implemented in
-both the DirectX (Windows, HLSL `fx_quad_*`) and Blade
-(Linux/macOS-blade, WGSL `vs_fx_quad`/`fs_fx_quad`) renderers;
-the Metal renderer ignores fx primitives (capability-gated at
-runtime). Capture textures are window-sized pooled resources
-recreated on resize; captures composite after the main batch
-loop (documented v1 ordering limit). Still gated: CPU scene
-readback and user-registered custom shaders (no public
-registration point even after the patch).
+`Window::fx_supported()`, transformed hit-testing
+(`Hitbox.inverse_transform`, `Window::with_transformed_hitbox`,
+event-position localization), ordered fx compositing (captures
+flush in paint order before later batches in both renderers),
+an `FxQuad` scene primitive with transform + gaussian blur
+(quality modes: low/medium/separable-high) + 4x4 colour matrix
++ inner shadow/glow, and a procedural `GradientQuad` primitive
+(`Window::paint_gradient_quad`), implemented in both the
+DirectX (Windows, HLSL `fx_quad_*`/`gradient_quad_*`) and Blade
+(Linux/macOS-blade, WGSL) renderers; the Metal renderer ignores
+fx primitives (capability-gated at runtime — no Metal fx by
+design in this patch series). Capture/blur textures are
+window-sized pooled resources recreated on resize. Still gated
+(assessed, not faked): CPU scene readback and user-registered
+custom shaders — 0.2.2 has no public registration/readback
+point and the patch adds fixed pipelines only, so
+`RendererCapabilities::custom_shader` stays `false`.
 
 ### Phase 1 status of the map above
 

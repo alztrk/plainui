@@ -62,12 +62,25 @@ fades after ~0.8s idle) instead of `Auto`. `visibility =
 `ScrollbarVisibility` needs the new variant arm. `Hidden` now
 actually hides (it previously fell through and painted).
 
-## EffectConfig shadow layers (4 → 8)
+## EffectConfig shadow layers (4 → 8 → 16)
 
 `EffectConfig.shadows` widened from `[Option<ShadowConfig>; 4]`
-to `[…; 8]` (documented paint-cost policy). Code constructing
-the array literally must update the length; TOML validation now
-allows up to 8 `[[effects.*.shadows]]` entries.
+to `[…; 8]`, then to `[…; 16]` (documented paint-cost policy).
+Code constructing the array literally must update the length;
+TOML validation allows up to 16 `[[effects.*.shadows]]` entries,
+and resolve truncates to `rendering.max_shadow_layers`
+(default 12).
+
+## Component element types (`Div`/`Stateful<Div>` → `AnyElement`)
+
+Badge, Card, Separator, Label, Avatar, Checkbox, Switch,
+Slider, Tabs, Select, RadioButton and RadioGroup changed their
+`IntoElement::Element` to `gpui::AnyElement` so config-level
+motion/effects can wrap the whole component (same migration as
+Button above). Code that named the concrete element type must
+switch to `AnyElement`; builder chains (`.child(..)`) are
+unaffected. Id-less components gained label/text-derived wrapper
+identity plus explicit `.id(..)` overrides.
 
 ## Vendored GPUI (path dependency)
 

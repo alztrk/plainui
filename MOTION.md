@@ -22,7 +22,7 @@ not fake-render them. The full matrix is in
 | Colour / length / radius / etc. | Yes, via styles | `TransitionDriver` + `interpolate_style` below |
 | Scale | Yes (fx capture, Windows/Linux) | subtree captured offscreen, composited with the scale matrix; computed-only fallback elsewhere |
 | Rotation | Yes (fx capture, Windows/Linux) | same capture composite; centre-origin by default |
-| Layout size/position (FLIP) | **No** | GPUI 0.2.2 has no FLIP/layout-animation API; `layout_animation` animates paint translation only, size changes apply next frame |
+| Layout size/position (FLIP) | **Partial** | GPUI 0.2.2 has no FLIP/layout-animation API; PlainUI measures before/after bounds (`flip_layout()`) and animates paint transform, size changes apply next frame | `layout_animation` = paint translation; FLIP via `AnimatedView` layout-flip fields |
 
 ## Timing model
 
@@ -213,10 +213,14 @@ per-view `.preference(..)` override → `[motion]` config → system.
 - `Disabled` (or `[motion] enabled = false`): identity sample
   always — instant state changes, no frames requested.
 - `System`: GPUI 0.2.2 exposes **no** OS reduced-motion query
-  (`App::reduce_motion` is main-only), so `System` resolves to
-  `Full` unless the `PLAINUI_REDUCED_MOTION` environment variable
-  is set, or config says otherwise. This fallback is documented
-  behaviour, not a silent gap.
+  (`App::reduce_motion` is main-only). On Windows PlainUI queries
+  the native setting directly (`SPI_GETCLIENTAREAANIMATION` —
+  animations disabled there means reduced motion); the
+  `PLAINUI_REDUCED_MOTION` environment variable overrides on
+  every platform, and non-Windows targets without the env var
+  resolve to `Full`. Config (`[motion] preference`) still wins
+  over both when explicitly set. This is documented behaviour,
+  not a silent gap.
 
 Disabled/loading components: where a component applies motion
 itself (Button, see Integration), motion is suppressed while
@@ -232,13 +236,17 @@ stops spinning stops meaning "loading").
   `.focus_animation(id, cfg, handle)`, `.animation(id, cfg)`
   (mount), `.layout_animation(id, cfg)` (paint translation only —
   see the capability table).
-- `Button` additionally integrates through config:
+- Every component also integrates through its reusable config:
   `ButtonConfig::motion(cfg, trigger)` / `.enter_animation(cfg)` /
-  `.hover_animation(cfg)` / `.animation_preset(name)`, applied by
-  the button root (suppressed while disabled, focus trigger uses
-  the button's own focus handle when set).
-  `[components.button] motion = "<preset>"` in TOML sets the same
-  default at construction.
+  `.hover_animation(cfg)` / `.animation_preset(name)` and the same
+  builders on the other fourteen component configs
+  (`BadgeConfig` … `TextInputConfig`), applied around the whole
+  component through the shared wrap helper (Button suppresses
+  while disabled and uses its own focus handle for the focus
+  trigger). `[components.<name>] motion = "<preset>"` in TOML sets
+  the same default at construction for every component; id-less
+  components derive wrapper identity from label/text/initials or
+  an explicit `.id(..)`.
 - Precedence (lowest → highest): built-in defaults → TOML
   (`[motion]`, `[animations.*]`, …) → programmatic
   `PlainUIConfig` presets (merged over discovery) → per-component
@@ -311,8 +319,14 @@ never falls through silently, and reloads swap atomically.
   compute but do not paint (`AnimationHandle::progress()` still
   reports them). Transformed elements capture at window
   resolution — very large scales may soften slightly.
-- `layout_animation` is paint-translate only (no FLIP): elements
-  whose size changes still change size instantly next frame.
+- `layout_animation` is paint-translate only; full FLIP (measure
+  before/after, invert, play) is available via
+  `AnimatedView::flip_layout()`/`layout_flip`, but element sizes
+  themselves still change instantly next frame (GPUI has no
+  layout tween to inherit). Hit-testing follows paint transforms;
+  text caret/selection coordinates under transforms are only
+  partially covered (owner-verification notes in
+  `RENDERING_CAPABILITIES.md`).
 - Opacity-at-layout is one frame behind paint translation (above).
 - Id-less direct `AnimatedView` use (stateless fallback) renders
   trigger state but cannot persist elapsed time — always prefer a

@@ -256,10 +256,19 @@ activity checks, AutoHide scrollbar mode, definite ScrollArea
 sizing). SplitButton junction notches were fixed properly via the
 new shared `connected` geometry (chevron rebuilt as a joined
 button-core segment). The `rendering` module adds the capability
-registry, affine transform math, bounded texture caches, and
-advanced gradient textures; subtree transforms/blur/backdrop
-sampling remain capability-gated pending an approval-gated GPUI
-renderer extension (see ARCHITECTURE.md decision record).
+registry, affine transform math, and bounded LRU texture caches.
+Subtree transforms/blur/backdrop sampling then shipped for real
+via the owner-approved minimal vendored-GPUI fx patch (ordered
+capture compositing + transformed hit-testing on DirectX/Blade;
+Metal remains capability-gated), followed by procedural GPU
+gradients, blur quality modes, inner shadow/glow, `GridConfig`
+presets with responsive rules, a coalesced frame scheduler with
+frame-generation lifecycle sweeps, FLIP measurement, component
+motion/effect config completion for every component, and the
+Windows native reduced-motion query — see
+`RENDERING_CAPABILITIES.md` for the per-capability matrix
+(custom shaders and CPU scene readback remain assessed-absent,
+never faked).
 
 ## Phase 7 — Accessibility completion & icons
 

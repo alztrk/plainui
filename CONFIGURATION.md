@@ -79,7 +79,7 @@ Top-level optional `schema = 1` (other versions are an error).
 | `shadow` | `opacity` (multiplier ≥ 0) | Scales the theme shadow colour alpha. |
 | `tooltip` | `placement`, `gap`, `padding`, `hover_delay`/`hide_delay` (ms ≥ 0), `auto_flip`, `auto_shift` | Defaults for tooltips that leave the field at its built-in default. |
 | `scrollbar` | `width` (px > 0), `style` (`classic`\|`overlay`), `visibility` (`auto`\|`always`\|`hidden`) or `auto_hide` (bool; not both) | |
-| `components.button` | `variant`, `size` (`xs\|sm\|md\|lg\|xl`), `radius` (token name) | Applied at construction; later builders win. |
+| `components.button` | `variant`, `size` (`xs\|sm\|md\|lg\|xl`), `radius` (token name), `motion`, `effect` | Applied at construction; later builders win. |
 | `components.badge` | `variant`, `size` (`sm\|md`), `dot` | Applied at construction. |
 | `components.card` | `elevated`, `padding_steps`, `background` (colour) | Applied at construction. |
 | `components.checkbox` / `components.switch` | `checked`, `indeterminate` (checkbox), `disabled` | Applied via `.config(..)`-equivalent defaults at construction where applicable. |
@@ -94,6 +94,7 @@ Top-level optional `schema = 1` (other versions are an error).
 | `components.select` | `placeholder`, `disabled` | |
 | `components.radio` | `disabled` | |
 | `components.input` | `placeholder`, `disabled`, `readonly`, `password` | |
+| `components.<any>` (all fifteen) | `motion`, `effect` | Animation/effect preset references (validated at load; motion resolves with mount trigger). |
 | `typographies.<name>` | `font_family`, `font_size`, `line_height` | Named presets (`typography_named`). |
 | `shadows.<name>` | `level`, `opacity` | Named presets (`shadow_named`). |
 | `palettes.<name>.light/.dark` | `<role> = "#hex"` | Named palettes (`palette_named`, `apply_palette`). |
@@ -106,6 +107,7 @@ Top-level optional `schema = 1` (other versions are an error).
 | `themes.<name>` | `mode` (`light`\|`dark`), `colors.<role>` | Named custom themes. |
 | `variants.button.<name>` | style keys | Custom button variant payloads. |
 | `layouts.<name>` | `direction`, `wrap`, `align_items`, `justify`, `align_content`, `gap`, `row_gap`, `column_gap`, `padding` | Named `LayoutConfig` presets. |
+| `grids.<name>` | `cols`, `rows`, `column_template`/`row_template` (track-string arrays), `auto_columns`/`auto_rows`, `auto_flow`, `gap`, `row_gap`, `column_gap` | Named `GridConfig` presets; track strings are CSS-like (`"120px"`, `"1fr"`, `"25%"`, `"minmax(120px, 1fr)"`, `"repeat(auto-fit, minmax(180px, 1fr))"`). |
 | `breakpoints` | `<name>` = px > 0 | Built-ins: sm 640, md 768, lg 1024, xl 1280, 2xl 1536. |
 
 Style keys (TOML): `background`, `foreground`/`text_color`,
@@ -184,10 +186,10 @@ direction = "normal"                 # normal|reverse|alternate|alternate-revers
 fill = "forwards"                    # none|forwards|backwards|both
 speed = 1.0                          # > 0
 opacity = 0.6                        # 0..=1 (target mode)
-# scale = 1.1                        # computed only (GPUI 0.2.2)
+# scale = 1.1                        # rendered via fx capture where supported
 translate_x = 0                      # px, may be negative
 translate_y = 12                     # px, may be negative
-# rotate = 15                        # degrees, computed only
+# rotate = 15                        # degrees; rendered via fx capture where supported
 
 [[animations.fade-up.keyframes]]     # array of tables; offset required 0..=1
 offset = 0.0
@@ -215,13 +217,23 @@ direction = "to-right"               # to-bottom|to-bottom-right|to-right|
 # from_stop = 0 / to_stop = 1        # 0..=1
 
 [rendering]
-gradient_cache_entries = 32          # bounded FIFO texture cache
+gradient_cache_entries = 32          # bounded LRU texture cache (entries)
+gradient_cache_max_bytes = 67108864  # bounded LRU texture cache (bytes, 64 MiB)
 gradient_texture_max = 256           # longest-side texel cap (GPU scales up)
+max_shadow_layers = 12               # shadow layers resolved per effect
+blur_quality = "auto"                # auto|low|medium|high (default blur algorithm)
 
 [effects.lifted]
 gradient = "brand"                   # reference into [gradients.*]
 # blur = 8                           # GPU content blur (fx capture; Windows/Linux)
+# blur_quality = "high"              # auto|low|medium|high
 # backdrop_blur = 20                 # GPU backdrop blur (fx capture; Windows/Linux)
+# [effects.lifted.inner_shadow]      # SDF inner shadow (or inner_glow)
+# color = "#000000"
+# blur = 10
+# offset_x = 0
+# offset_y = 4
+# intensity = 0.85                   # 0..=1
 # filter = "dimmed"                  # [filters.*] reference (colour matrix)
 # background = "surface"             # solid alternative
 radius = 10
@@ -230,7 +242,7 @@ opacity = 0.95                       # 0..=1
 # border_width = 1
 # translate_x / translate_y          # px, may be negative
 
-[[effects.lifted.shadows]]           # max 4 layers
+[[effects.lifted.shadows]]           # max 16 stored layers (rendering.max_shadow_layers truncates)
 level = "lg"                         # theme shadow level, or:
 # color = "#00000033"                # hex or semantic role
 # offset_x = 0 / offset_y = 8        # px, may be negative
@@ -239,17 +251,24 @@ level = "lg"                         # theme shadow level, or:
 
 [transforms.shifted]
 translate_x = 10                     # rendered
-# scale = 1.25                       # stored; NOT rendered (GPUI 0.2.2)
-# rotate = 12                        # stored; NOT rendered
+# scale = 1.25                       # rendered via fx capture where supported
+# rotate = 12                        # rendered via fx capture where supported
 
 [filters.dimmed]
-brightness = 0.8                     # stored; NOT rendered (GPUI 0.2.2)
+brightness = 0.8                     # rendered via fx capture where supported
 # contrast / saturate / grayscale / sepia / invert >= 0
 # hue_rotate                         # degrees, may be negative
 
 [components.button]
 motion = "fade-up"                   # [animations.*] reference (validated)
 effect = "lifted"                    # [effects.*] reference (validated)
+# every [components.<name>] accepts the same motion/effect references
+
+[grids.gallery]
+cols = 3
+gap = 12
+# column_template = ["repeat(auto-fit, minmax(180px, 1fr))"]
+# auto_flow = "row-dense"
 ```
 
 Notes:
@@ -260,11 +279,13 @@ Notes:
 - `repeat` and `repeat_count` are mutually exclusive.
 - Keyframe `offset` is required; other keyframe fields optional.
   `opacity` must be 0..=1; `offset` must be 0..=1.
-- More than 4 `[[effects.*.shadows]]` entries is a validation
-  error (the 4-layer engine cap, made explicit).
-- `[components.button] motion/effect` are validated against the
-  registries and resolved at Button construction (mount trigger
-  for motion); see `MOTION.md` Integration.
+- More than 16 `[[effects.*.shadows]]` entries is a validation
+  error (the storage capacity, made explicit);
+  `rendering.max_shadow_layers` (default 12) truncates further
+  at resolve time.
+- `[components.<any>] motion/effect` are validated against the
+  registries and resolved at construction (mount trigger for
+  motion) for every component; see `MOTION.md` Integration.
 
 ## Programmatic configuration
 

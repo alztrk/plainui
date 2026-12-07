@@ -39,3 +39,11 @@ pub use gpui;
 
 /// Original OKLCH-based colour system (see module documentation).
 pub mod colors;
+/// Semantic colour roles separated from the raw palette.
+pub mod semantic;
+/// Styling bridge from PlainUI tokens/themes onto GPUI `Styled` elements.
+pub mod styling;
+/// Theme engine: light/dark/system/custom themes, overrides, density.
+pub mod theme;
+/// Design tokens: spacing, typography, radii, shadows, motion, and more.
+pub mod tokens;

@@ -1,0 +1,314 @@
+//! Theme engine: built-in light/dark themes, system following, custom
+//! themes, inheritance/overrides, density, and accent colouring.
+//!
+//! A [`Theme`] is plain, cloneable data (tokens + semantic colours). It
+//! carries no rendering state and no globals: applications store one
+//! theme per window, per subtree, or per component — whichever scope
+//! they need — and re-render is triggered by mutating that state and
+//! calling GPUI's usual `cx.notify()`. Nothing in a theme polls the OS
+//! or schedules frames by itself, so changing a theme costs exactly one
+//! ordinary GPUI frame.
+//!
+//! ```rust
+//! use plainui::theme::{Density, Theme};
+//!
+//! let mut theme = Theme::dark().with_density(Density::Compact);
+//! let scoped = theme.clone().with_density(Density::Comfortable);
+//! assert_ne!(theme.tokens.spacing(4.0), scoped.tokens.spacing(4.0));
+//! ```
+
+use crate::colors::{BLACK, ColorFamily, Shade, WHITE, manipulate};
+use crate::semantic::SemanticColors;
+use crate::tokens::Tokens;
+
+/// Component density (re-exported from [`crate::tokens`] for theme call sites).
+pub use crate::tokens::Density;
+use gpui::{Hsla, Rgba, WindowAppearance};
+
+/// Theme polarity (a custom theme is a light or dark base plus
+/// overrides; there is no third polarity to stay compatible with).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ThemeMode {
+    /// Light polarity.
+    Light,
+    /// Dark polarity.
+    Dark,
+}
+
+impl ThemeMode {
+    /// Map a GPUI/OS window appearance onto a polarity.
+    #[must_use]
+    pub const fn from_appearance(appearance: WindowAppearance) -> ThemeMode {
+        match appearance {
+            WindowAppearance::Dark | WindowAppearance::VibrantDark => ThemeMode::Dark,
+            WindowAppearance::Light | WindowAppearance::VibrantLight => ThemeMode::Light,
+        }
+    }
+
+    /// The opposite polarity.
+    #[must_use]
+    pub const fn opposite(self) -> ThemeMode {
+        match self {
+            ThemeMode::Light => ThemeMode::Dark,
+            ThemeMode::Dark => ThemeMode::Light,
+        }
+    }
+}
+
+/// A complete PlainUI theme: tokens + semantic colours + identity.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Theme {
+    /// Display name (e.g. `"Light"`, `"Midnight"` for custom themes).
+    pub name: String,
+    /// Base polarity this theme was derived from.
+    pub mode: ThemeMode,
+    /// Design tokens (spacing, typography, radii, motion…).
+    pub tokens: Tokens,
+    /// Semantic colours.
+    pub colors: SemanticColors,
+}
+
+impl Default for Theme {
+    fn default() -> Theme {
+        Theme::light()
+    }
+}
+
+impl Theme {
+    /// Built-in light theme.
+    #[must_use]
+    pub fn light() -> Theme {
+        Theme {
+            name: "Light".to_string(),
+            mode: ThemeMode::Light,
+            tokens: Tokens::default(),
+            colors: SemanticColors::light(),
+        }
+    }
+
+    /// Built-in dark theme.
+    #[must_use]
+    pub fn dark() -> Theme {
+        Theme {
+            name: "Dark".to_string(),
+            mode: ThemeMode::Dark,
+            tokens: Tokens::default(),
+            colors: SemanticColors::dark(),
+        }
+    }
+
+    /// Built-in theme for a polarity.
+    #[must_use]
+    pub fn from_mode(mode: ThemeMode) -> Theme {
+        match mode {
+            ThemeMode::Light => Theme::light(),
+            ThemeMode::Dark => Theme::dark(),
+        }
+    }
+
+    /// Theme following the current OS window appearance (GPUI
+    /// `App::window_appearance`, available in the pinned GPUI 0.2.2).
+    /// Reads the current value only — reacting to later OS changes is
+    /// the application's job (store the theme, refresh on appearance
+    /// notifications, then `cx.notify()`).
+    #[must_use]
+    pub fn system(cx: &gpui::App) -> Theme {
+        Theme::from_mode(ThemeMode::from_appearance(cx.window_appearance()))
+    }
+
+    /// New custom theme: built-in base for `mode`, renamed, then mutated
+    /// by `customise` (rename again inside if you like).
+    #[must_use]
+    pub fn custom<F>(name: impl Into<String>, mode: ThemeMode, customise: F) -> Theme
+    where
+        F: FnOnce(&mut Theme),
+    {
+        let mut theme = Theme::from_mode(mode);
+        theme.name = name.into();
+        customise(&mut theme);
+        theme
+    }
+
+    /// Set component density (compact / comfortable / custom factor).
+    #[must_use]
+    pub fn with_density(mut self, density: Density) -> Theme {
+        self.tokens.density = density;
+        self
+    }
+
+    /// Recolour the theme around `accent`: primary, focus ring, link,
+    /// and selection follow the accent hue; the primary foreground is
+    /// chosen for contrast against the accent.
+    #[must_use]
+    pub fn with_accent(mut self, accent: Hsla) -> Theme {
+        let accent_rgba = Rgba::from(accent);
+        self.colors.primary = accent;
+        self.colors.primary_foreground = best_foreground(accent_rgba).into();
+        self.colors.focus_ring = accent;
+        self.colors.link = accent;
+        self.colors.selection = Hsla { a: 0.28, ..accent };
+        self.colors.selection_foreground = self.colors.foreground;
+        self
+    }
+
+    /// Recolour primary from a whole colour family (light step in light
+    /// themes, dark step in dark themes), preserving contrast.
+    #[must_use]
+    pub fn with_primary_family(mut self, family: &ColorFamily) -> Theme {
+        let (shade, foreground) = match self.mode {
+            ThemeMode::Light => (Shade::S700, WHITE),
+            ThemeMode::Dark => (Shade::S400, crate::colors::palette::INK.get(Shade::S950)),
+        };
+        let primary = family.get(shade);
+        self.colors.primary = primary.into();
+        self.colors.primary_foreground = foreground.into();
+        self.colors.focus_ring = primary.into();
+        self.colors.link = primary.into();
+        self
+    }
+
+    /// Apply `overrides` to a clone of this theme (inheritance +
+    /// override; the original is untouched). This is the scoped /
+    /// component-level customisation mechanism: derive a theme for a
+    /// subtree without mutating the window's theme.
+    #[must_use]
+    pub fn applied(&self, overrides: &ThemeOverrides) -> Theme {
+        let mut theme = self.clone();
+        if let Some(name) = &overrides.name {
+            theme.name.clone_from(name);
+        }
+        if let Some(tokens) = &overrides.tokens {
+            theme.tokens.clone_from(tokens);
+        }
+        if let Some(colours) = &overrides.colors {
+            theme.colors.clone_from(colours);
+        }
+        if let Some(density) = overrides.density {
+            theme.tokens.density = density;
+        }
+        if let Some(accent) = overrides.accent {
+            theme = theme.with_accent(accent);
+        }
+        theme
+    }
+
+    /// Consuming form of [`Theme::applied`].
+    #[must_use]
+    pub fn with_overrides(self, overrides: &ThemeOverrides) -> Theme {
+        self.applied(overrides)
+    }
+
+    /// Convenience: clone with a new density (component-level density).
+    #[must_use]
+    pub fn scoped_density(&self, density: Density) -> Theme {
+        self.clone().with_density(density)
+    }
+}
+
+fn best_foreground(background: Rgba) -> Rgba {
+    let white_contrast = manipulate::contrast_ratio(background, WHITE);
+    let black_contrast = manipulate::contrast_ratio(background, BLACK);
+    if white_contrast >= black_contrast {
+        WHITE
+    } else {
+        BLACK
+    }
+}
+
+/// Partial theme overrides for inheritance/scoping. `None` fields keep
+/// the base theme's value.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ThemeOverrides {
+    /// Override display name.
+    pub name: Option<String>,
+    /// Replace all tokens.
+    pub tokens: Option<Tokens>,
+    /// Replace all semantic colours.
+    pub colors: Option<SemanticColors>,
+    /// Recolour around this accent (applied last).
+    pub accent: Option<Hsla>,
+    /// Override density only.
+    pub density: Option<Density>,
+}
+
+#[cfg(test)]
+#[allow(clippy::float_cmp)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn builtins_have_expected_mode_and_name() {
+        assert_eq!(Theme::light().mode, ThemeMode::Light);
+        assert_eq!(Theme::dark().mode, ThemeMode::Dark);
+        assert_eq!(Theme::default().name, "Light");
+        assert_eq!(ThemeMode::Dark.opposite(), ThemeMode::Light);
+    }
+
+    #[test]
+    fn appearance_mapping() {
+        assert_eq!(
+            ThemeMode::from_appearance(WindowAppearance::Dark),
+            ThemeMode::Dark
+        );
+        assert_eq!(
+            ThemeMode::from_appearance(WindowAppearance::VibrantLight),
+            ThemeMode::Light
+        );
+        assert_eq!(
+            Theme::from_mode(ThemeMode::from_appearance(WindowAppearance::VibrantDark)).name,
+            "Dark"
+        );
+    }
+
+    #[test]
+    fn custom_theme_and_density() {
+        let theme = Theme::custom("Midnight", ThemeMode::Dark, |theme| {
+            theme.tokens.spacing_unit = 8.0;
+        })
+        .with_density(Density::Compact);
+        assert_eq!(theme.name, "Midnight");
+        assert_eq!(theme.mode, ThemeMode::Dark);
+        assert_eq!(theme.tokens.spacing(1.0), gpui::px(8.0 * 0.85));
+    }
+
+    #[test]
+    fn overrides_do_not_mutate_base() {
+        let base = Theme::light();
+        let scoped = base.applied(&ThemeOverrides {
+            density: Some(Density::Compact),
+            name: Some("Scoped".to_string()),
+            ..ThemeOverrides::default()
+        });
+        assert_eq!(base.tokens.density, Density::Comfortable);
+        assert_eq!(scoped.tokens.density, Density::Compact);
+        assert_eq!(scoped.name, "Scoped");
+        assert_eq!(base.scoped_density(Density::Compact).mode, ThemeMode::Light);
+    }
+
+    #[test]
+    fn accent_recolours_primary_with_contrast() {
+        let accent = crate::colors::palette::BERRY.get(crate::colors::Shade::S600);
+        let theme = Theme::light().with_accent(accent.into());
+        assert_eq!(theme.colors.primary, accent.into());
+        let fg = Rgba::from(theme.colors.primary_foreground);
+        assert!(manipulate::contrast_ratio(Rgba::from(theme.colors.primary), fg) >= 4.5);
+    }
+
+    #[test]
+    fn primary_family_follows_mode() {
+        let family = crate::colors::palette::MEADOW;
+        let light = Theme::light().with_primary_family(&family);
+        let dark = Theme::dark().with_primary_family(&family);
+        assert_eq!(light.colors.primary, family.get(Shade::S700).into());
+        assert_eq!(dark.colors.primary, family.get(Shade::S400).into());
+    }
+
+    #[test]
+    fn multiple_themes_coexist_independently() {
+        let mut window_a = Theme::light();
+        let window_b = Theme::dark();
+        window_a.tokens.spacing_unit = 10.0;
+        assert_eq!(window_b.tokens.spacing_unit, 4.0);
+        assert_ne!(window_a.colors.background, window_b.colors.background);
+    }
+}

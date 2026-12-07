@@ -18,6 +18,7 @@
 
 use super::spinner::Spinner;
 use super::tooltip::{IntoTooltipSpec, TooltipSpec};
+use crate::connected::{ConnectedGeometry, GroupOrientation, GroupPosition};
 use crate::effects::{EffectConfig, EffectView};
 use crate::motion::{AnimatedView, AnimationConfig, AnimationTrigger};
 use crate::style::{Style, StyleColor, StyleProps};
@@ -261,6 +262,8 @@ struct CoreParams {
     loading_indicator: Option<AnyElement>,
     full_width: bool,
     join: Join,
+    group_orientation: GroupOrientation,
+    padding_steps_override: Option<f32>,
     selected: bool,
     leading: Option<AnyElement>,
     main: AnyElement,
@@ -286,6 +289,17 @@ struct CoreParams {
     hover_plain_style: Style,
     focus_plain_style: Style,
     active_plain_style: Style,
+}
+
+/// Icon slot size for a button size (shared by the core renderer
+/// and grouped segments such as the SplitButton chevron).
+fn button_icon_px(size: ButtonSize, tokens: &crate::tokens::Tokens) -> gpui::Pixels {
+    tokens.icon_size(match size {
+        ButtonSize::Xs => IconSize::Xs,
+        ButtonSize::Sm => IconSize::Sm,
+        ButtonSize::Md => IconSize::Md,
+        ButtonSize::Lg | ButtonSize::Xl => IconSize::Lg,
+    })
 }
 
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)] // shared core for the whole button family
@@ -331,12 +345,7 @@ fn render_button_core(params: CoreParams) -> Stateful<Div> {
     let radius = params
         .radius_override
         .map_or_else(|| tokens.radius(params.size.radius()), |r| tokens.radius(r));
-    let icon_px = tokens.icon_size(match params.size {
-        ButtonSize::Xs => IconSize::Xs,
-        ButtonSize::Sm => IconSize::Sm,
-        ButtonSize::Md => IconSize::Md,
-        ButtonSize::Lg | ButtonSize::Xl => IconSize::Lg,
-    });
+    let icon_px = button_icon_px(params.size, tokens);
 
     let mut row = div()
         .flex()
@@ -394,7 +403,11 @@ fn render_button_core(params: CoreParams) -> Stateful<Div> {
         .items_center()
         .justify_center()
         .h(height)
-        .px(tokens.spacing(params.size.padding_steps()))
+        .px(tokens.spacing(
+            params
+                .padding_steps_override
+                .unwrap_or_else(|| params.size.padding_steps()),
+        ))
         .text_size(tokens.font_size(params.size.font_size()))
         .font_weight(crate::tokens::Weight::Medium.to_gpui())
         .text_color(resolved.foreground)
@@ -421,43 +434,20 @@ fn render_button_core(params: CoreParams) -> Stateful<Div> {
         element = element.shadow(tokens.shadow(crate::tokens::ShadowLevel::Md, colors.shadow));
     }
 
-    // Joined-group corners and overlap.
-    {
-        let style = element.style();
-        let zero = gpui::AbsoluteLength::Pixels(px(0.0));
-        let r = gpui::AbsoluteLength::Pixels(radius);
-        style.corner_radii.top_left = Some(
-            if params.join == Join::Middle || params.join == Join::Last {
-                zero
-            } else {
-                r
-            },
-        );
-        style.corner_radii.bottom_left = Some(
-            if params.join == Join::Middle || params.join == Join::Last {
-                zero
-            } else {
-                r
-            },
-        );
-        style.corner_radii.top_right = Some(
-            if params.join == Join::Middle || params.join == Join::First {
-                zero
-            } else {
-                r
-            },
-        );
-        style.corner_radii.bottom_right = Some(
-            if params.join == Join::Middle || params.join == Join::First {
-                zero
-            } else {
-                r
-            },
-        );
-        if matches!(params.join, Join::Middle | Join::Last) {
-            style.margin.left = Some((-px(1.0)).into());
-        }
-    }
+    // Connected-group geometry (shared outer shape): junction
+    // corners square, one shared border via a -1px leading
+    // overlap. Computed here, applied AFTER plain_style below so
+    // user styles/effects cannot round the junction away.
+    let connected = ConnectedGeometry::new(
+        radius,
+        match params.join {
+            Join::None => GroupPosition::Single,
+            Join::First => GroupPosition::First,
+            Join::Middle => GroupPosition::Middle,
+            Join::Last => GroupPosition::Last,
+        },
+        params.group_orientation,
+    );
 
     if params.full_width {
         element = element.w_full();
@@ -518,6 +508,11 @@ fn render_button_core(params: CoreParams) -> Stateful<Div> {
     }
 
     element = params.plain_style.apply(element, theme);
+
+    // Re-assert junction geometry last (plain_style may carry a
+    // uniform radius): inner corners stay square, shared border
+    // stays exactly one border width.
+    connected.apply(element.style());
 
     if let Some(customize) = &params.customize {
         element = customize(element);
@@ -1096,6 +1091,8 @@ pub struct Button {
     loading: bool,
     full_width: bool,
     join: Join,
+    join_orientation: GroupOrientation,
+    padding_steps_override: Option<f32>,
     focus_handle: Option<FocusHandle>,
     cursor: Option<CursorStyle>,
     style_override: ButtonStyleOverride,
@@ -1160,6 +1157,8 @@ impl Button {
             loading: false,
             full_width: false,
             join: Join::None,
+            join_orientation: GroupOrientation::Horizontal,
+            padding_steps_override: None,
             focus_handle: None,
             cursor: None,
             style_override: ButtonStyleOverride::default(),
@@ -1630,6 +1629,24 @@ impl Button {
     /// Mark as part of a joined group (internal; set by `ButtonGroup`).
     pub(crate) fn joined(mut self, join: Join) -> Button {
         self.join = join;
+        self.join_orientation = GroupOrientation::Horizontal;
+        self
+    }
+
+    /// Mark as part of a joined group along `orientation`
+    /// (internal; set by vertical `ButtonGroup`).
+    pub(crate) fn joined_oriented(mut self, join: Join, orientation: GroupOrientation) -> Button {
+        self.join = join;
+        self.join_orientation = orientation;
+        self
+    }
+
+    /// Horizontal padding override in spacing steps (replaces the
+    /// size's default padding; used by compact segments such as
+    /// the SplitButton chevron).
+    #[must_use]
+    pub fn padding_steps(mut self, steps: f32) -> Button {
+        self.padding_steps_override = Some(steps.max(0.0));
         self
     }
 }
@@ -1673,6 +1690,8 @@ impl IntoElement for Button {
             loading_indicator: self.loading_indicator,
             full_width: self.full_width,
             join: self.join,
+            group_orientation: self.join_orientation,
+            padding_steps_override: self.padding_steps_override,
             selected: false,
             leading: self.leading,
             main,
@@ -2046,6 +2065,8 @@ impl IntoElement for IconButton {
             loading_indicator: self.loading_indicator,
             full_width: false,
             join: Join::None,
+            group_orientation: GroupOrientation::Horizontal,
+            padding_steps_override: None,
             selected: false,
             leading: None,
             main: self.icon,
@@ -2128,17 +2149,20 @@ impl IntoElement for ButtonGroup {
         } else {
             element.flex_row()
         };
+        let orientation = if self.vertical {
+            GroupOrientation::Vertical
+        } else {
+            GroupOrientation::Horizontal
+        };
         for (index, button) in self.buttons.into_iter().enumerate() {
-            let join = if count <= 1 {
-                Join::None
-            } else if index == 0 {
-                Join::First
-            } else if index + 1 == count {
-                Join::Last
-            } else {
-                Join::Middle
+            let position = GroupPosition::for_index(index, count);
+            let join = match position {
+                GroupPosition::Single => Join::None,
+                GroupPosition::First => Join::First,
+                GroupPosition::Middle => Join::Middle,
+                GroupPosition::Last => Join::Last,
             };
-            element = element.child(button.joined(join));
+            element = element.child(button.joined_oriented(join, orientation));
         }
         element
     }
@@ -2502,6 +2526,8 @@ impl IntoElement for ToggleButton {
             loading_indicator: self.loading_indicator,
             full_width: false,
             join: Join::None,
+            group_orientation: GroupOrientation::Horizontal,
+            padding_steps_override: None,
             selected,
             leading: self.leading,
             main: label_element(
@@ -2717,30 +2743,37 @@ impl IntoElement for SplitButton {
         let main_size = main_button.size;
         let split_disabled = main_button.disabled;
         let chevron_id: ElementId = (main_id.clone(), "chevron").into();
-        let mut chevron = IconButton::new(chevron_id, div().child("▾"))
+        // Chevron segment: a real joined button-core segment
+        // (Join::Last) sharing the main segment's height, variant,
+        // and outer geometry — NOT a standalone rounded IconButton
+        // (its full radius + own border produced the junction
+        // notches and double seam). The glyph comes from the shared
+        // Icon Engine at the button's icon token size; padding is
+        // compact so the segment reads as a dropdown trigger.
+        let chevron_icon_px = button_icon_px(main_button.size, &theme.tokens);
+        let mut chevron = Button::with_id(chevron_id, "")
             .theme(theme.clone())
             .variant(self_main_variant(&main_button))
             .size(main_button.size)
             .disabled(main_button.disabled)
-            .label("Open menu");
+            .content(
+                crate::icons::Icon::new(crate::icons::IconKind::ChevronDown)
+                    .size(f32::from(chevron_icon_px)),
+            )
+            .padding_steps(2.0)
+            .joined(Join::Last);
         if let Some(handler) = on_open_change {
             chevron = chevron.on_click(move |_event, window, cx| {
                 handler(!open, window, cx);
             });
         }
-        // Rebuild chevron as joined-last via a Button-shaped wrapper:
-        // IconButton has no joined() API, so instead render it inside
-        // the row directly; corner joining for split buttons uses the
-        // main button's First join and a negative left margin.
-        let chevron = chevron.into_element();
-        let _ = &chevron;
 
         let mut root = div()
             .relative()
             .flex()
             .flex_row()
             .child(main_button)
-            .child(div().ml(px(-1.0)).child(chevron));
+            .child(chevron);
         if open && let Some(menu) = self.menu {
             let panel = div()
                 .min_w(theme.tokens.control_height(main_size.control_size()) * 4.0)

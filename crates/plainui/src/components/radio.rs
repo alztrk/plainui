@@ -152,7 +152,9 @@ impl<V> RadioButton<V> {
     pub fn new(id: impl Into<ElementId>, value: V, selected: bool) -> RadioButton<V> {
         let mut radio = RadioButton {
             styles: StyleProps::default(),
-            accessibility: crate::accessibility::AccessibilityInfo::for_role(crate::accessibility::SemanticRole::RadioButton),
+            accessibility: crate::accessibility::AccessibilityInfo::for_role(
+                crate::accessibility::SemanticRole::RadioButton,
+            ),
             leading_slot: None,
             trailing_slot: None,
             id: id.into(),
@@ -263,7 +265,10 @@ impl<V> RadioButton<V> {
     }
     /// Accessibility semantics (role/name/state + tree registration).
     #[must_use]
-    pub fn accessibility(mut self, config: crate::accessibility::AccessibilityConfig) -> RadioButton<V> {
+    pub fn accessibility(
+        mut self,
+        config: crate::accessibility::AccessibilityConfig,
+    ) -> RadioButton<V> {
         self.accessibility.merge_config(&config);
         self
     }
@@ -277,14 +282,20 @@ impl<V> RadioButton<V> {
 
     /// Accessible description.
     #[must_use]
-    pub fn accessible_description(mut self, description: impl Into<gpui::SharedString>) -> RadioButton<V> {
+    pub fn accessible_description(
+        mut self,
+        description: impl Into<gpui::SharedString>,
+    ) -> RadioButton<V> {
         self.accessibility.description = Some(description.into());
         self
     }
 
     /// Focus-visible indicator style (keyboard focus only).
     #[must_use]
-    pub fn focus_visible(mut self, build: impl FnOnce(crate::style::Style) -> crate::style::Style) -> RadioButton<V> {
+    pub fn focus_visible(
+        mut self,
+        build: impl FnOnce(crate::style::Style) -> crate::style::Style,
+    ) -> RadioButton<V> {
         self.accessibility.focus_visible_style = Some(build(crate::style::Style::new()));
         self
     }
@@ -429,15 +440,19 @@ where
             }
         }
         let element = self.styles.apply_all(element, &theme, self.disabled);
-        crate::accessibility::wrap_accessible(crate::motion::wrap_config_motion_effect(
-            self.styles
-                .apply_active(element, &theme, self.disabled)
-                .into_any_element(),
-            Some(&comp_id),
-            motion_cfg,
-            effect_cfg,
-            comp_theme,
-        ), a11y_info, a11y_focus)
+        crate::accessibility::wrap_accessible(
+            crate::motion::wrap_config_motion_effect(
+                self.styles
+                    .apply_active(element, &theme, self.disabled)
+                    .into_any_element(),
+                Some(&comp_id),
+                motion_cfg,
+                effect_cfg,
+                comp_theme,
+            ),
+            a11y_info,
+            a11y_focus,
+        )
     }
 }
 
@@ -464,7 +479,9 @@ impl<V> RadioGroup<V> {
     pub fn new(selected: V) -> RadioGroup<V> {
         let mut group = RadioGroup {
             styles: StyleProps::default(),
-            accessibility: crate::accessibility::AccessibilityInfo::for_role(crate::accessibility::SemanticRole::RadioGroup),
+            accessibility: crate::accessibility::AccessibilityInfo::for_role(
+                crate::accessibility::SemanticRole::RadioGroup,
+            ),
             theme: None,
             selected,
             options: Vec::new(),
@@ -571,7 +588,10 @@ impl<V> RadioGroup<V> {
     }
     /// Accessibility semantics (role/name/state + tree registration).
     #[must_use]
-    pub fn accessibility(mut self, config: crate::accessibility::AccessibilityConfig) -> RadioGroup<V> {
+    pub fn accessibility(
+        mut self,
+        config: crate::accessibility::AccessibilityConfig,
+    ) -> RadioGroup<V> {
         self.accessibility.merge_config(&config);
         self
     }
@@ -585,14 +605,20 @@ impl<V> RadioGroup<V> {
 
     /// Accessible description.
     #[must_use]
-    pub fn accessible_description(mut self, description: impl Into<gpui::SharedString>) -> RadioGroup<V> {
+    pub fn accessible_description(
+        mut self,
+        description: impl Into<gpui::SharedString>,
+    ) -> RadioGroup<V> {
         self.accessibility.description = Some(description.into());
         self
     }
 
     /// Focus-visible indicator style (keyboard focus only).
     #[must_use]
-    pub fn focus_visible(mut self, build: impl FnOnce(crate::style::Style) -> crate::style::Style) -> RadioGroup<V> {
+    pub fn focus_visible(
+        mut self,
+        build: impl FnOnce(crate::style::Style) -> crate::style::Style,
+    ) -> RadioGroup<V> {
         self.accessibility.focus_visible_style = Some(build(crate::style::Style::new()));
         self
     }
@@ -679,15 +705,19 @@ where
             }
             column = column.child(radio);
         }
-        crate::accessibility::wrap_accessible(crate::motion::wrap_config_motion_effect(
-            self.styles
-                .apply_all(column, &theme, self.disabled)
-                .into_any_element(),
-            comp_id.as_ref(),
-            motion_cfg,
-            effect_cfg,
-            comp_theme,
-        ), a11y_info, a11y_focus)
+        crate::accessibility::wrap_accessible(
+            crate::motion::wrap_config_motion_effect(
+                self.styles
+                    .apply_all(column, &theme, self.disabled)
+                    .into_any_element(),
+                comp_id.as_ref(),
+                motion_cfg,
+                effect_cfg,
+                comp_theme,
+            ),
+            a11y_info,
+            a11y_focus,
+        )
     }
 }
 

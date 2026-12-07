@@ -15,8 +15,8 @@
 use crate::style::Style;
 use gpui::{
     AnyElement, App, Bounds, Display, Element, ElementId, FocusHandle, GlobalElementId, Hsla,
-    InspectorElementId, IntoElement, LayoutId, Pixels, Position, SharedString,
-    Style as GpuiStyle, Window, WindowId, point, px,
+    InspectorElementId, IntoElement, LayoutId, Pixels, Position, SharedString, Style as GpuiStyle,
+    Window, WindowId, point, px,
 };
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -810,12 +810,7 @@ fn path_key(path: &[ElementId]) -> String {
 /// Number of live nodes for a window (diagnostics/inspector).
 #[must_use]
 pub fn node_count(window_id: WindowId) -> usize {
-    ACCESSIBILITY_REGISTRY.with(|registry| {
-        registry
-            .borrow()
-            .get(&window_id)
-            .map_or(0, Vec::len)
-    })
+    ACCESSIBILITY_REGISTRY.with(|registry| registry.borrow().get(&window_id).map_or(0, Vec::len))
 }
 
 /// Drop all nodes for a window (window-close cleanup).

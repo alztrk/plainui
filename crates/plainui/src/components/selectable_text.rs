@@ -269,9 +269,15 @@ impl SelectableTextState {
             self.selection_reversed = false;
             cx.notify();
         } else if event.modifiers.shift {
-            self.select_to(self.index_for_mouse_position(self.localize_point(window.mouse_position())), cx);
+            self.select_to(
+                self.index_for_mouse_position(self.localize_point(window.mouse_position())),
+                cx,
+            );
         } else {
-            self.move_to(self.index_for_mouse_position(self.localize_point(window.mouse_position())), cx);
+            self.move_to(
+                self.index_for_mouse_position(self.localize_point(window.mouse_position())),
+                cx,
+            );
         }
     }
 
@@ -291,7 +297,10 @@ impl SelectableTextState {
         cx: &mut Context<Self>,
     ) {
         if self.is_selecting {
-            self.select_to(self.index_for_mouse_position(self.localize_point(window.mouse_position())), cx);
+            self.select_to(
+                self.index_for_mouse_position(self.localize_point(window.mouse_position())),
+                cx,
+            );
         }
     }
 

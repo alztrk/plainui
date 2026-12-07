@@ -219,21 +219,23 @@ impl OverlayPlacement {
     /// for concrete placements).
     #[must_use]
     pub fn from_name(name: &str) -> Option<OverlayPlacement> {
-        Some(match name.trim().to_lowercase().replace('_', "-").as_str() {
-            "top" => OverlayPlacement::Top,
-            "top-start" => OverlayPlacement::TopStart,
-            "top-end" => OverlayPlacement::TopEnd,
-            "bottom" => OverlayPlacement::Bottom,
-            "bottom-start" => OverlayPlacement::BottomStart,
-            "bottom-end" => OverlayPlacement::BottomEnd,
-            "left" => OverlayPlacement::Left,
-            "left-start" => OverlayPlacement::LeftStart,
-            "left-end" => OverlayPlacement::LeftEnd,
-            "right" => OverlayPlacement::Right,
-            "right-start" => OverlayPlacement::RightStart,
-            "right-end" => OverlayPlacement::RightEnd,
-            _ => return None,
-        })
+        Some(
+            match name.trim().to_lowercase().replace('_', "-").as_str() {
+                "top" => OverlayPlacement::Top,
+                "top-start" => OverlayPlacement::TopStart,
+                "top-end" => OverlayPlacement::TopEnd,
+                "bottom" => OverlayPlacement::Bottom,
+                "bottom-start" => OverlayPlacement::BottomStart,
+                "bottom-end" => OverlayPlacement::BottomEnd,
+                "left" => OverlayPlacement::Left,
+                "left-start" => OverlayPlacement::LeftStart,
+                "left-end" => OverlayPlacement::LeftEnd,
+                "right" => OverlayPlacement::Right,
+                "right-start" => OverlayPlacement::RightStart,
+                "right-end" => OverlayPlacement::RightEnd,
+                _ => return None,
+            },
+        )
     }
 }
 
@@ -1017,12 +1019,7 @@ pub(crate) fn stack_is_top(window_id: WindowId, path: &[ElementId]) -> bool {
 /// Depth of a window's overlay stack (nested overlays count).
 #[must_use]
 pub fn stack_depth(window_id: WindowId) -> usize {
-    OVERLAY_STACK.with(|stack| {
-        stack
-            .borrow()
-            .get(&window_id)
-            .map_or(0, Vec::len)
-    })
+    OVERLAY_STACK.with(|stack| stack.borrow().get(&window_id).map_or(0, Vec::len))
 }
 
 /// Drop all stack state for a window (window-close cleanup).

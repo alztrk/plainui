@@ -28,7 +28,12 @@ float4 custom_fragment(float4 position : SV_Position, float2 src : TEXCOORD0, ui
 
 fn demo_label(theme: &Theme, text: &str) -> Div {
     div()
-        .typography_token(&theme.tokens, TextSize::Base, Weight::Normal, LineHeight::Normal)
+        .typography_token(
+            &theme.tokens,
+            TextSize::Base,
+            Weight::Normal,
+            LineHeight::Normal,
+        )
         .text_theme(theme, SemanticColor::Foreground)
         .child(text.to_string())
 }
@@ -48,7 +53,11 @@ impl Showcase {
                             "{} — {}{}  (bounds {:.0},{:.0} {:.0}x{:.0})",
                             node.info.role.name(),
                             name,
-                            if node.info.disabled { " [disabled]" } else { "" },
+                            if node.info.disabled {
+                                " [disabled]"
+                            } else {
+                                ""
+                            },
                             f32::from(node.bounds.origin.x),
                             f32::from(node.bounds.origin.y),
                             f32::from(node.bounds.size.width),

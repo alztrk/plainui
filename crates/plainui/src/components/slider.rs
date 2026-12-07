@@ -215,7 +215,9 @@ impl Slider {
             handle: None,
             tooltip: None,
             styles: StyleProps::default(),
-            accessibility: crate::accessibility::AccessibilityInfo::for_role(crate::accessibility::SemanticRole::Slider),
+            accessibility: crate::accessibility::AccessibilityInfo::for_role(
+                crate::accessibility::SemanticRole::Slider,
+            ),
             on_focus: None,
             on_blur: None,
             on_mouse_enter: None,
@@ -409,7 +411,10 @@ impl Slider {
 
     /// Focus-visible indicator style (keyboard focus only).
     #[must_use]
-    pub fn focus_visible(mut self, build: impl FnOnce(crate::style::Style) -> crate::style::Style) -> Slider {
+    pub fn focus_visible(
+        mut self,
+        build: impl FnOnce(crate::style::Style) -> crate::style::Style,
+    ) -> Slider {
         self.accessibility.focus_visible_style = Some(build(crate::style::Style::new()));
         self
     }
@@ -778,9 +783,17 @@ impl IntoElement for Slider {
             .into_any_element(),
             None => element.into_any_element(),
         };
-        crate::accessibility::wrap_accessible(crate::motion::wrap_config_motion_effect(
-            wrapped, Some(&comp_id), motion_cfg, effect_cfg, comp_theme,
-        ), a11y_info, a11y_focus)
+        crate::accessibility::wrap_accessible(
+            crate::motion::wrap_config_motion_effect(
+                wrapped,
+                Some(&comp_id),
+                motion_cfg,
+                effect_cfg,
+                comp_theme,
+            ),
+            a11y_info,
+            a11y_focus,
+        )
     }
 }
 

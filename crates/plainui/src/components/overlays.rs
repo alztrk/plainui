@@ -11,17 +11,15 @@ use super::overlay_layer::{
 use crate::accessibility::{AccessibilityConfig, AccessibilityInfo, SemanticRole};
 use crate::effects::EffectConfig;
 use crate::motion::{AnimationConfig, AnimationTrigger};
-use crate::overlay::{
-    DismissConfig, DismissReason, OverlayConfig, OverlayKind, OverlayPlacement,
-};
+use crate::overlay::{DismissConfig, DismissReason, OverlayConfig, OverlayKind, OverlayPlacement};
 use crate::semantic::SemanticColor;
 use crate::slots::Slot;
 use crate::styling::TokenStyleExt;
 use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{LineHeight, Radius, ShadowLevel, TextSize, Weight};
 use gpui::{
-    AnyElement, App, Div, ElementId, FocusHandle, IntoElement, ParentElement, Styled,
-    Window, div, px,
+    AnyElement, App, Div, ElementId, FocusHandle, IntoElement, ParentElement, Styled, Window, div,
+    px,
 };
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -132,10 +130,7 @@ fn wrap_content(
 ) -> AnyElement {
     let mut element = element;
     if opacity < 0.999 {
-        element = div()
-            .opacity(opacity)
-            .child(element)
-            .into_any_element();
+        element = div().opacity(opacity).child(element).into_any_element();
     }
     crate::motion::wrap_config_motion_effect(
         element,
@@ -320,10 +315,7 @@ impl Popover {
 
     /// Accessible description.
     #[must_use]
-    pub fn accessible_description(
-        mut self,
-        description: impl Into<gpui::SharedString>,
-    ) -> Popover {
+    pub fn accessible_description(mut self, description: impl Into<gpui::SharedString>) -> Popover {
         self.accessibility.description = Some(description.into());
         self
     }
@@ -384,7 +376,13 @@ impl IntoElement for Popover {
             if let Some(footer) = resolve_slot(&footer, ctx) {
                 col = col.child(footer);
             }
-            wrap_content(col.into_any_element(), theme, motion_cfg, effect_cfg, ctx.opacity)
+            wrap_content(
+                col.into_any_element(),
+                theme,
+                motion_cfg,
+                effect_cfg,
+                ctx.opacity,
+            )
         });
         let exit = motion_cfg
             .and_then(|config| config.total_duration())
@@ -762,10 +760,7 @@ impl Dialog {
 
     /// Accessible description.
     #[must_use]
-    pub fn accessible_description(
-        mut self,
-        description: impl Into<gpui::SharedString>,
-    ) -> Dialog {
+    pub fn accessible_description(mut self, description: impl Into<gpui::SharedString>) -> Dialog {
         self.accessibility.description = Some(description.into());
         self
     }
@@ -833,7 +828,12 @@ impl IntoElement for Dialog {
                 col = col.max_h(px(h));
             }
             // Header: custom slot wins over title/description.
-            let mut header_row = div().flex().flex_row().items_start().justify_between().gap(theme.tokens.spacing(4.0));
+            let mut header_row = div()
+                .flex()
+                .flex_row()
+                .items_start()
+                .justify_between()
+                .gap(theme.tokens.spacing(4.0));
             if let Some(custom) = resolve_slot(&header, ctx) {
                 header_row = header_row.child(custom);
             } else if title.is_some() || description.is_some() {
@@ -841,7 +841,12 @@ impl IntoElement for Dialog {
                 if let Some(title) = &title {
                     text_col = text_col.child(
                         div()
-                            .typography_token(&theme.tokens, TextSize::Lg, Weight::SemiBold, LineHeight::Snug)
+                            .typography_token(
+                                &theme.tokens,
+                                TextSize::Lg,
+                                Weight::SemiBold,
+                                LineHeight::Snug,
+                            )
                             .text_theme(theme, SemanticColor::SurfaceElevatedForeground)
                             .child(title.clone()),
                     );
@@ -849,7 +854,12 @@ impl IntoElement for Dialog {
                 if let Some(description) = &description {
                     text_col = text_col.child(
                         div()
-                            .typography_token(&theme.tokens, TextSize::Base, Weight::Normal, LineHeight::Normal)
+                            .typography_token(
+                                &theme.tokens,
+                                TextSize::Base,
+                                Weight::Normal,
+                                LineHeight::Normal,
+                            )
                             .text_theme(theme, SemanticColor::MutedForeground)
                             .child(description.clone()),
                     );
@@ -884,7 +894,13 @@ impl IntoElement for Dialog {
                         .child(actions_el),
                 );
             }
-            wrap_content(col.into_any_element(), theme, motion_cfg, effect_cfg, ctx.opacity)
+            wrap_content(
+                col.into_any_element(),
+                theme,
+                motion_cfg,
+                effect_cfg,
+                ctx.opacity,
+            )
         });
         let exit = self
             .config
@@ -1412,10 +1428,7 @@ impl Drawer {
 
     /// Accessible description.
     #[must_use]
-    pub fn accessible_description(
-        mut self,
-        description: impl Into<gpui::SharedString>,
-    ) -> Drawer {
+    pub fn accessible_description(mut self, description: impl Into<gpui::SharedString>) -> Drawer {
         self.accessibility.description = Some(description.into());
         self
     }
@@ -1491,7 +1504,13 @@ impl IntoElement for Drawer {
             if let Some(footer) = resolve_slot(&footer, ctx) {
                 col = col.child(footer);
             }
-            wrap_content(col.into_any_element(), theme, motion_cfg, effect_cfg, ctx.opacity)
+            wrap_content(
+                col.into_any_element(),
+                theme,
+                motion_cfg,
+                effect_cfg,
+                ctx.opacity,
+            )
         });
         let dialog_cfg = DialogConfig {
             backdrop_blur: self.config.backdrop_blur,
@@ -1796,7 +1815,13 @@ impl IntoElement for HoverCard {
             if let Some(body) = resolve_slot(&content, ctx) {
                 col = col.child(body);
             }
-            wrap_content(col.into_any_element(), theme, motion_cfg, effect_cfg, ctx.opacity)
+            wrap_content(
+                col.into_any_element(),
+                theme,
+                motion_cfg,
+                effect_cfg,
+                ctx.opacity,
+            )
         });
         let exit = motion_cfg
             .and_then(|config| config.total_duration())

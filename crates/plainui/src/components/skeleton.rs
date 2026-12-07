@@ -129,7 +129,10 @@ impl Skeleton {
     pub fn new(id: impl Into<gpui::ElementId>) -> Skeleton {
         Skeleton {
             styles: StyleProps::default(),
-            accessibility: crate::accessibility::AccessibilityInfo::for_role(crate::accessibility::SemanticRole::Group).decorative(true),
+            accessibility: crate::accessibility::AccessibilityInfo::for_role(
+                crate::accessibility::SemanticRole::Group,
+            )
+            .decorative(true),
             theme: None,
             shape: SkeletonShape::Block,
             lines: 3,
@@ -241,14 +244,20 @@ impl Skeleton {
 
     /// Accessible description.
     #[must_use]
-    pub fn accessible_description(mut self, description: impl Into<gpui::SharedString>) -> Skeleton {
+    pub fn accessible_description(
+        mut self,
+        description: impl Into<gpui::SharedString>,
+    ) -> Skeleton {
         self.accessibility.description = Some(description.into());
         self
     }
 
     /// Focus-visible indicator style (keyboard focus only).
     #[must_use]
-    pub fn focus_visible(mut self, build: impl FnOnce(crate::style::Style) -> crate::style::Style) -> Skeleton {
+    pub fn focus_visible(
+        mut self,
+        build: impl FnOnce(crate::style::Style) -> crate::style::Style,
+    ) -> Skeleton {
         self.accessibility.focus_visible_style = Some(build(crate::style::Style::new()));
         self
     }
@@ -367,13 +376,17 @@ impl IntoElement for Skeleton {
             }
         };
         let root = self.styles.apply_all(element, &theme, false);
-        crate::accessibility::wrap_accessible(crate::motion::wrap_config_motion_effect(
-            root.into_any_element(),
-            Some(&comp_id),
-            motion_cfg,
-            effect_cfg,
-            comp_theme,
-        ), a11y_info, a11y_focus)
+        crate::accessibility::wrap_accessible(
+            crate::motion::wrap_config_motion_effect(
+                root.into_any_element(),
+                Some(&comp_id),
+                motion_cfg,
+                effect_cfg,
+                comp_theme,
+            ),
+            a11y_info,
+            a11y_focus,
+        )
     }
 }
 

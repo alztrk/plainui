@@ -92,7 +92,12 @@ impl ShaderConfig {
     /// Contiguous uniforms from slot 0 (stops at first unset).
     #[must_use]
     pub fn resolved_uniforms(&self) -> Vec<[f32; 4]> {
-        self.uniforms.iter().take_while(|slot| slot.is_some()).flatten().copied().collect()
+        self.uniforms
+            .iter()
+            .take_while(|slot| slot.is_some())
+            .flatten()
+            .copied()
+            .collect()
     }
 
     /// Full source with the shared prelude prepended (allocated

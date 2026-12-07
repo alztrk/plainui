@@ -169,7 +169,9 @@ impl Card {
             padding_steps: 4.0,
             background: None,
             styles: StyleProps::default(),
-            accessibility: crate::accessibility::AccessibilityInfo::for_role(crate::accessibility::SemanticRole::Group),
+            accessibility: crate::accessibility::AccessibilityInfo::for_role(
+                crate::accessibility::SemanticRole::Group,
+            ),
             background_style: None,
             identity: None,
             motion: None,
@@ -302,7 +304,10 @@ impl Card {
 
     /// Focus-visible indicator style (keyboard focus only).
     #[must_use]
-    pub fn focus_visible(mut self, build: impl FnOnce(crate::style::Style) -> crate::style::Style) -> Card {
+    pub fn focus_visible(
+        mut self,
+        build: impl FnOnce(crate::style::Style) -> crate::style::Style,
+    ) -> Card {
         self.accessibility.focus_visible_style = Some(build(crate::style::Style::new()));
         self
     }
@@ -459,15 +464,19 @@ impl IntoElement for Card {
         if let Some(footer) = self.footer {
             card = card.child(footer);
         }
-        crate::accessibility::wrap_accessible(crate::motion::wrap_config_motion_effect(
-            self.styles
-                .apply_all(card, &theme, false)
-                .into_any_element(),
-            comp_id.as_ref(),
-            motion_cfg,
-            effect_cfg,
-            comp_theme,
-        ), a11y_info, a11y_focus)
+        crate::accessibility::wrap_accessible(
+            crate::motion::wrap_config_motion_effect(
+                self.styles
+                    .apply_all(card, &theme, false)
+                    .into_any_element(),
+                comp_id.as_ref(),
+                motion_cfg,
+                effect_cfg,
+                comp_theme,
+            ),
+            a11y_info,
+            a11y_focus,
+        )
     }
 }
 

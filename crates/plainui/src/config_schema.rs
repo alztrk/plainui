@@ -453,10 +453,7 @@ fn set_component_accessible_description(
     *slot = Some(description);
 }
 
-fn parse_overlay_placement(
-    raw: &str,
-    path: &str,
-) -> Result<crate::overlay::OverlayPlacement> {
+fn parse_overlay_placement(raw: &str, path: &str) -> Result<crate::overlay::OverlayPlacement> {
     crate::overlay::OverlayPlacement::from_name(raw)
         .ok_or_else(|| validation(format!("{path}: unknown placement {raw:?}")))
 }
@@ -1023,9 +1020,7 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
             if let Some(v) = want_bool(&mut values, &format!("{prefix}dismiss_on_escape"))? {
                 preset.dismiss.on_escape = v;
             }
-            if let Some(v) =
-                want_bool(&mut values, &format!("{prefix}dismiss_on_outside_click"))?
-            {
+            if let Some(v) = want_bool(&mut values, &format!("{prefix}dismiss_on_outside_click"))? {
                 preset.dismiss.on_outside_click = v;
             }
             config = config.popover_preset(name, preset);
@@ -1044,7 +1039,8 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
             if let Some(v) = want_bool(&mut values, &format!("{prefix}restore_focus"))? {
                 preset.trap.restore_on_close = v;
             }
-            if let Some(alpha) = want_nonnegative(&mut values, &format!("{prefix}backdrop_alpha"))? {
+            if let Some(alpha) = want_nonnegative(&mut values, &format!("{prefix}backdrop_alpha"))?
+            {
                 if alpha > 1.0 {
                     return Err(validation(format!(
                         "{prefix}backdrop_alpha: must be within 0..=1"
@@ -1103,9 +1099,7 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
             if let Some(v) = want_bool(&mut values, &format!("{prefix}dismiss_on_escape"))? {
                 preset.dismiss.on_escape = v;
             }
-            if let Some(v) =
-                want_bool(&mut values, &format!("{prefix}dismiss_on_outside_click"))?
-            {
+            if let Some(v) = want_bool(&mut values, &format!("{prefix}dismiss_on_outside_click"))? {
                 preset.dismiss.on_outside_click = v;
             }
             if let Some(v) = want_bool(&mut values, &format!("{prefix}typeahead"))? {
@@ -1197,8 +1191,18 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
     // Generic custom-variant registries ([variants.<component>.<name>])
     // for components without a dedicated registry field.
     for component in [
-        "checkbox", "switch", "slider", "separator", "progress", "label", "avatar", "spinner",
-        "skeleton", "select", "radio", "input",
+        "checkbox",
+        "switch",
+        "slider",
+        "separator",
+        "progress",
+        "label",
+        "avatar",
+        "spinner",
+        "skeleton",
+        "select",
+        "radio",
+        "input",
     ] {
         let section = format!("variants.{component}.");
         let mut names: Vec<String> = Vec::new();
@@ -1443,16 +1447,19 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
             if let Some(raw) = want_str(&mut values, &format!("components.{name}.effect"))? {
                 component_effect_refs.push((name.to_string(), raw));
             }
-            if let Some(raw) = want_str(&mut values, &format!("components.{name}.accessible_label"))? {
+            if let Some(raw) =
+                want_str(&mut values, &format!("components.{name}.accessible_label"))?
+            {
                 set_component_accessible_label(
                     &mut config,
                     name,
                     Box::leak(raw.into_boxed_str()) as &'static str,
                 );
             }
-            if let Some(raw) =
-                want_str(&mut values, &format!("components.{name}.accessible_description"))?
-            {
+            if let Some(raw) = want_str(
+                &mut values,
+                &format!("components.{name}.accessible_description"),
+            )? {
                 set_component_accessible_description(
                     &mut config,
                     name,
@@ -2065,12 +2072,9 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
                     "{prefix}source: required (HLSL fragment source)"
                 )));
             };
-            let mut shader = crate::shaders::ShaderConfig::new(Box::leak(
-                raw_source.into_boxed_str(),
-            ));
-            if let Some(TomlValue::Array(uniforms)) =
-                values.remove(&format!("{prefix}uniforms"))
-            {
+            let mut shader =
+                crate::shaders::ShaderConfig::new(Box::leak(raw_source.into_boxed_str()));
+            if let Some(TomlValue::Array(uniforms)) = values.remove(&format!("{prefix}uniforms")) {
                 if uniforms.len() > 8 {
                     return Err(validation(format!(
                         "{prefix}uniforms: at most 8 uniform values are supported"
@@ -2089,7 +2093,8 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
                     }
                     let mut values4 = [0.0f32; 4];
                     for (slot, part) in parts.iter().enumerate() {
-                        values4[slot] = signed_num(part, &format!("{prefix}uniforms[{index}][{slot}]"))?;
+                        values4[slot] =
+                            signed_num(part, &format!("{prefix}uniforms[{index}][{slot}]"))?;
                     }
                     shader = shader.uniform(index, values4);
                 }

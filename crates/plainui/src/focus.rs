@@ -183,11 +183,7 @@ pub fn last_focused(window: &Window) -> Option<FocusHandle> {
 
 /// Push a focus scope (overlay open). `previous` is captured from
 /// the tracked focus at push time for later restoration.
-pub fn push_scope(
-    window: &Window,
-    name: impl Into<String>,
-    handles: Vec<FocusHandle>,
-) -> usize {
+pub fn push_scope(window: &Window, name: impl Into<String>, handles: Vec<FocusHandle>) -> usize {
     let window_id = window.window_handle().window_id();
     let generation = crate::lifecycle::current_generation();
     let previous = last_focused(window);
@@ -237,9 +233,7 @@ pub fn cycle(window: &mut Window, forward: bool) -> bool {
     let (handles, _name) = FOCUS_STATE.with(|state| {
         let map = state.borrow();
         match map.get(&window_id).and_then(|state| state.scopes.last()) {
-            Some(scope) if !scope.handles.is_empty() => {
-                (scope.handles.clone(), scope.name.clone())
-            }
+            Some(scope) if !scope.handles.is_empty() => (scope.handles.clone(), scope.name.clone()),
             _ => (Vec::new(), String::new()),
         }
     });

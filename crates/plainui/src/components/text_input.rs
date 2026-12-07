@@ -461,7 +461,9 @@ impl TextInputState {
             scroll_handle: ScrollHandle::new(),
             leading: None,
             styles: StyleProps::default(),
-            accessibility: crate::accessibility::AccessibilityInfo::for_role(crate::accessibility::SemanticRole::TextInput),
+            accessibility: crate::accessibility::AccessibilityInfo::for_role(
+                crate::accessibility::SemanticRole::TextInput,
+            ),
             trailing: None,
             identity: None,
             motion: None,
@@ -516,7 +518,10 @@ impl TextInputState {
     }
     /// Accessibility semantics (role/name/state + tree registration).
     #[must_use]
-    pub fn accessibility(mut self, config: crate::accessibility::AccessibilityConfig) -> TextInputState {
+    pub fn accessibility(
+        mut self,
+        config: crate::accessibility::AccessibilityConfig,
+    ) -> TextInputState {
         self.accessibility.merge_config(&config);
         self
     }
@@ -530,14 +535,20 @@ impl TextInputState {
 
     /// Accessible description.
     #[must_use]
-    pub fn accessible_description(mut self, description: impl Into<gpui::SharedString>) -> TextInputState {
+    pub fn accessible_description(
+        mut self,
+        description: impl Into<gpui::SharedString>,
+    ) -> TextInputState {
         self.accessibility.description = Some(description.into());
         self
     }
 
     /// Focus-visible indicator style (keyboard focus only).
     #[must_use]
-    pub fn focus_visible(mut self, build: impl FnOnce(crate::style::Style) -> crate::style::Style) -> TextInputState {
+    pub fn focus_visible(
+        mut self,
+        build: impl FnOnce(crate::style::Style) -> crate::style::Style,
+    ) -> TextInputState {
         self.accessibility.focus_visible_style = Some(build(crate::style::Style::new()));
         self
     }
@@ -1260,9 +1271,15 @@ impl TextInputState {
             self.selection_reversed = false;
             cx.notify();
         } else if event.modifiers.shift {
-            self.select_to(self.index_for_mouse_position(self.localize_point(window.mouse_position())), cx);
+            self.select_to(
+                self.index_for_mouse_position(self.localize_point(window.mouse_position())),
+                cx,
+            );
         } else {
-            self.move_to(self.index_for_mouse_position(self.localize_point(window.mouse_position())), cx);
+            self.move_to(
+                self.index_for_mouse_position(self.localize_point(window.mouse_position())),
+                cx,
+            );
         }
     }
 
@@ -1282,7 +1299,10 @@ impl TextInputState {
         cx: &mut Context<Self>,
     ) {
         if self.is_selecting && !self.disabled {
-            self.select_to(self.index_for_mouse_position(self.localize_point(window.mouse_position())), cx);
+            self.select_to(
+                self.index_for_mouse_position(self.localize_point(window.mouse_position())),
+                cx,
+            );
         }
     }
 
@@ -1983,15 +2003,19 @@ impl Render for TextInputState {
         } else {
             element.child(text_element)
         };
-        crate::accessibility::wrap_accessible(crate::motion::wrap_config_motion_effect(
-            self.styles
-                .apply_all(element, &theme, self.disabled)
-                .into_any_element(),
-            self.identity.as_ref(),
-            self.motion,
-            self.effect,
-            self.theme.clone(),
-        ), self.accessibility.clone(), Some(self.focus_handle.clone()))
+        crate::accessibility::wrap_accessible(
+            crate::motion::wrap_config_motion_effect(
+                self.styles
+                    .apply_all(element, &theme, self.disabled)
+                    .into_any_element(),
+                self.identity.as_ref(),
+                self.motion,
+                self.effect,
+                self.theme.clone(),
+            ),
+            self.accessibility.clone(),
+            Some(self.focus_handle.clone()),
+        )
     }
 }
 

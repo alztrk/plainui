@@ -131,7 +131,9 @@ impl ProgressBar {
     pub fn percent(id: impl Into<gpui::ElementId>, percent: f32) -> ProgressBar {
         ProgressBar {
             styles: StyleProps::default(),
-            accessibility: crate::accessibility::AccessibilityInfo::for_role(crate::accessibility::SemanticRole::ProgressBar),
+            accessibility: crate::accessibility::AccessibilityInfo::for_role(
+                crate::accessibility::SemanticRole::ProgressBar,
+            ),
             theme: None,
             fraction: (percent / 100.0).clamp(0.0, 1.0),
             indeterminate: false,
@@ -253,7 +255,10 @@ impl ProgressBar {
     }
     /// Accessibility semantics (role/name/state + tree registration).
     #[must_use]
-    pub fn accessibility(mut self, config: crate::accessibility::AccessibilityConfig) -> ProgressBar {
+    pub fn accessibility(
+        mut self,
+        config: crate::accessibility::AccessibilityConfig,
+    ) -> ProgressBar {
         self.accessibility.merge_config(&config);
         self
     }
@@ -267,14 +272,20 @@ impl ProgressBar {
 
     /// Accessible description.
     #[must_use]
-    pub fn accessible_description(mut self, description: impl Into<gpui::SharedString>) -> ProgressBar {
+    pub fn accessible_description(
+        mut self,
+        description: impl Into<gpui::SharedString>,
+    ) -> ProgressBar {
         self.accessibility.description = Some(description.into());
         self
     }
 
     /// Focus-visible indicator style (keyboard focus only).
     #[must_use]
-    pub fn focus_visible(mut self, build: impl FnOnce(crate::style::Style) -> crate::style::Style) -> ProgressBar {
+    pub fn focus_visible(
+        mut self,
+        build: impl FnOnce(crate::style::Style) -> crate::style::Style,
+    ) -> ProgressBar {
         self.accessibility.focus_visible_style = Some(build(crate::style::Style::new()));
         self
     }
@@ -359,13 +370,17 @@ impl IntoElement for ProgressBar {
             );
         }
         let root = self.styles.apply_all(row, &theme, false);
-        crate::accessibility::wrap_accessible(crate::motion::wrap_config_motion_effect(
-            root.into_any_element(),
-            Some(&comp_id),
-            motion_cfg,
-            effect_cfg,
-            comp_theme,
-        ), a11y_info, a11y_focus)
+        crate::accessibility::wrap_accessible(
+            crate::motion::wrap_config_motion_effect(
+                root.into_any_element(),
+                Some(&comp_id),
+                motion_cfg,
+                effect_cfg,
+                comp_theme,
+            ),
+            a11y_info,
+            a11y_focus,
+        )
     }
 }
 

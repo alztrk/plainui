@@ -459,7 +459,10 @@ pub fn notify(cx: &mut App, data: ToastData) -> ToastHandle {
         let mut manager = manager.borrow_mut();
         let entries = manager.entry(window_id).or_default();
         if let Some(key) = &data.dedup_key {
-            if let Some(existing) = entries.iter_mut().find(|e| e.data.dedup_key.as_ref() == Some(key)) {
+            if let Some(existing) = entries
+                .iter_mut()
+                .find(|e| e.data.dedup_key.as_ref() == Some(key))
+            {
                 existing.data = data;
                 return existing.id;
             }
@@ -521,13 +524,23 @@ fn build_toast_layer(
             .flex_1()
             .child(
                 div()
-                    .typography_token(&theme.tokens, TextSize::Base, Weight::SemiBold, LineHeight::Snug)
+                    .typography_token(
+                        &theme.tokens,
+                        TextSize::Base,
+                        Weight::SemiBold,
+                        LineHeight::Snug,
+                    )
                     .child(data.title.clone()),
             );
         if let Some(description) = &data.description {
             text_col = text_col.child(
                 div()
-                    .typography_token(&theme.tokens, TextSize::Sm, Weight::Normal, LineHeight::Snug)
+                    .typography_token(
+                        &theme.tokens,
+                        TextSize::Sm,
+                        Weight::Normal,
+                        LineHeight::Snug,
+                    )
                     .text_theme(theme, SemanticColor::MutedForeground)
                     .child(description.clone()),
             );
@@ -561,10 +574,7 @@ fn build_toast_layer(
         }
         let mut element = row.into_any_element();
         if ctx.opacity < 0.999 {
-            element = div()
-                .opacity(ctx.opacity)
-                .child(element)
-                .into_any_element();
+            element = div().opacity(ctx.opacity).child(element).into_any_element();
         }
         crate::motion::wrap_config_motion_effect(
             element,
@@ -593,7 +603,9 @@ fn build_toast_layer(
         div().into_any_element(),
         builder,
         OverlayConfig::new(),
-        DismissConfig::new().on_outside_click(false).on_escape(false),
+        DismissConfig::new()
+            .on_outside_click(false)
+            .on_escape(false),
         OverlayKind::Notification,
         LayerMode::ToastCorner(config.position, index),
     )
@@ -770,10 +782,7 @@ impl Toast {
 
     /// Accessible description.
     #[must_use]
-    pub fn accessible_description(
-        mut self,
-        description: impl Into<gpui::SharedString>,
-    ) -> Toast {
+    pub fn accessible_description(mut self, description: impl Into<gpui::SharedString>) -> Toast {
         self.accessibility.description = Some(description.into());
         self
     }

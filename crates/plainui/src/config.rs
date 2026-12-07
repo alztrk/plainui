@@ -577,7 +577,10 @@ impl PlainUIConfig {
     /// Look up a named custom shader preset.
     #[must_use]
     pub fn shader_named(&self, name: &str) -> Option<crate::shaders::ShaderConfig> {
-        self.shaders.iter().find(|(n, _)| n == name).map(|(_, v)| *v)
+        self.shaders
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| *v)
     }
 
     /// Register/replace a named layout preset.
@@ -633,11 +636,11 @@ impl PlainUIConfig {
 
     /// Look up a named popover preset.
     #[must_use]
-    pub fn popover_named(
-        &self,
-        name: &str,
-    ) -> Option<crate::components::overlays::PopoverConfig> {
-        self.popovers.iter().find(|(n, _)| n == name).map(|(_, v)| *v)
+    pub fn popover_named(&self, name: &str) -> Option<crate::components::overlays::PopoverConfig> {
+        self.popovers
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| *v)
     }
 
     /// The `[components.popover] preset` name, if set.
@@ -660,7 +663,10 @@ impl PlainUIConfig {
     /// Look up a named dialog preset.
     #[must_use]
     pub fn dialog_named(&self, name: &str) -> Option<crate::components::overlays::DialogConfig> {
-        self.dialogs.iter().find(|(n, _)| n == name).map(|(_, v)| *v)
+        self.dialogs
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| *v)
     }
 
     /// The `[components.dialog] preset` name, if set.
@@ -683,7 +689,10 @@ impl PlainUIConfig {
     /// Look up a named drawer preset.
     #[must_use]
     pub fn drawer_named(&self, name: &str) -> Option<crate::components::overlays::DrawerConfig> {
-        self.drawers.iter().find(|(n, _)| n == name).map(|(_, v)| *v)
+        self.drawers
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| *v)
     }
 
     /// The `[components.drawer] preset` name, if set.
@@ -709,7 +718,10 @@ impl PlainUIConfig {
         &self,
         name: &str,
     ) -> Option<crate::components::overlays::HoverCardConfig> {
-        self.hover_cards.iter().find(|(n, _)| n == name).map(|(_, v)| *v)
+        self.hover_cards
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| *v)
     }
 
     /// The `[components.hover_card] preset` name, if set.

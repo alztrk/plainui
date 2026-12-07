@@ -167,7 +167,9 @@ impl Tabs {
     pub fn new(selected: usize) -> Tabs {
         let mut tabs = Tabs {
             styles: StyleProps::default(),
-            accessibility: crate::accessibility::AccessibilityInfo::for_role(crate::accessibility::SemanticRole::TabList),
+            accessibility: crate::accessibility::AccessibilityInfo::for_role(
+                crate::accessibility::SemanticRole::TabList,
+            ),
             custom_variant_style: None,
             theme: None,
             variant: TabsVariant::Underline,
@@ -310,7 +312,10 @@ impl Tabs {
 
     /// Focus-visible indicator style (keyboard focus only).
     #[must_use]
-    pub fn focus_visible(mut self, build: impl FnOnce(crate::style::Style) -> crate::style::Style) -> Tabs {
+    pub fn focus_visible(
+        mut self,
+        build: impl FnOnce(crate::style::Style) -> crate::style::Style,
+    ) -> Tabs {
         self.accessibility.focus_visible_style = Some(build(crate::style::Style::new()));
         self
     }
@@ -514,13 +519,17 @@ impl IntoElement for Tabs {
             ..self.styles
         }
         .apply_all(root, &theme, false);
-        crate::accessibility::wrap_accessible(crate::motion::wrap_config_motion_effect(
-            styled.into_any_element(),
-            comp_id.as_ref(),
-            motion_cfg,
-            effect_cfg,
-            comp_theme,
-        ), a11y_info, a11y_focus)
+        crate::accessibility::wrap_accessible(
+            crate::motion::wrap_config_motion_effect(
+                styled.into_any_element(),
+                comp_id.as_ref(),
+                motion_cfg,
+                effect_cfg,
+                comp_theme,
+            ),
+            a11y_info,
+            a11y_focus,
+        )
     }
 }
 

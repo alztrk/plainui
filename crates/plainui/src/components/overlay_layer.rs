@@ -21,8 +21,8 @@ use crate::theme::Theme;
 use gpui::{
     AnyElement, App, Bounds, ContentMask, Display, Element, ElementId, FocusHandle,
     GlobalElementId, Hitbox, HitboxBehavior, Hsla, InspectorElementId, IntoElement, LayoutId,
-    MouseButton, MouseDownEvent, MouseUpEvent, Pixels, Point, Position, Size, Style, Window,
-    point, px, size,
+    MouseButton, MouseDownEvent, MouseUpEvent, Pixels, Point, Position, Size, Style, Window, point,
+    px, size,
 };
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -220,13 +220,7 @@ impl LayerActions {
     }
 
     /// Set open state (uncontrolled state + change notification).
-    pub fn set_open(
-        &self,
-        window: &mut Window,
-        cx: &mut App,
-        open: bool,
-        reason: DismissReason,
-    ) {
+    pub fn set_open(&self, window: &mut Window, cx: &mut App, open: bool, reason: DismissReason) {
         if self.valid && self.controlled.is_none() {
             let gid = self.gid.clone();
             window.with_element_state::<OverlayRuntime, ()>(&gid, |state, _window| {
@@ -595,22 +589,24 @@ impl Element for AnchoredLayer {
         crate::lifecycle::touch_frame(window);
         let trigger_layout = self.trigger.request_layout(window, cx);
         let (rt_open, menu_index, submenu_index, closing_opacity) = match id {
-            Some(gid) => window.with_element_state::<OverlayRuntime, (bool, usize, Option<usize>, f32)>(
-                gid,
-                |state, _window| {
-                    let state = state.unwrap_or_default();
-                    let opacity = match (state.closing_since, self.exit_duration) {
-                        (Some(since), exit) if !exit.is_zero() => {
-                            1.0 - (since.elapsed().as_secs_f32() / exit.as_secs_f32()).clamp(0.0, 1.0)
-                        }
-                        _ => 1.0,
-                    };
-                    (
-                        (state.open, state.menu_index, state.submenu_index, opacity),
-                        state,
-                    )
-                },
-            ),
+            Some(gid) => window
+                .with_element_state::<OverlayRuntime, (bool, usize, Option<usize>, f32)>(
+                    gid,
+                    |state, _window| {
+                        let state = state.unwrap_or_default();
+                        let opacity = match (state.closing_since, self.exit_duration) {
+                            (Some(since), exit) if !exit.is_zero() => {
+                                1.0 - (since.elapsed().as_secs_f32() / exit.as_secs_f32())
+                                    .clamp(0.0, 1.0)
+                            }
+                            _ => 1.0,
+                        };
+                        (
+                            (state.open, state.menu_index, state.submenu_index, opacity),
+                            state,
+                        )
+                    },
+                ),
             None => (self.initial_open, 0, None, 1.0),
         };
         let effective_open = self.controlled_open.unwrap_or(rt_open);
@@ -768,8 +764,7 @@ impl Element for AnchoredLayer {
                         // Scroll behaviour: close on anchor movement.
                         let mut notify: Option<(bool, DismissReason)> = None;
                         if let Some(prev) = shared_anchor {
-                            let moved = (prev.origin.x - screen_anchor.origin.x).abs()
-                                > px(0.5)
+                            let moved = (prev.origin.x - screen_anchor.origin.x).abs() > px(0.5)
                                 || (prev.origin.y - screen_anchor.origin.y).abs() > px(0.5);
                             if moved
                                 && requested
@@ -835,13 +830,13 @@ impl Element for AnchoredLayer {
                             if let Some(duration) = auto_close {
                                 state.auto_deadline = Some(Instant::now() + duration);
                             }
-                            crate::overlay::stack_push(
-                                window_id,
-                                gid_owned.to_vec(),
-                                kind,
-                            );
+                            crate::overlay::stack_push(window_id, gid_owned.to_vec(), kind);
                             if modal || trap.enabled {
-                                crate::focus::push_scope(window, stack_name.clone(), focus_handles.clone());
+                                crate::focus::push_scope(
+                                    window,
+                                    stack_name.clone(),
+                                    focus_handles.clone(),
+                                );
                                 state.scope_pushed = true;
                                 if !focus_handles.is_empty() {
                                     crate::focus::focus_index(window, trap.initial_index);
@@ -1038,8 +1033,7 @@ impl Element for AnchoredLayer {
             let hitbox = hitbox.clone();
             let trigger_focus = self.trigger_focus.clone();
             window.on_key_event(move |event: &gpui::KeyDownEvent, _phase, window, cx| {
-                let is_menu_key = (event.keystroke.key == "f10"
-                    && event.keystroke.modifiers.shift)
+                let is_menu_key = (event.keystroke.key == "f10" && event.keystroke.modifiers.shift)
                     || event.keystroke.key == "menu";
                 if !is_menu_key {
                     return;
@@ -1051,11 +1045,7 @@ impl Element for AnchoredLayer {
                     return;
                 }
                 let origin = hitbox.bounds.origin;
-                actions.set_anchor_point(
-                    window,
-                    cx,
-                    point(origin.x + px(8.0), origin.y + px(8.0)),
-                );
+                actions.set_anchor_point(window, cx, point(origin.x + px(8.0), origin.y + px(8.0)));
                 cx.stop_propagation();
             });
         }
@@ -1124,7 +1114,9 @@ impl OverlayContent {
             LayerMode::Anchored => compute_overlay(anchor, content_size, viewport, &self.config),
             LayerMode::Center => {
                 let pad = f32::from(self.config.padding);
-                let width = content_size.width.min((viewport.size.width - px(pad * 2.0)).max(px(0.0)));
+                let width = content_size
+                    .width
+                    .min((viewport.size.width - px(pad * 2.0)).max(px(0.0)));
                 let height = content_size
                     .height
                     .min((viewport.size.height - px(pad * 2.0)).max(px(0.0)));
@@ -1149,7 +1141,10 @@ impl OverlayContent {
                         (
                             w,
                             h,
-                            point(viewport.origin.x + viewport.size.width - w, viewport.origin.y),
+                            point(
+                                viewport.origin.x + viewport.size.width - w,
+                                viewport.origin.y,
+                            ),
                         )
                     }
                     EdgeSide::Left => {

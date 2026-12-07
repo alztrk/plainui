@@ -59,21 +59,21 @@ pub mod connected;
 /// glass/glow compositions, transforms, and colour filters
 /// (see module documentation for capability truth).
 pub mod effects;
+/// Window-scoped focus management: scopes, history, trap cycling,
+/// and shared roving-navigation math.
+pub mod focus;
 /// Original stroke-icon set served through GPUI's asset pipeline.
 pub mod icons;
+/// Unified interaction handlers (`InteractionConfig`/`InteractionExt`).
+pub mod interaction;
 /// Flex/Grid layout primitives and reusable layout configs.
 pub mod layout;
 /// Frame-generation lifecycle sweeps for path-keyed registries.
 pub(crate) mod lifecycle;
-/// Window-scoped focus management: scopes, history, trap cycling,
-/// and shared roving-navigation math.
-pub mod focus;
 /// Shared Motion Engine: easings, transitions, springs,
 /// keyframe animations, programmatic handles, stagger, and
 /// enter/exit presence (see module documentation).
 pub mod motion;
-/// Unified interaction handlers (`InteractionConfig`/`InteractionExt`).
-pub mod interaction;
 /// Shared overlay positioning engine (tooltips now; popovers,
 /// dropdowns, selects, and context menus can reuse it).
 pub mod overlay;
@@ -85,13 +85,13 @@ pub mod prelude;
 pub mod rendering;
 /// Responsive engine: viewport conditions and container queries.
 pub mod responsive;
+/// Semantic colour roles separated from the raw palette.
+pub mod semantic;
 /// User custom fragment shaders (DirectX backend; see module docs
 /// for the binding contract and capability boundary).
 pub mod shaders;
 /// Reusable slot factories (element/view/factory content slots).
 pub mod slots;
-/// Semantic colour roles separated from the raw palette.
-pub mod semantic;
 /// Unified reusable styling: const-friendly `Style` bags shared by
 /// every component (see module docs).
 pub mod style;

@@ -342,7 +342,11 @@ pub fn effective_gradient_budget(config: &RenderingConfig) -> usize {
     if config.texture_budget_mb == 0 {
         bytes
     } else {
-        bytes.min((config.texture_budget_mb as usize).saturating_mul(1024 * 1024).max(1))
+        bytes.min(
+            (config.texture_budget_mb as usize)
+                .saturating_mul(1024 * 1024)
+                .max(1),
+        )
     }
 }
 

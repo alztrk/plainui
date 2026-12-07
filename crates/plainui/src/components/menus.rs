@@ -3,24 +3,21 @@
 //! and submenus — one implementation for both surfaces.
 
 use super::overlay_layer::{
-    AnchoredLayer, LayerContext, OpenChangeHandler, OverlayContentBuilder,
-    TriggerMode,
+    AnchoredLayer, LayerContext, OpenChangeHandler, OverlayContentBuilder, TriggerMode,
 };
 use crate::accessibility::{AccessibilityConfig, AccessibilityInfo, SemanticRole};
 use crate::effects::EffectConfig;
 use crate::interaction::{InteractionExt, InteractionHandlers};
 use crate::motion::{AnimationConfig, AnimationTrigger};
-use crate::overlay::{
-    DismissConfig, DismissReason, OverlayConfig, OverlayKind, OverlayPlacement,
-};
+use crate::overlay::{DismissConfig, DismissReason, OverlayConfig, OverlayKind, OverlayPlacement};
 use crate::semantic::SemanticColor;
 use crate::slots::Slot;
 use crate::styling::TokenStyleExt;
 use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{LineHeight, Radius, ShadowLevel, TextSize, Weight};
 use gpui::{
-    App, ElementId, FocusHandle, InteractiveElement, IntoElement, ParentElement, Styled, Window, div,
-    px,
+    App, ElementId, FocusHandle, InteractiveElement, IntoElement, ParentElement, Styled, Window,
+    div, px,
 };
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -437,10 +434,7 @@ impl<V> DropdownMenu<V> {
 
     /// Accessible name.
     #[must_use]
-    pub fn accessible_label(
-        mut self,
-        label: impl Into<gpui::SharedString>,
-    ) -> DropdownMenu<V> {
+    pub fn accessible_label(mut self, label: impl Into<gpui::SharedString>) -> DropdownMenu<V> {
         self.accessibility.name = Some(label.into());
         self
     }
@@ -655,11 +649,7 @@ where
                                     }
                                 }
                                 if item_close.unwrap_or(close_default) {
-                                    click_actions.close(
-                                        window,
-                                        cx,
-                                        DismissReason::ActionSelected,
-                                    );
+                                    click_actions.close(window, cx, DismissReason::ActionSelected);
                                 }
                             });
                         interaction.enabled = true;
@@ -715,94 +705,93 @@ where
             let actions_key = actions.clone();
             let select_key = on_select.clone();
             let typeahead_flag = typeahead_enabled;
-            surface = surface.track_focus(handle).tab_stop(true).on_key_down(
-                move |event, window, cx| {
-                    let key = event.keystroke.key.as_str();
-                    let enabled = enabled_indices(&entries_key);
-                    if enabled.is_empty() {
-                        return;
-                    }
-                    let current = effective_index(&entries_key, actions_key.menu_index(window));
-                    let handled = match key {
-                        "down" | "right" => {
-                            let pos = enabled.iter().position(|&i| i == current).unwrap_or(0);
-                            let next = enabled[(pos + 1) % enabled.len()];
-                            actions_key.set_menu_index(window, next);
-                            actions_key.set_submenu(window, None);
-                            true
+            surface =
+                surface
+                    .track_focus(handle)
+                    .tab_stop(true)
+                    .on_key_down(move |event, window, cx| {
+                        let key = event.keystroke.key.as_str();
+                        let enabled = enabled_indices(&entries_key);
+                        if enabled.is_empty() {
+                            return;
                         }
-                        "up" | "left" => {
-                            let pos = enabled.iter().position(|&i| i == current).unwrap_or(0);
-                            let next = enabled[(pos + enabled.len() - 1) % enabled.len()];
-                            actions_key.set_menu_index(window, next);
-                            actions_key.set_submenu(window, None);
-                            true
-                        }
-                        "home" => {
-                            actions_key.set_menu_index(window, enabled[0]);
-                            true
-                        }
-                        "end" => {
-                            actions_key.set_menu_index(window, *enabled.last().unwrap());
-                            true
-                        }
-                        "pageup" => {
-                            let pos = enabled.iter().position(|&i| i == current).unwrap_or(0);
-                            let next = enabled[pos.saturating_sub(10)];
-                            actions_key.set_menu_index(window, next);
-                            true
-                        }
-                        "pagedown" => {
-                            let pos = enabled.iter().position(|&i| i == current).unwrap_or(0);
-                            let next = enabled[(pos + 10).min(enabled.len() - 1)];
-                            actions_key.set_menu_index(window, next);
-                            true
-                        }
-                        "enter" | "space" => {
-                            let entry = &entries_key[current];
-                            if entry.has_submenu {
-                                actions_key.set_submenu(window, Some(current));
-                            } else {
-                                if let Some(value) = &entry.value {
-                                    if let Some(handler) = &select_key {
-                                        handler(value.clone(), window, cx);
-                                    }
-                                }
-                                actions_key.close(window, cx, DismissReason::ActionSelected);
+                        let current = effective_index(&entries_key, actions_key.menu_index(window));
+                        let handled = match key {
+                            "down" | "right" => {
+                                let pos = enabled.iter().position(|&i| i == current).unwrap_or(0);
+                                let next = enabled[(pos + 1) % enabled.len()];
+                                actions_key.set_menu_index(window, next);
+                                actions_key.set_submenu(window, None);
+                                true
                             }
-                            true
-                        }
-                        _ => {
-                            if typeahead_flag && key.chars().count() == 1 {
-                                let ch = key.chars().next().unwrap();
-                                let labels: Vec<(usize, String)> = enabled
-                                    .iter()
-                                    .map(|&i| (i, entries_key[i].label_lower.clone()))
-                                    .collect();
-                                if let Some(idx) = actions_key.typeahead(window, ch, &labels) {
-                                    actions_key.set_menu_index(window, idx);
-                                    actions_key.set_submenu(window, None);
-                                    true
+                            "up" | "left" => {
+                                let pos = enabled.iter().position(|&i| i == current).unwrap_or(0);
+                                let next = enabled[(pos + enabled.len() - 1) % enabled.len()];
+                                actions_key.set_menu_index(window, next);
+                                actions_key.set_submenu(window, None);
+                                true
+                            }
+                            "home" => {
+                                actions_key.set_menu_index(window, enabled[0]);
+                                true
+                            }
+                            "end" => {
+                                actions_key.set_menu_index(window, *enabled.last().unwrap());
+                                true
+                            }
+                            "pageup" => {
+                                let pos = enabled.iter().position(|&i| i == current).unwrap_or(0);
+                                let next = enabled[pos.saturating_sub(10)];
+                                actions_key.set_menu_index(window, next);
+                                true
+                            }
+                            "pagedown" => {
+                                let pos = enabled.iter().position(|&i| i == current).unwrap_or(0);
+                                let next = enabled[(pos + 10).min(enabled.len() - 1)];
+                                actions_key.set_menu_index(window, next);
+                                true
+                            }
+                            "enter" | "space" => {
+                                let entry = &entries_key[current];
+                                if entry.has_submenu {
+                                    actions_key.set_submenu(window, Some(current));
+                                } else {
+                                    if let Some(value) = &entry.value {
+                                        if let Some(handler) = &select_key {
+                                            handler(value.clone(), window, cx);
+                                        }
+                                    }
+                                    actions_key.close(window, cx, DismissReason::ActionSelected);
+                                }
+                                true
+                            }
+                            _ => {
+                                if typeahead_flag && key.chars().count() == 1 {
+                                    let ch = key.chars().next().unwrap();
+                                    let labels: Vec<(usize, String)> = enabled
+                                        .iter()
+                                        .map(|&i| (i, entries_key[i].label_lower.clone()))
+                                        .collect();
+                                    if let Some(idx) = actions_key.typeahead(window, ch, &labels) {
+                                        actions_key.set_menu_index(window, idx);
+                                        actions_key.set_submenu(window, None);
+                                        true
+                                    } else {
+                                        false
+                                    }
                                 } else {
                                     false
                                 }
-                            } else {
-                                false
                             }
+                        };
+                        if handled {
+                            cx.stop_propagation();
                         }
-                    };
-                    if handled {
-                        cx.stop_propagation();
-                    }
-                },
-            );
+                    });
         }
         let mut element = surface.into_any_element();
         if ctx.opacity < 0.999 {
-            element = div()
-                .opacity(ctx.opacity)
-                .child(element)
-                .into_any_element();
+            element = div().opacity(ctx.opacity).child(element).into_any_element();
         }
         crate::motion::wrap_config_motion_effect(
             element,

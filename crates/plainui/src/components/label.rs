@@ -163,7 +163,9 @@ impl Label {
     pub fn new(text: impl Into<gpui::SharedString>) -> Label {
         let mut label = Label {
             styles: StyleProps::default(),
-            accessibility: crate::accessibility::AccessibilityInfo::for_role(crate::accessibility::SemanticRole::Label),
+            accessibility: crate::accessibility::AccessibilityInfo::for_role(
+                crate::accessibility::SemanticRole::Label,
+            ),
             text: text.into(),
             theme: None,
             size: TextSize::Sm,
@@ -307,7 +309,10 @@ impl Label {
 
     /// Focus-visible indicator style (keyboard focus only).
     #[must_use]
-    pub fn focus_visible(mut self, build: impl FnOnce(crate::style::Style) -> crate::style::Style) -> Label {
+    pub fn focus_visible(
+        mut self,
+        build: impl FnOnce(crate::style::Style) -> crate::style::Style,
+    ) -> Label {
         self.accessibility.focus_visible_style = Some(build(crate::style::Style::new()));
         self
     }
@@ -378,7 +383,9 @@ impl IntoElement for Label {
     fn into_element(self) -> AnyElement {
         let comp_id = self.identity.clone();
         let mut a11y_info = self.accessibility.clone();
-        if a11y_info.name.is_none() { a11y_info.name = Some(self.text.clone()); }
+        if a11y_info.name.is_none() {
+            a11y_info.name = Some(self.text.clone());
+        }
         let a11y_focus = None;
         let motion_cfg = self.motion;
         let effect_cfg = self.effect;
@@ -407,13 +414,17 @@ impl IntoElement for Label {
                     .child("*"),
             );
         }
-        crate::accessibility::wrap_accessible(crate::motion::wrap_config_motion_effect(
-            self.styles.apply_all(row, &theme, false).into_any_element(),
-            comp_id.as_ref(),
-            motion_cfg,
-            effect_cfg,
-            comp_theme,
-        ), a11y_info, a11y_focus)
+        crate::accessibility::wrap_accessible(
+            crate::motion::wrap_config_motion_effect(
+                self.styles.apply_all(row, &theme, false).into_any_element(),
+                comp_id.as_ref(),
+                motion_cfg,
+                effect_cfg,
+                comp_theme,
+            ),
+            a11y_info,
+            a11y_focus,
+        )
     }
 }
 

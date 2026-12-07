@@ -2794,11 +2794,9 @@ pub(crate) fn wrap_config_motion_effect(
     let mut element = element;
     if let Some(effect) = effect {
         let mut view = match id {
-            Some(id) => crate::effects::EffectView::new(
-                derived_element_id(id, "effect"),
-                element,
-                effect,
-            ),
+            Some(id) => {
+                crate::effects::EffectView::new(derived_element_id(id, "effect"), element, effect)
+            }
             None => crate::effects::EffectView::new_idless(element, effect),
         };
         if let Some(theme) = theme.clone() {
@@ -2886,11 +2884,7 @@ impl PresenceView {
         PresenceView::with_identity(None, visible, child)
     }
 
-    fn with_identity(
-        id: Option<ElementId>,
-        visible: bool,
-        child: AnyElement,
-    ) -> PresenceView {
+    fn with_identity(id: Option<ElementId>, visible: bool, child: AnyElement) -> PresenceView {
         PresenceView {
             id,
             child,

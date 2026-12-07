@@ -284,7 +284,9 @@ impl Checkbox {
             handle: None,
             tooltip: None,
             styles: StyleProps::default(),
-            accessibility: crate::accessibility::AccessibilityInfo::for_role(crate::accessibility::SemanticRole::Checkbox),
+            accessibility: crate::accessibility::AccessibilityInfo::for_role(
+                crate::accessibility::SemanticRole::Checkbox,
+            ),
             leading_slot: None,
             trailing_slot: None,
             on_focus: None,
@@ -467,14 +469,20 @@ impl Checkbox {
 
     /// Accessible description.
     #[must_use]
-    pub fn accessible_description(mut self, description: impl Into<gpui::SharedString>) -> Checkbox {
+    pub fn accessible_description(
+        mut self,
+        description: impl Into<gpui::SharedString>,
+    ) -> Checkbox {
         self.accessibility.description = Some(description.into());
         self
     }
 
     /// Focus-visible indicator style (keyboard focus only).
     #[must_use]
-    pub fn focus_visible(mut self, build: impl FnOnce(crate::style::Style) -> crate::style::Style) -> Checkbox {
+    pub fn focus_visible(
+        mut self,
+        build: impl FnOnce(crate::style::Style) -> crate::style::Style,
+    ) -> Checkbox {
         self.accessibility.focus_visible_style = Some(build(crate::style::Style::new()));
         self
     }
@@ -711,9 +719,17 @@ impl IntoElement for Checkbox {
             .into_any_element(),
             None => element.into_any_element(),
         };
-        crate::accessibility::wrap_accessible(crate::motion::wrap_config_motion_effect(
-            wrapped, Some(&comp_id), motion_cfg, effect_cfg, comp_theme,
-        ), a11y_info, a11y_focus)
+        crate::accessibility::wrap_accessible(
+            crate::motion::wrap_config_motion_effect(
+                wrapped,
+                Some(&comp_id),
+                motion_cfg,
+                effect_cfg,
+                comp_theme,
+            ),
+            a11y_info,
+            a11y_focus,
+        )
     }
 }
 

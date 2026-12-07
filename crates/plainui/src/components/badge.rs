@@ -202,7 +202,9 @@ impl Badge {
             dot: false,
             icon: None,
             styles: StyleProps::default(),
-            accessibility: crate::accessibility::AccessibilityInfo::for_role(crate::accessibility::SemanticRole::Status),
+            accessibility: crate::accessibility::AccessibilityInfo::for_role(
+                crate::accessibility::SemanticRole::Status,
+            ),
             custom_variant_style: None,
             identity: None,
             motion: None,
@@ -349,7 +351,10 @@ impl Badge {
 
     /// Focus-visible indicator style (keyboard focus only).
     #[must_use]
-    pub fn focus_visible(mut self, build: impl FnOnce(crate::style::Style) -> crate::style::Style) -> Badge {
+    pub fn focus_visible(
+        mut self,
+        build: impl FnOnce(crate::style::Style) -> crate::style::Style,
+    ) -> Badge {
         self.accessibility.focus_visible_style = Some(build(crate::style::Style::new()));
         self
     }
@@ -406,7 +411,9 @@ impl IntoElement for Badge {
     fn into_element(self) -> AnyElement {
         let comp_id = self.identity.clone();
         let mut a11y_info = self.accessibility.clone();
-        if a11y_info.name.is_none() { a11y_info.name = Some(self.label.clone()); }
+        if a11y_info.name.is_none() {
+            a11y_info.name = Some(self.label.clone());
+        }
         let a11y_focus = None;
         let motion_cfg = self.motion;
         let effect_cfg = self.effect;
@@ -494,13 +501,17 @@ impl IntoElement for Badge {
                 .merge(self.styles.style),
             ..self.styles
         };
-        crate::accessibility::wrap_accessible(crate::motion::wrap_config_motion_effect(
-            styles.apply_all(row, theme, false).into_any_element(),
-            comp_id.as_ref(),
-            motion_cfg,
-            effect_cfg,
-            comp_theme,
-        ), a11y_info, a11y_focus)
+        crate::accessibility::wrap_accessible(
+            crate::motion::wrap_config_motion_effect(
+                styles.apply_all(row, theme, false).into_any_element(),
+                comp_id.as_ref(),
+                motion_cfg,
+                effect_cfg,
+                comp_theme,
+            ),
+            a11y_info,
+            a11y_focus,
+        )
     }
 }
 

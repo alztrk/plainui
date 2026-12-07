@@ -165,7 +165,10 @@ impl Separator {
     pub fn new() -> Separator {
         let mut separator = Separator {
             styles: StyleProps::default(),
-            accessibility: crate::accessibility::AccessibilityInfo::for_role(crate::accessibility::SemanticRole::Separator).decorative(true),
+            accessibility: crate::accessibility::AccessibilityInfo::for_role(
+                crate::accessibility::SemanticRole::Separator,
+            )
+            .decorative(true),
             theme: None,
             orientation: Orientation::Horizontal,
             decorative: true,
@@ -297,14 +300,20 @@ impl Separator {
 
     /// Accessible description.
     #[must_use]
-    pub fn accessible_description(mut self, description: impl Into<gpui::SharedString>) -> Separator {
+    pub fn accessible_description(
+        mut self,
+        description: impl Into<gpui::SharedString>,
+    ) -> Separator {
         self.accessibility.description = Some(description.into());
         self
     }
 
     /// Focus-visible indicator style (keyboard focus only).
     #[must_use]
-    pub fn focus_visible(mut self, build: impl FnOnce(crate::style::Style) -> crate::style::Style) -> Separator {
+    pub fn focus_visible(
+        mut self,
+        build: impl FnOnce(crate::style::Style) -> crate::style::Style,
+    ) -> Separator {
         self.accessibility.focus_visible_style = Some(build(crate::style::Style::new()));
         self
     }
@@ -382,15 +391,19 @@ impl IntoElement for Separator {
             Orientation::Horizontal => div().w_full().h(px(1.0)).bg(colour),
             Orientation::Vertical => div().h_full().w(px(1.0)).bg(colour),
         };
-        crate::accessibility::wrap_accessible(crate::motion::wrap_config_motion_effect(
-            self.styles
-                .apply_all(element, &theme, false)
-                .into_any_element(),
-            comp_id.as_ref(),
-            motion_cfg,
-            effect_cfg,
-            comp_theme,
-        ), a11y_info, a11y_focus)
+        crate::accessibility::wrap_accessible(
+            crate::motion::wrap_config_motion_effect(
+                self.styles
+                    .apply_all(element, &theme, false)
+                    .into_any_element(),
+                comp_id.as_ref(),
+                motion_cfg,
+                effect_cfg,
+                comp_theme,
+            ),
+            a11y_info,
+            a11y_focus,
+        )
     }
 }
 

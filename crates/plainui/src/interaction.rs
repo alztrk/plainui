@@ -12,7 +12,7 @@
 //! (overlay triggers, custom composites).
 
 use gpui::{
-    App, ClickEvent, Div, IntoElement, InteractiveElement, KeyDownEvent, KeyUpEvent,
+    App, ClickEvent, Div, InteractiveElement, IntoElement, KeyDownEvent, KeyUpEvent,
     MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, StatefulInteractiveElement,
     Window, div,
 };
@@ -247,23 +247,24 @@ where
 }
 
 /// Apply the stateless-`Div` handler subset to an existing `Div`.
-pub(crate) fn apply_interaction(mut element: Div, config: &InteractionHandlers) -> gpui::AnyElement {
+pub(crate) fn apply_interaction(
+    mut element: Div,
+    config: &InteractionHandlers,
+) -> gpui::AnyElement {
     if !config.enabled {
         return element.into_any_element();
     }
     if let Some(handler) = &config.on_mouse_down {
         let handler = handler.clone();
-        element = element.on_mouse_down(
-            gpui::MouseButton::Left,
-            move |event, window, cx| handler(event, window, cx),
-        );
+        element = element.on_mouse_down(gpui::MouseButton::Left, move |event, window, cx| {
+            handler(event, window, cx)
+        });
     }
     if let Some(handler) = &config.on_mouse_up {
         let handler = handler.clone();
-        element =
-            element.on_mouse_up(gpui::MouseButton::Left, move |event, window, cx| {
-                handler(event, window, cx)
-            });
+        element = element.on_mouse_up(gpui::MouseButton::Left, move |event, window, cx| {
+            handler(event, window, cx)
+        });
     }
     if let Some(handler) = &config.on_mouse_move {
         let handler = handler.clone();
@@ -308,17 +309,15 @@ pub(crate) fn apply_interaction_stateful(
     }
     if let Some(handler) = &config.on_mouse_down {
         let handler = handler.clone();
-        element = element.on_mouse_down(
-            gpui::MouseButton::Left,
-            move |event, window, cx| handler(event, window, cx),
-        );
+        element = element.on_mouse_down(gpui::MouseButton::Left, move |event, window, cx| {
+            handler(event, window, cx)
+        });
     }
     if let Some(handler) = &config.on_mouse_up {
         let handler = handler.clone();
-        element =
-            element.on_mouse_up(gpui::MouseButton::Left, move |event, window, cx| {
-                handler(event, window, cx)
-            });
+        element = element.on_mouse_up(gpui::MouseButton::Left, move |event, window, cx| {
+            handler(event, window, cx)
+        });
     }
     if let Some(handler) = &config.on_mouse_move {
         let handler = handler.clone();

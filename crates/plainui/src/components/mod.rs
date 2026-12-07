@@ -24,13 +24,13 @@ pub mod checkbox;
 pub mod focus_watcher;
 /// Form label.
 pub mod label;
+/// Dropdown/context menus on the shared overlay layer.
+pub mod menus;
 /// Shared anchored-overlay layer machinery (popover/dialog/menus).
 pub(crate) mod overlay_layer;
 /// Advanced overlay components: Popover, Dialog, AlertDialog,
 /// Drawer/Sheet, HoverCard.
 pub mod overlays;
-/// Dropdown/context menus on the shared overlay layer.
-pub mod menus;
 /// Linear progress bar.
 pub mod progress;
 /// Radio button and group.

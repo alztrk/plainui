@@ -138,7 +138,9 @@ impl Spinner {
     pub fn new(id: impl Into<ElementId>) -> Spinner {
         Spinner {
             styles: StyleProps::default(),
-            accessibility: crate::accessibility::AccessibilityInfo::for_role(crate::accessibility::SemanticRole::Status),
+            accessibility: crate::accessibility::AccessibilityInfo::for_role(
+                crate::accessibility::SemanticRole::Status,
+            ),
             color_style: None,
             id: id.into(),
             theme: None,
@@ -263,7 +265,10 @@ impl Spinner {
 
     /// Focus-visible indicator style (keyboard focus only).
     #[must_use]
-    pub fn focus_visible(mut self, build: impl FnOnce(crate::style::Style) -> crate::style::Style) -> Spinner {
+    pub fn focus_visible(
+        mut self,
+        build: impl FnOnce(crate::style::Style) -> crate::style::Style,
+    ) -> Spinner {
         self.accessibility.focus_visible_style = Some(build(crate::style::Style::new()));
         self
     }
@@ -360,7 +365,17 @@ impl IntoElement for Spinner {
             .styles
             .apply_all(div().child(animated), &theme, false)
             .into_any_element();
-        crate::accessibility::wrap_accessible(crate::motion::wrap_config_motion_effect(root, Some(&comp_id), motion_cfg, effect_cfg, comp_theme), a11y_info, a11y_focus)
+        crate::accessibility::wrap_accessible(
+            crate::motion::wrap_config_motion_effect(
+                root,
+                Some(&comp_id),
+                motion_cfg,
+                effect_cfg,
+                comp_theme,
+            ),
+            a11y_info,
+            a11y_focus,
+        )
     }
 }
 

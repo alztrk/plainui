@@ -1727,11 +1727,7 @@ impl EffectView {
         EffectView::with_identity(None, child, config)
     }
 
-    fn with_identity(
-        id: Option<ElementId>,
-        child: AnyElement,
-        config: EffectConfig,
-    ) -> EffectView {
+    fn with_identity(id: Option<ElementId>, child: AnyElement, config: EffectConfig) -> EffectView {
         EffectView {
             id,
             child,

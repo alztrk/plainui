@@ -1181,7 +1181,9 @@ impl Button {
             color_role: None,
             tooltip: None,
             styles: StyleProps::default(),
-            accessibility: crate::accessibility::AccessibilityInfo::for_role(crate::accessibility::SemanticRole::Button),
+            accessibility: crate::accessibility::AccessibilityInfo::for_role(
+                crate::accessibility::SemanticRole::Button,
+            ),
             loading_indicator: None,
             on_focus: None,
             on_blur: None,
@@ -1522,7 +1524,10 @@ impl Button {
 
     /// Focus-visible indicator style (keyboard focus only).
     #[must_use]
-    pub fn focus_visible(mut self, build: impl FnOnce(crate::style::Style) -> crate::style::Style) -> Button {
+    pub fn focus_visible(
+        mut self,
+        build: impl FnOnce(crate::style::Style) -> crate::style::Style,
+    ) -> Button {
         self.accessibility.focus_visible_style = Some(build(crate::style::Style::new()));
         self
     }
@@ -1862,7 +1867,9 @@ impl IconButton {
             on_click: None,
             tooltip: None,
             styles: StyleProps::default(),
-            accessibility: crate::accessibility::AccessibilityInfo::for_role(crate::accessibility::SemanticRole::Button),
+            accessibility: crate::accessibility::AccessibilityInfo::for_role(
+                crate::accessibility::SemanticRole::Button,
+            ),
             loading_indicator: None,
             on_focus: None,
             on_blur: None,
@@ -2037,7 +2044,10 @@ impl IconButton {
     }
     /// Accessibility semantics (role/name/state + tree registration).
     #[must_use]
-    pub fn accessibility(mut self, config: crate::accessibility::AccessibilityConfig) -> IconButton {
+    pub fn accessibility(
+        mut self,
+        config: crate::accessibility::AccessibilityConfig,
+    ) -> IconButton {
         self.accessibility.merge_config(&config);
         self
     }
@@ -2051,14 +2061,20 @@ impl IconButton {
 
     /// Accessible description.
     #[must_use]
-    pub fn accessible_description(mut self, description: impl Into<gpui::SharedString>) -> IconButton {
+    pub fn accessible_description(
+        mut self,
+        description: impl Into<gpui::SharedString>,
+    ) -> IconButton {
         self.accessibility.description = Some(description.into());
         self
     }
 
     /// Focus-visible indicator style (keyboard focus only).
     #[must_use]
-    pub fn focus_visible(mut self, build: impl FnOnce(crate::style::Style) -> crate::style::Style) -> IconButton {
+    pub fn focus_visible(
+        mut self,
+        build: impl FnOnce(crate::style::Style) -> crate::style::Style,
+    ) -> IconButton {
         self.accessibility.focus_visible_style = Some(build(crate::style::Style::new()));
         self
     }

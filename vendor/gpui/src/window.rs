@@ -849,6 +849,11 @@ pub struct Window {
     layout_engine: Option<TaffyLayoutEngine>,
     pub(crate) root: Option<AnyView>,
     pub(crate) element_id_stack: SmallVec<[ElementId; 32]>,
+    /// PlainUI patch: per-frame counter for generated structural
+    /// element ids (elements whose `id()` returns `None` receive a
+    /// positional `NamedInteger` segment so every element has a
+    /// stable `GlobalElementId` within a frame; reset in `draw`).
+    pub(crate) next_generated_element_id: u64,
     pub(crate) text_style_stack: Vec<TextStyleRefinement>,
     pub(crate) rendered_entity_stack: Vec<EntityId>,
     pub(crate) element_offset_stack: Vec<Point<Pixels>>,
@@ -1236,6 +1241,7 @@ impl Window {
             layout_engine: Some(TaffyLayoutEngine::new()),
             root: None,
             element_id_stack: SmallVec::default(),
+            next_generated_element_id: 0,
             text_style_stack: Vec::new(),
             rendered_entity_stack: Vec::new(),
             element_offset_stack: Vec::new(),
@@ -1941,6 +1947,9 @@ impl Window {
         if let Some(input_handler) = self.platform_window.take_input_handler() {
             self.rendered_frame.input_handlers.push(Some(input_handler));
         }
+        // PlainUI patch: structural generated ids restart each
+        // frame so a static tree assigns identical ids every frame.
+        self.next_generated_element_id = 0;
         self.draw_roots(cx);
         self.dirty_views.clear();
         self.next_frame.window_active = self.active.get();

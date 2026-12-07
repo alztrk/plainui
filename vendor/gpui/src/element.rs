@@ -351,10 +351,23 @@ impl<E: Element> Drawable<E> {
     fn request_layout(&mut self, window: &mut Window, cx: &mut App) -> LayoutId {
         match mem::take(&mut self.phase) {
             ElementDrawPhase::Start => {
-                let global_id = self.element.id().map(|element_id| {
-                    window.element_id_stack.push(element_id);
-                    GlobalElementId(window.element_id_stack.clone())
+                // PlainUI patch: elements without an explicit id
+                // receive a generated structural segment (draw-order
+                // counter, reset per frame in `Window::draw`) so
+                // every element has a stable GlobalElementId within
+                // a frame. Explicit ids and `.key(..)`-style named
+                // ids remain the way to pin identity across
+                // reordering/insertion.
+                let effective_id = self.element.id().unwrap_or_else(|| {
+                    let generated = window.next_generated_element_id;
+                    window.next_generated_element_id += 1;
+                    ElementId::NamedInteger(
+                        crate::SharedString::from("plainui-generated"),
+                        generated,
+                    )
                 });
+                window.element_id_stack.push(effective_id);
+                let global_id = Some(GlobalElementId(window.element_id_stack.clone()));
 
                 let inspector_id;
                 #[cfg(any(feature = "inspector", debug_assertions))]
@@ -410,9 +423,13 @@ impl<E: Element> Drawable<E> {
                 mut request_layout,
                 ..
             } => {
-                if let Some(element_id) = self.element.id() {
-                    window.element_id_stack.push(element_id);
-                    debug_assert_eq!(global_id.as_ref().unwrap().0, window.element_id_stack);
+                // PlainUI patch: push the stored segment (explicit
+                // or generated) so the stack matches request_layout.
+                if let Some(global_id_ref) = global_id.as_ref() {
+                    if let Some(last) = global_id_ref.0.last() {
+                        window.element_id_stack.push(last.clone());
+                    }
+                    debug_assert_eq!(global_id_ref.0, window.element_id_stack);
                 }
 
                 let bounds = window.layout_bounds(layout_id);
@@ -459,9 +476,13 @@ impl<E: Element> Drawable<E> {
                 mut prepaint,
                 ..
             } => {
-                if let Some(element_id) = self.element.id() {
-                    window.element_id_stack.push(element_id);
-                    debug_assert_eq!(global_id.as_ref().unwrap().0, window.element_id_stack);
+                // PlainUI patch: push the stored segment (explicit
+                // or generated) so the stack matches request_layout.
+                if let Some(global_id_ref) = global_id.as_ref() {
+                    if let Some(last) = global_id_ref.0.last() {
+                        window.element_id_stack.push(last.clone());
+                    }
+                    debug_assert_eq!(global_id_ref.0, window.element_id_stack);
                 }
 
                 window.next_frame.dispatch_tree.set_active_node(node_id);

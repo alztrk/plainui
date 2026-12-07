@@ -9,8 +9,9 @@
 //! colours ([`tokens`], [`semantic`]), the theme engine ([`theme`]), and
 //! the GPUI styling bridge ([`styling`]). Phase 2 adds the core
 //! components (`components` module) and the docs-style showcase gallery
-//! (`crates/showcase`). Layout/responsive/animation *engines* remain
-//! deferred (see `ROADMAP.md`).
+//! (`crates/showcase`). The shared Motion and Effects engines
+//! ([`motion`] / [`effects`] modules; see `MOTION.md` /
+//! `EFFECTS.md`) ship on top of the same systems.
 //!
 //! ## Why GPUI types are re-exported
 //!

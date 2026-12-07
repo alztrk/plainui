@@ -35,8 +35,8 @@ use crate::tokens::ShadowLevel;
 use gpui::{
     AbsoluteLength, AnyElement, App, Background, Bounds, BoxShadow, Display, Element, ElementId,
     GlobalElementId, Hsla, InspectorElementId, IntoElement, LayoutId, Pixels, Position, Refineable,
-    Style as GpuiStyle, StyleRefinement, Styled, Window, linear_color_stop, linear_gradient,
-    point, px,
+    Style as GpuiStyle, StyleRefinement, Styled, Window, linear_color_stop, linear_gradient, point,
+    px,
 };
 
 /// Linear gradient direction (degrees clockwise from top, GPUI's
@@ -84,17 +84,19 @@ impl GradientDirection {
     /// Parse a TOML/config direction name.
     #[must_use]
     pub fn from_name(name: &str) -> Option<GradientDirection> {
-        Some(match name.trim().to_lowercase().replace('_', "-").as_str() {
-            "to-bottom" | "down" | "vertical" => ToBottom,
-            "to-bottom-right" | "down-right" => ToBottomRight,
-            "to-right" | "right" | "horizontal" => ToRight,
-            "to-top-right" | "up-right" => ToTopRight,
-            "to-top" | "up" => ToTop,
-            "to-bottom-left" | "down-left" => ToBottomLeft,
-            "to-left" | "left" => ToLeft,
-            "to-top-left" | "up-left" => ToTopLeft,
-            _ => return None,
-        })
+        Some(
+            match name.trim().to_lowercase().replace('_', "-").as_str() {
+                "to-bottom" | "down" | "vertical" => ToBottom,
+                "to-bottom-right" | "down-right" => ToBottomRight,
+                "to-right" | "right" | "horizontal" => ToRight,
+                "to-top-right" | "up-right" => ToTopRight,
+                "to-top" | "up" => ToTop,
+                "to-bottom-left" | "down-left" => ToBottomLeft,
+                "to-left" | "left" => ToLeft,
+                "to-top-left" | "up-left" => ToTopLeft,
+                _ => return None,
+            },
+        )
     }
 }
 
@@ -237,9 +239,7 @@ impl ShadowConfig {
     /// and the theme shadow colour unless `color` is set).
     #[must_use]
     pub fn resolve(self, theme: &Theme) -> Vec<BoxShadow> {
-        let color = self
-            .color
-            .map_or(theme.colors.shadow, |c| c.resolve(theme));
+        let color = self.color.map_or(theme.colors.shadow, |c| c.resolve(theme));
         if let Some(level) = self.level {
             let mut shadows = theme.tokens.shadow(level, color);
             for shadow in &mut shadows {
@@ -835,10 +835,9 @@ impl Element for EffectView {
         if !shadows.is_empty() {
             refinement.box_shadow = Some(shadows);
         }
-        let opacity = self
-            .config
-            .opacity
-            .map(|o| sanitize(o).clamp(0.0, 1.0) * sanitize(self.transform.opacity).clamp(0.0, 1.0));
+        let opacity = self.config.opacity.map(|o| {
+            sanitize(o).clamp(0.0, 1.0) * sanitize(self.transform.opacity).clamp(0.0, 1.0)
+        });
         refinement.opacity = opacity;
         if let Some(radius) = self.config.radius {
             let r = AbsoluteLength::Pixels(px(sanitize(radius).max(0.0)));
@@ -948,7 +947,10 @@ where
     }
 
     fn transform(self, id: impl Into<ElementId>, transform: TransformConfig) -> Effect<Self> {
-        let mut effect = self.effect(id, EffectConfig::new().translate(transform.translate_x, transform.translate_y));
+        let mut effect = self.effect(
+            id,
+            EffectConfig::new().translate(transform.translate_x, transform.translate_y),
+        );
         effect.transform = transform;
         effect
     }
@@ -989,12 +991,8 @@ where
 
     fn into_element(self) -> EffectView {
         let element = self.child.into_element();
-        let mut view = EffectView::new(
-            self.id.clone(),
-            element.into_any_element(),
-            self.config,
-        )
-        .transform(self.transform);
+        let mut view = EffectView::new(self.id.clone(), element.into_any_element(), self.config)
+            .transform(self.transform);
         if let Some(theme) = self.theme_override.clone() {
             view = view.theme(theme);
         }

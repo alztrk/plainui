@@ -1055,9 +1055,7 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
         }
         if let Some(raw) = want_str(&mut values, "motion.default_easing")? {
             motion.default_easing = config.easing_named(&raw).ok_or_else(|| {
-                validation(format!(
-                    "motion.default_easing: unknown easing {raw:?}"
-                ))
+                validation(format!("motion.default_easing: unknown easing {raw:?}"))
             })?;
         }
         config.motion = motion;
@@ -1092,9 +1090,7 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
                 let steps = u32::try_from(steps)
                     .map_err(|_| validation(format!("easings.{name}.steps: value too large")))?;
                 if steps == 0 {
-                    return Err(validation(format!(
-                        "easings.{name}.steps: must be >= 1"
-                    )));
+                    return Err(validation(format!("easings.{name}.steps: must be >= 1")));
                 }
                 Easing::steps(steps)
             } else {
@@ -1142,16 +1138,12 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
             }
             if let Some(raw) = want_str(&mut values, &format!("{prefix}easing"))? {
                 transition.easing = config.easing_named(&raw).ok_or_else(|| {
-                    validation(format!(
-                        "transitions.{name}.easing: unknown easing {raw:?}"
-                    ))
+                    validation(format!("transitions.{name}.easing: unknown easing {raw:?}"))
                 })?;
             }
             if let Some(raw) = want_str(&mut values, &format!("{prefix}spring"))? {
                 transition.spring = Some(config.spring_named(&raw).ok_or_else(|| {
-                    validation(format!(
-                        "transitions.{name}.spring: unknown spring {raw:?}"
-                    ))
+                    validation(format!("transitions.{name}.spring: unknown spring {raw:?}"))
                 })?);
             }
             if let Some(raw) = want_str(&mut values, &format!("{prefix}properties"))? {
@@ -1185,16 +1177,12 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
             }
             if let Some(raw) = want_str(&mut values, &format!("{prefix}easing"))? {
                 animation.easing = config.easing_named(&raw).ok_or_else(|| {
-                    validation(format!(
-                        "animations.{name}.easing: unknown easing {raw:?}"
-                    ))
+                    validation(format!("animations.{name}.easing: unknown easing {raw:?}"))
                 })?;
             }
             if let Some(raw) = want_str(&mut values, &format!("{prefix}spring"))? {
                 animation.spring = Some(config.spring_named(&raw).ok_or_else(|| {
-                    validation(format!(
-                        "animations.{name}.spring: unknown spring {raw:?}"
-                    ))
+                    validation(format!("animations.{name}.spring: unknown spring {raw:?}"))
                 })?);
             }
             let repeat_raw = want_str(&mut values, &format!("{prefix}repeat"))?;
@@ -1216,8 +1204,9 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
                 };
             }
             if let Some(count) = repeat_count {
-                let count = u32::try_from(count)
-                    .map_err(|_| validation(format!("animations.{name}.repeat_count: value too large")))?;
+                let count = u32::try_from(count).map_err(|_| {
+                    validation(format!("animations.{name}.repeat_count: value too large"))
+                })?;
                 animation.repeat = AnimationRepeat::Count(count.max(1));
             }
             if let Some(raw) = want_str(&mut values, &format!("{prefix}direction"))? {
@@ -1284,9 +1273,7 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
                 }
                 animation.rotate = Some(v);
             }
-            if let Some(TomlValue::Array(frames)) =
-                values.remove(&format!("{prefix}keyframes"))
-            {
+            if let Some(TomlValue::Array(frames)) = values.remove(&format!("{prefix}keyframes")) {
                 let mut keyframes: Vec<Keyframe> = Vec::new();
                 for (index, frame) in frames.iter().enumerate() {
                     let TomlValue::Table(map) = frame else {
@@ -1353,7 +1340,7 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
             config = config.animation_preset(name, animation);
         }
 
-            // Named gradients.
+        // Named gradients.
         for name in section_names(&doc.tables, "gradients.") {
             let prefix = format!("gradients.{name}.");
             let from_raw = values
@@ -1406,9 +1393,7 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
             let mut effect = EffectConfig::new();
             if let Some(raw) = want_str(&mut values, &format!("{prefix}gradient"))? {
                 effect.gradient = Some(config.gradient_named(&raw).ok_or_else(|| {
-                    validation(format!(
-                        "effects.{name}.gradient: unknown gradient {raw:?}"
-                    ))
+                    validation(format!("effects.{name}.gradient: unknown gradient {raw:?}"))
                 })?);
             }
             if let Some(raw) = values.remove(&format!("{prefix}background")) {
@@ -1426,8 +1411,7 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
                 effect.radius = Some(radius);
             }
             if let Some(raw) = values.remove(&format!("{prefix}border_color")) {
-                effect.border_color =
-                    Some(want_color(&raw, &format!("{prefix}border_color"))?);
+                effect.border_color = Some(want_color(&raw, &format!("{prefix}border_color"))?);
             }
             if let Some(width) = want_nonnegative(&mut values, &format!("{prefix}border_width"))? {
                 effect.border_width = Some(width);

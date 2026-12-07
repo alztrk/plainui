@@ -76,12 +76,10 @@ impl Showcase {
         let mut stagger_chips = Vec::new();
         for index in 0..6usize {
             let label = format!("Item {}", index + 1);
-            stagger_chips.push(
-                Badge::new(label).enter_animation(
-                    ("motion-stagger", index),
-                    staggered_animation(STAGGER, index, 6),
-                ),
-            );
+            stagger_chips.push(Badge::new(label).enter_animation(
+                ("motion-stagger", index),
+                staggered_animation(STAGGER, index, 6),
+            ));
         }
 
         div()
@@ -410,16 +408,8 @@ impl Showcase {
 
         let layered = EffectConfig::new()
             .radius(10.0)
-            .shadow(
-                ShadowConfig::new()
-                    .offset(0.0, 2.0)
-                    .blur(6.0),
-            )
-            .shadow(
-                ShadowConfig::new()
-                    .offset(0.0, 8.0)
-                    .blur(20.0),
-            )
+            .shadow(ShadowConfig::new().offset(0.0, 2.0).blur(6.0))
+            .shadow(ShadowConfig::new().offset(0.0, 8.0).blur(20.0))
             .shadow(ShadowConfig::elevation(ShadowLevel::Lg));
 
         let capability_row = |label: &str, supported: bool| {

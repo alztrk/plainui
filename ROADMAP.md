@@ -216,7 +216,7 @@ Exit criteria: selection/editing tested at the geometry and behaviour
 levels (incl. multi-byte/Unicode fixtures); IME paths at least
 protocol-tested per platform available in CI.
 
-## Phase 6 — Motion & effects
+## Phase 6 — Motion & effects ✅
 
 Goal: motion as a designed system, not per-component hacks.
 
@@ -230,6 +230,22 @@ Goal: motion as a designed system, not per-component hacks.
 
 Exit criteria: every effect has a paint-cost sanity check and a
 reduced-motion/static fallback; no animation work scheduled at idle.
+
+**Delivered:** shared `motion` module (easings incl.
+cubic-bezier/steps, analytic springs, keyframes, target animations,
+`AnimationHandle`, stagger, `PresenceView`, `TransitionDriver`/
+OKLCH style transitions, reduced-motion policy with documented
+`System` fallback) and shared `effects` module (linear gradients,
+≤4-layer shadows, glass/glow/elevation, capability-gated
+transforms/filters via `EffectCapabilities`), integrated through
+blanket `MotionExt`/`EffectExt` traits, `ButtonConfig`, and the
+full TOML schema (`[motion]`, `[easings/springs/transitions/
+animations/stagger/gradients/effects/transforms/filters.*]`),
+with Motion/Effects showcase pages. **Deferred/blocked by GPUI
+0.2.2:** rendered scale/rotation (computed only), blur/backdrop
+blur, radial gradients, colour filters, and FLIP layout animation
+(paint translation only) — see `RENDERING_CAPABILITIES.md`.
+Runtime feel is owner-verified in the showcase.
 
 ## Phase 7 — Accessibility completion & icons
 

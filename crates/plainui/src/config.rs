@@ -539,7 +539,11 @@ impl PlainUIConfig {
 
     /// Register/replace a named easing curve.
     #[must_use]
-    pub fn easing_preset(mut self, name: impl Into<String>, easing: crate::motion::Easing) -> PlainUIConfig {
+    pub fn easing_preset(
+        mut self,
+        name: impl Into<String>,
+        easing: crate::motion::Easing,
+    ) -> PlainUIConfig {
         upsert(&mut self.easings, name.into(), easing);
         self
     }

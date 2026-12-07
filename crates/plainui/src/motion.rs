@@ -26,9 +26,8 @@ use crate::colors::Oklch;
 use crate::style::{Style, StyleColor};
 use gpui::{
     AnyElement, App, Bounds, Display, Div, Element, ElementId, FocusHandle, GlobalElementId, Hsla,
-    InspectorElementId, InteractiveElement, IntoElement, LayoutId, ParentElement, Pixels,
-    Position, Stateful, StatefulInteractiveElement, Style as GpuiStyle, Styled, Window, div,
-    point, px,
+    InspectorElementId, InteractiveElement, IntoElement, LayoutId, ParentElement, Pixels, Position,
+    Stateful, StatefulInteractiveElement, Style as GpuiStyle, Styled, Window, div, point, px,
 };
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -223,41 +222,43 @@ impl Easing {
     /// Named easing by config name (`linear`, `ease-out`, `standard`, …).
     #[must_use]
     pub fn from_name(name: &str) -> Option<Easing> {
-        Some(match name.trim().to_lowercase().replace('_', "-").as_str() {
-            "linear" => Easing::Linear,
-            "ease" => Easing::Ease,
-            "ease-in" => Easing::EaseIn,
-            "ease-out" => Easing::EaseOut,
-            "ease-in-out" => Easing::EaseInOut,
-            "standard" => Easing::STANDARD,
-            "quad-in" => Easing::QuadIn,
-            "quad-out" => Easing::QuadOut,
-            "quad-in-out" => Easing::QuadInOut,
-            "cubic-in" => Easing::CubicIn,
-            "cubic-out" => Easing::CubicOut,
-            "cubic-in-out" => Easing::CubicInOut,
-            "quart-in" => Easing::QuartIn,
-            "quart-out" => Easing::QuartOut,
-            "quart-in-out" => Easing::QuartInOut,
-            "quint-in" => Easing::QuintIn,
-            "quint-out" => Easing::QuintOut,
-            "quint-in-out" => Easing::QuintInOut,
-            "sine-in" => Easing::SineIn,
-            "sine-out" => Easing::SineOut,
-            "sine-in-out" => Easing::SineInOut,
-            "expo-in" => Easing::ExpoIn,
-            "expo-out" => Easing::ExpoOut,
-            "expo-in-out" => Easing::ExpoInOut,
-            "circ-in" => Easing::CircIn,
-            "circ-out" => Easing::CircOut,
-            "circ-in-out" => Easing::CircInOut,
-            "back-in" => Easing::BackIn,
-            "back-out" => Easing::BackOut,
-            "back-in-out" => Easing::BackInOut,
-            "elastic-out" => Easing::ElasticOut,
-            "bounce-out" => Easing::BounceOut,
-            _ => return None,
-        })
+        Some(
+            match name.trim().to_lowercase().replace('_', "-").as_str() {
+                "linear" => Easing::Linear,
+                "ease" => Easing::Ease,
+                "ease-in" => Easing::EaseIn,
+                "ease-out" => Easing::EaseOut,
+                "ease-in-out" => Easing::EaseInOut,
+                "standard" => Easing::STANDARD,
+                "quad-in" => Easing::QuadIn,
+                "quad-out" => Easing::QuadOut,
+                "quad-in-out" => Easing::QuadInOut,
+                "cubic-in" => Easing::CubicIn,
+                "cubic-out" => Easing::CubicOut,
+                "cubic-in-out" => Easing::CubicInOut,
+                "quart-in" => Easing::QuartIn,
+                "quart-out" => Easing::QuartOut,
+                "quart-in-out" => Easing::QuartInOut,
+                "quint-in" => Easing::QuintIn,
+                "quint-out" => Easing::QuintOut,
+                "quint-in-out" => Easing::QuintInOut,
+                "sine-in" => Easing::SineIn,
+                "sine-out" => Easing::SineOut,
+                "sine-in-out" => Easing::SineInOut,
+                "expo-in" => Easing::ExpoIn,
+                "expo-out" => Easing::ExpoOut,
+                "expo-in-out" => Easing::ExpoInOut,
+                "circ-in" => Easing::CircIn,
+                "circ-out" => Easing::CircOut,
+                "circ-in-out" => Easing::CircInOut,
+                "back-in" => Easing::BackIn,
+                "back-out" => Easing::BackOut,
+                "back-in-out" => Easing::BackInOut,
+                "elastic-out" => Easing::ElasticOut,
+                "bounce-out" => Easing::BounceOut,
+                _ => return None,
+            },
+        )
     }
 
     /// Evaluate at normalized time `t` (clamped to [0, 1] first).
@@ -312,10 +313,18 @@ impl Easing {
             Easing::SineOut => (t * std::f32::consts::FRAC_PI_2).sin(),
             Easing::SineInOut => -((std::f32::consts::PI * t).cos() - 1.0) / 2.0,
             Easing::ExpoIn => {
-                if t == 0.0 { 0.0 } else { 2.0f32.powf(10.0 * t - 10.0) }
+                if t == 0.0 {
+                    0.0
+                } else {
+                    2.0f32.powf(10.0 * t - 10.0)
+                }
             }
             Easing::ExpoOut => {
-                if t == 1.0 { 1.0 } else { 1.0 - 2.0f32.powf(-10.0 * t) }
+                if t == 1.0 {
+                    1.0
+                } else {
+                    1.0 - 2.0f32.powf(-10.0 * t)
+                }
             }
             Easing::ExpoInOut => {
                 if t == 0.0 {
@@ -527,7 +536,9 @@ impl Interpolate for StyleColor {
     /// discretely at t = 0.5 (documented discrete behaviour).
     fn interpolate(self, other: StyleColor, t: f32) -> StyleColor {
         match (self, other) {
-            (StyleColor::Custom(a), StyleColor::Custom(b)) => StyleColor::Custom(a.interpolate(b, t)),
+            (StyleColor::Custom(a), StyleColor::Custom(b)) => {
+                StyleColor::Custom(a.interpolate(b, t))
+            }
             (StyleColor::Palette(fa, sa), StyleColor::Palette(fb, sb)) => {
                 let a: Hsla = fa.get(sa).into();
                 let b: Hsla = fb.get(sb).into();
@@ -583,26 +594,28 @@ impl Property {
     /// Parse a TOML/config property name.
     #[must_use]
     pub fn from_name(name: &str) -> Option<Property> {
-        Some(match name.trim().to_lowercase().replace('-', "_").as_str() {
-            "background" | "bg" => Property::Background,
-            "foreground" | "text_color" => Property::Foreground,
-            "border_color" => Property::BorderColor,
-            "opacity" => Property::Opacity,
-            "scale" => Property::Scale,
-            "translate_x" => Property::TranslateX,
-            "translate_y" => Property::TranslateY,
-            "rotate" => Property::Rotate,
-            "border_radius" | "radius" => Property::BorderRadius,
-            "border_width" => Property::BorderWidth,
-            "padding" => Property::Padding,
-            "margin" => Property::Margin,
-            "gap" => Property::Gap,
-            "width" => Property::Width,
-            "height" => Property::Height,
-            "font_size" => Property::FontSize,
-            "shadow" => Property::Shadow,
-            _ => return None,
-        })
+        Some(
+            match name.trim().to_lowercase().replace('-', "_").as_str() {
+                "background" | "bg" => Property::Background,
+                "foreground" | "text_color" => Property::Foreground,
+                "border_color" => Property::BorderColor,
+                "opacity" => Property::Opacity,
+                "scale" => Property::Scale,
+                "translate_x" => Property::TranslateX,
+                "translate_y" => Property::TranslateY,
+                "rotate" => Property::Rotate,
+                "border_radius" | "radius" => Property::BorderRadius,
+                "border_width" => Property::BorderWidth,
+                "padding" => Property::Padding,
+                "margin" => Property::Margin,
+                "gap" => Property::Gap,
+                "width" => Property::Width,
+                "height" => Property::Height,
+                "font_size" => Property::FontSize,
+                "shadow" => Property::Shadow,
+                _ => return None,
+            },
+        )
     }
 }
 
@@ -1281,9 +1294,9 @@ impl AnimationConfig {
         match self.repeat {
             AnimationRepeat::Forever => None,
             AnimationRepeat::Once => Some(Duration::from_millis(self.duration_ms)),
-            AnimationRepeat::Count(n) => {
-                Some(Duration::from_millis(self.duration_ms.saturating_mul(n as u64)))
-            }
+            AnimationRepeat::Count(n) => Some(Duration::from_millis(
+                self.duration_ms.saturating_mul(n as u64),
+            )),
         }
     }
 
@@ -1347,10 +1360,18 @@ impl AnimationConfig {
             AnimationDirection::Normal => t,
             AnimationDirection::Reverse => 1.0 - t,
             AnimationDirection::Alternate => {
-                if cycle % 2 == 0 { t } else { 1.0 - t }
+                if cycle % 2 == 0 {
+                    t
+                } else {
+                    1.0 - t
+                }
             }
             AnimationDirection::AlternateReverse => {
-                if cycle % 2 == 0 { 1.0 - t } else { t }
+                if cycle % 2 == 0 {
+                    1.0 - t
+                } else {
+                    t
+                }
             }
         };
         if self.keyframes.is_empty() {
@@ -1492,7 +1513,9 @@ impl AnimationHandle {
     pub fn resume(&self) {
         let mut control = self.control.borrow_mut();
         control.paused = false;
-        if control.playback == AnimationPlayback::Paused || control.playback == AnimationPlayback::Idle {
+        if control.playback == AnimationPlayback::Paused
+            || control.playback == AnimationPlayback::Idle
+        {
             control.playback = AnimationPlayback::Playing;
         }
     }
@@ -1682,7 +1705,6 @@ impl Default for StaggerConfig {
     }
 }
 
-
 /// Interpolate two [`Style`] values under a [`Transition`].
 ///
 /// Properties listed in the transition animate with their resolved
@@ -1699,7 +1721,12 @@ impl Default for StaggerConfig {
 /// same analytic spring progress (per-property duration/easing
 /// overrides are ignored in spring mode).
 #[must_use]
-pub fn interpolate_style(from: Style, to: Style, transition: Transition, elapsed: Duration) -> Style {
+pub fn interpolate_style(
+    from: Style,
+    to: Style,
+    transition: Transition,
+    elapsed: Duration,
+) -> Style {
     let progress = |property: Property| -> f32 {
         if !transition.allows(property) {
             return 1.0;
@@ -1717,23 +1744,18 @@ pub fn interpolate_style(from: Style, to: Style, transition: Transition, elapsed
             .clamp(0.0, 1.0);
         easing.eval(t)
     };
-    let color = |property: Property,
-                 a: Option<StyleColor>,
-                 b: Option<StyleColor>|
-     -> Option<StyleColor> {
-        match (a, b) {
-            (Some(x), Some(y)) if transition.allows(property) => {
-                Some(x.interpolate(y, progress(property)))
+    let color =
+        |property: Property, a: Option<StyleColor>, b: Option<StyleColor>| -> Option<StyleColor> {
+            match (a, b) {
+                (Some(x), Some(y)) if transition.allows(property) => {
+                    Some(x.interpolate(y, progress(property)))
+                }
+                (Some(x), None) => Some(x),
+                (_, Some(y)) => Some(y),
+                (None, None) => None,
             }
-            (Some(x), None) => Some(x),
-            (_, Some(y)) => Some(y),
-            (None, None) => None,
-        }
-    };
-    let px_value = |property: Property,
-                    a: Option<Pixels>,
-                    b: Option<Pixels>|
-     -> Option<Pixels> {
+        };
+    let px_value = |property: Property, a: Option<Pixels>, b: Option<Pixels>| -> Option<Pixels> {
         match (a, b) {
             (Some(x), Some(y)) if transition.allows(property) => {
                 Some(x.interpolate(y, progress(property)))
@@ -1780,9 +1802,10 @@ pub fn interpolate_style(from: Style, to: Style, transition: Transition, elapsed
     out.width = length(Property::Width, from.width, to.width);
     out.height = length(Property::Height, from.height, to.height);
     out.opacity = match (from.opacity, to.opacity) {
-        (Some(a), Some(b)) if transition.allows(Property::Opacity) => {
-            Some(a.interpolate(b, progress(Property::Opacity)).clamp(0.0, 1.0))
-        }
+        (Some(a), Some(b)) if transition.allows(Property::Opacity) => Some(
+            a.interpolate(b, progress(Property::Opacity))
+                .clamp(0.0, 1.0),
+        ),
         (Some(a), None) => Some(a),
         (_, b) => b,
     };
@@ -1863,7 +1886,12 @@ impl TransitionDriver {
     /// Start a transition at an explicit instant (deterministic
     /// sampling for owners that drive time themselves).
     #[must_use]
-    pub fn at(from: Style, to: Style, transition: Transition, started: Instant) -> TransitionDriver {
+    pub fn at(
+        from: Style,
+        to: Style,
+        transition: Transition,
+        started: Instant,
+    ) -> TransitionDriver {
         TransitionDriver {
             from,
             to,
@@ -1902,8 +1930,7 @@ impl TransitionDriver {
         }
         let duration = Duration::from_millis(self.transition.duration_ms.max(1));
         let delay = Duration::from_millis(self.transition.delay_ms);
-        ((elapsed.as_secs_f32() - delay.as_secs_f32()) / duration.as_secs_f32())
-            .clamp(0.0, 1.0)
+        ((elapsed.as_secs_f32() - delay.as_secs_f32()) / duration.as_secs_f32()).clamp(0.0, 1.0)
     }
 
     /// Whether the transition has settled at `now`.
@@ -2036,7 +2063,9 @@ impl AnimatedView {
             let (position, _) = spring.eval(0.0, 0.0, 1.0, active.as_secs_f32());
             return self.config.apply_progress(sanitize(position));
         }
-        self.config.sample(elapsed).unwrap_or_else(AnimSample::identity)
+        self.config
+            .sample(elapsed)
+            .unwrap_or_else(AnimSample::identity)
     }
 
     fn scrub_sample(&self, elapsed: Duration, span: Duration) -> AnimSample {
@@ -2120,9 +2149,9 @@ impl AnimatedView {
             }
         }
 
-        let dt = state
-            .last_tick
-            .map_or(Duration::ZERO, |t| now.duration_since(t).min(Duration::from_millis(250)));
+        let dt = state.last_tick.map_or(Duration::ZERO, |t| {
+            now.duration_since(t).min(Duration::from_millis(250))
+        });
         state.last_tick = Some(now);
 
         if state.cancelled {
@@ -2163,7 +2192,8 @@ impl AnimatedView {
             }
             let sample = self.scrub_sample(state.elapsed, span);
             state.last_sample = sample;
-            let moving = (active && state.elapsed < span) || (!active && state.elapsed > Duration::ZERO);
+            let moving =
+                (active && state.elapsed < span) || (!active && state.elapsed > Duration::ZERO);
             self.report(sample, false, !moving && state.elapsed >= span, false);
             if moving {
                 window.refresh();
@@ -2196,10 +2226,9 @@ impl AnimatedView {
         } else {
             state.elapsed += dt.mul_f32(speed);
         }
-        let finished = self
-            .config
-            .total_duration()
-            .is_some_and(|total| state.elapsed >= Duration::from_millis(self.config.delay_ms) + total);
+        let finished = self.config.total_duration().is_some_and(|total| {
+            state.elapsed >= Duration::from_millis(self.config.delay_ms) + total
+        });
         let sample = self.sample_at_elapsed(state.elapsed);
         state.last_sample = sample;
         self.report(sample, false, finished, false);
@@ -2285,14 +2314,11 @@ impl Element for AnimatedView {
         let sample = match id {
             Some(global_id) => {
                 let view: &AnimatedView = self;
-                window.with_element_state::<AnimatedRuntime, AnimSample>(
-                    global_id,
-                    |state, w| {
-                        let mut state = state.unwrap_or_default();
-                        let sample = view.advance(&mut state, active, now, w);
-                        (sample, state)
-                    },
-                )
+                window.with_element_state::<AnimatedRuntime, AnimSample>(global_id, |state, w| {
+                    let mut state = state.unwrap_or_default();
+                    let sample = view.advance(&mut state, active, now, w);
+                    (sample, state)
+                })
             }
             None => {
                 // Stateless fallback (no element id): trigger state
@@ -2490,39 +2516,30 @@ where
                     window.refresh();
                 }
             })
-            .on_mouse_down(
-                gpui::MouseButton::Left,
-                {
-                    let pressed = pressed.clone();
-                    move |_event, window, _cx| {
-                        if !pressed.get() {
-                            pressed.set(true);
-                            window.refresh();
-                        }
+            .on_mouse_down(gpui::MouseButton::Left, {
+                let pressed = pressed.clone();
+                move |_event, window, _cx| {
+                    if !pressed.get() {
+                        pressed.set(true);
+                        window.refresh();
                     }
-                },
-            )
-            .on_mouse_up(
-                gpui::MouseButton::Left,
-                {
-                    let pressed = pressed.clone();
-                    move |_event, window, _cx| {
-                        if pressed.get() {
-                            pressed.set(false);
-                            window.refresh();
-                        }
-                    }
-                },
-            )
-            .on_mouse_up_out(
-                gpui::MouseButton::Left,
+                }
+            })
+            .on_mouse_up(gpui::MouseButton::Left, {
+                let pressed = pressed.clone();
                 move |_event, window, _cx| {
                     if pressed.get() {
                         pressed.set(false);
                         window.refresh();
                     }
-                },
-            );
+                }
+            })
+            .on_mouse_up_out(gpui::MouseButton::Left, move |_event, window, _cx| {
+                if pressed.get() {
+                    pressed.set(false);
+                    window.refresh();
+                }
+            });
         root
     }
 }
@@ -2532,7 +2549,9 @@ where
 #[must_use]
 pub fn staggered_animation(stagger: StaggerConfig, index: usize, count: usize) -> AnimationConfig {
     let extra = stagger.delay_for(index, count);
-    stagger.animation.delay(stagger.animation.delay_ms.saturating_add(extra))
+    stagger
+        .animation
+        .delay(stagger.animation.delay_ms.saturating_add(extra))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -2700,7 +2719,12 @@ impl Element for PresenceView {
                 ..GpuiStyle::default()
             };
             let layout_id = window.request_layout(style, [child_layout], cx);
-            (layout_id, PresenceLayout { include_child: true })
+            (
+                layout_id,
+                PresenceLayout {
+                    include_child: true,
+                },
+            )
         } else {
             let style = GpuiStyle {
                 display: Display::Flex,
@@ -2735,13 +2759,12 @@ impl Element for PresenceView {
         let reduced = preference.effective() == MotionPreference::Reduced;
         let disabled = !preference.animations_enabled();
         let sample = match id {
-            Some(global_id) => window.with_element_state::<PresenceRuntime, AnimSample>(
-                global_id,
-                |state, w| {
+            Some(global_id) => {
+                window.with_element_state::<PresenceRuntime, AnimSample>(global_id, |state, w| {
                     let mut state = state.unwrap_or_default();
-                    let dt = state
-                        .last_tick
-                        .map_or(Duration::ZERO, |t| now.duration_since(t).min(Duration::from_millis(250)));
+                    let dt = state.last_tick.map_or(Duration::ZERO, |t| {
+                        now.duration_since(t).min(Duration::from_millis(250))
+                    });
                     state.last_tick = Some(now);
                     let (config, end) = match state.phase {
                         PresencePhase::Exiting => (exit, PresenceView::phase_end(&exit)),
@@ -2758,10 +2781,15 @@ impl Element for PresenceView {
                     }
                     if reduced {
                         state.elapsed = end;
-                    } else if matches!(state.phase, PresencePhase::Entering | PresencePhase::Exiting) {
+                    } else if matches!(
+                        state.phase,
+                        PresencePhase::Entering | PresencePhase::Exiting
+                    ) {
                         state.elapsed += dt;
                     }
-                    let sample = config.sample(state.elapsed).unwrap_or_else(AnimSample::identity);
+                    let sample = config
+                        .sample(state.elapsed)
+                        .unwrap_or_else(AnimSample::identity);
                     state.last_sample = sample;
                     match state.phase {
                         PresencePhase::Entering if state.elapsed >= end => {
@@ -2774,12 +2802,15 @@ impl Element for PresenceView {
                         }
                         _ => {}
                     }
-                    if matches!(state.phase, PresencePhase::Entering | PresencePhase::Exiting) {
+                    if matches!(
+                        state.phase,
+                        PresencePhase::Entering | PresencePhase::Exiting
+                    ) {
                         w.refresh();
                     }
                     (sample, state)
-                },
-            ),
+                })
+            }
             None => AnimSample::identity(),
         };
         let offset = point(px(sample.translate_x), px(sample.translate_y));

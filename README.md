@@ -22,9 +22,10 @@ layout, text, and event systems. There is:
 > ScrollArea, and selectable text — built on the Phase 1 design system
 > (OKLCH colours, tokens, semantic themes, GPUI styling bridge) and
 > exercised live in the native showcase gallery below. Layout/responsive/
-> container-query/utility/animation *engines* are deliberately deferred
-> to later phases (see [`ROADMAP.md`](ROADMAP.md)); GPUI's own layout and
-> animation mechanisms are used directly.
+> container-query/utility engines remain deferred to later phases
+> (see [`ROADMAP.md`](ROADMAP.md)); GPUI's own layout is used directly.
+> The shared Motion and Visual Effects engines have since shipped
+> (see below, [`MOTION.md`](MOTION.md) / [`EFFECTS.md`](EFFECTS.md)).
 
 Implemented today (Phase 0 foundation + Phase 1):
 
@@ -68,6 +69,18 @@ Implemented today (Phase 0 foundation + Phase 1):
   asset pipeline (`Icon::Search`, custom SVG paths welcome), plus
   a unified event API (`on_focus`/`on_blur`, mouse enter/leave,
   key-down) across interactive components.
+- Motion Engine (`motion`): one shared system for every component —
+  easings (incl. cubic-bezier/steps), analytic springs, keyframe and
+  target animations, style-property `Transition`s, programmatic
+  `AnimationHandle`s, stagger, enter/exit presence, and
+  reduced-motion policy. Time is monotonic elapsed time; frames are
+  requested only while animating. See [`MOTION.md`](MOTION.md).
+- Visual Effects Engine (`effects`): linear gradients, up-to-4-layer
+  shadows, glass/glow/elevation compositions, borders/radii/opacity/
+  translation for any element, with capability-gated transform/filter
+  types reported honestly via `EffectCapabilities` (GPUI 0.2.2 has no
+  scale/rotate/blur/filter primitives). See [`EFFECTS.md`](EFFECTS.md)
+  and [`RENDERING_CAPABILITIES.md`](RENDERING_CAPABILITIES.md).
 - The native showcase: `cargo run -p plainui-showcase`.
 - GPUI pinned exactly (`gpui = "=0.2.2"`) with a committed `Cargo.lock` —
   see “GPUI version” below for why, and what current GPUI `main` adds.
@@ -77,6 +90,8 @@ Implemented today (Phase 0 foundation + Phase 1):
 - Documentation: [`ARCHITECTURE.md`](ARCHITECTURE.md),
   [`DESIGN_PRINCIPLES.md`](DESIGN_PRINCIPLES.md),
   [`GPUI_CAPABILITIES.md`](GPUI_CAPABILITIES.md), [`ROADMAP.md`](ROADMAP.md),
+  [`CONFIGURATION.md`](CONFIGURATION.md), [`MOTION.md`](MOTION.md),
+  [`EFFECTS.md`](EFFECTS.md), [`RENDERING_CAPABILITIES.md`](RENDERING_CAPABILITIES.md),
   [`CONTRIBUTING.md`](CONTRIBUTING.md), [`AGENTS.md`](AGENTS.md).
 
 ## Project structure
@@ -97,6 +112,8 @@ Implemented today (Phase 0 foundation + Phase 1):
 │  │  │  ├─ tokens.rs         # spacing/typography/radii/shadows/motion/…
 │  │  │  ├─ semantic.rs       # 38 semantic colour roles (light/dark)
 │  │  │  ├─ theme.rs          # light/dark/system/custom themes, overrides
+│  │  │  ├─ motion.rs         # Motion Engine (easings/springs/keyframes/presence)
+│  │  │  ├─ effects.rs        # Effects Engine (gradients/shadows/glass/glow)
 │  │  │  └─ styling.rs        # tokens/themes → GPUI Styled bridge
 │  │  └─ tests/
 │  │     └─ foundation.rs     # dependency-wiring tests

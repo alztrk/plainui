@@ -154,3 +154,77 @@ sm = 640
 md = 768
 lg = 1024
 xl = 1280
+2xl = 1536
+
+# --- Motion & effects (all optional; see MOTION.md / EFFECTS.md) ---
+# [motion]
+# enabled = true
+# preference = "system"          # system|full|reduced|disabled
+# default_duration = 200         # ms
+# default_easing = "ease-out"
+
+# Named easing curves (exactly one form each):
+# [easings.standard]
+# cubic_bezier = [0.2, 0.0, 0.0, 1.0]
+# [easings.stepper]
+# steps = 4
+
+# [springs.bouncy]
+# mass = 1.0
+# stiffness = 300
+# damping = 12
+
+# [transitions.press]
+# duration = 120
+# easing = "standard"
+# properties = "background, opacity"
+
+# [animations.fade-up]
+# duration = 450
+# easing = "ease-out"
+# fill = "forwards"
+#
+# [[animations.fade-up.keyframes]]
+# offset = 0.0
+# opacity = 0.0
+# translate_y = 12
+#
+# [[animations.fade-up.keyframes]]
+# offset = 1.0
+# opacity = 1.0
+# translate_y = 0
+
+# [animations.pulse]
+# duration = 1200
+# repeat = "forever"
+# direction = "alternate"
+# opacity = 0.6
+
+# [stagger.cards]
+# delay = 90
+# order = "forward"
+# animation = "fade-up"
+
+# [gradients.brand]
+# from = "#2563EB"
+# to = "#7C3AED"
+# direction = "to-right"
+
+# [effects.lifted]
+# gradient = "brand"
+# radius = 10
+#
+# [[effects.lifted.shadows]]
+# level = "lg"
+
+# [transforms.shifted]
+# translate_x = 10
+# scale = 1.25                   # stored; not rendered on GPUI 0.2.2
+
+# [filters.dimmed]
+# brightness = 0.8               # stored; not rendered on GPUI 0.2.2
+
+# Per-component defaults (validated against the registries above):
+# [components.button]
+# motion = "fade-up"
+# effect = "lifted"

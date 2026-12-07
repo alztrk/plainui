@@ -117,7 +117,12 @@ point, and static aspects are plain `Copy` data usable in `const`
 (`TooltipConfig`), strictly separated from per-instance runtime
 state. This pattern (extension trait + const config + per-instance
 state keyed by element id) is the permanent shape for future styling,
-animation, effects, responsive, layout, and event systems.
+animation, effects, responsive, layout, and event systems. The
+Motion and Effects engines landed in exactly this shape
+(`MotionExt`/`EffectExt` + const configs + element-state runtime),
+including the honest-capability rule: GPUI-0.2.2-missing primitives
+(scale/rotate transforms, blur, filters) are modelled, computed,
+and reported — never fake-rendered (see `RENDERING_CAPABILITIES.md`).
 
 ## 10. Evolve in verified phases; never ship placeholders
 

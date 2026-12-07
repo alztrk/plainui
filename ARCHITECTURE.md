@@ -217,6 +217,42 @@ there is no one-frame-late size budget.
   elements via a prepaint transition watcher (GPUI 0.2.2 has no
   element focus callbacks), entity listeners for text inputs.
 
+### Motion and effects engines
+
+- **Motion** (`motion`): one shared engine for all components —
+  const `AnimationConfig`/`Transition`/`SpringConfig`/`Keyframe`
+  data plus an `AnimatedView` element whose runtime state lives in
+  GPUI element state keyed by element id (same config, independent
+  playback per instance). Timing is monotonic elapsed time
+  (`Instant`, frame-dt clamped), frames requested only while
+  running; opacity applies at layout from the previous frame's
+  sample, translation at paint from the current sample via element
+  offset. Analytic springs (GPUI 0.2.2 has no `with_spring`),
+  cubic-bezier/steps easings, `AnimationHandle` programmatic
+  control, stagger, `PresenceView` enter/exit hosting, and
+  `TransitionDriver`/`interpolate_style` for style-property
+  transitions (OKLCH colour interpolation) are all in this module.
+  Scale/rotation are computed and reported but not rendered (no
+  public transform API in GPUI 0.2.2). See `MOTION.md`.
+- **Effects** (`effects`): `EffectConfig` stacks (two-stop linear
+  gradient, up to 4 box-shadow layers, solid background, border,
+  radius, opacity, paint translation) applied either directly to
+  `Styled` elements (`apply_effect`) or via the `EffectView`
+  wrapper (`EffectExt`) for arbitrary components. Glass/glow are
+  documented compositions of real primitives (no backdrop blur
+  exists in GPUI 0.2.2). `TransformConfig` scale/rotate and
+  `ColorFilterConfig` are capability-gated data;
+  `EffectCapabilities::current()` is the machine-readable matrix
+  (`RENDERING_CAPABILITIES.md`). See `EFFECTS.md`.
+- **Integration/precedence**: `MotionExt`/`EffectExt` are blanket
+  traits over every `IntoElement`; `ButtonConfig` carries
+  motion/effect fields applied by the button root (motion
+  suppressed while disabled); TOML `[motion]`, `[easings.*]`,
+  `[springs.*]`, `[transitions.*]`, `[animations.*]`,
+  `[stagger.*]`, `[gradients.*]`, `[effects.*]`, `[transforms.*]`,
+  `[filters.*]` and `[components.button]` motion/effect references
+  feed the same registries (`PlainUIConfig`).
+
 ### Phase 1 status of the map above
 
 - **Implemented:** `colors` (+ compile-time palette data), `tokens`,
@@ -231,16 +267,18 @@ there is no one-frame-late size budget.
   docs-style gallery with a page per component. A developer-experience
   pass added the `prelude`, label-only `Button::new`, `color_role`,
   global-theme fallback, uncontrolled checkbox/switch/toggle handles,
-  and scrolling textareas. Layout/responsive/container/utility/
-  animation engines are deferred (see ROADMAP).
+  and scrolling textareas. Layout/responsive/container/utility
+  engines were completed in the core-engine package; the shared
+  Motion and Effects engines (`motion`/`effects` modules) shipped
+  in the following package (see MOTION.md / EFFECTS.md).
 - **Not yet implemented (later phases):** `core` plumbing beyond the entry
   point, `utilities` (beyond token conversions), `layout` ergonomics,
   `responsive`/`container_queries` engines (tokens + pure breakpoint
   evaluation exist), `events`/`interaction`/
   `focus` engines (cursor *tokens* exist; cursor rendering is GPUI's),
-  `typography` beyond tokens, `text_selection`, `motion` beyond easing/
-  duration tokens, `effects`, `accessibility` beyond keyboard-ready
-  design, `icons`, `platform` specifics.
+  `typography` beyond tokens, `text_selection`, `accessibility` beyond
+  keyboard-ready design, `platform` specifics. (Motion/effects
+  engines, icons, layout, and responsive now exist — see above.)
 
 ## 5. Cross-cutting policies
 

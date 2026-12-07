@@ -37,6 +37,22 @@ Button::new("Save").tooltip(SAVE_TOOLTIP)        // const TooltipConfig
 Button::new("Save").tooltip(Tooltip::text("…"))  // instance / custom content
 ```
 
+## Button element type (`Stateful<Div>` → `AnyElement`)
+
+`Button`'s `IntoElement::Element` changed from `Stateful<Div>` to
+`gpui::AnyElement` so configured motion/effects can wrap the
+button root (see `MOTION.md` Integration). Code that named the
+concrete element type must switch to `AnyElement` (or avoid
+naming it — `.child(Button::new(..))` and friends are unaffected).
+
+## Motion & effects (additive)
+
+`[motion]`, `[easings.*]`, `[springs.*]`, `[transitions.*]`,
+`[animations.*]`, `[stagger.*]`, `[gradients.*]`, `[effects.*]`,
+`[transforms.*]`, `[filters.*]`, and `[components.button]
+motion/effect` are additive schema-v1 additions: existing files
+remain valid unchanged. See `CONFIGURATION.md`.
+
 ## Style colours
 
 `Style::bg(..)` takes a `StyleColor` (semantic role, palette entry,

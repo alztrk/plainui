@@ -1,0 +1,52 @@
+# Rendering capabilities (pinned GPUI 0.2.2)
+
+What the pinned GPUI 0.2.2 **public** API can and cannot render,
+as used by PlainUI's Motion and Effects engines. Baseline tag for
+every row: *pinned 0.2.2* (verified in the vendored 0.2.2 source
+under `~/.cargo/registry/src/.../gpui-0.2.2/src/`, file references
+per row). `GPUI_CAPABILITIES.md` remains the deep capability
+record; this file is the short rendering matrix the motion/effects
+docs point at.
+
+Verdicts: **Real** = rendered by GPUI from PlainUI config.
+**Computed** = PlainUI computes/reports the value, GPUI cannot
+paint it. **Absent** = no public API; PlainUI models the data and
+skips rendering.
+
+| Capability | Verdict | GPUI 0.2.2 source evidence | PlainUI surface |
+| --- | --- | --- | --- |
+| Opacity | Real | `Style.opacity: Option<f32>` (`style.rs`); `Styled::style()` refinement writes (`elements/div.rs`) | `AnimSample.opacity`, `Style.opacity`, `EffectConfig.opacity`, `TransformConfig.opacity` |
+| Paint translation | Real | `Window::with_element_offset(Point, FnOnce)` (`window.rs`); used by `elements/deferred.rs`/anchored overlays | `AnimSample.translate_x/y`, `EffectConfig.translate_*`, `TransformConfig.translate_*` |
+| Linear gradient (2-stop) | Real | `linear_gradient(angle, from, to) -> Background`, `linear_color_stop` (`color.rs`); `BackgroundTag::LinearGradient` | `GradientConfig`, `EffectConfig.gradient` |
+| Solid background, border colour/width, corner radii | Real | `Style.background: Option<Fill>`, `border_color`, `border_widths`, `corner_radii` (`style.rs`) | `apply_effect`, `EffectView`, `Style` |
+| Multiple box shadows | Real | `Style.box_shadow: Vec<BoxShadow>` (`style.rs`: colour/offset/blur/spread) | `ShadowConfig` ×4, `EffectConfig.shadows` |
+| Pattern slash fill | Real (unused) | `pattern_slash` (`color.rs`) | not exposed as an effect (no use case yet) |
+| Element-state persistence | Real | `Window::with_element_state::<S, R>(global_id, …)` (`window.rs`); state keyed `(GlobalElementId, TypeId)`, dropped with the element | `AnimatedView`, `PresenceView` runtime state |
+| Animation-frame scheduling | Real | `Window::refresh()` / `request_animation_frame()` (`window.rs`); `AnimationExt::with_animation` (`elements/animation.rs`) | engine requests frames only while running |
+| Hover/focus/press state | Real | `InteractiveElement::on_hover`, `on_mouse_down/up/up_out` (`elements/div.rs`); `FocusHandle::is_focused(window)` | scrub triggers in `AnimatedView` |
+| Scale / rotation transforms | **Absent** | no `transform`/`scale`/`rotate` setter in `elements/div.rs` `Styled` surface (0.2.2); transforms exist only as main-branch work | `TransformConfig.scale/rotate`, `AnimSample.scale/rotate` — computed, reported, not painted |
+| Springs (`with_spring`) | **Absent** (main only) | `elements/animation.rs` in 0.2.2 has `Animation`+easings only; `SpringConfig` is main-only | analytic `SpringConfig` in `motion.rs` |
+| Reduced-motion query | **Absent** (main only) | no `reduce_motion` symbol in 0.2.2 `src/`; main adds `App::reduce_motion` | `MotionPreference::System` → env/config fallback (documented) |
+| Blur / backdrop blur | **Absent** | no blur field in `Style`/`StyleRefinement` (`style.rs`, 0.2.2); blur exists only inside shadow rendering | glass = translucent composition; capabilities report `false` |
+| Radial / conic gradients | **Absent** | `BackgroundTag` = Solid \| LinearGradient \| PatternSlash only (`color.rs`) | two-stop linear only |
+| Colour filters | **Absent** | no filter field/API in `style.rs`/`elements/div.rs` (0.2.2) | `ColorFilterConfig` stored data, skipped rendering |
+| FLIP / layout animation | **Absent** | no layout-animation API in `window.rs`/`elements/` (0.2.2); layout recomputes from style each frame (`request_layout`) | `layout_animation` = paint translation; sizes snap next frame |
+| CSS-style transitions on hover refinements | **Absent** | `hover`/`active`/`focus` refinements in `elements/div.rs` switch discretely; no transition interpolation in 0.2.2 | `TransitionDriver` computes interpolated styles for owners that sample per frame; `MotionExt` scrubs opacity/translate |
+
+## Consequences (how PlainUI behaves at each gap)
+
+- **Computed-only values stay observable**: animation
+  scale/rotation progress is visible through
+  `AnimationHandle::progress()`/`state()` and `AnimSample`, so
+  owners can drive their own canvas/custom elements with it.
+- **Gated config is forward-compatible**: TOML/code may carry
+  `scale`, `rotate`, blur-adjacent filter values today; when a
+  future GPUI upgrade provides the primitive, the same configs
+  start rendering without schema changes (upgrade gate itself is
+  tracked in `GPUI_CAPABILITIES.md` §12 — registries are not
+  silently redefined).
+- **No fake rendering**: nothing in PlainUI maps an unsupported
+  capability onto a look-alike (e.g. no "blur" via translucent
+  overlay stacks pretending to blur, no scale via font-size
+  tricks). Glass/glow are named compositions of real primitives
+  and documented as such.

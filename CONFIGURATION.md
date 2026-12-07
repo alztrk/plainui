@@ -139,6 +139,126 @@ Known schema notes:
   time (one small allocation per named definition, at init/reload
   only — never during rendering).
 
+## Motion & effects schema
+
+All keys optional. Name references (`easing`, `spring`, `gradient`,
+`animation`) must resolve to a defined preset or a built-in name;
+dangling references are validation errors naming the path.
+Unknown fields are errors (the general rule above). See
+[`MOTION.md`](MOTION.md) and [`EFFECTS.md`](EFFECTS.md) for
+semantics and capability gates.
+
+```toml
+[motion]
+enabled = true                       # master switch
+preference = "system"                # system|full|reduced|disabled
+default_duration = 200               # ms
+default_easing = "ease-out"          # built-in or [easings.*] name
+
+[easings.standard]                   # exactly one form per easing:
+cubic_bezier = [0.2, 0.0, 0.0, 1.0]  # [x1, y1, x2, y2], x clamped 0..1
+# steps = 4
+# curve = "ease-out"                 # any built-in easing name
+
+[springs.bouncy]
+mass = 1.0                           # > 0
+stiffness = 300                      # > 0
+damping = 12                         # >= 0
+rest_displacement = 0.001            # >= 0
+rest_speed = 0.001                   # >= 0
+
+[transitions.press]
+duration = 120                       # ms
+delay = 0                            # ms
+easing = "standard"                  # preset or built-in name
+# spring = "bouncy"                  # instead of duration/easing
+properties = "background, opacity"   # comma list; unlisted jump instantly
+
+[animations.fade-up]
+duration = 450
+delay = 0
+easing = "ease-out"
+# spring = "bouncy"
+repeat = "once"                      # once|forever (or repeat_count = 3)
+direction = "normal"                 # normal|reverse|alternate|alternate-reverse
+fill = "forwards"                    # none|forwards|backwards|both
+speed = 1.0                          # > 0
+opacity = 0.6                        # 0..=1 (target mode)
+# scale = 1.1                        # computed only (GPUI 0.2.2)
+translate_x = 0                      # px, may be negative
+translate_y = 12                     # px, may be negative
+# rotate = 15                        # degrees, computed only
+
+[[animations.fade-up.keyframes]]     # array of tables; offset required 0..=1
+offset = 0.0
+opacity = 0.0
+translate_y = 12
+# easing = "ease-out"                # segment easing (optional)
+
+[[animations.fade-up.keyframes]]
+offset = 1.0
+opacity = 1.0
+translate_y = 0
+
+[stagger.cards]
+delay = 90                           # ms per rank
+order = "forward"                    # forward|reverse|center-out
+animation = "fade-up"                # reference into [animations.*]
+
+[gradients.brand]
+from = "#2563EB"                     # hex or semantic role
+to = "#7C3AED"
+direction = "to-right"               # to-bottom|to-bottom-right|to-right|
+                                     # to-top-right|to-top|to-bottom-left|
+                                     # to-left|to-top-left
+# angle = 45                         # free degrees (wins over direction)
+# from_stop = 0 / to_stop = 1        # 0..=1
+
+[effects.lifted]
+gradient = "brand"                   # reference into [gradients.*]
+# background = "surface"             # solid alternative
+radius = 10
+opacity = 0.95                       # 0..=1
+# border_color = "border"
+# border_width = 1
+# translate_x / translate_y          # px, may be negative
+
+[[effects.lifted.shadows]]           # max 4 layers
+level = "lg"                         # theme shadow level, or:
+# color = "#00000033"                # hex or semantic role
+# offset_x = 0 / offset_y = 8        # px, may be negative
+# blur = 24                          # >= 0
+# spread = 0                         # px, may be negative
+
+[transforms.shifted]
+translate_x = 10                     # rendered
+# scale = 1.25                       # stored; NOT rendered (GPUI 0.2.2)
+# rotate = 12                        # stored; NOT rendered
+
+[filters.dimmed]
+brightness = 0.8                     # stored; NOT rendered (GPUI 0.2.2)
+# contrast / saturate / grayscale / sepia / invert >= 0
+# hue_rotate                         # degrees, may be negative
+
+[components.button]
+motion = "fade-up"                   # [animations.*] reference (validated)
+effect = "lifted"                    # [effects.*] reference (validated)
+```
+
+Notes:
+
+- References resolve backwards only (easings/springs → transitions/
+  animations → stagger; gradients → effects), so reference cycles
+  are impossible by construction; unknown names still error.
+- `repeat` and `repeat_count` are mutually exclusive.
+- Keyframe `offset` is required; other keyframe fields optional.
+  `opacity` must be 0..=1; `offset` must be 0..=1.
+- More than 4 `[[effects.*.shadows]]` entries is a validation
+  error (the 4-layer engine cap, made explicit).
+- `[components.button] motion/effect` are validated against the
+  registries and resolved at Button construction (mount trigger
+  for motion); see `MOTION.md` Integration.
+
 ## Programmatic configuration
 
 ```rust
@@ -155,7 +275,10 @@ let _ = PlainUI::builder().overrides(config).init();
 Lookups at runtime: `PlainUI::config()`, then
 `style_preset_named(..)`, `tooltip_named(..)`, `theme_named(..)`,
 `button_variant_named(..)`, `layout_named(..)`,
-`breakpoint_width(..)`.
+`breakpoint_width(..)`, `easing_named(..)`, `transition_named(..)`,
+`spring_named(..)`, `animation_named(..)`, `stagger_named(..)`,
+`gradient_named(..)`, `effect_named(..)`, `transform_named(..)`,
+`filter_named(..)`, and the global `motion` defaults field.
 
 ## Examples
 

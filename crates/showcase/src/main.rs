@@ -870,9 +870,9 @@ fn main() {
                 )
                 .effect_preset(
                     "demo-glow",
-                    EffectConfig::glow(StyleColor::Custom(Theme::light().colors.get(
-                        SemanticColor::Primary,
-                    ))),
+                    EffectConfig::glow(StyleColor::Custom(
+                        Theme::light().colors.get(SemanticColor::Primary),
+                    )),
                 );
             if let Err(error) = plainui::config::PlainUI::builder()
                 .overrides(demo_overrides)

@@ -9,7 +9,55 @@ use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{LineHeight, TextSize, Weight};
 use gpui::{Div, Entity, IntoElement, ParentElement, Styled, div};
 
+/// Reusable label configuration (static data only; callbacks and
+/// runtime state stay on the builder). Apply with `.config(..)`:
+/// only set fields are applied, later builders override the config.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 /// Text label for form fields.
+pub struct LabelConfig {
+    /// Text size.
+    pub size: Option<TextSize>,
+    /// Font weight.
+    pub weight: Option<Weight>,
+    /// Required marker.
+    pub required: Option<bool>,
+    /// Base + conditional styles.
+    pub styles: StyleProps,
+}
+
+impl LabelConfig {
+    /// Empty configuration (no fields set).
+    pub const fn new() -> LabelConfig {
+        LabelConfig {
+            size: None,
+            weight: None,
+            required: None,
+            styles: StyleProps::new(),
+        }
+    }
+
+    /// Set size.
+    #[must_use]
+    pub const fn size(mut self, value: TextSize) -> LabelConfig {
+        self.size = Some(value);
+        self
+    }
+
+    /// Set weight.
+    #[must_use]
+    pub const fn weight(mut self, value: Weight) -> LabelConfig {
+        self.weight = Some(value);
+        self
+    }
+
+    /// Set required.
+    #[must_use]
+    pub const fn required(mut self, value: bool) -> LabelConfig {
+        self.required = Some(value);
+        self
+    }
+}
+/// Text label.
 #[derive(Clone)]
 pub struct Label {
     text: gpui::SharedString,
@@ -105,6 +153,22 @@ impl Label {
         self
     }
 
+    /// Apply a reusable [`LabelConfig`]: only set fields are applied;
+    /// later builders override the config.
+    #[must_use]
+    pub fn config(mut self, config: LabelConfig) -> Label {
+        if let Some(v) = config.size {
+            self.size = v;
+        }
+        if let Some(v) = config.weight {
+            self.weight = v;
+        }
+        if let Some(v) = config.required {
+            self.required = v;
+        }
+        self.styles = self.styles.merge(config.styles);
+        self
+    }
     /// Theme for colours/typography tokens.
     #[must_use]
     pub fn theme(mut self, theme: Theme) -> Label {
@@ -178,5 +242,16 @@ impl IntoElement for Label {
             );
         }
         self.styles.apply_all(row, &theme, false)
+    }
+}
+
+impl crate::config::ComponentConfigMerge for LabelConfig {
+    fn merged(self, other: LabelConfig) -> LabelConfig {
+        LabelConfig {
+            size: other.size.or(self.size),
+            weight: other.weight.or(self.weight),
+            required: other.required.or(self.required),
+            styles: self.styles.merge(other.styles),
+        }
     }
 }

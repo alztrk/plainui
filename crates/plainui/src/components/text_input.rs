@@ -222,6 +222,73 @@ where
 /// Value callback receiving the new text after an edit (or on submit).
 pub type ValueHandler = Rc<dyn Fn(&str, &mut Window, &mut App)>;
 
+/// Reusable text input configuration (static data only; callbacks and
+/// runtime state stay on the builder). Apply with `.config(..)`:
+/// only set fields are applied, later builders override the config.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct TextInputConfig {
+    /// Placeholder text.
+    pub placeholder: Option<&'static str>,
+    /// Disabled state.
+    pub disabled: Option<bool>,
+    /// Read-only state.
+    pub readonly: Option<bool>,
+    /// Password masking.
+    pub password: Option<bool>,
+    /// Font size token.
+    pub font_size: Option<TextSize>,
+    /// Base + conditional styles.
+    pub styles: StyleProps,
+}
+
+impl TextInputConfig {
+    /// Empty configuration (no fields set).
+    pub const fn new() -> TextInputConfig {
+        TextInputConfig {
+            placeholder: None,
+            disabled: None,
+            readonly: None,
+            password: None,
+            font_size: None,
+            styles: StyleProps::new(),
+        }
+    }
+
+    /// Set placeholder.
+    #[must_use]
+    pub const fn placeholder(mut self, value: &'static str) -> TextInputConfig {
+        self.placeholder = Some(value);
+        self
+    }
+
+    /// Set disabled.
+    #[must_use]
+    pub const fn disabled(mut self, value: bool) -> TextInputConfig {
+        self.disabled = Some(value);
+        self
+    }
+
+    /// Set readonly.
+    #[must_use]
+    pub const fn readonly(mut self, value: bool) -> TextInputConfig {
+        self.readonly = Some(value);
+        self
+    }
+
+    /// Set password.
+    #[must_use]
+    pub const fn password(mut self, value: bool) -> TextInputConfig {
+        self.password = Some(value);
+        self
+    }
+
+    /// Set font_size.
+    #[must_use]
+    pub const fn font_size(mut self, value: TextSize) -> TextInputConfig {
+        self.font_size = Some(value);
+        self
+    }
+}
 /// Editable text-input entity (single-line `Input` and multi-line
 /// `Textarea` are both this type; see the [`Input`]/[`Textarea`] aliases).
 #[allow(clippy::struct_excessive_bools)] // independent input mode flags
@@ -396,6 +463,28 @@ impl TextInputState {
         self
     }
 
+    /// Apply a reusable [`TextInputConfig`]: only set fields are applied;
+    /// later builders override the config.
+    #[must_use]
+    pub fn config(mut self, config: TextInputConfig) -> TextInputState {
+        if let Some(v) = config.placeholder {
+            self.placeholder = v.to_string();
+        }
+        if let Some(v) = config.disabled {
+            self.disabled = v;
+        }
+        if let Some(v) = config.readonly {
+            self.readonly = v;
+        }
+        if let Some(v) = config.password {
+            self.password = v;
+        }
+        if let Some(v) = config.font_size {
+            self.font_size = v;
+        }
+        self.styles = self.styles.merge(config.styles);
+        self
+    }
     /// Leading slot view (icon/decoration before the text). Views are
     /// entity handles, so slots persist across frames correctly.
     #[must_use]
@@ -1694,6 +1783,19 @@ impl Render for TextInputState {
             element.child(text_element)
         };
         self.styles.apply_all(element, &theme, self.disabled)
+    }
+}
+
+impl crate::config::ComponentConfigMerge for TextInputConfig {
+    fn merged(self, other: TextInputConfig) -> TextInputConfig {
+        TextInputConfig {
+            placeholder: other.placeholder.or(self.placeholder),
+            disabled: other.disabled.or(self.disabled),
+            readonly: other.readonly.or(self.readonly),
+            password: other.password.or(self.password),
+            font_size: other.font_size.or(self.font_size),
+            styles: self.styles.merge(other.styles),
+        }
     }
 }
 

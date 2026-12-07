@@ -23,6 +23,7 @@ pub type SliderHandler = Rc<dyn Fn(f32, &mut Window, &mut App) + 'static>;
 
 /// Shared uncontrolled state for [`Slider::uncontrolled`].
 #[derive(Clone, Debug)]
+/// Draggable slider.
 pub struct SliderHandle(pub std::rc::Rc<std::cell::Cell<f32>>);
 
 impl SliderHandle {
@@ -44,6 +45,43 @@ impl SliderHandle {
     }
 }
 
+/// Reusable slider configuration (static data only; callbacks and
+/// runtime state stay on the builder). Apply with `.config(..)`:
+/// only set fields are applied, later builders override the config.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SliderConfig {
+    /// Disabled state.
+    pub disabled: Option<bool>,
+    /// Step snapping (must be > 0).
+    pub step: Option<f32>,
+    /// Base + conditional styles.
+    pub styles: StyleProps,
+}
+
+impl SliderConfig {
+    /// Empty configuration (no fields set).
+    pub const fn new() -> SliderConfig {
+        SliderConfig {
+            disabled: None,
+            step: None,
+            styles: StyleProps::new(),
+        }
+    }
+
+    /// Set disabled.
+    #[must_use]
+    pub const fn disabled(mut self, value: bool) -> SliderConfig {
+        self.disabled = Some(value);
+        self
+    }
+
+    /// Set step.
+    #[must_use]
+    pub const fn step(mut self, value: f32) -> SliderConfig {
+        self.step = Some(value);
+        self
+    }
+}
 /// Draggable slider.
 pub struct Slider {
     id: ElementId,
@@ -225,6 +263,19 @@ impl Slider {
         self
     }
 
+    /// Apply a reusable [`SliderConfig`]: only set fields are applied;
+    /// later builders override the config.
+    #[must_use]
+    pub fn config(mut self, config: SliderConfig) -> Slider {
+        if let Some(v) = config.disabled {
+            self.disabled = v;
+        }
+        if let Some(v) = config.step {
+            self.step = Some(v).filter(|step| *step > 0.0);
+        }
+        self.styles = self.styles.merge(config.styles);
+        self
+    }
     /// Theme.
     #[must_use]
     pub fn theme(mut self, theme: Theme) -> Slider {
@@ -582,6 +633,16 @@ impl IntoElement for Slider {
                 element.into_any_element(),
             ),
             None => element,
+        }
+    }
+}
+
+impl crate::config::ComponentConfigMerge for SliderConfig {
+    fn merged(self, other: SliderConfig) -> SliderConfig {
+        SliderConfig {
+            disabled: other.disabled.or(self.disabled),
+            step: other.step.or(self.step),
+            styles: self.styles.merge(other.styles),
         }
     }
 }

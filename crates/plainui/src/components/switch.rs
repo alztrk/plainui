@@ -18,6 +18,24 @@ pub type SwitchHandler = Rc<dyn Fn(bool, &mut Window, &mut App) + 'static>;
 
 /// Shared uncontrolled state for [`Switch::uncontrolled`].
 #[derive(Clone, Debug)]
+/// Toggle switch.
+///
+/// Minimal (controlled):
+///
+/// ```rust
+/// use plainui::prelude::*;
+/// let notifications = Switch::new("notifications", true).label("Notifications");
+/// ```
+///
+/// Uncontrolled (state lives in a shared handle):
+///
+/// ```rust
+/// use plainui::prelude::*;
+/// let handle = SwitchHandle::new(false);
+/// let notifications = Switch::uncontrolled("notifications", handle.clone())
+///     .label("Notifications");
+/// assert!(!handle.get());
+/// ```
 pub struct SwitchHandle(pub std::rc::Rc<std::cell::Cell<bool>>);
 
 impl SwitchHandle {
@@ -39,24 +57,44 @@ impl SwitchHandle {
     }
 }
 
+/// Reusable switch configuration (static data only; callbacks and
+/// runtime state stay on the builder). Apply with `.config(..)`:
+/// only set fields are applied, later builders override the config.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SwitchConfig {
+    /// Initial checked state.
+    pub checked: Option<bool>,
+    /// Disabled state.
+    pub disabled: Option<bool>,
+    /// Base + conditional styles.
+    pub styles: StyleProps,
+}
+
+impl SwitchConfig {
+    /// Empty configuration (no fields set).
+    pub const fn new() -> SwitchConfig {
+        SwitchConfig {
+            checked: None,
+            disabled: None,
+            styles: StyleProps::new(),
+        }
+    }
+
+    /// Set checked.
+    #[must_use]
+    pub const fn checked(mut self, value: bool) -> SwitchConfig {
+        self.checked = Some(value);
+        self
+    }
+
+    /// Set disabled.
+    #[must_use]
+    pub const fn disabled(mut self, value: bool) -> SwitchConfig {
+        self.disabled = Some(value);
+        self
+    }
+}
 /// Toggle switch.
-///
-/// Minimal (controlled):
-///
-/// ```rust
-/// use plainui::prelude::*;
-/// let notifications = Switch::new("notifications", true).label("Notifications");
-/// ```
-///
-/// Uncontrolled (state lives in a shared handle):
-///
-/// ```rust
-/// use plainui::prelude::*;
-/// let handle = SwitchHandle::new(false);
-/// let notifications = Switch::uncontrolled("notifications", handle.clone())
-///     .label("Notifications");
-/// assert!(!handle.get());
-/// ```
 pub struct Switch {
     id: ElementId,
     theme: Option<Theme>,
@@ -211,6 +249,19 @@ impl Switch {
         self
     }
 
+    /// Apply a reusable [`SwitchConfig`]: only set fields are applied;
+    /// later builders override the config.
+    #[must_use]
+    pub fn config(mut self, config: SwitchConfig) -> Switch {
+        if let Some(v) = config.checked {
+            self.checked = v;
+        }
+        if let Some(v) = config.disabled {
+            self.disabled = v;
+        }
+        self.styles = self.styles.merge(config.styles);
+        self
+    }
     /// Theme.
     #[must_use]
     pub fn theme(mut self, theme: Theme) -> Switch {
@@ -371,6 +422,16 @@ impl IntoElement for Switch {
                 element.into_any_element(),
             ),
             None => element,
+        }
+    }
+}
+
+impl crate::config::ComponentConfigMerge for SwitchConfig {
+    fn merged(self, other: SwitchConfig) -> SwitchConfig {
+        SwitchConfig {
+            checked: other.checked.or(self.checked),
+            disabled: other.disabled.or(self.disabled),
+            styles: self.styles.merge(other.styles),
         }
     }
 }

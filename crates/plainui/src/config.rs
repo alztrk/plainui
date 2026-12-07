@@ -190,6 +190,46 @@ impl StylePreset {
     }
 }
 
+/// Named typography preset (static data).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TypographyPreset {
+    /// Font family name.
+    pub font_family: Option<String>,
+    /// Font size (logical px).
+    pub font_size: Option<f32>,
+    /// Line-height multiplier (× font size).
+    pub line_height: Option<f32>,
+}
+
+/// Named shadow preset (static data).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ShadowPreset {
+    /// Shadow level.
+    pub level: Option<crate::tokens::ShadowLevel>,
+    /// Opacity multiplier for the shadow colour.
+    pub opacity: Option<f32>,
+}
+
+/// Named colour palette: semantic overrides per polarity.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PalettePreset {
+    /// Light-theme role overrides.
+    pub light: Vec<(SemanticColor, Hsla)>,
+    /// Dark-theme role overrides.
+    pub dark: Vec<(SemanticColor, Hsla)>,
+}
+
+/// Apply a [`PalettePreset`] to a theme (by the theme's polarity).
+pub fn apply_palette(theme: &mut Theme, preset: &PalettePreset) {
+    let overrides = match theme.mode {
+        ThemeMode::Light => &preset.light,
+        ThemeMode::Dark => &preset.dark,
+    };
+    for (role, color) in overrides {
+        theme.colors.set(*role, *color);
+    }
+}
+
 /// The whole PlainUI configuration. Zero-config: `PlainUIConfig::default()`
 /// is a fully working configuration; set only what you need.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -234,6 +274,53 @@ pub struct PlainUIConfig {
     pub button_variants: Vec<(String, Style)>,
     /// Breakpoint width overrides (logical px by name).
     pub breakpoints: Vec<(String, f32)>,
+    /// Per-component defaults (applied at construction where the
+    /// component has no explicit constructor value for the field).
+    pub badge: crate::components::badge::BadgeConfig,
+    /// Card defaults.
+    pub card: crate::components::card::CardConfig,
+    /// Checkbox defaults.
+    pub checkbox: crate::components::checkbox::CheckboxConfig,
+    /// Switch defaults.
+    pub switch: crate::components::switch::SwitchConfig,
+    /// Slider defaults.
+    pub slider: crate::components::slider::SliderConfig,
+    /// Separator defaults.
+    pub separator: crate::components::separator::SeparatorConfig,
+    /// Progress bar defaults.
+    pub progress: crate::components::progress::ProgressBarConfig,
+    /// Label defaults.
+    pub label: crate::components::label::LabelConfig,
+    /// Avatar defaults.
+    pub avatar: crate::components::avatar::AvatarConfig,
+    /// Spinner defaults.
+    pub spinner: crate::components::spinner::SpinnerConfig,
+    /// Skeleton defaults.
+    pub skeleton: crate::components::skeleton::SkeletonConfig,
+    /// Tabs defaults.
+    pub tabs: crate::components::tabs::TabsConfig,
+    /// Select defaults.
+    pub select: crate::components::select::SelectConfig,
+    /// Radio defaults (button + group).
+    pub radio: crate::components::radio::RadioConfig,
+    /// Text input defaults.
+    pub input: crate::components::text_input::TextInputConfig,
+    /// Named typography presets.
+    pub typographies: Vec<(String, TypographyPreset)>,
+    /// Named shadow presets.
+    pub shadows: Vec<(String, ShadowPreset)>,
+    /// Named colour palettes (light/dark semantic overrides).
+    pub palettes: Vec<(String, PalettePreset)>,
+    /// Named container-query conditions.
+    pub container_queries: Vec<(String, crate::responsive::ContainerCondition)>,
+    /// Named icon configurations.
+    pub icons: Vec<(String, crate::icons::IconConfig)>,
+    /// Named responsive conditions.
+    pub responsive_conditions: Vec<(String, crate::responsive::ResponsiveCondition)>,
+    /// Named custom badge variants.
+    pub badge_variants: Vec<(String, Style)>,
+    /// Named custom tabs variants.
+    pub tabs_variants: Vec<(String, Style)>,
     /// Named layout presets ([layouts.<name>]).
     pub layouts: Vec<(String, crate::layout::LayoutConfig)>,
 }
@@ -416,6 +503,140 @@ impl PlainUIConfig {
             .map(|(_, v)| *v)
     }
 
+    /// Register/replace a named typography preset.
+    #[must_use]
+    pub fn typography_preset(
+        mut self,
+        name: impl Into<String>,
+        preset: TypographyPreset,
+    ) -> PlainUIConfig {
+        upsert(&mut self.typographies, name.into(), preset);
+        self
+    }
+
+    /// Look up a named typography preset.
+    #[must_use]
+    pub fn typography_named(&self, name: &str) -> Option<TypographyPreset> {
+        self.typographies
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| v.clone())
+    }
+
+    /// Register/replace a named shadow preset.
+    #[must_use]
+    pub fn shadow_preset(mut self, name: impl Into<String>, preset: ShadowPreset) -> PlainUIConfig {
+        upsert(&mut self.shadows, name.into(), preset);
+        self
+    }
+
+    /// Look up a named shadow preset.
+    #[must_use]
+    pub fn shadow_named(&self, name: &str) -> Option<ShadowPreset> {
+        self.shadows
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| *v)
+    }
+
+    /// Register/replace a named colour palette.
+    #[must_use]
+    pub fn palette_preset(
+        mut self,
+        name: impl Into<String>,
+        preset: PalettePreset,
+    ) -> PlainUIConfig {
+        upsert(&mut self.palettes, name.into(), preset);
+        self
+    }
+
+    /// Look up a named colour palette.
+    #[must_use]
+    pub fn palette_named(&self, name: &str) -> Option<PalettePreset> {
+        self.palettes
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| v.clone())
+    }
+
+    /// Register/replace a named container-query condition.
+    #[must_use]
+    pub fn container_query_preset(
+        mut self,
+        name: impl Into<String>,
+        condition: crate::responsive::ContainerCondition,
+    ) -> PlainUIConfig {
+        upsert(&mut self.container_queries, name.into(), condition);
+        self
+    }
+
+    /// Look up a named container-query condition.
+    #[must_use]
+    pub fn container_query_named(
+        &self,
+        name: &str,
+    ) -> Option<crate::responsive::ContainerCondition> {
+        self.container_queries
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| *v)
+    }
+
+    /// Register/replace a named icon configuration.
+    #[must_use]
+    pub fn icon_preset(
+        mut self,
+        name: impl Into<String>,
+        config: crate::icons::IconConfig,
+    ) -> PlainUIConfig {
+        upsert(&mut self.icons, name.into(), config);
+        self
+    }
+
+    /// Look up a named icon configuration.
+    #[must_use]
+    pub fn icon_config_named(&self, name: &str) -> Option<crate::icons::IconConfig> {
+        self.icons.iter().find(|(n, _)| n == name).map(|(_, v)| *v)
+    }
+
+    /// Register/replace a named responsive condition.
+    #[must_use]
+    pub fn responsive_preset(
+        mut self,
+        name: impl Into<String>,
+        condition: crate::responsive::ResponsiveCondition,
+    ) -> PlainUIConfig {
+        upsert(&mut self.responsive_conditions, name.into(), condition);
+        self
+    }
+
+    /// Look up a named responsive condition.
+    #[must_use]
+    pub fn responsive_named(&self, name: &str) -> Option<crate::responsive::ResponsiveCondition> {
+        self.responsive_conditions
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| *v)
+    }
+
+    /// Look up a custom badge variant style by name.
+    #[must_use]
+    pub fn badge_variant_named(&self, name: &str) -> Option<Style> {
+        self.badge_variants
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| *v)
+    }
+
+    /// Look up a custom tabs variant style by name.
+    #[must_use]
+    pub fn tabs_variant_named(&self, name: &str) -> Option<Style> {
+        self.tabs_variants
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| *v)
+    }
+
     /// Breakpoint width by name (config override or built-in default).
     #[must_use]
     pub fn breakpoint_width(&self, name: &str) -> Option<f32> {
@@ -503,6 +724,32 @@ impl PlainUIConfig {
         if button.radius.is_some() {
             self.button.radius = button.radius;
         }
+        merge_vec(&mut self.typographies, overrides.typographies);
+        merge_vec(&mut self.shadows, overrides.shadows);
+        merge_vec(&mut self.palettes, overrides.palettes);
+        merge_vec(&mut self.container_queries, overrides.container_queries);
+        merge_vec(&mut self.icons, overrides.icons);
+        merge_vec(
+            &mut self.responsive_conditions,
+            overrides.responsive_conditions,
+        );
+        merge_vec(&mut self.badge_variants, overrides.badge_variants);
+        merge_vec(&mut self.tabs_variants, overrides.tabs_variants);
+        self.badge = merge_component_config(self.badge, overrides.badge);
+        self.card = merge_component_config(self.card, overrides.card);
+        self.checkbox = merge_component_config(self.checkbox, overrides.checkbox);
+        self.switch = merge_component_config(self.switch, overrides.switch);
+        self.slider = merge_component_config(self.slider, overrides.slider);
+        self.separator = merge_component_config(self.separator, overrides.separator);
+        self.progress = merge_component_config(self.progress, overrides.progress);
+        self.label = merge_component_config(self.label, overrides.label);
+        self.avatar = merge_component_config(self.avatar, overrides.avatar);
+        self.spinner = merge_component_config(self.spinner, overrides.spinner);
+        self.skeleton = merge_component_config(self.skeleton, overrides.skeleton);
+        self.tabs = merge_component_config(self.tabs, overrides.tabs);
+        self.select = merge_component_config(self.select, overrides.select);
+        self.radio = merge_component_config(self.radio, overrides.radio);
+        self.input = merge_component_config(self.input, overrides.input);
         self
     }
 }
@@ -513,6 +760,25 @@ fn upsert<K: PartialEq, V>(vec: &mut Vec<(K, V)>, key: K, value: V) {
     } else {
         vec.push((key, value));
     }
+}
+
+/// Merge two component configs of the same type field-wise via
+/// their `merge_overrides`-style per-type helper trait object shim:
+/// implemented per config type below through macro-like explicit
+/// functions generated by `merge_component_config_for!` invocations
+/// in each component module is overkill — instead each config type
+/// provides `merged(other)` used here.
+fn merge_component_config<C>(base: C, overrides: C) -> C
+where
+    C: ComponentConfigMerge,
+{
+    base.merged(overrides)
+}
+
+/// Field-wise merge contract for component config structs.
+pub trait ComponentConfigMerge: Sized {
+    /// Merge `other` over `self` (set fields in `other` win).
+    fn merged(self, other: Self) -> Self;
 }
 
 fn merge_vec<K: PartialEq + Clone, V: Clone>(base: &mut Vec<(K, V)>, overrides: Vec<(K, V)>) {

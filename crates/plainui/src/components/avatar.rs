@@ -42,7 +42,35 @@ impl AvatarSize {
     }
 }
 
+/// Reusable avatar configuration (static data only; callbacks and
+/// runtime state stay on the builder). Apply with `.config(..)`:
+/// only set fields are applied, later builders override the config.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 /// Circular avatar showing initials (or custom content).
+pub struct AvatarConfig {
+    /// Size.
+    pub size: Option<AvatarSize>,
+    /// Base + conditional styles.
+    pub styles: StyleProps,
+}
+
+impl AvatarConfig {
+    /// Empty configuration (no fields set).
+    pub const fn new() -> AvatarConfig {
+        AvatarConfig {
+            size: None,
+            styles: StyleProps::new(),
+        }
+    }
+
+    /// Set size.
+    #[must_use]
+    pub const fn size(mut self, value: AvatarSize) -> AvatarConfig {
+        self.size = Some(value);
+        self
+    }
+}
+/// Circular avatar.
 pub struct Avatar {
     theme: Option<Theme>,
     size: AvatarSize,
@@ -133,6 +161,16 @@ impl Avatar {
         self
     }
 
+    /// Apply a reusable [`AvatarConfig`]: only set fields are applied;
+    /// later builders override the config.
+    #[must_use]
+    pub fn config(mut self, config: AvatarConfig) -> Avatar {
+        if let Some(v) = config.size {
+            self.size = v;
+        }
+        self.styles = self.styles.merge(config.styles);
+        self
+    }
     /// Theme (also selects the deterministic palette shade by polarity).
     #[must_use]
     pub fn theme(mut self, theme: Theme) -> Avatar {
@@ -226,6 +264,15 @@ impl IntoElement for Avatar {
             );
         }
         self.styles.apply_all(element, &theme, false)
+    }
+}
+
+impl crate::config::ComponentConfigMerge for AvatarConfig {
+    fn merged(self, other: AvatarConfig) -> AvatarConfig {
+        AvatarConfig {
+            size: other.size.or(self.size),
+            styles: self.styles.merge(other.styles),
+        }
     }
 }
 

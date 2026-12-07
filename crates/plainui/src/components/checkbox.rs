@@ -18,6 +18,23 @@ pub type CheckedHandler = Rc<dyn Fn(bool, &mut Window, &mut App) + 'static>;
 /// Plain uncontrolled state helper: store it in the owning view and
 /// pass `state.checked` into [`Checkbox::checked`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// Checkbox with optional label text.
+///
+/// Minimal (controlled):
+///
+/// ```rust
+/// use plainui::prelude::*;
+/// let remember = Checkbox::new("remember", true).label("Remember me");
+/// ```
+///
+/// Uncontrolled (state lives in a shared handle):
+///
+/// ```rust
+/// use plainui::prelude::*;
+/// let handle = CheckboxHandle::new(false);
+/// let remember = Checkbox::uncontrolled("remember", handle.clone()).label("Remember me");
+/// assert!(!handle.checked());
+/// ```
 pub struct CheckboxState {
     /// Whether the box is checked.
     pub checked: bool,
@@ -89,23 +106,54 @@ impl CheckboxHandle {
     }
 }
 
+/// Reusable checkbox configuration (static data only; callbacks and
+/// runtime state stay on the builder). Apply with `.config(..)`:
+/// only set fields are applied, later builders override the config.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct CheckboxConfig {
+    /// Initial checked state.
+    pub checked: Option<bool>,
+    /// Indeterminate state.
+    pub indeterminate: Option<bool>,
+    /// Disabled state.
+    pub disabled: Option<bool>,
+    /// Base + conditional styles.
+    pub styles: StyleProps,
+}
+
+impl CheckboxConfig {
+    /// Empty configuration (no fields set).
+    pub const fn new() -> CheckboxConfig {
+        CheckboxConfig {
+            checked: None,
+            indeterminate: None,
+            disabled: None,
+            styles: StyleProps::new(),
+        }
+    }
+
+    /// Set checked.
+    #[must_use]
+    pub const fn checked(mut self, value: bool) -> CheckboxConfig {
+        self.checked = Some(value);
+        self
+    }
+
+    /// Set indeterminate.
+    #[must_use]
+    pub const fn indeterminate(mut self, value: bool) -> CheckboxConfig {
+        self.indeterminate = Some(value);
+        self
+    }
+
+    /// Set disabled.
+    #[must_use]
+    pub const fn disabled(mut self, value: bool) -> CheckboxConfig {
+        self.disabled = Some(value);
+        self
+    }
+}
 /// Checkbox with optional label text.
-///
-/// Minimal (controlled):
-///
-/// ```rust
-/// use plainui::prelude::*;
-/// let remember = Checkbox::new("remember", true).label("Remember me");
-/// ```
-///
-/// Uncontrolled (state lives in a shared handle):
-///
-/// ```rust
-/// use plainui::prelude::*;
-/// let handle = CheckboxHandle::new(false);
-/// let remember = Checkbox::uncontrolled("remember", handle.clone()).label("Remember me");
-/// assert!(!handle.checked());
-/// ```
 pub struct Checkbox {
     id: ElementId,
     theme: Option<Theme>,
@@ -264,6 +312,22 @@ impl Checkbox {
         self
     }
 
+    /// Apply a reusable [`CheckboxConfig`]: only set fields are applied;
+    /// later builders override the config.
+    #[must_use]
+    pub fn config(mut self, config: CheckboxConfig) -> Checkbox {
+        if let Some(v) = config.checked {
+            self.checked = v;
+        }
+        if let Some(v) = config.indeterminate {
+            self.indeterminate = v;
+        }
+        if let Some(v) = config.disabled {
+            self.disabled = v;
+        }
+        self.styles = self.styles.merge(config.styles);
+        self
+    }
     /// Theme for colours/tokens.
     #[must_use]
     pub fn theme(mut self, theme: Theme) -> Checkbox {
@@ -467,6 +531,17 @@ impl IntoElement for Checkbox {
                 element.into_any_element(),
             ),
             None => element,
+        }
+    }
+}
+
+impl crate::config::ComponentConfigMerge for CheckboxConfig {
+    fn merged(self, other: CheckboxConfig) -> CheckboxConfig {
+        CheckboxConfig {
+            checked: other.checked.or(self.checked),
+            indeterminate: other.indeterminate.or(self.indeterminate),
+            disabled: other.disabled.or(self.disabled),
+            styles: self.styles.merge(other.styles),
         }
     }
 }

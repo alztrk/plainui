@@ -16,17 +16,19 @@
 //! ```
 
 pub use crate::components::{
-    Avatar, AvatarSize, Badge, BadgeSize, BadgeVariant, Button, ButtonConfig, ButtonGroup,
-    ButtonSize, ButtonStyleOverride, ButtonVariant, Card, Checkbox, CheckboxHandle, CheckboxState,
-    IconButton, Input, Label, Orientation, ProgressBar, RadioButton, RadioGroup, ScrollArea,
-    ScrollOrientation, Scrollbar, ScrollbarStyle, ScrollbarVisibility, Select, SelectableTextState,
-    Separator, Skeleton, SkeletonShape, Slider, SliderHandle, Spinner, SplitButton, Switch,
-    SwitchHandle, Tabs, TabsVariant, TextInputState, Textarea, ToggleButton, ToggleHandle, Tooltip,
-    TooltipConfig, TooltipExt, TooltipLayer, TooltipPlacement, ValidationState, WithTooltip,
+    Avatar, AvatarConfig, AvatarSize, Badge, BadgeConfig, BadgeSize, BadgeVariant, Button,
+    ButtonConfig, ButtonGroup, ButtonSize, ButtonStyleOverride, ButtonVariant, Card, Checkbox,
+    CheckboxHandle, CheckboxState, IconButton, Input, Label, Orientation, ProgressBar, RadioButton,
+    RadioGroup, ScrollArea, ScrollOrientation, Scrollbar, ScrollbarStyle, ScrollbarVisibility,
+    Select, SelectableTextState, Separator, Skeleton, SkeletonShape, Slider, SliderHandle, Spinner,
+    SplitButton, Switch, SwitchHandle, Tabs, TabsVariant, TextInputState, Textarea, ToggleButton,
+    ToggleHandle, Tooltip, TooltipConfig, TooltipExt, TooltipLayer, TooltipPlacement,
+    ValidationState, WithTooltip,
 };
 pub use crate::config::{
-    ButtonDefaults, ConfigError, PlainUI, PlainUIBuilder, PlainUIConfig, ScrollbarDefaults,
-    StylePreset, ThemeDefault, TooltipDefaults,
+    ButtonDefaults, ComponentConfigMerge, ConfigError, PalettePreset, PlainUI, PlainUIBuilder,
+    PlainUIConfig, ScrollbarDefaults, ShadowPreset, StylePreset, ThemeDefault, TooltipDefaults,
+    TypographyPreset,
 };
 pub use crate::gpui;
 pub use crate::icons::{Icon, IconConfig, IconKind, PlainUiAssets};

@@ -583,6 +583,354 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
         }
     }
 
+    // --- Badge / Tabs custom variant registries (parsed first so
+    // component variant references can be validated against them).
+    for (section, target) in [("variants.badge.", 0usize), ("variants.tabs.", 1usize)] {
+        let mut names: Vec<String> = Vec::new();
+        for table in &doc.tables {
+            if let Some(rest) = table.strip_prefix(section) {
+                let name = rest.split('.').next().unwrap_or(rest).to_string();
+                if !names.contains(&name) {
+                    names.push(name);
+                }
+            }
+        }
+        names.sort();
+        for name in &names {
+            let style = style_from_keys(&mut values, &format!("{section}{name}."))?;
+            if target == 0 {
+                config.badge_variants.push((name.clone(), style));
+            } else {
+                config.tabs_variants.push((name.clone(), style));
+            }
+        }
+    }
+
+    // --- Per-component defaults ([components.*]) ---
+    {
+        use crate::components::avatar::AvatarSize;
+        use crate::components::badge::{BadgeSize, BadgeVariant};
+        use crate::components::separator::Orientation;
+        use crate::components::skeleton::SkeletonShape;
+        use crate::components::tabs::TabsVariant;
+        use crate::tokens::{TextSize, Weight};
+
+        if let Some(raw) = want_str(&mut values, "components.badge.variant")? {
+            let name = raw.trim().to_lowercase();
+            let builtin = match name.as_str() {
+                "solid" => Some(BadgeVariant::Solid),
+                "secondary" => Some(BadgeVariant::Secondary),
+                "soft" => Some(BadgeVariant::Soft),
+                "outline" => Some(BadgeVariant::Outline),
+                "destructive" => Some(BadgeVariant::Destructive),
+                "success" => Some(BadgeVariant::Success),
+                "warning" => Some(BadgeVariant::Warning),
+                "info" => Some(BadgeVariant::Info),
+                _ => None,
+            };
+            if let Some(variant) = builtin {
+                config.badge.variant = Some(variant);
+            } else if let Some(style) = config.badge_variant_named(&name) {
+                config.badge.custom_variant = Some(style);
+            } else {
+                return Err(validation(format!(
+                    "components.badge.variant: unknown variant {raw:?}"
+                )));
+            }
+        }
+        if let Some(raw) = want_str(&mut values, "components.badge.size")? {
+            config.badge.size = Some(match raw.trim().to_lowercase().as_str() {
+                "sm" => BadgeSize::Sm,
+                "md" => BadgeSize::Md,
+                other => {
+                    return Err(validation(format!(
+                        "components.badge.size: unknown size {other:?}"
+                    )));
+                }
+            });
+        }
+        config.badge.dot = want_bool(&mut values, "components.badge.dot")?;
+
+        config.card.elevated = want_bool(&mut values, "components.card.elevated")?;
+        config.card.padding_steps = want_nonnegative(&mut values, "components.card.padding_steps")?;
+        if let Some(raw) = values.remove("components.card.background") {
+            let value = TomlValue::String(raw.as_str().unwrap_or_default().to_string());
+            config.card.background = Some(want_color(&value, "components.card.background")?);
+        }
+
+        config.checkbox.checked = want_bool(&mut values, "components.checkbox.checked")?;
+        config.checkbox.indeterminate =
+            want_bool(&mut values, "components.checkbox.indeterminate")?;
+        config.checkbox.disabled = want_bool(&mut values, "components.checkbox.disabled")?;
+        config.switch.checked = want_bool(&mut values, "components.switch.checked")?;
+        config.switch.disabled = want_bool(&mut values, "components.switch.disabled")?;
+        config.slider.disabled = want_bool(&mut values, "components.slider.disabled")?;
+        config.slider.step = want_positive(&mut values, "components.slider.step")?;
+
+        if let Some(raw) = want_str(&mut values, "components.separator.orientation")? {
+            config.separator.orientation = Some(match raw.trim().to_lowercase().as_str() {
+                "horizontal" => Orientation::Horizontal,
+                "vertical" => Orientation::Vertical,
+                other => {
+                    return Err(validation(format!(
+                        "components.separator.orientation: unknown value {other:?}"
+                    )));
+                }
+            });
+        }
+        config.separator.decorative = want_bool(&mut values, "components.separator.decorative")?;
+        if let Some(raw) = want_str(&mut values, "components.separator.role")? {
+            config.separator.role =
+                Some(SemanticColors::role_from_name(&raw).ok_or_else(|| {
+                    validation(format!("components.separator.role: unknown role {raw:?}"))
+                })?);
+        }
+
+        config.progress.indeterminate =
+            want_bool(&mut values, "components.progress.indeterminate")?;
+        config.progress.show_label = want_bool(&mut values, "components.progress.show_label")?;
+        config.progress.height_steps =
+            want_nonnegative(&mut values, "components.progress.height_steps")?;
+
+        if let Some(raw) = want_str(&mut values, "components.label.size")? {
+            config.label.size = Some(match raw.trim().to_lowercase().as_str() {
+                "xs" => TextSize::Xs,
+                "sm" => TextSize::Sm,
+                "base" => TextSize::Base,
+                "md" => TextSize::Md,
+                "lg" => TextSize::Lg,
+                "xl" => TextSize::Xl,
+                other => {
+                    return Err(validation(format!(
+                        "components.label.size: unknown size {other:?}"
+                    )));
+                }
+            });
+        }
+        if let Some(raw) = want_str(&mut values, "components.label.weight")? {
+            config.label.weight = Some(match raw.trim().to_lowercase().as_str() {
+                "500" | "medium" => Weight::Medium,
+                "600" | "semibold" | "semi-bold" => Weight::SemiBold,
+                "700" | "bold" => Weight::Bold,
+                "400" | "normal" => Weight::Normal,
+                "300" | "light" => Weight::Light,
+                other => {
+                    return Err(validation(format!(
+                        "components.label.weight: unknown weight {other:?}"
+                    )));
+                }
+            });
+        }
+        config.label.required = want_bool(&mut values, "components.label.required")?;
+
+        if let Some(raw) = want_str(&mut values, "components.avatar.size")? {
+            config.avatar.size = Some(match raw.trim().to_lowercase().as_str() {
+                "xs" => AvatarSize::Xs,
+                "sm" => AvatarSize::Sm,
+                "md" => AvatarSize::Md,
+                "lg" => AvatarSize::Lg,
+                "xl" => AvatarSize::Xl,
+                other => {
+                    return Err(validation(format!(
+                        "components.avatar.size: unknown size {other:?}"
+                    )));
+                }
+            });
+        }
+
+        config.spinner.size_px = want_positive(&mut values, "components.spinner.size")?;
+        config.spinner.duration_ms = want_u64(&mut values, "components.spinner.duration_ms")?;
+        if let Some(raw) = values.remove("components.spinner.color") {
+            let value = TomlValue::String(raw.as_str().unwrap_or_default().to_string());
+            config.spinner.color = Some(want_color(&value, "components.spinner.color")?);
+        }
+
+        if let Some(raw) = want_str(&mut values, "components.skeleton.shape")? {
+            config.skeleton.shape = Some(match raw.trim().to_lowercase().as_str() {
+                "block" => SkeletonShape::Block,
+                "circle" => SkeletonShape::Circle,
+                "text" => SkeletonShape::Text,
+                other => {
+                    return Err(validation(format!(
+                        "components.skeleton.shape: unknown shape {other:?}"
+                    )));
+                }
+            });
+        }
+        if let Some(lines) = want_u64(&mut values, "components.skeleton.lines")? {
+            config.skeleton.lines = Some(
+                usize::try_from(lines)
+                    .map_err(|_| validation("components.skeleton.lines: value too large"))?,
+            );
+        }
+
+        if let Some(raw) = want_str(&mut values, "components.tabs.variant")? {
+            let name = raw.trim().to_lowercase();
+            match name.as_str() {
+                "underline" => config.tabs.variant = Some(TabsVariant::Underline),
+                "segmented" => config.tabs.variant = Some(TabsVariant::Segmented),
+                _ => {
+                    if let Some(style) = config.tabs_variant_named(&name) {
+                        config.tabs.custom_variant = Some(style);
+                    } else {
+                        return Err(validation(format!(
+                            "components.tabs.variant: unknown variant {raw:?}"
+                        )));
+                    }
+                }
+            }
+        }
+
+        if let Some(raw) = want_str(&mut values, "components.select.placeholder")? {
+            config.select.placeholder = Some(Box::leak(raw.into_boxed_str()) as &'static str);
+        }
+        config.select.disabled = want_bool(&mut values, "components.select.disabled")?;
+        config.radio.disabled = want_bool(&mut values, "components.radio.disabled")?;
+
+        if let Some(raw) = want_str(&mut values, "components.input.placeholder")? {
+            config.input.placeholder = Some(Box::leak(raw.into_boxed_str()) as &'static str);
+        }
+        config.input.disabled = want_bool(&mut values, "components.input.disabled")?;
+        config.input.readonly = want_bool(&mut values, "components.input.readonly")?;
+        config.input.password = want_bool(&mut values, "components.input.password")?;
+    }
+
+    // --- Named registries: typographies, shadows, palettes,
+    // container queries, icons, responsive conditions ---
+    {
+        let mut names: Vec<String> = Vec::new();
+        for table in &doc.tables {
+            for prefix in [
+                "typographies.",
+                "shadows.",
+                "palettes.",
+                "container_queries.",
+                "icons.",
+                "responsive.",
+            ] {
+                if let Some(rest) = table.strip_prefix(prefix) {
+                    let name = rest.split('.').next().unwrap_or(rest).to_string();
+                    if !names.contains(&name) {
+                        names.push(name);
+                    }
+                }
+            }
+        }
+        names.sort();
+        for name in &names {
+            let mut preset = crate::config::TypographyPreset::default();
+            preset.font_family =
+                want_str(&mut values, &format!("typographies.{name}.font_family"))?;
+            preset.font_size =
+                want_positive(&mut values, &format!("typographies.{name}.font_size"))?;
+            preset.line_height =
+                want_positive(&mut values, &format!("typographies.{name}.line_height"))?;
+            if preset.font_family.is_some()
+                || preset.font_size.is_some()
+                || preset.line_height.is_some()
+            {
+                config = config.typography_preset(name.clone(), preset);
+            }
+            let mut shadow = crate::config::ShadowPreset::default();
+            if let Some(raw) = want_str(&mut values, &format!("shadows.{name}.level"))? {
+                shadow.level = Some(shadow_from_name(&raw).ok_or_else(|| {
+                    validation(format!("shadows.{name}.level: unknown level {raw:?}"))
+                })?);
+            }
+            shadow.opacity = want_nonnegative(&mut values, &format!("shadows.{name}.opacity"))?;
+            if shadow.level.is_some() || shadow.opacity.is_some() {
+                config = config.shadow_preset(name.clone(), shadow);
+            }
+            let mut palette = crate::config::PalettePreset::default();
+            for (prefix, light) in [
+                (format!("palettes.{name}.light."), true),
+                (format!("palettes.{name}.dark."), false),
+            ] {
+                for key in direct_keys(&values, &prefix) {
+                    let path = format!("{prefix}{key}");
+                    let Some(role) = SemanticColors::role_from_name(&key) else {
+                        return Err(validation(format!("{path}: unknown semantic role")));
+                    };
+                    let value = take(&mut values, &path).expect("listed key");
+                    let TomlValue::String(raw) = &value else {
+                        return Err(validation(format!("{path}: expected a colour")));
+                    };
+                    let Some(color) = parse_hex_color(raw) else {
+                        return Err(validation(format!("{path}: invalid colour {raw:?}")));
+                    };
+                    if light {
+                        palette.light.push((role, color));
+                    } else {
+                        palette.dark.push((role, color));
+                    }
+                }
+            }
+            if !palette.light.is_empty() || !palette.dark.is_empty() {
+                config = config.palette_preset(name.clone(), palette);
+            }
+            let mut condition = crate::responsive::ContainerCondition::new();
+            condition.min_width =
+                want_nonnegative(&mut values, &format!("container_queries.{name}.min_width"))?;
+            condition.max_width =
+                want_nonnegative(&mut values, &format!("container_queries.{name}.max_width"))?;
+            condition.min_height =
+                want_nonnegative(&mut values, &format!("container_queries.{name}.min_height"))?;
+            condition.max_height =
+                want_nonnegative(&mut values, &format!("container_queries.{name}.max_height"))?;
+            if condition.min_width.is_some()
+                || condition.max_width.is_some()
+                || condition.min_height.is_some()
+                || condition.max_height.is_some()
+            {
+                config = config.container_query_preset(name.clone(), condition);
+            }
+            let mut icon = crate::icons::IconConfig::new();
+            icon.size = want_positive(&mut values, &format!("icons.{name}.size"))?;
+            if let Some(raw) = values.remove(&format!("icons.{name}.color")) {
+                let value = TomlValue::String(raw.as_str().unwrap_or_default().to_string());
+                icon = icon.color(want_color(&value, &format!("icons.{name}.color"))?);
+            }
+            icon.opacity = want_nonnegative(&mut values, &format!("icons.{name}.opacity"))?;
+            if icon.size.is_some() || icon.color.is_some() || icon.opacity.is_some() {
+                config = config.icon_preset(name.clone(), icon);
+            }
+            let mut responsive = crate::responsive::ResponsiveCondition::new();
+            responsive.min_width =
+                want_nonnegative(&mut values, &format!("responsive.{name}.min_width"))?;
+            responsive.max_width =
+                want_nonnegative(&mut values, &format!("responsive.{name}.max_width"))?;
+            responsive.min_height =
+                want_nonnegative(&mut values, &format!("responsive.{name}.min_height"))?;
+            responsive.max_height =
+                want_nonnegative(&mut values, &format!("responsive.{name}.max_height"))?;
+            if let Some(raw) = want_str(&mut values, &format!("responsive.{name}.orientation"))? {
+                responsive.orientation = Some(match raw.trim().to_lowercase().as_str() {
+                    "portrait" => crate::responsive::ResponsiveOrientation::Portrait,
+                    "landscape" => crate::responsive::ResponsiveOrientation::Landscape,
+                    other => {
+                        return Err(validation(format!(
+                            "responsive.{name}.orientation: unknown value {other:?}"
+                        )));
+                    }
+                });
+            }
+            responsive.min_scale =
+                want_positive(&mut values, &format!("responsive.{name}.min_scale"))?;
+            responsive.max_scale =
+                want_positive(&mut values, &format!("responsive.{name}.max_scale"))?;
+            if responsive.min_width.is_some()
+                || responsive.max_width.is_some()
+                || responsive.min_height.is_some()
+                || responsive.max_height.is_some()
+                || responsive.orientation.is_some()
+                || responsive.min_scale.is_some()
+                || responsive.max_scale.is_some()
+            {
+                config = config.responsive_preset(name.clone(), responsive);
+            }
+        }
+    }
+
     // Style presets (names from the styles table and its children).
     let mut style_names: Vec<String> = Vec::new();
     for table in &doc.tables {

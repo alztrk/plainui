@@ -25,6 +25,44 @@ pub enum TabsVariant {
     Segmented,
 }
 
+/// Reusable tabs configuration (static data only; callbacks and
+/// runtime state stay on the builder). Apply with `.config(..)`:
+/// only set fields are applied, later builders override the config.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+/// Controlled tabs: header row + caller-provided panel content.
+pub struct TabsConfig {
+    /// Visual variant.
+    pub variant: Option<TabsVariant>,
+    /// Custom variant style payload.
+    pub custom_variant: Option<Style>,
+    /// Base + conditional styles.
+    pub styles: StyleProps,
+}
+
+impl TabsConfig {
+    /// Empty configuration (no fields set).
+    pub const fn new() -> TabsConfig {
+        TabsConfig {
+            variant: None,
+            custom_variant: None,
+            styles: StyleProps::new(),
+        }
+    }
+
+    /// Set variant.
+    #[must_use]
+    pub const fn variant(mut self, value: TabsVariant) -> TabsConfig {
+        self.variant = Some(value);
+        self
+    }
+
+    /// Set custom_variant.
+    #[must_use]
+    pub const fn custom_variant(mut self, value: Style) -> TabsConfig {
+        self.custom_variant = Some(value);
+        self
+    }
+}
 /// Controlled tabs: header row + caller-provided panel content.
 pub struct Tabs {
     theme: Option<Theme>,
@@ -36,6 +74,7 @@ pub struct Tabs {
     focus_handle: Option<FocusHandle>,
     on_change: Option<TabChangeHandler>,
     styles: StyleProps,
+    custom_variant_style: Option<Style>,
 }
 
 impl std::fmt::Debug for Tabs {
@@ -52,8 +91,9 @@ impl Tabs {
     /// New tab set at `selected` index (clamped when rendered).
     #[must_use]
     pub fn new(selected: usize) -> Tabs {
-        Tabs {
+        let mut tabs = Tabs {
             styles: StyleProps::default(),
+            custom_variant_style: None,
             theme: None,
             variant: TabsVariant::Underline,
             entries: Vec::new(),
@@ -62,7 +102,15 @@ impl Tabs {
             disabled: false,
             focus_handle: None,
             on_change: None,
+        };
+        let defaults = crate::config::current().tabs;
+        if let Some(variant) = defaults.variant {
+            tabs.variant = variant;
         }
+        if let Some(style) = defaults.custom_variant {
+            tabs.custom_variant_style = Some(style);
+        }
+        tabs
     }
 
     /// Reusable style overrides (merged over the component defaults).
@@ -118,6 +166,27 @@ impl Tabs {
     #[must_use]
     pub fn disabled_style(mut self, build: impl FnOnce(Style) -> Style) -> Tabs {
         self.styles.disabled = build(Style::new());
+        self
+    }
+
+    /// Apply a reusable [`TabsConfig`]: only set fields are applied;
+    /// later builders override the config.
+    #[must_use]
+    pub fn config(mut self, config: TabsConfig) -> Tabs {
+        if let Some(v) = config.variant {
+            self.variant = v;
+        }
+        if let Some(v) = config.custom_variant {
+            self.custom_variant_style = Some(v);
+        }
+        self.styles = self.styles.merge(config.styles);
+        self
+    }
+
+    /// Custom variant style (merged under `.style(..)` overrides).
+    #[must_use]
+    pub fn custom_variant(mut self, style: Style) -> Tabs {
+        self.custom_variant_style = Some(style);
         self
     }
 
@@ -296,7 +365,24 @@ impl IntoElement for Tabs {
         if let Some(panel) = self.panel {
             root = root.child(panel);
         }
-        self.styles.apply_all(root, &theme, false)
+        StyleProps {
+            style: self
+                .custom_variant_style
+                .unwrap_or_default()
+                .merge(self.styles.style),
+            ..self.styles
+        }
+        .apply_all(root, &theme, false)
+    }
+}
+
+impl crate::config::ComponentConfigMerge for TabsConfig {
+    fn merged(self, other: TabsConfig) -> TabsConfig {
+        TabsConfig {
+            variant: other.variant.or(self.variant),
+            custom_variant: other.custom_variant.or(self.custom_variant),
+            styles: self.styles.merge(other.styles),
+        }
     }
 }
 

@@ -7,7 +7,55 @@ use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{LineHeight, Radius, TextSize, Weight};
 use gpui::{Animation, AnimationExt, Div, Hsla, IntoElement, ParentElement, Styled, div, relative};
 
+/// Reusable progress bar configuration (static data only; callbacks and
+/// runtime state stay on the builder). Apply with `.config(..)`:
+/// only set fields are applied, later builders override the config.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 /// Linear progress bar (`0.0..=1.0` fraction, or indeterminate pulse).
+pub struct ProgressBarConfig {
+    /// Indeterminate animation.
+    pub indeterminate: Option<bool>,
+    /// Show label.
+    pub show_label: Option<bool>,
+    /// Track height in spacing steps.
+    pub height_steps: Option<f32>,
+    /// Base + conditional styles.
+    pub styles: StyleProps,
+}
+
+impl ProgressBarConfig {
+    /// Empty configuration (no fields set).
+    pub const fn new() -> ProgressBarConfig {
+        ProgressBarConfig {
+            indeterminate: None,
+            show_label: None,
+            height_steps: None,
+            styles: StyleProps::new(),
+        }
+    }
+
+    /// Set indeterminate.
+    #[must_use]
+    pub const fn indeterminate(mut self, value: bool) -> ProgressBarConfig {
+        self.indeterminate = Some(value);
+        self
+    }
+
+    /// Set show_label.
+    #[must_use]
+    pub const fn show_label(mut self, value: bool) -> ProgressBarConfig {
+        self.show_label = Some(value);
+        self
+    }
+
+    /// Set height_steps.
+    #[must_use]
+    pub const fn height_steps(mut self, value: f32) -> ProgressBarConfig {
+        self.height_steps = Some(value);
+        self
+    }
+}
+/// Linear progress bar.
 #[derive(Clone, Debug)]
 pub struct ProgressBar {
     theme: Option<Theme>,
@@ -105,6 +153,22 @@ impl ProgressBar {
         self
     }
 
+    /// Apply a reusable [`ProgressBarConfig`]: only set fields are applied;
+    /// later builders override the config.
+    #[must_use]
+    pub fn config(mut self, config: ProgressBarConfig) -> ProgressBar {
+        if let Some(v) = config.indeterminate {
+            self.indeterminate = v;
+        }
+        if let Some(v) = config.show_label {
+            self.show_label = v;
+        }
+        if let Some(v) = config.height_steps {
+            self.height_steps = v.max(0.0);
+        }
+        self.styles = self.styles.merge(config.styles);
+        self
+    }
     /// Theme.
     #[must_use]
     pub fn theme(mut self, theme: Theme) -> ProgressBar {
@@ -180,5 +244,16 @@ impl IntoElement for ProgressBar {
             );
         }
         self.styles.apply_all(row, &theme, false)
+    }
+}
+
+impl crate::config::ComponentConfigMerge for ProgressBarConfig {
+    fn merged(self, other: ProgressBarConfig) -> ProgressBarConfig {
+        ProgressBarConfig {
+            indeterminate: other.indeterminate.or(self.indeterminate),
+            show_label: other.show_label.or(self.show_label),
+            height_steps: other.height_steps.or(self.height_steps),
+            styles: self.styles.merge(other.styles),
+        }
     }
 }

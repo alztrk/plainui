@@ -18,6 +18,44 @@ pub enum SkeletonShape {
     Text,
 }
 
+/// Reusable skeleton configuration (static data only; callbacks and
+/// runtime state stay on the builder). Apply with `.config(..)`:
+/// only set fields are applied, later builders override the config.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+/// Shimmering skeleton placeholder.
+pub struct SkeletonConfig {
+    /// Shape.
+    pub shape: Option<SkeletonShape>,
+    /// Text line count.
+    pub lines: Option<usize>,
+    /// Base + conditional styles.
+    pub styles: StyleProps,
+}
+
+impl SkeletonConfig {
+    /// Empty configuration (no fields set).
+    pub const fn new() -> SkeletonConfig {
+        SkeletonConfig {
+            shape: None,
+            lines: None,
+            styles: StyleProps::new(),
+        }
+    }
+
+    /// Set shape.
+    #[must_use]
+    pub const fn shape(mut self, value: SkeletonShape) -> SkeletonConfig {
+        self.shape = Some(value);
+        self
+    }
+
+    /// Set lines.
+    #[must_use]
+    pub const fn lines(mut self, value: usize) -> SkeletonConfig {
+        self.lines = Some(value);
+        self
+    }
+}
 /// Shimmering skeleton placeholder.
 #[derive(Clone, Debug)]
 pub struct Skeleton {
@@ -99,6 +137,19 @@ impl Skeleton {
         self
     }
 
+    /// Apply a reusable [`SkeletonConfig`]: only set fields are applied;
+    /// later builders override the config.
+    #[must_use]
+    pub fn config(mut self, config: SkeletonConfig) -> Skeleton {
+        if let Some(v) = config.shape {
+            self.shape = v;
+        }
+        if let Some(v) = config.lines {
+            self.lines = v;
+        }
+        self.styles = self.styles.merge(config.styles);
+        self
+    }
     /// Theme.
     #[must_use]
     pub fn theme(mut self, theme: Theme) -> Skeleton {
@@ -208,5 +259,15 @@ impl IntoElement for Skeleton {
             }
         };
         self.styles.apply_all(element, &theme, false)
+    }
+}
+
+impl crate::config::ComponentConfigMerge for SkeletonConfig {
+    fn merged(self, other: SkeletonConfig) -> SkeletonConfig {
+        SkeletonConfig {
+            shape: other.shape.or(self.shape),
+            lines: other.lines.or(self.lines),
+            styles: self.styles.merge(other.styles),
+        }
     }
 }

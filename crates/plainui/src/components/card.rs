@@ -1,12 +1,59 @@
 //! Card: a composited surface container with optional header/footer.
 
 use crate::semantic::SemanticColor;
-use crate::style::{Style, StyleProps};
+use crate::style::{Style, StyleColor, StyleProps};
 use crate::styling::TokenStyleExt;
 use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{LineHeight, Radius, ShadowLevel, TextSize, Weight};
 use gpui::{AnyElement, Div, Hsla, IntoElement, ParentElement, Styled, div};
 
+/// Reusable card configuration (static data only; callbacks and
+/// runtime state stay on the builder). Apply with `.config(..)`:
+/// only set fields are applied, later builders override the config.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct CardConfig {
+    /// Elevated shadow.
+    pub elevated: Option<bool>,
+    /// Inner padding spacing steps.
+    pub padding_steps: Option<f32>,
+    /// Background colour reference.
+    pub background: Option<StyleColor>,
+    /// Base + conditional styles.
+    pub styles: StyleProps,
+}
+
+impl CardConfig {
+    /// Empty configuration (no fields set).
+    pub const fn new() -> CardConfig {
+        CardConfig {
+            elevated: None,
+            padding_steps: None,
+            background: None,
+            styles: StyleProps::new(),
+        }
+    }
+
+    /// Set elevated.
+    #[must_use]
+    pub const fn elevated(mut self, value: bool) -> CardConfig {
+        self.elevated = Some(value);
+        self
+    }
+
+    /// Set padding_steps.
+    #[must_use]
+    pub const fn padding_steps(mut self, value: f32) -> CardConfig {
+        self.padding_steps = Some(value);
+        self
+    }
+
+    /// Set background.
+    #[must_use]
+    pub const fn background(mut self, value: StyleColor) -> CardConfig {
+        self.background = Some(value);
+        self
+    }
+}
 /// Surface card container.
 pub struct Card {
     theme: Option<Theme>,
@@ -19,6 +66,7 @@ pub struct Card {
     padding_steps: f32,
     background: Option<Hsla>,
     styles: StyleProps,
+    background_style: Option<StyleColor>,
 }
 
 impl std::fmt::Debug for Card {
@@ -35,7 +83,7 @@ impl Card {
     /// New empty card.
     #[must_use]
     pub fn new() -> Card {
-        Card {
+        let mut card = Card {
             theme: None,
             title: None,
             description: None,
@@ -46,7 +94,19 @@ impl Card {
             padding_steps: 4.0,
             background: None,
             styles: StyleProps::default(),
+            background_style: None,
+        };
+        let defaults = crate::config::current().card;
+        if let Some(elevated) = defaults.elevated {
+            card.elevated = elevated;
         }
+        if let Some(steps) = defaults.padding_steps {
+            card.padding_steps = steps.max(0.0);
+        }
+        if let Some(background) = defaults.background {
+            card.background_style = Some(background);
+        }
+        card
     }
 
     /// Reusable style overrides (merged over the component variant).
@@ -105,6 +165,22 @@ impl Card {
         self
     }
 
+    /// Apply a reusable [`CardConfig`]: only set fields are applied;
+    /// later builders override the config.
+    #[must_use]
+    pub fn config(mut self, config: CardConfig) -> Card {
+        if let Some(v) = config.elevated {
+            self.elevated = v;
+        }
+        if let Some(v) = config.padding_steps {
+            self.padding_steps = v.max(0.0);
+        }
+        if let Some(v) = config.background {
+            self.background_style = Some(v);
+        }
+        self.styles = self.styles.merge(config.styles);
+        self
+    }
     /// Theme.
     #[must_use]
     pub fn theme(mut self, theme: Theme) -> Card {
@@ -183,7 +259,8 @@ impl IntoElement for Card {
         let theme = resolve_theme(self.theme.clone());
         let tokens = &theme.tokens;
         let bg = self
-            .background
+            .background_style
+            .map_or_else(|| self.background, |c| Some(c.resolve(&theme)))
             .unwrap_or_else(|| theme.colors.get(SemanticColor::Surface));
         let mut card = div()
             .flex()
@@ -241,5 +318,16 @@ impl IntoElement for Card {
             card = card.child(footer);
         }
         self.styles.apply_all(card, &theme, false)
+    }
+}
+
+impl crate::config::ComponentConfigMerge for CardConfig {
+    fn merged(self, other: CardConfig) -> CardConfig {
+        CardConfig {
+            elevated: other.elevated.or(self.elevated),
+            padding_steps: other.padding_steps.or(self.padding_steps),
+            background: other.background.or(self.background),
+            styles: self.styles.merge(other.styles),
+        }
     }
 }

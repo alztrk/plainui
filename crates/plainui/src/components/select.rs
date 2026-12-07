@@ -26,6 +26,57 @@ pub type OpenHandler = Rc<dyn Fn(bool, &mut Window, &mut App) + 'static>;
 /// Highlight-change handler receiving the new highlight index.
 pub type HighlightHandler = Rc<dyn Fn(usize, &mut Window, &mut App) + 'static>;
 
+/// Reusable select configuration (static data only; callbacks and
+/// runtime state stay on the builder). Apply with `.config(..)`:
+/// only set fields are applied, later builders override the config.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+/// Controlled select dropdown.
+pub struct SelectConfig {
+    /// Placeholder text.
+    pub placeholder: Option<&'static str>,
+    /// Disabled state.
+    pub disabled: Option<bool>,
+    /// Static tooltip definition.
+    pub tooltip: Option<crate::components::tooltip::TooltipConfig>,
+    /// Base + conditional styles.
+    pub styles: StyleProps,
+}
+
+impl SelectConfig {
+    /// Empty configuration (no fields set).
+    pub const fn new() -> SelectConfig {
+        SelectConfig {
+            placeholder: None,
+            disabled: None,
+            tooltip: None,
+            styles: StyleProps::new(),
+        }
+    }
+
+    /// Set placeholder.
+    #[must_use]
+    pub const fn placeholder(mut self, value: &'static str) -> SelectConfig {
+        self.placeholder = Some(value);
+        self
+    }
+
+    /// Set disabled.
+    #[must_use]
+    pub const fn disabled(mut self, value: bool) -> SelectConfig {
+        self.disabled = Some(value);
+        self
+    }
+
+    /// Set tooltip.
+    #[must_use]
+    pub const fn tooltip(
+        mut self,
+        value: crate::components::tooltip::TooltipConfig,
+    ) -> SelectConfig {
+        self.tooltip = Some(value);
+        self
+    }
+}
 /// Controlled select dropdown.
 pub struct Select<V> {
     id: ElementId,
@@ -186,6 +237,22 @@ impl<V> Select<V> {
         self
     }
 
+    /// Apply a reusable [`SelectConfig`]: only set fields are applied;
+    /// later builders override the config.
+    #[must_use]
+    pub fn config(mut self, config: SelectConfig) -> Select<V> {
+        if let Some(v) = config.placeholder {
+            self.placeholder = v.into();
+        }
+        if let Some(v) = config.disabled {
+            self.disabled = v;
+        }
+        if let Some(v) = config.tooltip {
+            self.tooltip = Some(crate::components::tooltip::TooltipSpec::from_static(v));
+        }
+        self.styles = self.styles.merge(config.styles);
+        self
+    }
     /// Theme.
     #[must_use]
     pub fn theme(mut self, theme: Theme) -> Select<V> {
@@ -490,6 +557,17 @@ where
                 root.into_any_element(),
             ),
             None => root,
+        }
+    }
+}
+
+impl crate::config::ComponentConfigMerge for SelectConfig {
+    fn merged(self, other: SelectConfig) -> SelectConfig {
+        SelectConfig {
+            placeholder: other.placeholder.or(self.placeholder),
+            disabled: other.disabled.or(self.disabled),
+            tooltip: other.tooltip.or(self.tooltip),
+            styles: self.styles.merge(other.styles),
         }
     }
 }

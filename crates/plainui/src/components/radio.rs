@@ -14,6 +14,33 @@ use std::rc::Rc;
 /// Change handler receiving the newly selected value.
 pub type ValueChangeHandler<V> = Rc<dyn Fn(V, &mut Window, &mut App) + 'static>;
 
+/// Reusable radio configuration (static data only; callbacks and
+/// runtime state stay on the builder). Apply with `.config(..)`:
+/// only set fields are applied, later builders override the config.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct RadioConfig {
+    /// Disabled state.
+    pub disabled: Option<bool>,
+    /// Base + conditional styles.
+    pub styles: StyleProps,
+}
+
+impl RadioConfig {
+    /// Empty configuration (no fields set).
+    pub const fn new() -> RadioConfig {
+        RadioConfig {
+            disabled: None,
+            styles: StyleProps::new(),
+        }
+    }
+
+    /// Set disabled.
+    #[must_use]
+    pub const fn disabled(mut self, value: bool) -> RadioConfig {
+        self.disabled = Some(value);
+        self
+    }
+}
 /// A single radio option: outer ring + inner dot when selected.
 pub struct RadioButton<V> {
     id: ElementId,
@@ -113,6 +140,16 @@ impl<V> RadioButton<V> {
         self
     }
 
+    /// Apply a reusable [`RadioConfig`]: only set fields are applied;
+    /// later builders override the config.
+    #[must_use]
+    pub fn config(mut self, config: RadioConfig) -> RadioButton<V> {
+        if let Some(v) = config.disabled {
+            self.disabled = v;
+        }
+        self.styles = self.styles.merge(config.styles);
+        self
+    }
     /// Theme.
     #[must_use]
     pub fn theme(mut self, theme: Theme) -> RadioButton<V> {
@@ -324,6 +361,16 @@ impl<V> RadioGroup<V> {
         self
     }
 
+    /// Apply a reusable [`RadioConfig`]: only set fields are applied;
+    /// later builders override the config.
+    #[must_use]
+    pub fn config(mut self, config: RadioConfig) -> RadioGroup<V> {
+        if let Some(v) = config.disabled {
+            self.disabled = v;
+        }
+        self.styles = self.styles.merge(config.styles);
+        self
+    }
     /// Theme.
     #[must_use]
     pub fn theme(mut self, theme: Theme) -> RadioGroup<V> {
@@ -385,6 +432,15 @@ where
             column = column.child(radio);
         }
         self.styles.apply_all(column, &theme, self.disabled)
+    }
+}
+
+impl crate::config::ComponentConfigMerge for RadioConfig {
+    fn merged(self, other: RadioConfig) -> RadioConfig {
+        RadioConfig {
+            disabled: other.disabled.or(self.disabled),
+            styles: self.styles.merge(other.styles),
+        }
     }
 }
 

@@ -15,7 +15,55 @@ pub enum Orientation {
     Vertical,
 }
 
+/// Reusable separator configuration (static data only; callbacks and
+/// runtime state stay on the builder). Apply with `.config(..)`:
+/// only set fields are applied, later builders override the config.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 /// A thin divider between content sections.
+pub struct SeparatorConfig {
+    /// Orientation.
+    pub orientation: Option<Orientation>,
+    /// Decorative flag.
+    pub decorative: Option<bool>,
+    /// Colour role.
+    pub role: Option<SemanticColor>,
+    /// Base + conditional styles.
+    pub styles: StyleProps,
+}
+
+impl SeparatorConfig {
+    /// Empty configuration (no fields set).
+    pub const fn new() -> SeparatorConfig {
+        SeparatorConfig {
+            orientation: None,
+            decorative: None,
+            role: None,
+            styles: StyleProps::new(),
+        }
+    }
+
+    /// Set orientation.
+    #[must_use]
+    pub const fn orientation(mut self, value: Orientation) -> SeparatorConfig {
+        self.orientation = Some(value);
+        self
+    }
+
+    /// Set decorative.
+    #[must_use]
+    pub const fn decorative(mut self, value: bool) -> SeparatorConfig {
+        self.decorative = Some(value);
+        self
+    }
+
+    /// Set role.
+    #[must_use]
+    pub const fn role(mut self, value: SemanticColor) -> SeparatorConfig {
+        self.role = Some(value);
+        self
+    }
+}
+/// Horizontal or vertical divider.
 #[derive(Clone, Debug)]
 pub struct Separator {
     theme: Option<Theme>,
@@ -96,6 +144,22 @@ impl Separator {
         self
     }
 
+    /// Apply a reusable [`SeparatorConfig`]: only set fields are applied;
+    /// later builders override the config.
+    #[must_use]
+    pub fn config(mut self, config: SeparatorConfig) -> Separator {
+        if let Some(v) = config.orientation {
+            self.orientation = v;
+        }
+        if let Some(v) = config.decorative {
+            self.decorative = v;
+        }
+        if let Some(v) = config.role {
+            self.role = v;
+        }
+        self.styles = self.styles.merge(config.styles);
+        self
+    }
     /// Theme.
     #[must_use]
     pub fn theme(mut self, theme: Theme) -> Separator {
@@ -148,5 +212,16 @@ impl IntoElement for Separator {
             Orientation::Vertical => div().h_full().w(px(1.0)).bg(colour),
         };
         self.styles.apply_all(element, &theme, false)
+    }
+}
+
+impl crate::config::ComponentConfigMerge for SeparatorConfig {
+    fn merged(self, other: SeparatorConfig) -> SeparatorConfig {
+        SeparatorConfig {
+            orientation: other.orientation.or(self.orientation),
+            decorative: other.decorative.or(self.decorative),
+            role: other.role.or(self.role),
+            styles: self.styles.merge(other.styles),
+        }
     }
 }

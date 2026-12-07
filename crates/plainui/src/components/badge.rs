@@ -37,6 +37,63 @@ pub enum BadgeSize {
     Md,
 }
 
+/// Reusable badge configuration (static data only; callbacks and
+/// runtime state stay on the builder). Apply with `.config(..)`:
+/// only set fields are applied, later builders override the config.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct BadgeConfig {
+    /// Visual variant.
+    pub variant: Option<BadgeVariant>,
+    /// Size.
+    pub size: Option<BadgeSize>,
+    /// Leading dot.
+    pub dot: Option<bool>,
+    /// Custom variant style payload (merged under `.style(..)`).
+    pub custom_variant: Option<Style>,
+    /// Base + conditional styles.
+    pub styles: StyleProps,
+}
+
+impl BadgeConfig {
+    /// Empty configuration (no fields set).
+    pub const fn new() -> BadgeConfig {
+        BadgeConfig {
+            variant: None,
+            size: None,
+            dot: None,
+            custom_variant: None,
+            styles: StyleProps::new(),
+        }
+    }
+
+    /// Set variant.
+    #[must_use]
+    pub const fn variant(mut self, value: BadgeVariant) -> BadgeConfig {
+        self.variant = Some(value);
+        self
+    }
+
+    /// Set size.
+    #[must_use]
+    pub const fn size(mut self, value: BadgeSize) -> BadgeConfig {
+        self.size = Some(value);
+        self
+    }
+
+    /// Set dot.
+    #[must_use]
+    pub const fn dot(mut self, value: bool) -> BadgeConfig {
+        self.dot = Some(value);
+        self
+    }
+
+    /// Set custom_variant.
+    #[must_use]
+    pub const fn custom_variant(mut self, value: Style) -> BadgeConfig {
+        self.custom_variant = Some(value);
+        self
+    }
+}
 /// Small pill-shaped status label.
 pub struct Badge {
     theme: Option<Theme>,
@@ -46,6 +103,7 @@ pub struct Badge {
     dot: bool,
     icon: Option<AnyElement>,
     styles: StyleProps,
+    custom_variant_style: Option<Style>,
 }
 
 impl std::fmt::Debug for Badge {
@@ -61,7 +119,7 @@ impl Badge {
     /// New badge with text.
     #[must_use]
     pub fn new(label: impl Into<gpui::SharedString>) -> Badge {
-        Badge {
+        let mut badge = Badge {
             theme: None,
             variant: BadgeVariant::Solid,
             size: BadgeSize::Md,
@@ -69,7 +127,22 @@ impl Badge {
             dot: false,
             icon: None,
             styles: StyleProps::default(),
+            custom_variant_style: None,
+        };
+        let defaults = crate::config::current().badge;
+        if let Some(variant) = defaults.variant {
+            badge.variant = variant;
         }
+        if let Some(size) = defaults.size {
+            badge.size = size;
+        }
+        if let Some(dot) = defaults.dot {
+            badge.dot = dot;
+        }
+        if let Some(style) = defaults.custom_variant {
+            badge.custom_variant_style = Some(style);
+        }
+        badge
     }
 
     /// Reusable style overrides (merged over the component variant).
@@ -125,6 +198,33 @@ impl Badge {
     #[must_use]
     pub fn disabled_style(mut self, build: impl FnOnce(Style) -> Style) -> Badge {
         self.styles.disabled = build(Style::new());
+        self
+    }
+
+    /// Apply a reusable [`BadgeConfig`]: only set fields are applied;
+    /// later builders override the config.
+    #[must_use]
+    pub fn config(mut self, config: BadgeConfig) -> Badge {
+        if let Some(v) = config.variant {
+            self.variant = v;
+        }
+        if let Some(v) = config.size {
+            self.size = v;
+        }
+        if let Some(v) = config.dot {
+            self.dot = v;
+        }
+        if let Some(v) = config.custom_variant {
+            self.custom_variant_style = Some(v);
+        }
+        self.styles = self.styles.merge(config.styles);
+        self
+    }
+
+    /// Custom variant style (merged under `.style(..)` overrides).
+    #[must_use]
+    pub fn custom_variant(mut self, style: Style) -> Badge {
+        self.custom_variant_style = Some(style);
         self
     }
 
@@ -244,7 +344,26 @@ impl IntoElement for Badge {
             );
         }
         let row = row.child(div().child(self.label));
-        self.styles.apply_all(row, theme, false)
+        let styles = StyleProps {
+            style: self
+                .custom_variant_style
+                .unwrap_or_default()
+                .merge(self.styles.style),
+            ..self.styles
+        };
+        styles.apply_all(row, theme, false)
+    }
+}
+
+impl crate::config::ComponentConfigMerge for BadgeConfig {
+    fn merged(self, other: BadgeConfig) -> BadgeConfig {
+        BadgeConfig {
+            variant: other.variant.or(self.variant),
+            size: other.size.or(self.size),
+            dot: other.dot.or(self.dot),
+            custom_variant: other.custom_variant.or(self.custom_variant),
+            styles: self.styles.merge(other.styles),
+        }
     }
 }
 

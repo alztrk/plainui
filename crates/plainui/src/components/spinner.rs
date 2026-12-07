@@ -5,7 +5,7 @@
 //! duration renders a static indicator (reduced-motion friendly) and
 //! schedules nothing.
 
-use crate::style::{Style as PlainStyle, StyleProps};
+use crate::style::{Style as PlainStyle, StyleColor, StyleProps};
 use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{DurationToken, IconSize};
 use gpui::{
@@ -15,6 +15,54 @@ use gpui::{
 };
 use std::time::Duration;
 
+/// Reusable spinner configuration (static data only; callbacks and
+/// runtime state stay on the builder). Apply with `.config(..)`:
+/// only set fields are applied, later builders override the config.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+/// Rotating loading spinner.
+pub struct SpinnerConfig {
+    /// Size in logical px.
+    pub size_px: Option<f32>,
+    /// Rotation duration in milliseconds.
+    pub duration_ms: Option<u64>,
+    /// Colour reference.
+    pub color: Option<StyleColor>,
+    /// Base + conditional styles.
+    pub styles: StyleProps,
+}
+
+impl SpinnerConfig {
+    /// Empty configuration (no fields set).
+    pub const fn new() -> SpinnerConfig {
+        SpinnerConfig {
+            size_px: None,
+            duration_ms: None,
+            color: None,
+            styles: StyleProps::new(),
+        }
+    }
+
+    /// Set size_px.
+    #[must_use]
+    pub const fn size_px(mut self, value: f32) -> SpinnerConfig {
+        self.size_px = Some(value);
+        self
+    }
+
+    /// Set duration_ms.
+    #[must_use]
+    pub const fn duration_ms(mut self, value: u64) -> SpinnerConfig {
+        self.duration_ms = Some(value);
+        self
+    }
+
+    /// Set color.
+    #[must_use]
+    pub const fn color(mut self, value: StyleColor) -> SpinnerConfig {
+        self.color = Some(value);
+        self
+    }
+}
 /// Rotating loading spinner.
 #[derive(Clone, Debug)]
 pub struct Spinner {
@@ -24,6 +72,7 @@ pub struct Spinner {
     color: Option<Hsla>,
     duration: Duration,
     styles: StyleProps,
+    color_style: Option<StyleColor>,
 }
 
 impl Spinner {
@@ -33,6 +82,7 @@ impl Spinner {
     pub fn new(id: impl Into<ElementId>) -> Spinner {
         Spinner {
             styles: StyleProps::default(),
+            color_style: None,
             id: id.into(),
             theme: None,
             size: None,
@@ -98,6 +148,23 @@ impl Spinner {
     }
 
     /// Theme supplying default size/colour (icon `md` size and the
+
+    /// Apply a reusable [`SpinnerConfig`]: only set fields are applied;
+    /// later builders override the config.
+    #[must_use]
+    pub fn config(mut self, config: SpinnerConfig) -> Spinner {
+        if let Some(v) = config.size_px {
+            self.size = Some(px(v));
+        }
+        if let Some(v) = config.duration_ms {
+            self.duration = std::time::Duration::from_millis(v);
+        }
+        if let Some(v) = config.color {
+            self.color_style = Some(v);
+        }
+        self.styles = self.styles.merge(config.styles);
+        self
+    }
     /// primary colour unless overridden).
     #[must_use]
     pub fn theme(mut self, theme: Theme) -> Spinner {
@@ -148,8 +215,12 @@ impl Spinner {
     }
 
     fn color_hsla(&self) -> Hsla {
-        self.color
-            .unwrap_or_else(|| resolve_theme(self.theme.clone()).colors.primary)
+        match self.color_style {
+            Some(color) => color.resolve(&resolve_theme(self.theme.clone())),
+            None => self
+                .color
+                .unwrap_or_else(|| resolve_theme(self.theme.clone()).colors.primary),
+        }
     }
 }
 
@@ -275,6 +346,17 @@ impl Element for SpinnerElement {
             path.line_to(point_at(inner, half));
             path.line_to(point_at(inner, -half));
             window.paint_path(path, colour);
+        }
+    }
+}
+
+impl crate::config::ComponentConfigMerge for SpinnerConfig {
+    fn merged(self, other: SpinnerConfig) -> SpinnerConfig {
+        SpinnerConfig {
+            size_px: other.size_px.or(self.size_px),
+            duration_ms: other.duration_ms.or(self.duration_ms),
+            color: other.color.or(self.color),
+            styles: self.styles.merge(other.styles),
         }
     }
 }

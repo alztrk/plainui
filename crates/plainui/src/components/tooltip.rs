@@ -272,6 +272,11 @@ pub struct TooltipSpec {
 }
 
 impl TooltipSpec {
+    /// Spec from a static config (used by component config application).
+    pub(crate) fn from_static(config: TooltipConfig) -> TooltipSpec {
+        TooltipSpec::from_text(config.text.into(), config.to_overlay_config())
+    }
+
     fn from_text(text: gpui::SharedString, config: OverlayConfig) -> TooltipSpec {
         TooltipSpec {
             id: Some(ElementId::from(text.clone())),

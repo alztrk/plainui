@@ -51,31 +51,32 @@ pub mod text_input;
 /// Hover tooltip.
 pub mod tooltip;
 
-pub use avatar::{Avatar, AvatarSize};
-pub use badge::{Badge, BadgeSize, BadgeVariant};
+pub use avatar::{Avatar, AvatarConfig, AvatarSize};
+pub use badge::{Badge, BadgeConfig, BadgeSize, BadgeVariant};
 pub use button::{
     Button, ButtonConfig, ButtonGroup, ButtonSize, ButtonStyleOverride, ButtonVariant,
     ClickHandler, IconButton, SplitButton, ToggleButton, ToggleHandle, ToggleHandler,
 };
-pub use card::Card;
-pub use checkbox::{Checkbox, CheckboxHandle, CheckboxState};
+pub use card::{Card, CardConfig};
+pub use checkbox::{Checkbox, CheckboxConfig, CheckboxHandle, CheckboxState};
 pub use focus_watcher::FocusHandler;
-pub use label::Label;
-pub use progress::ProgressBar;
-pub use radio::{RadioButton, RadioGroup};
+pub use label::{Label, LabelConfig};
+pub use progress::{ProgressBar, ProgressBarConfig};
+pub use radio::{RadioButton, RadioConfig, RadioGroup};
 pub use scrollbar::{
     ScrollArea, ScrollOrientation, Scrollbar, ScrollbarStyle, ScrollbarVisibility,
 };
-pub use select::Select;
+pub use select::{Select, SelectConfig};
 pub use selectable_text::SelectableTextState;
-pub use separator::{Orientation, Separator};
-pub use skeleton::{Skeleton, SkeletonShape};
-pub use slider::{Slider, SliderHandle};
-pub use spinner::{Spinner, SpinnerElement};
-pub use switch::{Switch, SwitchHandle};
-pub use tabs::{Tabs, TabsVariant};
+pub use separator::{Orientation, Separator, SeparatorConfig};
+pub use skeleton::{Skeleton, SkeletonConfig, SkeletonShape};
+pub use slider::{Slider, SliderConfig, SliderHandle};
+pub use spinner::{Spinner, SpinnerConfig, SpinnerElement};
+pub use switch::{Switch, SwitchConfig, SwitchHandle};
+pub use tabs::{Tabs, TabsConfig, TabsVariant};
 pub use text_input::{
-    Input, TextInputState, Textarea, ValidationState, bind_keys as bind_text_input_keys,
+    Input, TextInputConfig, TextInputState, Textarea, ValidationState,
+    bind_keys as bind_text_input_keys,
 };
 pub use tooltip::{
     IntoTooltipSpec, Tooltip, TooltipConfig, TooltipExt, TooltipLayer, TooltipPlacement,

@@ -857,6 +857,9 @@ pub struct TooltipLayer {
 pub struct TooltipLayerState {
     /// Layout id of the wrapped trigger element.
     pub trigger_layout: LayoutId,
+    /// Whether the deferred bubble was laid out this frame
+    /// (prepaint must drive it so `Deferred` can defer-draw).
+    pub bubble_layout: bool,
 }
 
 impl Element for TooltipLayer {
@@ -916,7 +919,13 @@ impl Element for TooltipLayer {
             child_layouts.push(bubble_layout);
         }
         let layout_id = window.request_layout(style, child_layouts, cx);
-        (layout_id, TooltipLayerState { trigger_layout })
+        (
+            layout_id,
+            TooltipLayerState {
+                trigger_layout,
+                bubble_layout: bubble_layout.is_some(),
+            },
+        )
     }
 
     fn prepaint(
@@ -1007,6 +1016,13 @@ impl Element for TooltipLayer {
             }
         }
         self.trigger.prepaint(window, cx);
+        // Drive the deferred bubble's prepaint so GPUI collects it
+        // via Deferred::prepaint -> defer_draw (audit fix: without
+        // this the bubble subtree is laid out but never deferred,
+        // prepainted, or painted).
+        if request_layout.bubble_layout {
+            self.bubble.prepaint(window, cx);
+        }
     }
 
     fn paint(

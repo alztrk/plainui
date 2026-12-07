@@ -34,7 +34,9 @@
 //! ([`OverlayConfig::auto_shift`], clamping the cross axis into the
 //! viewport) are honoured in every mode that allows them.
 
-use gpui::{Bounds, Pixels, Point, Size, point, px, size};
+use gpui::{Bounds, ElementId, Pixels, Point, Size, WindowId, point, px, size};
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::time::Duration;
 
 /// Default gap (logical px) between trigger and floating content.
@@ -714,4 +716,254 @@ pub fn compute_overlay(
         placement,
         visible: true,
     }
+}
+
+/// Why an overlay closed (typed dismissal reasons).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum DismissReason {
+    /// Escape key.
+    Escape,
+    /// Pointer press outside the overlay (and its trigger).
+    OutsideClick,
+    /// Focus moved outside the overlay scope.
+    FocusOutside,
+    /// Anchor left the tree/viewport or became zero-size.
+    AnchorGone,
+    /// Scroll behaviour closed it.
+    Scroll,
+    /// Window deactivated.
+    WindowDeactivated,
+    /// Programmatic close (API/close button/action).
+    Programmatic,
+    /// Auto-close timeout elapsed.
+    Timeout,
+    /// A selection/action completed.
+    ActionSelected,
+    /// Trigger toggled it closed.
+    TriggerToggle,
+}
+
+/// What happens to an anchored overlay when its anchor scrolls.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+pub enum ScrollBehavior {
+    /// Recompute placement next frame (default).
+    #[default]
+    Reposition,
+    /// Close when the anchor moves.
+    Close,
+    /// Keep the last computed frame.
+    KeepOpen,
+    /// Hide while the anchor is outside the viewport, re-show on return.
+    HideWhenAnchorLeaves,
+}
+
+/// Dismissal behaviour for overlays (const-friendly).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DismissConfig {
+    /// Close on Escape (topmost overlay only).
+    pub on_escape: bool,
+    /// Close on outside pointer press.
+    pub on_outside_click: bool,
+    /// Let the outside press continue to elements below (default false).
+    pub propagate_outside_click: bool,
+    /// Close when focus leaves the overlay scope.
+    pub on_focus_outside: bool,
+    /// Scroll behaviour.
+    pub on_scroll: ScrollBehavior,
+    /// Auto-close after this duration from open.
+    pub timeout: Option<Duration>,
+}
+
+impl Default for DismissConfig {
+    fn default() -> DismissConfig {
+        DismissConfig::new()
+    }
+}
+
+impl DismissConfig {
+    /// Defaults: escape + outside-click on, no propagation, no
+    /// focus-outside close, reposition on scroll, no timeout.
+    #[must_use]
+    pub const fn new() -> DismissConfig {
+        DismissConfig {
+            on_escape: true,
+            on_outside_click: true,
+            propagate_outside_click: false,
+            on_focus_outside: false,
+            on_scroll: ScrollBehavior::Reposition,
+            timeout: None,
+        }
+    }
+
+    /// Non-dismissable (modal-alert style): nothing closes it
+    /// except programmatic/action paths.
+    #[must_use]
+    pub const fn strict() -> DismissConfig {
+        DismissConfig {
+            on_escape: false,
+            on_outside_click: false,
+            propagate_outside_click: false,
+            on_focus_outside: false,
+            on_scroll: ScrollBehavior::Reposition,
+            timeout: None,
+        }
+    }
+
+    /// Close on Escape.
+    #[must_use]
+    pub const fn on_escape(mut self, value: bool) -> DismissConfig {
+        self.on_escape = value;
+        self
+    }
+
+    /// Close on outside click.
+    #[must_use]
+    pub const fn on_outside_click(mut self, value: bool) -> DismissConfig {
+        self.on_outside_click = value;
+        self
+    }
+
+    /// Let outside clicks propagate to elements below.
+    #[must_use]
+    pub const fn propagate_outside_click(mut self, value: bool) -> DismissConfig {
+        self.propagate_outside_click = value;
+        self
+    }
+
+    /// Close on focus outside.
+    #[must_use]
+    pub const fn on_focus_outside(mut self, value: bool) -> DismissConfig {
+        self.on_focus_outside = value;
+        self
+    }
+
+    /// Scroll behaviour.
+    #[must_use]
+    pub const fn on_scroll(mut self, value: ScrollBehavior) -> DismissConfig {
+        self.on_scroll = value;
+        self
+    }
+
+    /// Auto-close timeout.
+    #[must_use]
+    pub const fn timeout(mut self, value: Option<Duration>) -> DismissConfig {
+        self.timeout = value;
+        self
+    }
+}
+
+/// Category of an overlay in the stack (z-order/ownership rules
+/// are derived per kind: modals block, menus nest, tooltips float).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+pub enum OverlayKind {
+    /// Non-modal anchored surface (popover).
+    #[default]
+    Anchored,
+    /// Dropdown/context menu.
+    Menu,
+    /// Hover card (interactive tooltip successor).
+    HoverCard,
+    /// Tooltip bubble.
+    Tooltip,
+    /// Modal dialog (blocks background interaction).
+    ModalDialog,
+    /// Modal alert dialog.
+    AlertDialog,
+    /// Edge drawer/sheet (modal or not by config).
+    Drawer,
+    /// Toast notification.
+    Notification,
+}
+
+struct StackEntry {
+    path: Vec<ElementId>,
+    kind: OverlayKind,
+    generation: u64,
+}
+
+thread_local! {
+    static OVERLAY_STACK: RefCell<HashMap<WindowId, Vec<StackEntry>>> =
+        RefCell::new(HashMap::new());
+}
+
+/// Push an overlay onto its window's stack (called on open
+/// transition). Re-pushing the same path is a no-op touch.
+pub(crate) fn stack_push(window_id: WindowId, path: Vec<ElementId>, kind: OverlayKind) {
+    let generation = crate::lifecycle::current_generation();
+    OVERLAY_STACK.with(|stack| {
+        let mut stack = stack.borrow_mut();
+        let entries = stack.entry(window_id).or_default();
+        if let Some(existing) = entries.iter_mut().find(|e| e.path == path) {
+            existing.generation = generation;
+            existing.kind = kind;
+        } else {
+            entries.push(StackEntry {
+                path,
+                kind,
+                generation,
+            });
+        }
+    });
+}
+
+/// Touch an open overlay's stack entry (per-frame while visible).
+pub(crate) fn stack_touch(window_id: WindowId, path: &[ElementId]) {
+    let generation = crate::lifecycle::current_generation();
+    OVERLAY_STACK.with(|stack| {
+        if let Some(entries) = stack.borrow_mut().get_mut(&window_id) {
+            if let Some(entry) = entries.iter_mut().find(|e| e.path == path) {
+                entry.generation = generation;
+            }
+        }
+    });
+}
+
+/// Remove an overlay from the stack (close transition completed).
+pub(crate) fn stack_pop(window_id: WindowId, path: &[ElementId]) {
+    OVERLAY_STACK.with(|stack| {
+        if let Some(entries) = stack.borrow_mut().get_mut(&window_id) {
+            entries.retain(|e| e.path != path);
+        }
+    });
+}
+
+/// Whether `path` is the topmost overlay for its window.
+#[must_use]
+pub(crate) fn stack_is_top(window_id: WindowId, path: &[ElementId]) -> bool {
+    OVERLAY_STACK.with(|stack| {
+        stack
+            .borrow()
+            .get(&window_id)
+            .and_then(|entries| entries.last())
+            .is_some_and(|top| top.path == path)
+    })
+}
+
+/// Depth of a window's overlay stack (nested overlays count).
+#[must_use]
+pub fn stack_depth(window_id: WindowId) -> usize {
+    OVERLAY_STACK.with(|stack| {
+        stack
+            .borrow()
+            .get(&window_id)
+            .map_or(0, Vec::len)
+    })
+}
+
+/// Drop all stack state for a window (window-close cleanup).
+pub fn stack_clear(window_id: WindowId) {
+    OVERLAY_STACK.with(|stack| {
+        stack.borrow_mut().remove(&window_id);
+    });
+}
+
+/// Lifecycle sweep: drop entries whose overlays stopped rendering.
+pub(crate) fn sweep_overlays(generation: u64) {
+    OVERLAY_STACK.with(|stack| {
+        let mut stack = stack.borrow_mut();
+        stack.retain(|_, entries| {
+            entries.retain(|e| generation.saturating_sub(e.generation) <= 1);
+            !entries.is_empty()
+        });
+    });
 }

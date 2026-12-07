@@ -1533,7 +1533,7 @@ impl EntityInputHandler for TextInputState {
             .display_offset(range.end.min(line.range.end))
             .saturating_sub(self.display_offset(line.range.start))
             .max(local_start);
-        Some(Bounds::from_corners(
+        let local = Bounds::from_corners(
             point(
                 line.bounds.left() + line.line.x_for_index(local_start),
                 line.bounds.top(),
@@ -1542,7 +1542,17 @@ impl EntityInputHandler for TextInputState {
                 line.bounds.left() + line.line.x_for_index(local_end),
                 line.bounds.bottom(),
             ),
-        ))
+        );
+        // IME plumbing reports this range in window (client) space:
+        // forward-map through the captured paint transform so the
+        // composition/candidate window anchors at the transformed
+        // caret even under scale/rotate/skew ancestors.
+        Some(match self.paint_transform {
+            Some(forward) if !forward.is_identity() => {
+                crate::effects::transformed_bounds(local, forward)
+            }
+            _ => local,
+        })
     }
 
     fn character_index_for_point(
@@ -1551,6 +1561,9 @@ impl EntityInputHandler for TextInputState {
         _window: &mut Window,
         _cx: &mut Context<Self>,
     ) -> Option<usize> {
+        // GPUI hands us window-space points here; localize through
+        // the paint transform like the component's own mouse path.
+        let point = self.localize_point(point);
         let line = self
             .last_lines
             .iter()

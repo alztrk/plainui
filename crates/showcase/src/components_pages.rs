@@ -26,6 +26,11 @@ const CUSTOM_TOOLTIP: TooltipConfig = TooltipConfig::new("Custom: right-start, 1
     .custom(OverlayPlacement::RightStart)
     .gap(16.0)
     .offset(6.0, -4.0);
+/// Delayed show/hide demonstration (600ms in, 300ms out).
+const DELAYED_TOOLTIP: TooltipConfig =
+    TooltipConfig::new("Shows after 600ms; hides 300ms after leaving")
+        .hover_delay(600)
+        .hide_delay(300);
 
 fn row(theme: &Theme) -> Div {
     div()
@@ -1184,6 +1189,37 @@ impl Showcase {
             )
             .child(
                 self.section(
+                    "Hover & hide delays",
+                    self.preview(
+                        row(theme)
+                            .child(
+                                Button::new("Delayed tooltip")
+                                    .variant(ButtonVariant::Secondary)
+                                    .tooltip(DELAYED_TOOLTIP),
+                            )
+                            .child(
+                                Button::new("Instant")
+                                    .variant(ButtonVariant::Secondary)
+                                    .tooltip("No delay (default)"),
+                            ),
+                    ),
+                ),
+            )
+            .child(
+                self.section(
+                    "Keyboard focus trigger",
+                    self.preview(
+                        row(theme).child(
+                            Button::new("Tab to me")
+                                .variant(ButtonVariant::Secondary)
+                                .focus_handle(self.tooltip_focus.clone())
+                                .tooltip("Shown on hover or keyboard focus"),
+                        ),
+                    ),
+                ),
+            )
+            .child(
+                self.section(
                     "Reusable const config on many triggers",
                     self.preview(
                         row(theme)
@@ -1260,6 +1296,6 @@ impl Showcase {
                     ),
                 ),
             )
-            .child(self.section("Notes", self.preview(div().typography_token(&theme.tokens, TextSize::Sm, Weight::Normal, LineHeight::Normal).text_theme(theme, SemanticColor::MutedForeground).child("Default is Adaptive Auto: the side is chosen from real trigger bounds, bubble size, and viewport space, with an 8px gap. Fixed placements never change side; when no side has usable room the bubble shrinks or hides — it never covers its trigger. Tooltips appear immediately on hover (GPUI 0.2.2 group-hover has no delay or focus trigger in this phase)."))))
+            .child(self.section("Notes", self.preview(div().typography_token(&theme.tokens, TextSize::Sm, Weight::Normal, LineHeight::Normal).text_theme(theme, SemanticColor::MutedForeground).child("Default is Adaptive Auto: the side is chosen from real trigger bounds, bubble size, and viewport space, with an 8px gap. Fixed placements never change side; when no side has usable room the bubble shrinks or hides — it never covers its trigger. Tooltips appear on hover or keyboard focus; show/hide delays are configurable (default immediate) and pending timers cancel when the pointer leaves or focus moves away. GPUI 0.2.2 has no focus-visible distinction, so focus shows the tooltip just like hover."))))
     }
 }

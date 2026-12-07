@@ -215,6 +215,7 @@ pub struct Showcase {
     pub(crate) slider_focus: FocusHandle,
     pub(crate) checkbox_focus: FocusHandle,
     pub(crate) split_focus: FocusHandle,
+    pub(crate) tooltip_focus: FocusHandle,
 }
 
 impl Showcase {
@@ -300,6 +301,7 @@ impl Showcase {
             slider_focus: cx.focus_handle(),
             checkbox_focus: cx.focus_handle(),
             split_focus: cx.focus_handle(),
+            tooltip_focus: cx.focus_handle(),
         }
     }
 

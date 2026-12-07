@@ -12,6 +12,21 @@ use plainui::styling::TokenStyleExt;
 use plainui::theme::Theme;
 use plainui::tokens::{IconSize, LineHeight, Radius, TextSize, Weight};
 
+/// Reusable static tooltip configuration, shared by several triggers
+/// below. Runtime state stays per-trigger; this is pure data.
+const SAVE_TOOLTIP: TooltipConfig = TooltipConfig::new("Save changes");
+/// Preferred bottom-end placement (may flip/shift near edges).
+const BOTTOM_END_TOOLTIP: TooltipConfig =
+    TooltipConfig::new("Preferred: bottom-end").placement(OverlayPlacement::BottomEnd);
+/// Fixed right placement: the side never changes.
+const FIXED_RIGHT_TOOLTIP: TooltipConfig =
+    TooltipConfig::new("Fixed right — never flips").fixed(OverlayPlacement::Right);
+/// Custom placement with a wider gap and explicit offsets.
+const CUSTOM_TOOLTIP: TooltipConfig = TooltipConfig::new("Custom: right-start, 16px gap")
+    .custom(OverlayPlacement::RightStart)
+    .gap(16.0)
+    .offset(6.0, -4.0);
+
 fn row(theme: &Theme) -> Div {
     div()
         .flex()
@@ -1073,10 +1088,178 @@ impl Showcase {
             .flex()
             .flex_col()
             .gap(theme.tokens.spacing(8.0))
-            .child(self.section("Top placement", self.preview(row(theme)
-                .child(Tooltip::new("tip-top", "Saved to favourites").child(Button::with_id("tip-btn-top", "Hover me").variant(ButtonVariant::Secondary))))))
-            .child(self.section("Bottom placement", self.preview(row(theme)
-                .child(Tooltip::new("tip-bottom", "More information").placement(TooltipPlacement::Bottom).child(Button::with_id("tip-btn-bottom", "Hover me").variant(ButtonVariant::Secondary))))))
-            .child(self.section("Notes", self.preview(div().typography_token(&theme.tokens, TextSize::Sm, Weight::Normal, LineHeight::Normal).text_theme(theme, SemanticColor::MutedForeground).child("Tooltips appear immediately on hover (GPUI 0.2.2 group-hover has no delay or focus trigger in this phase)."))))
+            .child(
+                self.section(
+                    "Adaptive Auto placement (default)",
+                    self.preview(
+                        row(theme)
+                            .child(
+                                Button::new("Save changes")
+                                    .variant(ButtonVariant::Secondary)
+                                    .tooltip("Save changes"),
+                            )
+                            .child(
+                                Button::new("Hover me — scroll me to the top edge")
+                                    .variant(ButtonVariant::Secondary)
+                                    .tooltip("Auto flips/shifts to stay in the viewport"),
+                            )
+                            .child(
+                                Badge::new("Badge")
+                                    .tooltip("Any component can carry a tooltip"),
+                            ),
+                    ),
+                ),
+            )
+            .child(
+                self.section(
+                    "Preferred placement (may flip/shift)",
+                    self.preview(
+                        row(theme)
+                            .child(
+                                Button::new("Bottom-end")
+                                    .variant(ButtonVariant::Secondary)
+                                    .tooltip(BOTTOM_END_TOOLTIP),
+                            )
+                            .child(
+                                Button::new("Left")
+                                    .variant(ButtonVariant::Secondary)
+                                    .tooltip(
+                                        TooltipConfig::new("Preferred left")
+                                            .placement(OverlayPlacement::Left),
+                                    ),
+                            )
+                            .child(
+                                Button::new("Top-start")
+                                    .variant(ButtonVariant::Secondary)
+                                    .tooltip(
+                                        TooltipConfig::new("Preferred top-start")
+                                            .placement(OverlayPlacement::TopStart),
+                                    ),
+                            ),
+                    ),
+                ),
+            )
+            .child(
+                self.section(
+                    "Fixed placement (never changes side)",
+                    self.preview(
+                        row(theme)
+                            .child(
+                                Button::new("Fixed right")
+                                    .variant(ButtonVariant::Secondary)
+                                    .tooltip(FIXED_RIGHT_TOOLTIP),
+                            )
+                            .child(
+                                Button::new("Fixed top")
+                                    .variant(ButtonVariant::Secondary)
+                                    .tooltip(
+                                        TooltipConfig::new("Fixed top")
+                                            .fixed(OverlayPlacement::Top),
+                                    ),
+                            ),
+                    ),
+                ),
+            )
+            .child(
+                self.section(
+                    "Custom placement, gap and offsets",
+                    self.preview(
+                        row(theme)
+                            .child(
+                                Button::new("Custom")
+                                    .variant(ButtonVariant::Secondary)
+                                    .tooltip(CUSTOM_TOOLTIP),
+                            )
+                            .child(
+                                Button::new("Wide gap")
+                                    .variant(ButtonVariant::Secondary)
+                                    .tooltip(
+                                        TooltipConfig::new("Gap: 24px")
+                                            .placement(OverlayPlacement::Bottom)
+                                            .gap(24.0),
+                                    ),
+                            ),
+                    ),
+                ),
+            )
+            .child(
+                self.section(
+                    "Reusable const config on many triggers",
+                    self.preview(
+                        row(theme)
+                            .child(
+                                Button::new("First")
+                                    .variant(ButtonVariant::Secondary)
+                                    .tooltip(SAVE_TOOLTIP),
+                            )
+                            .child(
+                                Button::new("Second")
+                                    .variant(ButtonVariant::Secondary)
+                                    .tooltip(SAVE_TOOLTIP),
+                            )
+                            .child(
+                                Button::new("Third")
+                                    .variant(ButtonVariant::Secondary)
+                                    .tooltip(SAVE_TOOLTIP),
+                            ),
+                    ),
+                ),
+            )
+            .child(
+                self.section(
+                    "Custom content and raw GPUI elements",
+                    self.preview(
+                        row(theme)
+                            .child(
+                                Button::new("Rich tooltip")
+                                    .variant(ButtonVariant::Secondary)
+                                    .tooltip(
+                                        Tooltip::text("Exported")
+                                            .content(
+                                                div().flex().flex_col().child("Exported report")
+                                                    .child("12 MB · just now"),
+                                            ),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .p(theme.tokens.spacing(2.0))
+                                    .rounded_token(&theme.tokens, Radius::Sm)
+                                    .bg(theme.colors.get(SemanticColor::Muted))
+                                    .child("Raw GPUI div")
+                                    .tooltip("Raw GPUI elements work too"),
+                            ),
+                    ),
+                ),
+            )
+            .child(
+                self.section(
+                    "Window-edge triggers",
+                    self.preview(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .justify_between()
+                            .w_full()
+                            .child(
+                                Button::new("Top-left corner")
+                                    .variant(ButtonVariant::Secondary)
+                                    .tooltip(
+                                        TooltipConfig::new("Auto near the left edge")
+                                            .placement(OverlayPlacement::TopStart),
+                                    ),
+                            )
+                            .child(
+                                Button::new("Top-right corner")
+                                    .variant(ButtonVariant::Secondary)
+                                    .tooltip(
+                                        TooltipConfig::new("Auto near the right edge")
+                                            .placement(OverlayPlacement::TopEnd),
+                                    ),
+                            ),
+                    ),
+                ),
+            )
+            .child(self.section("Notes", self.preview(div().typography_token(&theme.tokens, TextSize::Sm, Weight::Normal, LineHeight::Normal).text_theme(theme, SemanticColor::MutedForeground).child("Default is Adaptive Auto: the side is chosen from real trigger bounds, bubble size, and viewport space, with an 8px gap. Fixed placements never change side; when no side has usable room the bubble shrinks or hides — it never covers its trigger. Tooltips appear immediately on hover (GPUI 0.2.2 group-hover has no delay or focus trigger in this phase)."))))
     }
 }

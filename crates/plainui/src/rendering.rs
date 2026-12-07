@@ -1,0 +1,402 @@
+//! Native Rendering Engine infrastructure on top of GPUI's
+//! public paint API.
+//!
+//! Architecture (what is real where):
+//!
+//! - **GPUI public paint API** (`Window::paint_quad`, `paint_path`,
+//!   `paint_image`, `paint_svg`, `with_content_mask`,
+//!   `with_element_offset`, element state): the actual rasterizer.
+//!   PlainUI builds on it, never replaces it.
+//! - **This module**: the PlainUI-side engine layer GPUI does not
+//!   provide — renderer capability reporting
+//!   ([`RendererCapabilities`]), affine transform math
+//!   ([`Transform2D`]), bounded paint-resource caches (gradient
+//!   textures, resolved paints), and a CPU gradient rasterizer
+//!   whose output textures are uploaded once through GPUI's image
+//!   pipeline and GPU-scaled by the sprite atlas (advanced
+//!   gradients: multi-stop linear, radial, elliptical, conic —
+//!   real pixels in a texture, not per-frame rectangle strips).
+//! - **Capability-gated** (modelled, reported, not rendered):
+//!   scene readback / backdrop sampling, custom shaders, subtree
+//!   scale/rotation/skew, content & backdrop blur, colour filters
+//!   on arbitrary subtrees. GPUI 0.2.2's public API exposes no
+//!   scene-to-texture path, no shader registration, and no
+//!   transform stack; closing those gaps needs a renderer-level
+//!   GPUI extension (see `ARCHITECTURE.md` §Native Rendering
+//!   Engine for the assessed alternatives). PlainUI reports them
+//!   in the capability matrix instead of faking them.
+//!
+//! Resource policy: caches are thread-local and hard-bounded
+//! (FIFO eviction). Immutable configs (effects/gradients) are
+//! hashed to cache keys; runtime playback state stays in GPUI
+//! element state, fully separate. Evicting a texture drops our
+//! `Arc<Image>`; GPUI frees the atlas tile when no sprite
+//! references it (plus `Window::drop_image` on window teardown
+//! paths in GPUI itself).
+
+use gpui::{Hsla, Image, ImageFormat, Point, Pixels, point, px};
+use std::collections::{HashMap, VecDeque};
+use std::sync::Arc;
+
+/// Renderer quality / cache limits (from `[rendering]` TOML or
+/// programmatic config). Defaults are conservative and bounded.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RenderingConfig {
+    /// Max cached gradient textures (FIFO eviction).
+    pub gradient_cache_entries: usize,
+    /// Longest-side cap (px) for rasterized gradient textures;
+    /// GPU bilinear scaling covers the rest.
+    pub gradient_texture_max_px: u32,
+}
+
+impl Default for RenderingConfig {
+    fn default() -> RenderingConfig {
+        RenderingConfig {
+            gradient_cache_entries: 32,
+            gradient_texture_max_px: 256,
+        }
+    }
+}
+
+/// What the pinned GPUI 0.2.2 public paint API can actually do,
+/// as seen by the Native Rendering Engine. Machine-readable form
+/// of `RENDERING_CAPABILITIES.md`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RendererCapabilities {
+    /// Two-stop linear gradient quads (`Background`).
+    pub linear_gradient_quad: bool,
+    /// Textured quads (`Window::paint_image` + sprite atlas) —
+    /// the path advanced gradients rasterize through.
+    pub textured_quad: bool,
+    /// Path fills (`Window::paint_path`).
+    pub path_fill: bool,
+    /// Monochrome SVG sprites (`Window::paint_svg`).
+    pub svg_monochrome: bool,
+    /// Scene readback / render-to-texture of drawn content.
+    pub scene_readback: bool,
+    /// Custom shader / pipeline registration.
+    pub custom_shader: bool,
+    /// Backdrop sampling (in-window content behind an element).
+    pub backdrop_sampling: bool,
+    /// Subtree scale/rotation/skew transforms.
+    pub subtree_transform: bool,
+    /// Content blur of an arbitrary subtree.
+    pub content_blur: bool,
+    /// Backdrop blur.
+    pub backdrop_blur: bool,
+    /// Colour filters on arbitrary subtrees.
+    pub subtree_color_filter: bool,
+}
+
+impl RendererCapabilities {
+    /// Capabilities of the GPUI 0.2.2 public API (pinned).
+    #[must_use]
+    pub const fn current() -> RendererCapabilities {
+        RendererCapabilities {
+            linear_gradient_quad: true,
+            textured_quad: true,
+            path_fill: true,
+            svg_monochrome: true,
+            scene_readback: false,
+            custom_shader: false,
+            backdrop_sampling: false,
+            subtree_transform: false,
+            content_blur: false,
+            backdrop_blur: false,
+            subtree_color_filter: false,
+        }
+    }
+}
+
+/// 2D affine transform:
+/// `x' = a*x + c*y + e`, `y' = b*x + d*y + f` (row-major
+/// `[a c e; b d f]`). Pure math used for transform composition,
+/// origin handling, and inverse hit-testing of capability-gated
+/// transform parts (layout itself is never transformed —
+/// transforms here are paint-space, like CSS transforms).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Transform2D {
+    /// Basis X from X.
+    pub a: f32,
+    /// Basis X from Y.
+    pub b: f32,
+    /// Basis Y from X.
+    pub c: f32,
+    /// Basis Y from Y.
+    pub d: f32,
+    /// Translation X.
+    pub e: f32,
+    /// Translation Y.
+    pub f: f32,
+}
+
+impl Default for Transform2D {
+    fn default() -> Transform2D {
+        Transform2D::identity()
+    }
+}
+
+impl Transform2D {
+    /// Identity transform.
+    #[must_use]
+    pub const fn identity() -> Transform2D {
+        Transform2D {
+            a: 1.0,
+            b: 0.0,
+            c: 0.0,
+            d: 1.0,
+            e: 0.0,
+            f: 0.0,
+        }
+    }
+
+    /// Translation only.
+    #[must_use]
+    pub fn translation(x: f32, y: f32) -> Transform2D {
+        Transform2D {
+            e: x,
+            f: y,
+            ..Transform2D::identity()
+        }
+    }
+
+    /// Scale only.
+    #[must_use]
+    pub fn scale(sx: f32, sy: f32) -> Transform2D {
+        Transform2D {
+            a: sx,
+            d: sy,
+            ..Transform2D::identity()
+        }
+    }
+
+    /// Rotation by `degrees` (clockwise in screen space, y-down).
+    #[must_use]
+    pub fn rotate_degrees(degrees: f32) -> Transform2D {
+        let rad = degrees.to_radians();
+        let (sin, cos) = rad.sin_cos();
+        Transform2D {
+            a: cos,
+            b: sin,
+            c: -sin,
+            d: cos,
+            e: 0.0,
+            f: 0.0,
+        }
+    }
+
+    /// Skew by angles in degrees (x-shear, y-shear).
+    #[must_use]
+    pub fn skew(shear_x_deg: f32, shear_y_deg: f32) -> Transform2D {
+        Transform2D {
+            a: 1.0,
+            b: shear_y_deg.to_radians().tan(),
+            c: shear_x_deg.to_radians().tan(),
+            d: 1.0,
+            e: 0.0,
+            f: 0.0,
+        }
+    }
+
+    /// Composition `self ∘ other` (apply `other` first, then `self`).
+    #[must_use]
+    pub fn compose(self, other: Transform2D) -> Transform2D {
+        Transform2D {
+            a: self.a * other.a + self.c * other.b,
+            b: self.b * other.a + self.d * other.b,
+            c: self.a * other.c + self.c * other.d,
+            d: self.b * other.c + self.d * other.d,
+            e: self.a * other.e + self.c * other.f + self.e,
+            f: self.b * other.e + self.d * other.f + self.f,
+        }
+    }
+
+    /// Rebase around `origin`: `T(origin) ∘ self ∘ T(-origin)`.
+    #[must_use]
+    pub fn with_origin(self, origin: Point<Pixels>) -> Transform2D {
+        let (ox, oy) = (f32::from(origin.x), f32::from(origin.y));
+        Transform2D::translation(ox, oy)
+            .compose(self)
+            .compose(Transform2D::translation(-ox, -oy))
+    }
+
+    /// Apply to a point (logical px in, logical px out).
+    #[must_use]
+    pub fn apply(self, p: Point<Pixels>) -> Point<Pixels> {
+        let (x, y) = (f32::from(p.x), f32::from(p.y));
+        point(
+            px(crate::motion::sanitize(self.a * x + self.c * y + self.e)),
+            px(crate::motion::sanitize(self.b * x + self.d * y + self.f)),
+        )
+    }
+
+    /// Determinant (`a*d - b*c`); zero means non-invertible.
+    #[must_use]
+    pub fn determinant(self) -> f32 {
+        self.a * self.d - self.b * self.c
+    }
+
+    /// Inverse transform (for hit-testing: window point → local
+    /// point). `None` when singular.
+    #[must_use]
+    pub fn inverse(self) -> Option<Transform2D> {
+        let det = self.determinant();
+        if det.abs() < 1e-12 || !det.is_finite() {
+            return None;
+        }
+        Some(Transform2D {
+            a: self.d / det,
+            b: -self.b / det,
+            c: -self.c / det,
+            d: self.a / det,
+            e: (self.c * self.f - self.d * self.e) / det,
+            f: (self.b * self.e - self.a * self.f) / det,
+        })
+    }
+
+    /// Whether this is (numerically) the identity.
+    #[must_use]
+    pub fn is_identity(self) -> bool {
+        (self.a - 1.0).abs() < 1e-6
+            && self.b.abs() < 1e-6
+            && self.c.abs() < 1e-6
+            && (self.d - 1.0).abs() < 1e-6
+            && self.e.abs() < 1e-6
+            && self.f.abs() < 1e-6
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Bounded texture cache (gradient rasterizations)
+// ---------------------------------------------------------------------------
+
+thread_local! {
+    static GRADIENT_CACHE: std::cell::RefCell<HashMap<u64, Arc<Image>>> =
+        std::cell::RefCell::new(HashMap::new());
+    static GRADIENT_ORDER: std::cell::RefCell<VecDeque<u64>> =
+        std::cell::RefCell::new(VecDeque::new());
+    static RENDERING_OVERRIDES: std::cell::RefCell<RenderingConfig> =
+        std::cell::RefCell::new(RenderingConfig::default());
+}
+
+/// Live rendering limits (config snapshot at init/reload; the
+/// cache reads them on insertion).
+#[must_use]
+pub fn rendering_config() -> RenderingConfig {
+    RENDERING_OVERRIDES.with(|c| *c.borrow())
+}
+
+/// Install rendering limits (called by config application).
+pub fn set_rendering_config(config: RenderingConfig) {
+    RENDERING_OVERRIDES.with(|c| *c.borrow_mut() = config);
+}
+
+/// Cached gradient texture for `key`, rasterizing via `make_bmp`
+/// (returns BMP bytes) on miss. Hard-bounded by
+/// [`RenderingConfig::gradient_cache_entries`] with FIFO eviction.
+/// The returned image is uploaded/deduped by GPUI's own asset
+/// pipeline (`Image::use_render_image`, keyed by content hash).
+pub fn gradient_texture(key: u64, make_bmp: impl FnOnce() -> Vec<u8>) -> Arc<Image> {
+    if let Some(hit) = GRADIENT_CACHE.with(|cache| cache.borrow().get(&key).cloned()) {
+        return hit;
+    }
+    let image = Arc::new(Image::from_bytes(ImageFormat::Bmp, make_bmp()));
+    let cap = rendering_config().gradient_cache_entries.max(1);
+    GRADIENT_CACHE.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        cache.insert(key, image.clone());
+        GRADIENT_ORDER.with(|order| {
+            let mut order = order.borrow_mut();
+            order.push_back(key);
+            while cache.len() > cap {
+                match order.pop_front() {
+                    Some(evict) => {
+                        cache.remove(&evict);
+                    }
+                    None => break,
+                }
+            }
+        });
+        image
+    })
+}
+
+/// Number of cached gradient textures (diagnostics/tests by owner).
+#[must_use]
+pub fn gradient_cache_len() -> usize {
+    GRADIENT_CACHE.with(|cache| cache.borrow().len())
+}
+
+/// Bucket a bounds size to a raster size: longest side capped at
+/// `max_px`, aspect preserved, never zero.
+#[must_use]
+pub fn bucket_size(width: f32, height: f32, max_px: u32) -> (u32, u32) {
+    let max_px = max_px.max(1) as f32;
+    let w = if width.is_finite() && width > 0.0 { width } else { 1.0 };
+    let h = if height.is_finite() && height > 0.0 { height } else { 1.0 };
+    let scale = (max_px / w.max(h)).min(1.0);
+    (
+        ((w * scale).round() as u32).max(1),
+        ((h * scale).round() as u32).max(1),
+    )
+}
+
+/// Encode top-down RGBA8 pixels as a 32bpp BMP (bottom-up BGRA).
+/// BMP is the simplest lossless format GPUI's image pipeline
+/// decodes (`image` crate), avoiding a PNG encoder dependency.
+#[must_use]
+pub fn encode_bmp_bgra(rgba_top_down: &[u8], width: u32, height: u32) -> Vec<u8> {
+    let row_bytes = (width as usize).saturating_mul(4);
+    let pixel_bytes = row_bytes.saturating_mul(height as usize);
+    let data_offset: u32 = 14 + 40;
+    let file_size = data_offset as usize + pixel_bytes;
+    let mut out = Vec::with_capacity(file_size);
+    // BITMAPFILEHEADER
+    out.extend_from_slice(b"BM");
+    out.extend_from_slice(&(file_size as u32).to_le_bytes());
+    out.extend_from_slice(&[0u8; 4]); // reserved
+    out.extend_from_slice(&data_offset.to_le_bytes());
+    // BITMAPINFOHEADER
+    out.extend_from_slice(&40u32.to_le_bytes());
+    out.extend_from_slice(&(width as i32).to_le_bytes());
+    out.extend_from_slice(&(height as i32).to_le_bytes()); // positive = bottom-up
+    out.extend_from_slice(&1u16.to_le_bytes()); // planes
+    out.extend_from_slice(&32u16.to_le_bytes()); // bpp
+    out.extend_from_slice(&0u32.to_le_bytes()); // compression = BI_RGB
+    out.extend_from_slice(&(pixel_bytes as u32).to_le_bytes());
+    out.extend_from_slice(&2835i32.to_le_bytes()); // ~72 DPI
+    out.extend_from_slice(&2835i32.to_le_bytes());
+    out.extend_from_slice(&0u32.to_le_bytes()); // palette colours
+    out.extend_from_slice(&0u32.to_le_bytes()); // important colours
+    // Pixel rows, bottom-up, BGRA per pixel.
+    for row in (0..height as usize).rev() {
+        let start = row.saturating_mul(row_bytes);
+        let slice = rgba_top_down.get(start..start + row_bytes);
+        match slice {
+            Some(bytes) => {
+                for px in bytes.chunks_exact(4) {
+                    out.push(px[2]);
+                    out.push(px[1]);
+                    out.push(px[0]);
+                    out.push(px[3]);
+                }
+            }
+            None => out.extend(std::iter::repeat_n(0, row_bytes)),
+        }
+    }
+    out
+}
+
+/// Convert an HSLA colour to RGBA8 via GPUI's colour conversion.
+pub fn hsla_to_rgba8(color: Hsla) -> [u8; 4] {
+    let rgba: gpui::Rgba = color.into();
+    let to_byte = |v: f32| -> u8 {
+        (crate::motion::sanitize(v).clamp(0.0, 1.0) * 255.0).round() as u8
+    };
+    [
+        to_byte(rgba.r),
+        to_byte(rgba.g),
+        to_byte(rgba.b),
+        to_byte(rgba.a),
+    ]
+}

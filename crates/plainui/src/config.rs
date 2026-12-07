@@ -350,6 +350,14 @@ pub struct PlainUIConfig {
     /// Named colour filters ([filters.<name>]; stored data —
     /// see `EffectCapabilities`, filters are not rendered).
     pub filters: Vec<(String, crate::effects::ColorFilterConfig)>,
+    /// Named advanced gradients (programmatic presets; TOML uses
+    /// [gradients.*] for two-stop linear — advanced shapes are
+    /// code-first, see EFFECTS.md).
+    pub advanced_gradients: Vec<(String, crate::effects::AdvancedGradientConfig)>,
+    /// Named glass configurations (programmatic presets).
+    pub glasses: Vec<(String, crate::effects::GlassConfig)>,
+    /// Rendering engine limits ([rendering]).
+    pub rendering: crate::rendering::RenderingConfig,
 }
 
 impl PlainUIConfig {
@@ -729,6 +737,53 @@ impl PlainUIConfig {
             .map(|(_, v)| *v)
     }
 
+    /// Register/replace a named advanced gradient.
+    #[must_use]
+    pub fn advanced_gradient_preset(
+        mut self,
+        name: impl Into<String>,
+        gradient: crate::effects::AdvancedGradientConfig,
+    ) -> PlainUIConfig {
+        upsert(&mut self.advanced_gradients, name.into(), gradient);
+        self
+    }
+
+    /// Look up a named advanced gradient.
+    #[must_use]
+    pub fn advanced_gradient_named(
+        &self,
+        name: &str,
+    ) -> Option<crate::effects::AdvancedGradientConfig> {
+        self.advanced_gradients
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| *v)
+    }
+
+    /// Register/replace a named glass configuration.
+    #[must_use]
+    pub fn glass_preset(
+        mut self,
+        name: impl Into<String>,
+        glass: crate::effects::GlassConfig,
+    ) -> PlainUIConfig {
+        upsert(&mut self.glasses, name.into(), glass);
+        self
+    }
+
+    /// Look up a named glass configuration.
+    #[must_use]
+    pub fn glass_named(&self, name: &str) -> Option<crate::effects::GlassConfig> {
+        self.glasses.iter().find(|(n, _)| n == name).map(|(_, v)| *v)
+    }
+
+    /// Set rendering engine limits (whole-struct override).
+    #[must_use]
+    pub fn rendering(mut self, rendering: crate::rendering::RenderingConfig) -> PlainUIConfig {
+        self.rendering = rendering;
+        self
+    }
+
     /// Register/replace a named typography preset.
     #[must_use]
     pub fn typography_preset(
@@ -902,6 +957,11 @@ impl PlainUIConfig {
         merge_vec(&mut self.effects, overrides.effects);
         merge_vec(&mut self.transforms, overrides.transforms);
         merge_vec(&mut self.filters, overrides.filters);
+        merge_vec(&mut self.advanced_gradients, overrides.advanced_gradients);
+        merge_vec(&mut self.glasses, overrides.glasses);
+        if overrides.rendering != crate::rendering::RenderingConfig::default() {
+            self.rendering = overrides.rendering;
+        }
         if overrides.spacing_unit.is_some() {
             self.spacing_unit = overrides.spacing_unit;
         }
@@ -1213,6 +1273,7 @@ impl PlainUI {
 }
 
 fn apply_config(config: PlainUIConfig) {
+    crate::rendering::set_rendering_config(config.rendering);
     match config.theme_default {
         Some(ThemeDefault::Light) => crate::theme::set_global_theme(Theme::light()),
         Some(ThemeDefault::Dark) => crate::theme::set_global_theme(Theme::dark()),

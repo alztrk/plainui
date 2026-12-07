@@ -68,6 +68,10 @@ pub mod motion;
 pub mod overlay;
 /// Ergonomic prelude: the commonly used builders in one import line.
 pub mod prelude;
+/// Native Rendering Engine layer: renderer capabilities,
+/// affine transform math, bounded paint-resource caches, and
+/// gradient rasterization on GPUI's public paint API.
+pub mod rendering;
 /// Responsive engine: viewport conditions and container queries.
 pub mod responsive;
 /// Semantic colour roles separated from the raw palette.

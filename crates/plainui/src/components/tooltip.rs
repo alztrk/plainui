@@ -92,14 +92,38 @@ thread_local! {
         RefCell::new(HashMap::new());
 }
 
+/// Hard cap for the id-keyed tooltip registries (lifecycle
+/// hygiene, same policy as the container registry): entries for
+/// long-unmounted triggers are evicted FIFO instead of growing
+/// without bound in dynamic UIs with churning ids. Live triggers
+/// re-insert/reuse entries every frame they render.
+const TOOLTIP_REGISTRY_CAP: usize = 512;
+
+thread_local! {
+    static SHARED_ORDER: RefCell<std::collections::VecDeque<ElementId>> =
+        RefCell::new(std::collections::VecDeque::new());
+    static HOVER_ORDER: RefCell<std::collections::VecDeque<ElementId>> =
+        RefCell::new(std::collections::VecDeque::new());
+}
+
 fn shared_for(id: &Option<ElementId>) -> Rc<RefCell<TooltipShared>> {
     match id {
         Some(id) => SHARED_REGISTRY.with(|registry| {
-            registry
-                .borrow_mut()
-                .entry(id.clone())
-                .or_insert_with(|| Rc::new(RefCell::new(TooltipShared::default())))
-                .clone()
+            let mut registry = registry.borrow_mut();
+            if !registry.contains_key(id) {
+                if registry.len() >= TOOLTIP_REGISTRY_CAP {
+                    SHARED_ORDER.with(|order| {
+                        if let Some(evict) = order.borrow_mut().pop_front() {
+                            registry.remove(&evict);
+                        }
+                    });
+                }
+                registry.insert(id.clone(), Rc::new(RefCell::new(TooltipShared::default())));
+                SHARED_ORDER.with(|order| order.borrow_mut().push_back(id.clone()));
+            }
+            registry.get(id).cloned().unwrap_or_else(|| {
+                Rc::new(RefCell::new(TooltipShared::default()))
+            })
         }),
         None => Rc::new(RefCell::new(TooltipShared::default())),
     }
@@ -107,11 +131,22 @@ fn shared_for(id: &Option<ElementId>) -> Rc<RefCell<TooltipShared>> {
 
 fn hover_cell_for(id: &ElementId) -> Rc<Cell<bool>> {
     HOVER_CELLS.with(|cells| {
+        let mut cells = cells.borrow_mut();
+        if !cells.contains_key(id) {
+            if cells.len() >= TOOLTIP_REGISTRY_CAP {
+                HOVER_ORDER.with(|order| {
+                    if let Some(evict) = order.borrow_mut().pop_front() {
+                        cells.remove(&evict);
+                    }
+                });
+            }
+            cells.insert(id.clone(), Rc::new(Cell::new(false)));
+            HOVER_ORDER.with(|order| order.borrow_mut().push_back(id.clone()));
+        }
         cells
-            .borrow_mut()
-            .entry(id.clone())
-            .or_insert_with(|| Rc::new(Cell::new(false)))
-            .clone()
+            .get(id)
+            .cloned()
+            .unwrap_or_else(|| Rc::new(Cell::new(false)))
     })
 }
 

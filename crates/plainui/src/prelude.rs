@@ -31,8 +31,9 @@ pub use crate::config::{
     TypographyPreset,
 };
 pub use crate::effects::{
-    ColorFilterConfig, Effect, EffectCapabilities, EffectConfig, EffectExt, EffectView,
-    GradientConfig, GradientDirection, ShadowConfig, TransformConfig, apply_effect,
+    AdvancedGradientConfig, ColorFilterConfig, Effect, EffectCapabilities, EffectConfig,
+    EffectExt, EffectView, GlassConfig, GradientConfig, GradientDirection, GradientShape,
+    GradientStop, ShadowConfig, TransformConfig, TransitionView, apply_effect, interpolate_effect,
 };
 pub use crate::gpui;
 pub use crate::icons::{CombinedAssets, Icon, IconConfig, IconKind, PlainUiAssets};
@@ -50,6 +51,7 @@ pub use crate::motion::{
     PropertyTransition, SpringConfig, StaggerConfig, StaggerOrder, Transition, TransitionDriver,
     interpolate_style, sanitize, staggered_animation,
 };
+pub use crate::rendering::{RendererCapabilities, RenderingConfig, Transform2D};
 pub use crate::overlay::{
     OverlayAlignment, OverlayConfig, OverlayFrame, OverlayMode, OverlayPlacement, OverlaySide,
 };

@@ -278,9 +278,9 @@ fn parse_effect_shadows(
 ) -> Result<()> {
     use crate::effects::ShadowConfig;
     if let Some(TomlValue::Array(shadows)) = values.remove(&format!("{prefix}shadows")) {
-        if shadows.len() > 4 {
+        if shadows.len() > 8 {
             return Err(validation(format!(
-                "effects.{name}.shadows: at most 4 shadow layers are supported"
+                "effects.{name}.shadows: at most 8 shadow layers are supported"
             )));
         }
         for (index, entry) in shadows.iter().enumerate() {
@@ -1063,6 +1063,16 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
         }
         config.motion = motion;
 
+        // Rendering engine limits.
+        let mut rendering = crate::rendering::RenderingConfig::default();
+        if let Some(n) = want_u64(&mut values, "rendering.gradient_cache_entries")? {
+            rendering.gradient_cache_entries = usize::try_from(n).unwrap_or(usize::MAX).max(1);
+        }
+        if let Some(n) = want_u64(&mut values, "rendering.gradient_texture_max")? {
+            rendering.gradient_texture_max_px = u32::try_from(n).unwrap_or(u32::MAX).max(1);
+        }
+        config.rendering = rendering;
+
         // Named easing curves: cubic_bezier = [x1, y1, x2, y2],
         // steps = <n>, or curve = "<built-in name>".
         for name in section_names(&doc.tables, "easings.") {
@@ -1434,6 +1444,12 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
                     )));
                 }
                 effect.translate_y = v;
+            }
+            if let Some(v) = want_nonnegative(&mut values, &format!("{prefix}blur"))? {
+                effect.blur = Some(v);
+            }
+            if let Some(v) = want_nonnegative(&mut values, &format!("{prefix}backdrop_blur"))? {
+                effect.backdrop_blur = Some(v);
             }
             parse_effect_shadows(&mut values, &prefix, &name, &mut effect)?;
             config = config.effect_preset(name, effect);

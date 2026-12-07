@@ -28,16 +28,17 @@
 //! (Button) also skip their configured effect wrapper.
 
 use crate::effects::GradientDirection::*;
-use crate::motion::sanitize;
+use crate::motion::{Interpolate, Property, Transition, sanitize};
 use crate::style::StyleColor;
 use crate::theme::Theme;
 use crate::tokens::ShadowLevel;
 use gpui::{
-    AbsoluteLength, AnyElement, App, Background, Bounds, BoxShadow, Display, Element, ElementId,
-    GlobalElementId, Hsla, InspectorElementId, IntoElement, LayoutId, Pixels, Position, Refineable,
-    Style as GpuiStyle, StyleRefinement, Styled, Window, linear_color_stop, linear_gradient, point,
-    px,
+    AbsoluteLength, AnyElement, App, Background, Bounds, BoxShadow, Corners, Display, Element,
+    ElementId, GlobalElementId, Hsla, InspectorElementId, IntoElement, LayoutId, Pixels, Point,
+    Position, Refineable, Style as GpuiStyle, StyleRefinement, Styled, Window, div,
+    linear_color_stop, linear_gradient, point, px,
 };
+use std::time::{Duration, Instant};
 
 /// Linear gradient direction (degrees clockwise from top, GPUI's
 /// `linear_gradient` convention).
@@ -163,6 +164,318 @@ impl GradientConfig {
     }
 }
 
+/// One colour stop of an [`AdvancedGradientConfig`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GradientStop {
+    /// Stop colour (theme reference).
+    pub color: StyleColor,
+    /// Stop position along the gradient (0..1, clamped).
+    pub position: f32,
+}
+
+impl GradientStop {
+    /// New stop.
+    #[must_use]
+    pub const fn new(color: StyleColor, position: f32) -> GradientStop {
+        GradientStop { color, position }
+    }
+}
+
+/// Shape of an [`AdvancedGradientConfig`]. Centres/radii are in
+/// unit space (fractions of bounds width/height; radial radius is
+/// a fraction of the smaller bounds dimension).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum GradientShape {
+    /// Linear at `angle_deg` (clockwise from top, GPUI convention).
+    Linear {
+        /// Angle in degrees (0 = top-to-bottom, clockwise).
+        angle_deg: f32,
+    },
+    /// Circular radial gradient.
+    Radial {
+        /// Centre as (x, y) fractions of bounds.
+        center: (f32, f32),
+        /// Radius as a fraction of the smaller bounds dimension.
+        radius: f32,
+    },
+    /// Elliptical radial gradient (radii as fractions of w/h).
+    Elliptical {
+        /// Centre as (x, y) fractions of bounds.
+        center: (f32, f32),
+        /// Horizontal radius as a fraction of width.
+        radius_x: f32,
+        /// Vertical radius as a fraction of height.
+        radius_y: f32,
+    },
+    /// Conic gradient (start angle clockwise from top, degrees).
+    Conic {
+        /// Centre as (x, y) fractions of bounds.
+        center: (f32, f32),
+        /// Start angle in degrees clockwise from top.
+        start_angle_deg: f32,
+    },
+}
+
+/// Multi-stop / radial / elliptical / conic gradient, rendered by
+/// the Native Rendering Engine as a cached texture (see
+/// `RENDERING_CAPABILITIES.md`): rasterized once per
+/// (definition, size bucket) through GPUI's image pipeline and
+/// GPU-scaled — real pixels, bilinear by the sprite sampler, in
+/// OKLCH-interpolated colour space. Up to 8 stops.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AdvancedGradientConfig {
+    /// Gradient shape.
+    pub shape: GradientShape,
+    /// Colour stops (max 8; extras ignored by the builder).
+    pub stops: [Option<GradientStop>; 8],
+    /// Wrap stops repeatedly beyond the first/last stop range.
+    pub repeating: bool,
+}
+
+impl AdvancedGradientConfig {
+    /// New gradient with `shape` and no stops.
+    #[must_use]
+    pub const fn new(shape: GradientShape) -> AdvancedGradientConfig {
+        AdvancedGradientConfig {
+            shape,
+            stops: [None; 8],
+            repeating: false,
+        }
+    }
+
+    /// Two-stop linear convenience.
+    #[must_use]
+    pub const fn linear(angle_deg: f32, from: StyleColor, to: StyleColor) -> AdvancedGradientConfig {
+        AdvancedGradientConfig::new(GradientShape::Linear { angle_deg })
+            .stop(from, 0.0)
+            .stop(to, 1.0)
+    }
+
+    /// Two-stop radial convenience.
+    #[must_use]
+    pub const fn radial(center: (f32, f32), radius: f32, from: StyleColor, to: StyleColor) -> AdvancedGradientConfig {
+        AdvancedGradientConfig::new(GradientShape::Radial { center, radius })
+            .stop(from, 0.0)
+            .stop(to, 1.0)
+    }
+
+    /// Two-stop conic convenience.
+    #[must_use]
+    pub const fn conic(center: (f32, f32), start_angle_deg: f32, from: StyleColor, to: StyleColor) -> AdvancedGradientConfig {
+        AdvancedGradientConfig::new(GradientShape::Conic {
+            center,
+            start_angle_deg,
+        })
+        .stop(from, 0.0)
+        .stop(to, 1.0)
+    }
+
+    /// Append a colour stop (max 8).
+    #[must_use]
+    pub const fn stop(mut self, color: StyleColor, position: f32) -> AdvancedGradientConfig {
+        let mut i = 0;
+        while i < 8 {
+            if self.stops[i].is_none() {
+                self.stops[i] = Some(GradientStop::new(color, position));
+                break;
+            }
+            i += 1;
+        }
+        self
+    }
+
+    /// Repeating behaviour.
+    #[must_use]
+    pub const fn repeating(mut self, repeating: bool) -> AdvancedGradientConfig {
+        self.repeating = repeating;
+        self
+    }
+
+    fn sorted_resolved_stops(&self, theme: &Theme) -> Vec<(Hsla, f32)> {
+        let mut stops: Vec<(Hsla, f32)> = self
+            .stops
+            .iter()
+            .flatten()
+            .map(|s| (s.color.resolve(theme), sanitize(s.position).clamp(0.0, 1.0)))
+            .collect();
+        stops.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
+        stops
+    }
+
+    /// Cache key for the rasterized texture: resolved stops,
+    /// shape parameters, and texture bucket size.
+    #[must_use]
+    pub fn cache_key(&self, theme: &Theme, bucket_w: u32, bucket_h: u32) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        bucket_w.hash(&mut hasher);
+        bucket_h.hash(&mut hasher);
+        self.repeating.hash(&mut hasher);
+        match self.shape {
+            GradientShape::Linear { angle_deg } => {
+                0u8.hash(&mut hasher);
+                angle_deg.to_bits().hash(&mut hasher);
+            }
+            GradientShape::Radial { center, radius } => {
+                1u8.hash(&mut hasher);
+                center.0.to_bits().hash(&mut hasher);
+                center.1.to_bits().hash(&mut hasher);
+                radius.to_bits().hash(&mut hasher);
+            }
+            GradientShape::Elliptical {
+                center,
+                radius_x,
+                radius_y,
+            } => {
+                2u8.hash(&mut hasher);
+                center.0.to_bits().hash(&mut hasher);
+                center.1.to_bits().hash(&mut hasher);
+                radius_x.to_bits().hash(&mut hasher);
+                radius_y.to_bits().hash(&mut hasher);
+            }
+            GradientShape::Conic {
+                center,
+                start_angle_deg,
+            } => {
+                3u8.hash(&mut hasher);
+                center.0.to_bits().hash(&mut hasher);
+                center.1.to_bits().hash(&mut hasher);
+                start_angle_deg.to_bits().hash(&mut hasher);
+            }
+        }
+        for (color, position) in self.sorted_resolved_stops(theme) {
+            color.h.to_bits().hash(&mut hasher);
+            color.s.to_bits().hash(&mut hasher);
+            color.l.to_bits().hash(&mut hasher);
+            color.a.to_bits().hash(&mut hasher);
+            position.to_bits().hash(&mut hasher);
+        }
+        hasher.finish()
+    }
+
+    fn sample_t(&self, u: f32, v: f32, width: f32, height: f32) -> f32 {
+        let (cx, cy) = match self.shape {
+            GradientShape::Linear { .. } => (0.5, 0.5),
+            GradientShape::Radial { center, .. }
+            | GradientShape::Elliptical { center, .. }
+            | GradientShape::Conic { center, .. } => center,
+        };
+        match self.shape {
+            GradientShape::Linear { angle_deg } => {
+                let rad = sanitize(angle_deg).to_radians();
+                let (dx, dy) = (rad.sin(), rad.cos()); // 0° = down, clockwise
+                let proj_len = (width * dx).abs() + (height * dy).abs();
+                if proj_len <= 0.0 {
+                    return 0.5;
+                }
+                let x = u * width;
+                let y = v * height;
+                0.5 + ((x - width * 0.5) * dx + (y - height * 0.5) * dy) / proj_len
+            }
+            GradientShape::Radial { radius, .. } => {
+                let dx = (u - cx) * width;
+                let dy = (v - cy) * height;
+                let dist = (dx * dx + dy * dy).sqrt();
+                let r = sanitize(radius).max(0.001) * width.min(height).max(1.0);
+                dist / r
+            }
+            GradientShape::Elliptical {
+                radius_x, radius_y, ..
+            } => {
+                let nx = (u - cx) / sanitize(radius_x).max(0.001);
+                let ny = (v - cy) / sanitize(radius_y).max(0.001);
+                (nx * nx + ny * ny).sqrt()
+            }
+            GradientShape::Conic { start_angle_deg, .. } => {
+                let dx = u - cx;
+                let dy = v - cy;
+                // Clockwise from top (CSS conic convention):
+                // atan2(x, -y) is 0 at the top, 90 at the right.
+                let from_top = dx.atan2(-dy).to_degrees().rem_euclid(360.0);
+                (from_top - sanitize(start_angle_deg)).rem_euclid(360.0) / 360.0
+            }
+        }
+    }
+
+    fn color_at(&self, stops: &[(Hsla, f32)], t_raw: f32) -> Hsla {
+        if stops.is_empty() {
+            return Hsla::default();
+        }
+        if stops.len() == 1 {
+            return stops[0].0;
+        }
+        let first = stops[0].1;
+        let last = stops[stops.len() - 1].1;
+        let t = if self.repeating && (last - first) > 0.0 {
+            first + (t_raw - first).rem_euclid(last - first)
+        } else {
+            t_raw.clamp(first, last)
+        };
+        if t <= first {
+            return stops[0].0;
+        }
+        for pair in stops.windows(2) {
+            let (c0, p0) = pair[0];
+            let (c1, p1) = pair[1];
+            if t <= p1 || pair[1] == stops[stops.len() - 1] {
+                let span = (p1 - p0).max(1e-6);
+                let local = ((t - p0) / span).clamp(0.0, 1.0);
+                return c0.interpolate(c1, local);
+            }
+        }
+        stops[stops.len() - 1].0
+    }
+
+    /// Rasterize to top-down RGBA8 at `width`×`height` texels.
+    #[must_use]
+    pub fn rasterize_rgba(&self, theme: &Theme, width: u32, height: u32) -> Vec<u8> {
+        let stops = self.sorted_resolved_stops(theme);
+        let w = width.max(1) as f32;
+        let h = height.max(1) as f32;
+        let mut out = Vec::with_capacity((width as usize) * (height as usize) * 4);
+        for y in 0..height.max(1) {
+            for x in 0..width.max(1) {
+                let u = (x as f32 + 0.5) / w;
+                let v = (y as f32 + 0.5) / h;
+                let t = self.sample_t(u, v, w, h);
+                let color = self.color_at(&stops, t);
+                out.extend_from_slice(&crate::rendering::hsla_to_rgba8(color));
+            }
+        }
+        out
+    }
+
+    /// Rasterize + BMP-encode (the cached texture payload).
+    #[must_use]
+    pub fn rasterize_bmp(&self, theme: &Theme, width: u32, height: u32) -> Vec<u8> {
+        let rgba = self.rasterize_rgba(theme, width, height);
+        crate::rendering::encode_bmp_bgra(&rgba, width.max(1), height.max(1))
+    }
+
+    /// Reduced rendering for the `Styled` path (`apply_effect`),
+    /// which cannot paint textures: a two-stop GPUI linear
+    /// gradient between the first/last stops. The wrapper path
+    /// (`EffectExt`) renders the full advanced gradient.
+    #[must_use]
+    pub fn to_linear_fallback(&self, theme: &Theme) -> Background {
+        let stops = self.sorted_resolved_stops(theme);
+        let (first, last) = match (stops.first(), stops.last()) {
+            (Some(f), Some(l)) => (f.0, l.0),
+            _ => (Hsla::default(), Hsla::default()),
+        };
+        let angle = match self.shape {
+            GradientShape::Linear { angle_deg } => sanitize(angle_deg),
+            GradientShape::Conic { start_angle_deg, .. } => sanitize(start_angle_deg),
+            _ => 90.0,
+        };
+        linear_gradient(
+            angle,
+            linear_color_stop(first, 0.0),
+            linear_color_stop(last, 1.0),
+        )
+    }
+}
+
 /// One box shadow (static data). `level` (when set) resolves
 /// through the theme's shadow tokens using `color`; explicit
 /// geometry fields win when the level is `None`.
@@ -275,6 +588,10 @@ pub struct TransformConfig {
     pub scale: f32,
     /// Rotation (degrees, computed only — capability-gated).
     pub rotate_deg: f32,
+    /// Skew X (degrees, computed only — capability-gated).
+    pub skew_x_deg: f32,
+    /// Skew Y (degrees, computed only — capability-gated).
+    pub skew_y_deg: f32,
     /// Opacity multiplier (rendered).
     pub opacity: f32,
 }
@@ -286,6 +603,8 @@ impl Default for TransformConfig {
             translate_y: 0.0,
             scale: 1.0,
             rotate_deg: 0.0,
+            skew_x_deg: 0.0,
+            skew_y_deg: 0.0,
             opacity: 1.0,
         }
     }
@@ -299,6 +618,8 @@ impl TransformConfig {
             translate_y: 0.0,
             scale: 1.0,
             rotate_deg: 0.0,
+            skew_x_deg: 0.0,
+            skew_y_deg: 0.0,
             opacity: 1.0,
         }
     }
@@ -308,6 +629,28 @@ impl TransformConfig {
     pub const fn translate(mut self, x: f32, y: f32) -> TransformConfig {
         self.translate_x = x;
         self.translate_y = y;
+        self
+    }
+
+    /// Translate X only (logical px).
+    #[must_use]
+    pub const fn translate_x(mut self, x: f32) -> TransformConfig {
+        self.translate_x = x;
+        self
+    }
+
+    /// Translate Y only (logical px).
+    #[must_use]
+    pub const fn translate_y(mut self, y: f32) -> TransformConfig {
+        self.translate_y = y;
+        self
+    }
+
+    /// Skew (degrees; computed only — capability-gated).
+    #[must_use]
+    pub const fn skew(mut self, shear_x_deg: f32, shear_y_deg: f32) -> TransformConfig {
+        self.skew_x_deg = shear_x_deg;
+        self.skew_y_deg = shear_y_deg;
         self
     }
 
@@ -339,6 +682,8 @@ impl TransformConfig {
             && self.translate_y == 0.0
             && self.scale == 1.0
             && self.rotate_deg == 0.0
+            && self.skew_x_deg == 0.0
+            && self.skew_y_deg == 0.0
             && self.opacity == 1.0
     }
 
@@ -346,6 +691,32 @@ impl TransformConfig {
     #[must_use]
     pub fn offset(self) -> (f32, f32) {
         (sanitize(self.translate_x), sanitize(self.translate_y))
+    }
+
+    /// Full affine matrix (`T ∘ R ∘ Skew ∘ S`, optionally rebased
+    /// around `origin`). Translation/opacity render today;
+    /// scale/rotate/skew parts are computed for hit-testing and
+    /// reporting (GPUI 0.2.2 has no subtree transform stack).
+    #[must_use]
+    pub fn to_matrix(self, origin: Option<Point<Pixels>>) -> crate::rendering::Transform2D {
+        use crate::rendering::Transform2D;
+        let matrix = Transform2D::translation(
+            sanitize(self.translate_x),
+            sanitize(self.translate_y),
+        )
+        .compose(Transform2D::rotate_degrees(sanitize(self.rotate_deg)))
+        .compose(Transform2D::skew(
+            sanitize(self.skew_x_deg),
+            sanitize(self.skew_y_deg),
+        ))
+        .compose(Transform2D::scale(
+            sanitize(self.scale),
+            sanitize(self.scale),
+        ));
+        match origin {
+            Some(origin) => matrix.with_origin(origin),
+            None => matrix,
+        }
     }
 }
 
@@ -473,15 +844,27 @@ impl EffectCapabilities {
 }
 
 /// Reusable surface-effect stack (static data, `Copy` friendly:
-/// at most four shadows).
+/// at most eight shadow layers — each layer is one shadow
+/// primitive draw in GPUI's scene, so the cap is a documented
+/// paint-cost policy, not an arbitrary limit).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EffectConfig {
+    /// Advanced gradient texture background (wins over
+    /// `gradient`/`background` on the wrapper path).
+    pub advanced_gradient: Option<AdvancedGradientConfig>,
     /// Linear gradient background (wins over `background`).
     pub gradient: Option<GradientConfig>,
     /// Solid background colour.
     pub background: Option<StyleColor>,
-    /// Shadow layers (max 4; extras ignored by the builder).
-    pub shadows: [Option<ShadowConfig>; 4],
+    /// Shadow layers (max 8; extras ignored by the builder).
+    pub shadows: [Option<ShadowConfig>; 8],
+    /// Content blur radius (logical px). **Capability-gated**:
+    /// GPUI 0.2.2 cannot blur rendered subtrees; stored and
+    /// reported, skipped at render (see EFFECTS.md).
+    pub blur: Option<f32>,
+    /// Backdrop blur radius (logical px). **Capability-gated**
+    /// for the same reason (no scene readback in GPUI 0.2.2).
+    pub backdrop_blur: Option<f32>,
     /// Opacity multiplier (0..1, clamped at resolve).
     pub opacity: Option<f32>,
     /// Uniform corner radius (logical px).
@@ -506,9 +889,12 @@ impl EffectConfig {
     /// Empty effect (no visual change).
     pub const fn new() -> EffectConfig {
         EffectConfig {
+            advanced_gradient: None,
             gradient: None,
             background: None,
-            shadows: [None, None, None, None],
+            shadows: [None; 8],
+            blur: None,
+            backdrop_blur: None,
             opacity: None,
             radius: None,
             border_color: None,
@@ -518,10 +904,35 @@ impl EffectConfig {
         }
     }
 
+    /// Advanced (multi-stop/radial/elliptical/conic) gradient
+    /// texture background.
+    #[must_use]
+    pub const fn advanced_gradient(mut self, gradient: AdvancedGradientConfig) -> EffectConfig {
+        self.advanced_gradient = Some(gradient);
+        self
+    }
+
     /// Linear gradient background.
     #[must_use]
     pub const fn gradient(mut self, gradient: GradientConfig) -> EffectConfig {
         self.gradient = Some(gradient);
+        self
+    }
+
+    /// Content blur radius (logical px). **Capability-gated**:
+    /// reported by `EffectCapabilities`/`RendererCapabilities`,
+    /// not rendered on GPUI 0.2.2 (no subtree snapshot path).
+    #[must_use]
+    pub const fn blur(mut self, radius_px: f32) -> EffectConfig {
+        self.blur = Some(radius_px);
+        self
+    }
+
+    /// Backdrop blur radius (logical px). **Capability-gated**
+    /// (no scene readback in GPUI 0.2.2).
+    #[must_use]
+    pub const fn backdrop_blur(mut self, radius_px: f32) -> EffectConfig {
+        self.backdrop_blur = Some(radius_px);
         self
     }
 
@@ -532,11 +943,11 @@ impl EffectConfig {
         self
     }
 
-    /// Add a shadow layer (max 4).
+    /// Add a shadow layer (max 8; see struct docs for the cap policy).
     #[must_use]
     pub const fn shadow(mut self, shadow: ShadowConfig) -> EffectConfig {
         let mut i = 0;
-        while i < 4 {
+        while i < 8 {
             if self.shadows[i].is_none() {
                 self.shadows[i] = Some(shadow);
                 break;
@@ -558,6 +969,12 @@ impl EffectConfig {
     pub const fn radius(mut self, value: f32) -> EffectConfig {
         self.radius = Some(value);
         self
+    }
+
+    /// Uniform corner radius (alias matching GPUI/Tailwind naming).
+    #[must_use]
+    pub const fn rounded(self, value: f32) -> EffectConfig {
+        self.radius(value)
     }
 
     /// Border colour + uniform width.
@@ -647,10 +1064,19 @@ impl EffectConfig {
     }
 
     /// Merge `other` over `self` (set fields in `other` win;
-    /// shadow layers append up to the 4-layer cap).
+    /// shadow layers append up to the 8-layer cap).
     #[must_use]
     pub fn merged(self, other: EffectConfig) -> EffectConfig {
         let mut out = self;
+        if other.advanced_gradient.is_some() {
+            out.advanced_gradient = other.advanced_gradient;
+        }
+        if other.blur.is_some() {
+            out.blur = other.blur;
+        }
+        if other.backdrop_blur.is_some() {
+            out.backdrop_blur = other.backdrop_blur;
+        }
         if other.gradient.is_some() {
             out.gradient = other.gradient;
         }
@@ -684,7 +1110,10 @@ impl EffectConfig {
     /// Whether this effect changes nothing.
     #[must_use]
     pub fn is_empty(self) -> bool {
-        self.gradient.is_none()
+        self.advanced_gradient.is_none()
+            && self.blur.is_none()
+            && self.backdrop_blur.is_none()
+            && self.gradient.is_none()
             && self.background.is_none()
             && self.shadows.iter().all(Option::is_none)
             && self.opacity.is_none()
@@ -727,7 +1156,12 @@ impl EffectConfig {
 /// [`EffectExt::effect`], which wraps instead.
 pub fn apply_effect<E: Styled>(element: E, config: &EffectConfig, theme: &Theme) -> E {
     let mut element = element;
-    if let Some(background) = config.to_background(theme) {
+    if let Some(advanced) = &config.advanced_gradient {
+        // Styled elements cannot paint textures; reduced rendering
+        // is the documented two-stop linear fallback (the wrapper
+        // path renders the full advanced gradient).
+        element = element.bg(advanced.to_linear_fallback(theme));
+    } else if let Some(background) = config.to_background(theme) {
         element = element.bg(background);
     }
     let shadows = config.resolved_shadows(theme);
@@ -891,12 +1325,44 @@ impl Element for EffectView {
         &mut self,
         _id: Option<&GlobalElementId>,
         _inspector_id: Option<&InspectorElementId>,
-        _bounds: Bounds<Pixels>,
+        bounds: Bounds<Pixels>,
         _request_layout: &mut EffectLayout,
         _prepaint: &mut (),
         window: &mut Window,
         cx: &mut App,
     ) {
+        // Advanced gradient: cached texture painted under the
+        // child (GPU-scaled by GPUI's sprite atlas, clipped to
+        // the effect radius). First frames may miss while GPUI's
+        // asset pipeline decodes/uploads; the cached Arc makes
+        // this a single atlas lookup afterwards.
+        if let Some(advanced) = &self.config.advanced_gradient {
+            if bounds.size.width > px(0.0) && bounds.size.height > px(0.0) {
+                let theme = crate::theme::resolve_theme(self.theme.clone());
+                let limits = crate::rendering::rendering_config();
+                let (bw, bh) = crate::rendering::bucket_size(
+                    f32::from(bounds.size.width),
+                    f32::from(bounds.size.height),
+                    limits.gradient_texture_max_px,
+                );
+                let key = advanced.cache_key(&theme, bw, bh);
+                let advanced_ref = advanced;
+                let theme_ref = &theme;
+                let image = crate::rendering::gradient_texture(key, || {
+                    advanced_ref.rasterize_bmp(theme_ref, bw, bh)
+                });
+                if let Some(render_image) = image.use_render_image(window, cx) {
+                    let r = px(sanitize(self.config.radius.unwrap_or(0.0)).max(0.0));
+                    let radii = Corners {
+                        top_left: r,
+                        top_right: r,
+                        bottom_right: r,
+                        bottom_left: r,
+                    };
+                    let _ = window.paint_image(bounds, radii, render_image, 0, false);
+                }
+            }
+        }
         self.child.paint(window, cx);
     }
 }
@@ -905,6 +1371,583 @@ impl IntoElement for EffectView {
     type Element = EffectView;
 
     fn into_element(self) -> EffectView {
+        self
+    }
+}
+
+/// Frosted-glass intent. The backdrop-blur and saturation parts
+/// are **capability-gated** on GPUI 0.2.2 (no scene readback):
+/// they are stored,animatable through [`interpolate_effect`], and
+/// reported by `EffectCapabilities`, but do not change pixels
+/// until a renderer extension provides backdrop sampling. The
+/// rendered parts (tint translucency, border, highlight edge via
+/// border colour, radius, outer shadow) are real today — see
+/// `EFFECTS.md` for the honest split. Foreground content is
+/// never blurred by the gated parts (they are skipped entirely).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GlassConfig {
+    /// Backdrop blur radius (logical px) — capability-gated.
+    pub backdrop_blur: f32,
+    /// Saturation boost for the backdrop — capability-gated.
+    pub saturation: f32,
+    /// Tint colour (translucent surface).
+    pub tint: Option<StyleColor>,
+    /// Overall opacity multiplier (0..1, clamped at resolve).
+    pub opacity: f32,
+    /// Corner radius (logical px).
+    pub radius: f32,
+    /// Border colour (the highlight edge).
+    pub border_color: Option<StyleColor>,
+    /// Outer shadow.
+    pub shadow: Option<ShadowConfig>,
+}
+
+impl Default for GlassConfig {
+    fn default() -> GlassConfig {
+        GlassConfig::new()
+    }
+}
+
+impl GlassConfig {
+    /// Frosted default: 20px backdrop blur intent, white 55%
+    /// tint, 0.75 opacity, 12px radius, light border, soft shadow.
+    #[must_use]
+    pub fn new() -> GlassConfig {
+        GlassConfig {
+            backdrop_blur: 20.0,
+            saturation: 1.4,
+            tint: None,
+            opacity: 0.75,
+            radius: 12.0,
+            border_color: Some(StyleColor::Custom(Hsla {
+                h: 0.0,
+                s: 0.0,
+                l: 1.0,
+                a: 0.35,
+            })),
+            shadow: Some(
+                ShadowConfig::new()
+                    .color(StyleColor::Custom(Hsla {
+                        h: 0.0,
+                        s: 0.0,
+                        l: 0.0,
+                        a: 0.12,
+                    }))
+                    .offset(0.0, 4.0)
+                    .blur(16.0),
+            ),
+        }
+    }
+
+    /// Backdrop blur radius (capability-gated).
+    #[must_use]
+    pub const fn backdrop_blur(mut self, radius_px: f32) -> GlassConfig {
+        self.backdrop_blur = radius_px;
+        self
+    }
+
+    /// Tint colour.
+    #[must_use]
+    pub const fn tint(mut self, color: StyleColor) -> GlassConfig {
+        self.tint = Some(color);
+        self
+    }
+
+    /// Opacity multiplier.
+    #[must_use]
+    pub const fn opacity(mut self, value: f32) -> GlassConfig {
+        self.opacity = value;
+        self
+    }
+
+    /// Corner radius (logical px).
+    #[must_use]
+    pub const fn rounded(mut self, value: f32) -> GlassConfig {
+        self.radius = value;
+        self
+    }
+
+    /// Map to the renderable [`EffectConfig`] surface (gated
+    /// backdrop-blur/saturation values ride along in the effect's
+    /// capability-gated fields).
+    #[must_use]
+    pub fn to_effect(self) -> EffectConfig {
+        let tint = self.tint.unwrap_or(StyleColor::Custom(Hsla {
+            h: 0.0,
+            s: 0.0,
+            l: 1.0,
+            a: 0.55,
+        }));
+        let mut effect = EffectConfig::new()
+            .background(tint)
+            .opacity(self.opacity)
+            .radius(self.radius)
+            .backdrop_blur(self.backdrop_blur);
+        if let Some(color) = self.border_color {
+            effect = effect.border(color, 1.0);
+        }
+        if let Some(shadow) = self.shadow {
+            effect = effect.shadow(shadow);
+        }
+        effect
+    }
+}
+
+fn transition_progress(transition: Transition, property: Property, elapsed: Duration) -> f32 {
+    if !transition.allows(property) {
+        return 1.0;
+    }
+    let (duration, delay, easing) = transition.timing_for(property);
+    if let Some(spring) = transition.spring {
+        let secs = elapsed.saturating_sub(delay).as_secs_f32();
+        let (position, _) = spring.eval(0.0, 0.0, 1.0, secs);
+        return position;
+    }
+    if duration.is_zero() {
+        return 1.0;
+    }
+    let t = ((elapsed.as_secs_f32() - delay.as_secs_f32()) / duration.as_secs_f32())
+        .clamp(0.0, 1.0);
+    easing.eval(t)
+}
+
+fn lerp_angle_deg(from: f32, to: f32, t: f32) -> f32 {
+    let mut delta = sanitize(to) - sanitize(from);
+    while delta > 180.0 {
+        delta -= 360.0;
+    }
+    while delta < -180.0 {
+        delta += 360.0;
+    }
+    sanitize(from) + delta * sanitize(t)
+}
+
+fn interpolate_advanced(
+    from: AdvancedGradientConfig,
+    to: AdvancedGradientConfig,
+    t: f32,
+) -> AdvancedGradientConfig {
+    let shape = if std::mem::discriminant(&from.shape) == std::mem::discriminant(&to.shape) {
+        let lerp = |a: f32, b: f32| a.interpolate(b, t);
+        match (from.shape, to.shape) {
+            (
+                GradientShape::Linear { angle_deg: a },
+                GradientShape::Linear { angle_deg: b },
+            ) => GradientShape::Linear {
+                angle_deg: lerp_angle_deg(a, b, t),
+            },
+            (
+                GradientShape::Radial {
+                    center: ca,
+                    radius: ra,
+                },
+                GradientShape::Radial {
+                    center: cb,
+                    radius: rb,
+                },
+            ) => GradientShape::Radial {
+                center: (lerp(ca.0, cb.0), lerp(ca.1, cb.1)),
+                radius: lerp(ra, rb),
+            },
+            (
+                GradientShape::Elliptical {
+                    center: ca,
+                    radius_x: rax,
+                    radius_y: ray,
+                },
+                GradientShape::Elliptical {
+                    center: cb,
+                    radius_x: rbx,
+                    radius_y: rby,
+                },
+            ) => GradientShape::Elliptical {
+                center: (lerp(ca.0, cb.0), lerp(ca.1, cb.1)),
+                radius_x: lerp(rax, rbx),
+                radius_y: lerp(ray, rby),
+            },
+            (
+                GradientShape::Conic {
+                    center: ca,
+                    start_angle_deg: sa,
+                },
+                GradientShape::Conic {
+                    center: cb,
+                    start_angle_deg: sb,
+                },
+            ) => GradientShape::Conic {
+                center: (lerp(ca.0, cb.0), lerp(ca.1, cb.1)),
+                start_angle_deg: lerp_angle_deg(sa, sb, t),
+            },
+            _ => from.shape,
+        }
+    } else if t < 0.5 {
+        from.shape
+    } else {
+        to.shape
+    };
+    let present = |cfg: &AdvancedGradientConfig| -> Vec<GradientStop> {
+        cfg.stops.iter().flatten().copied().collect()
+    };
+    let from_stops = present(&from);
+    let to_stops = present(&to);
+    let count = from_stops.len().max(to_stops.len()).min(8);
+    let mut out = AdvancedGradientConfig::new(shape).repeating(if t < 0.5 {
+        from.repeating
+    } else {
+        to.repeating
+    });
+    for i in 0..count {
+        let pick = |stops: &[GradientStop], fallback: &GradientStop| -> GradientStop {
+            stops.get(i).copied().unwrap_or(*fallback)
+        };
+        let fa = from_stops
+            .first()
+            .copied()
+            .unwrap_or(GradientStop::new(StyleColor::Custom(Hsla::default()), 0.0));
+        let fb = to_stops
+            .first()
+            .copied()
+            .unwrap_or(GradientStop::new(StyleColor::Custom(Hsla::default()), 0.0));
+        let la = from_stops
+            .last()
+            .copied()
+            .unwrap_or(GradientStop::new(StyleColor::Custom(Hsla::default()), 1.0));
+        let lb = to_stops
+            .last()
+            .copied()
+            .unwrap_or(GradientStop::new(StyleColor::Custom(Hsla::default()), 1.0));
+        let a = pick(&from_stops, &la);
+        let b = pick(&to_stops, &lb);
+        let _ = (fa, fb);
+        out = out.stop(a.color.interpolate(b.color, t), a.position.interpolate(b.position, t));
+    }
+    out
+}
+
+/// Interpolate two [`EffectConfig`]s under a [`Transition`] at
+/// `elapsed` — the effect-level counterpart of
+/// [`crate::motion::interpolate_style`]. Gradient (incl. advanced
+/// shape params/stops), shadow geometry, opacity, radius, border
+/// width, and translation interpolate with per-property timing;
+/// single-sided colour fields switch at the midpoint; blur/
+/// backdrop-blur values lerp (capability-gated at render).
+/// Drives [`TransitionView`]; also usable directly by owners that
+/// compute an effect per frame.
+#[must_use]
+pub fn interpolate_effect(
+    from: EffectConfig,
+    to: EffectConfig,
+    transition: Transition,
+    elapsed: Duration,
+) -> EffectConfig {
+    let opt_f32 = |property: Property,
+                   a: Option<f32>,
+                   b: Option<f32>,
+                   present_default: f32|
+     -> Option<f32> {
+        match (a, b) {
+            (Some(x), Some(y)) => Some(x.interpolate(y, transition_progress(transition, property, elapsed))),
+            (Some(x), None) => Some(x.interpolate(present_default, transition_progress(transition, property, elapsed))),
+            (None, Some(y)) => Some(present_default.interpolate(y, transition_progress(transition, property, elapsed))),
+            (None, None) => None,
+        }
+    };
+    let opt_color = |property: Property,
+                     a: Option<StyleColor>,
+                     b: Option<StyleColor>|
+     -> Option<StyleColor> {
+        match (a, b) {
+            (Some(x), Some(y)) => Some(x.interpolate(y, transition_progress(transition, property, elapsed))),
+            (Some(x), None) => Some(x),
+            (None, Some(y)) => Some(y),
+            (None, None) => None,
+        }
+    };
+
+    let mut out = EffectConfig::new();
+    out.advanced_gradient = match (from.advanced_gradient, to.advanced_gradient) {
+        (Some(a), Some(b)) => Some(interpolate_advanced(
+            a,
+            b,
+            transition_progress(transition, Property::Background, elapsed),
+        )),
+        (Some(a), None) => Some(a),
+        (None, Some(b)) => Some(b),
+        (None, None) => None,
+    };
+    out.gradient = match (from.gradient, to.gradient) {
+        (Some(a), Some(b)) => {
+            let t = transition_progress(transition, Property::Background, elapsed);
+            Some(
+                GradientConfig::new(
+                    a.from.interpolate(b.from, t),
+                    a.to.interpolate(b.to, t),
+                )
+                .direction(GradientDirection::Angle(lerp_angle_deg(
+                    a.direction.degrees(),
+                    b.direction.degrees(),
+                    t,
+                )))
+                .from_stop(a.from_stop.interpolate(b.from_stop, t))
+                .to_stop(a.to_stop.interpolate(b.to_stop, t)),
+            )
+        }
+        (Some(a), None) => Some(a),
+        (None, Some(b)) => Some(b),
+        (None, None) => None,
+    };
+    out.background = opt_color(Property::Background, from.background, to.background);
+    out.opacity = opt_f32(Property::Opacity, from.opacity, to.opacity, 1.0).map(|v| v.clamp(0.0, 1.0));
+    out.radius = opt_f32(Property::BorderRadius, from.radius, to.radius, 0.0);
+    out.border_width = opt_f32(Property::BorderWidth, from.border_width, to.border_width, 0.0);
+    out.border_color = opt_color(Property::BorderColor, from.border_color, to.border_color);
+    let tt = transition_progress(transition, Property::TranslateX, elapsed);
+    out.translate_x = from.translate_x.interpolate(to.translate_x, tt);
+    let ty = transition_progress(transition, Property::TranslateY, elapsed);
+    out.translate_y = from.translate_y.interpolate(to.translate_y, ty);
+    out.blur = opt_f32(Property::Opacity, from.blur, to.blur, 0.0);
+    out.backdrop_blur = opt_f32(Property::Opacity, from.backdrop_blur, to.backdrop_blur, 0.0);
+
+    // Shadow layers interpolate pairwise (missing = zero layer in
+    // the other's colour family, fading in/out).
+    let t_shadow = transition_progress(transition, Property::Shadow, elapsed);
+    for i in 0..8 {
+        let (a, b) = (from.shadows[i], to.shadows[i]);
+        let layer = match (a, b) {
+            (Some(x), Some(y)) => {
+                let mut mixed = ShadowConfig::new()
+                    .offset(
+                        x.offset_x.interpolate(y.offset_x, t_shadow),
+                        x.offset_y.interpolate(y.offset_y, t_shadow),
+                    )
+                    .blur(x.blur.interpolate(y.blur, t_shadow))
+                    .spread(x.spread.interpolate(y.spread, t_shadow));
+                mixed.color = opt_color(Property::Shadow, x.color, y.color);
+                // Token levels only survive when both sides agree;
+                // otherwise the explicit mixed geometry renders.
+                if x.level.is_some() && x.level == y.level && t_shadow < 0.5 {
+                    mixed.level = x.level;
+                } else if x.level.is_some() && x.level == y.level {
+                    mixed.level = y.level;
+                }
+                Some(mixed)
+            }
+            (Some(x), None) => {
+                if t_shadow < 0.5 { Some(x) } else { None }
+            }
+            (None, Some(y)) => {
+                if t_shadow >= 0.5 { Some(y) } else { None }
+            }
+            (None, None) => None,
+        };
+        if let Some(layer) = layer {
+            out = out.shadow(layer);
+        }
+    }
+    out
+}
+
+#[derive(Default)]
+struct TransitionRuntime {
+    initialized: bool,
+    target_active: bool,
+    from: EffectConfig,
+    started: Option<Instant>,
+}
+
+/// Layout state for [`TransitionView`].
+pub struct TransitionLayout {
+    /// Inner effect element laid out this frame.
+    pub view: EffectView,
+    /// Inner effect element's layout state.
+    pub view_layout: EffectLayout,
+    /// Whether the transition has settled (no more frames needed).
+    pub finished: bool,
+}
+
+/// Element that animates an [`EffectConfig`] between two states
+/// (e.g. rest/hover) with a [`Transition`]: on `active` flips the
+/// current interpolated effect becomes the new start (no jump),
+/// the clock restarts, and frames are scheduled only while the
+/// transition runs. Gradient, shadow, opacity, radius, border, and
+/// translation changes are real renders; blur/backdrop-blur values
+/// interpolate but stay capability-gated (see `EFFECTS.md`).
+pub struct TransitionView {
+    id: ElementId,
+    child: AnyElement,
+    inactive: EffectConfig,
+    active_effect: EffectConfig,
+    active: bool,
+    transition: Transition,
+    theme: Option<Theme>,
+}
+
+impl TransitionView {
+    /// New transition host (starts in the `inactive` effect).
+    #[must_use]
+    pub fn new(
+        id: impl Into<ElementId>,
+        child: AnyElement,
+        inactive: EffectConfig,
+        active_effect: EffectConfig,
+        transition: Transition,
+    ) -> TransitionView {
+        TransitionView {
+            id: id.into(),
+            child,
+            inactive,
+            active_effect,
+            active: false,
+            transition,
+            theme: None,
+        }
+    }
+
+    /// Currently targeted state.
+    #[must_use]
+    pub fn active(mut self, active: bool) -> TransitionView {
+        self.active = active;
+        self
+    }
+
+    /// Explicit theme for resolving effect colours.
+    #[must_use]
+    pub fn theme(mut self, theme: Theme) -> TransitionView {
+        self.theme = Some(theme);
+        self
+    }
+}
+
+impl Element for TransitionView {
+    type RequestLayoutState = TransitionLayout;
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        Some(self.id.clone())
+    }
+
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, TransitionLayout) {
+        let now = Instant::now();
+        let active = self.active;
+        let inactive = self.inactive;
+        let active_effect = self.active_effect;
+        let transition = self.transition;
+        let target_for = |a: bool| if a { active_effect } else { inactive };
+        let (effect, finished) = match id {
+            Some(global_id) => window.with_element_state::<TransitionRuntime, (EffectConfig, bool)>(
+                global_id,
+                |state, _window| {
+                    let mut state = state.unwrap_or_default();
+                    if !state.initialized {
+                        state.initialized = true;
+                        state.target_active = active;
+                        state.from = target_for(active);
+                        state.started = Some(now);
+                        return ((state.from, true), state);
+                    }
+                    if active != state.target_active {
+                        let started = state.started.unwrap_or(now);
+                        state.from = interpolate_effect(
+                            state.from,
+                            target_for(state.target_active),
+                            transition,
+                            now.duration_since(started),
+                        );
+                        state.started = Some(now);
+                        state.target_active = active;
+                    }
+                    let started = state.started.unwrap_or(now);
+                    let elapsed = now.duration_since(started);
+                    let progress = transition_progress(transition, Property::Opacity, elapsed);
+                    let effect = interpolate_effect(
+                        state.from,
+                        target_for(active),
+                        transition,
+                        elapsed,
+                    );
+                    let finished = progress >= 1.0
+                        && transition.spring.is_none_or(|spring| {
+                            let (pos, vel) =
+                                spring.eval(0.0, 0.0, 1.0, elapsed.as_secs_f32());
+                            spring.is_at_rest(pos, vel, 1.0)
+                        });
+                    ((effect, finished), state)
+                },
+            ),
+            None => {
+                // Stateless fallback: instant target (no persistence).
+                (target_for(active), true)
+            }
+        };
+        // Move the child into an EffectView for this frame (the
+        // owner rebuilds a fresh TransitionView each render).
+        let child = std::mem::replace(&mut self.child, div().into_any_element());
+        let mut view = EffectView::new(
+            crate::motion::derived_element_id(&self.id, "effect"),
+            child,
+            effect,
+        );
+        if let Some(theme) = self.theme.clone() {
+            view = view.theme(theme);
+        }
+        let (layout_id, view_layout) = view.request_layout(None, None, window, cx);
+        (
+            layout_id,
+            TransitionLayout {
+                view,
+                view_layout,
+                finished,
+            },
+        )
+    }
+
+    fn prepaint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        request_layout: &mut TransitionLayout,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        request_layout
+            .view
+            .prepaint(None, None, bounds, &mut request_layout.view_layout, window, cx);
+        if !request_layout.finished {
+            window.request_animation_frame();
+        }
+    }
+
+    fn paint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        request_layout: &mut TransitionLayout,
+        _prepaint: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        request_layout
+            .view
+            .paint(None, None, bounds, &mut request_layout.view_layout, &mut (), window, cx);
+    }
+}
+
+impl IntoElement for TransitionView {
+    type Element = TransitionView;
+
+    fn into_element(self) -> TransitionView {
         self
     }
 }

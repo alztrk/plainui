@@ -1,9 +1,9 @@
 # Contributing to PlainUI
 
-PlainUI has completed **Phase 1 (Design System Foundation)**: the colour
-system, design tokens, semantic colours, theme engine, styling bridge and
-native showcase exist; components and layout/responsive/motion engines do
-not yet. Contributions should respect that phase boundary — see
+PlainUI has completed **Phase 2 (Core Components)**: the Phase 1 design
+system plus working components and the redesigned showcase exist;
+layout/responsive/container/utility/animation engines do not yet.
+Contributions should respect that phase boundary — see
 [`ROADMAP.md`](ROADMAP.md) for what belongs to which phase, and
 [`AGENTS.md`](AGENTS.md) for the same rules written for AI agents.
 

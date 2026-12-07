@@ -14,15 +14,17 @@ layout, text, and event systems. There is:
 - **no runtime CSS parser,**
 - **no dependency on any other UI component library.**
 
-## Status: Phase 2 — Core components (in progress)
+## Status: Phase 2 — Core components ✅ complete
 
-> **PlainUI has no components, animation engine, responsive engine, or event
-> engine yet.** Phase 1 implements the design-system foundation those will
-> be built on: the original OKLCH colour system, design tokens, semantic
-> colours, the theme engine, and the GPUI styling bridge — plus a native
-> GPUI showcase application. Later systems arrive phase by phase, only once
-> their GPUI foundations are verified (see [`GPUI_CAPABILITIES.md`](GPUI_CAPABILITIES.md)
-> and [`ROADMAP.md`](ROADMAP.md)).
+> **PlainUI now ships working components** — Button family, Input, Textarea,
+> Label, Checkbox, Radio, Switch, Slider, Select, Badge, Avatar, Card,
+> Separator, Progress, Spinner, Skeleton, Tabs, Tooltip, and selectable
+> text — built on the Phase 1 design system (OKLCH colours, tokens,
+> semantic themes, GPUI styling bridge) and exercised live in the native
+> showcase gallery below. Layout/responsive/container-query/utility/
+> animation *engines* are deliberately deferred to later phases (see
+> [`ROADMAP.md`](ROADMAP.md)); GPUI's own layout and animation mechanisms
+> are used directly.
 
 Implemented today (Phase 0 foundation + Phase 1):
 
@@ -96,9 +98,22 @@ not yet verified in CI (see [`GPUI_CAPABILITIES.md`](GPUI_CAPABILITIES.md) §12)
 git clone <this-repository>
 cd plainui
 cargo test
-cargo run -p plainui-showcase            # design system showcase
+cargo run -p plainui-showcase            # component gallery showcase
 cargo run --example hello_world -p plainui
 ```
+
+Packaged showcase executable (single file, Windows):
+
+```powershell
+cargo build --release -p plainui-showcase
+New-Item -ItemType Directory -Force dist/showcase | Out-Null
+Copy-Item target/release/plainui-showcase.exe "dist/showcase/PlainUI Showcase.exe" -Force
+# then open: dist\showcase\PlainUI Showcase.exe
+```
+
+On macOS/Linux the binary is `target/release/plainui-showcase` (no `.exe`);
+copy it to `dist/showcase/` the same way. `dist/` is gitignored — build
+outputs are never committed.
 
 The example is a plain GPUI “Hello, World!” reached through PlainUI's
 `gpui` re-export. It proves the single-dependency wiring — it is **not** a

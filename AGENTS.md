@@ -14,8 +14,8 @@ with no HTML/CSS/JS, no WebView/browser engine, no runtime CSS parser, and
 no dependence on other UI component libraries. Phase 1 (Design System
 Foundation) is complete: colour system, tokens, semantic colours, theme
 engine, styling bridge, and a native showcase binary exist; components,
-responsive/animation/event engines do not yet. Phase 2 (owner-revised)
-builds core components and redesigns the showcase as a sade docs-style
+responsive/animation/event engines do not yet. Phase 2 (owner-revised) is
+complete: core components exist and the showcase is a sade docs-style
 gallery; grid/flex/responsive/container/utility/animation engines stay
 deferred. Read `README.md`,
 `ARCHITECTURE.md`, `DESIGN_PRINCIPLES.md`, `ROADMAP.md`, and

@@ -105,11 +105,21 @@ plus SelectableText, with variants/sizes/states, GPUI-native events,
 controlled + uncontrolled patterns, keyboard/focus support, and a
 redesigned showcase with a page per component and foundation pages kept.
 
-Exit criteria: every component demonstrably works in the showcase
-(typeable inputs, toggleable checks, movable slider, opening select,
-visible tooltip, firing buttons); behaviour covered by GPUI test-context
-tests where simulatable; release showcase builds and runs; no placeholder
-or mock components.
+**Completed** (exit criteria met):
+
+- [x] All listed components implemented on the Phase 1 design system with
+  shared cores (button family), visual/size/state variants, colour and
+  GPUI-level overrides, disabled gating, and focus-handle keyboard support.
+- [x] Input/Textarea: real editing (selection, clipboard, IME protocol,
+  caret blink, undo/redo, password/readonly/disabled/validation);
+  SelectableText with drag/double-click selection; Label (+required).
+- [x] Behaviour verified by GPUI test-context simulations (typing,
+  navigation, undo/redo, readonly, drag-copy, button/checkbox/switch/
+  radio/slider/select/tabs clicks); 51 unit tests + 3 foundation + 4 doctests.
+- [x] Showcase redesigned as a docs-style gallery (left nav + live search,
+  header theme switching, Foundation + Components pages, event line);
+  release build runs and was visually verified; packaged at
+  `dist/showcase/PlainUI Showcase.exe` (gitignored build output).
 
 ## Deferred — Layout, responsiveness & engines (later phases)
 

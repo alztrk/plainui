@@ -212,8 +212,16 @@ exists or `main` builds with a toolchain PlainUI is willing to require.
 
 ## 13. What PlainUI must add (summary)
 
-Derived strictly from the gaps above; this is scope for later phases
-(see `ROADMAP.md`), not Phase 0 deliverables:
+Derived strictly from the gaps above. Status after Phase 2: items 1–3
+(colours/tokens/themes/styling bridge), 6–9 (events/focus/cursor/text)
+and 13 (showcase, minimal gallery) are implemented; item 4 (layout
+helpers/responsive/container queries) and the utility engine remain
+deferred; item 5 is implemented as components with behaviour-first
+internals (separate headless primitive crates were deliberately not
+created); item 10 is partially implemented (spinner/skeleton/progress
+pulses via GPUI `with_animation`, no animation engine); item 11 remains
+blocked on the GPUI upgrade (AccessKit is main-only); item 12 (icons)
+is content slots only, no icon system yet:
 
 1. **Colour system** — original perceptually-balanced palette (authored
    in a perceptually-uniform space, converted to `Rgba`/`Hsla`), semantic

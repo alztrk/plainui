@@ -1,5 +1,11 @@
 # Rust build output
 /target
+
+# Packaged showcase executable (built locally, never committed)
+/dist/
+
+# Packaged showcase executable (built locally, never committed)
+/dist/
 **/*.rs.bk
 
 # Per-developer tooling state (not shared configuration)

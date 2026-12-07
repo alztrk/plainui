@@ -832,59 +832,212 @@ impl Style {
     /// Merge `other` over `self`: fields set in `other` win, fields
     /// unset in `other` keep `self`'s values.
     #[must_use]
-    pub fn merge(self, other: Style) -> Style {
+    pub const fn merge(self, other: Style) -> Style {
         Style {
-            background: other.background.or(self.background),
-            foreground: other.foreground.or(self.foreground),
-            border_color: other.border_color.or(self.border_color),
-            border_width: other.border_width.or(self.border_width),
-            border_top: other.border_top.or(self.border_top),
-            border_right: other.border_right.or(self.border_right),
-            border_bottom: other.border_bottom.or(self.border_bottom),
-            border_left: other.border_left.or(self.border_left),
-            radius: other.radius.or(self.radius),
-            radius_tl: other.radius_tl.or(self.radius_tl),
-            radius_tr: other.radius_tr.or(self.radius_tr),
-            radius_br: other.radius_br.or(self.radius_br),
-            radius_bl: other.radius_bl.or(self.radius_bl),
-            padding: other.padding.or(self.padding),
-            padding_x: other.padding_x.or(self.padding_x),
-            padding_y: other.padding_y.or(self.padding_y),
-            padding_top: other.padding_top.or(self.padding_top),
-            padding_right: other.padding_right.or(self.padding_right),
-            padding_bottom: other.padding_bottom.or(self.padding_bottom),
-            padding_left: other.padding_left.or(self.padding_left),
-            margin: other.margin.or(self.margin),
-            margin_x: other.margin_x.or(self.margin_x),
-            margin_y: other.margin_y.or(self.margin_y),
-            margin_top: other.margin_top.or(self.margin_top),
-            margin_right: other.margin_right.or(self.margin_right),
-            margin_bottom: other.margin_bottom.or(self.margin_bottom),
-            margin_left: other.margin_left.or(self.margin_left),
-            gap: other.gap.or(self.gap),
-            row_gap: other.row_gap.or(self.row_gap),
-            column_gap: other.column_gap.or(self.column_gap),
-            width: other.width.or(self.width),
-            height: other.height.or(self.height),
-            min_width: other.min_width.or(self.min_width),
-            min_height: other.min_height.or(self.min_height),
-            max_width: other.max_width.or(self.max_width),
-            max_height: other.max_height.or(self.max_height),
-            aspect_ratio: other.aspect_ratio.or(self.aspect_ratio),
-            font_family: other.font_family.or(self.font_family),
-            font_size: other.font_size.or(self.font_size),
-            font_weight: other.font_weight.or(self.font_weight),
-            font_style: other.font_style.or(self.font_style),
-            line_height: other.line_height.or(self.line_height),
-            text_align: other.text_align.or(self.text_align),
-            underline: other.underline.or(self.underline),
-            strikethrough: other.strikethrough.or(self.strikethrough),
-            opacity: other.opacity.or(self.opacity),
-            overflow_x: other.overflow_x.or(self.overflow_x),
-            overflow_y: other.overflow_y.or(self.overflow_y),
-            cursor: other.cursor.or(self.cursor),
-            shadow: other.shadow.or(self.shadow),
-            visible: other.visible.or(self.visible),
+            background: match other.background {
+                Some(v) => Some(v),
+                None => self.background,
+            },
+            foreground: match other.foreground {
+                Some(v) => Some(v),
+                None => self.foreground,
+            },
+            border_color: match other.border_color {
+                Some(v) => Some(v),
+                None => self.border_color,
+            },
+            border_width: match other.border_width {
+                Some(v) => Some(v),
+                None => self.border_width,
+            },
+            border_top: match other.border_top {
+                Some(v) => Some(v),
+                None => self.border_top,
+            },
+            border_right: match other.border_right {
+                Some(v) => Some(v),
+                None => self.border_right,
+            },
+            border_bottom: match other.border_bottom {
+                Some(v) => Some(v),
+                None => self.border_bottom,
+            },
+            border_left: match other.border_left {
+                Some(v) => Some(v),
+                None => self.border_left,
+            },
+            radius: match other.radius {
+                Some(v) => Some(v),
+                None => self.radius,
+            },
+            radius_tl: match other.radius_tl {
+                Some(v) => Some(v),
+                None => self.radius_tl,
+            },
+            radius_tr: match other.radius_tr {
+                Some(v) => Some(v),
+                None => self.radius_tr,
+            },
+            radius_br: match other.radius_br {
+                Some(v) => Some(v),
+                None => self.radius_br,
+            },
+            radius_bl: match other.radius_bl {
+                Some(v) => Some(v),
+                None => self.radius_bl,
+            },
+            padding: match other.padding {
+                Some(v) => Some(v),
+                None => self.padding,
+            },
+            padding_x: match other.padding_x {
+                Some(v) => Some(v),
+                None => self.padding_x,
+            },
+            padding_y: match other.padding_y {
+                Some(v) => Some(v),
+                None => self.padding_y,
+            },
+            padding_top: match other.padding_top {
+                Some(v) => Some(v),
+                None => self.padding_top,
+            },
+            padding_right: match other.padding_right {
+                Some(v) => Some(v),
+                None => self.padding_right,
+            },
+            padding_bottom: match other.padding_bottom {
+                Some(v) => Some(v),
+                None => self.padding_bottom,
+            },
+            padding_left: match other.padding_left {
+                Some(v) => Some(v),
+                None => self.padding_left,
+            },
+            margin: match other.margin {
+                Some(v) => Some(v),
+                None => self.margin,
+            },
+            margin_x: match other.margin_x {
+                Some(v) => Some(v),
+                None => self.margin_x,
+            },
+            margin_y: match other.margin_y {
+                Some(v) => Some(v),
+                None => self.margin_y,
+            },
+            margin_top: match other.margin_top {
+                Some(v) => Some(v),
+                None => self.margin_top,
+            },
+            margin_right: match other.margin_right {
+                Some(v) => Some(v),
+                None => self.margin_right,
+            },
+            margin_bottom: match other.margin_bottom {
+                Some(v) => Some(v),
+                None => self.margin_bottom,
+            },
+            margin_left: match other.margin_left {
+                Some(v) => Some(v),
+                None => self.margin_left,
+            },
+            gap: match other.gap {
+                Some(v) => Some(v),
+                None => self.gap,
+            },
+            row_gap: match other.row_gap {
+                Some(v) => Some(v),
+                None => self.row_gap,
+            },
+            column_gap: match other.column_gap {
+                Some(v) => Some(v),
+                None => self.column_gap,
+            },
+            width: match other.width {
+                Some(v) => Some(v),
+                None => self.width,
+            },
+            height: match other.height {
+                Some(v) => Some(v),
+                None => self.height,
+            },
+            min_width: match other.min_width {
+                Some(v) => Some(v),
+                None => self.min_width,
+            },
+            min_height: match other.min_height {
+                Some(v) => Some(v),
+                None => self.min_height,
+            },
+            max_width: match other.max_width {
+                Some(v) => Some(v),
+                None => self.max_width,
+            },
+            max_height: match other.max_height {
+                Some(v) => Some(v),
+                None => self.max_height,
+            },
+            aspect_ratio: match other.aspect_ratio {
+                Some(v) => Some(v),
+                None => self.aspect_ratio,
+            },
+            font_family: match other.font_family {
+                Some(v) => Some(v),
+                None => self.font_family,
+            },
+            font_size: match other.font_size {
+                Some(v) => Some(v),
+                None => self.font_size,
+            },
+            font_weight: match other.font_weight {
+                Some(v) => Some(v),
+                None => self.font_weight,
+            },
+            font_style: match other.font_style {
+                Some(v) => Some(v),
+                None => self.font_style,
+            },
+            line_height: match other.line_height {
+                Some(v) => Some(v),
+                None => self.line_height,
+            },
+            text_align: match other.text_align {
+                Some(v) => Some(v),
+                None => self.text_align,
+            },
+            underline: match other.underline {
+                Some(v) => Some(v),
+                None => self.underline,
+            },
+            strikethrough: match other.strikethrough {
+                Some(v) => Some(v),
+                None => self.strikethrough,
+            },
+            opacity: match other.opacity {
+                Some(v) => Some(v),
+                None => self.opacity,
+            },
+            overflow_x: match other.overflow_x {
+                Some(v) => Some(v),
+                None => self.overflow_x,
+            },
+            overflow_y: match other.overflow_y {
+                Some(v) => Some(v),
+                None => self.overflow_y,
+            },
+            cursor: match other.cursor {
+                Some(v) => Some(v),
+                None => self.cursor,
+            },
+            shadow: match other.shadow {
+                Some(v) => Some(v),
+                None => self.shadow,
+            },
+            visible: match other.visible {
+                Some(v) => Some(v),
+                None => self.visible,
+            },
         }
     }
 
@@ -978,6 +1131,42 @@ impl Style {
     pub const fn border_color(mut self, color: StyleColor) -> Style {
         self.border_color = Some(color);
         self
+    }
+
+    /// Background from a palette colour (const-friendly).
+    #[must_use]
+    pub const fn bg_palette(self, color: Color) -> Style {
+        self.bg(StyleColor::Palette(color.family, color.shade))
+    }
+
+    /// Foreground from a palette colour (const-friendly).
+    #[must_use]
+    pub const fn text_palette(self, color: Color) -> Style {
+        self.text_color(StyleColor::Palette(color.family, color.shade))
+    }
+
+    /// Border colour from a palette colour (const-friendly).
+    #[must_use]
+    pub const fn border_palette(self, color: Color) -> Style {
+        self.border_color(StyleColor::Palette(color.family, color.shade))
+    }
+
+    /// Background from a semantic role (const-friendly).
+    #[must_use]
+    pub const fn bg_semantic(self, role: SemanticColor) -> Style {
+        self.bg(StyleColor::Semantic(role))
+    }
+
+    /// Foreground from a semantic role (const-friendly).
+    #[must_use]
+    pub const fn text_semantic(self, role: SemanticColor) -> Style {
+        self.text_color(StyleColor::Semantic(role))
+    }
+
+    /// Border colour from a semantic role (const-friendly).
+    #[must_use]
+    pub const fn border_semantic(self, role: SemanticColor) -> Style {
+        self.border_color(StyleColor::Semantic(role))
     }
 
     /// Uniform border width (logical px).

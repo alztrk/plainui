@@ -186,6 +186,37 @@ bounds-recording layer element plus a deferred bubble clipped to
 the computed frame: nothing paints before a valid measurement, and
 there is no one-frame-late size budget.
 
+### Configuration, layout, responsive, icons, events
+
+- **Configuration** (`config`): zero-config defaults; optional
+  `plainui.toml` (default-on `toml-config` feature, dependency-free
+  subset parser) discovered at init (explicit > env > cwd >
+  exe-adjacent > defaults), fully validated, applied atomically on
+  reload. File and programmatic config share one schema
+  (`PlainUIConfig`); token/colour overrides apply inside theme
+  resolution. See `CONFIGURATION.md` for the schema and precedence.
+- **Styling** (`style`): one const-friendly `Style` bag for all
+  components; colour fields are references (semantic/palette)
+  resolved against the active theme at apply time, never baked
+  colours. Conditional states mirror GPUI refinement order.
+- **Layout** (`layout`): Flex/Grid/stacks/center/spacer/wrap/split/
+  box/container over GPUI flex+grid. GPUI 0.2.2 grid is counts-only
+  (no template tracks) — documented, not faked.
+- **Responsive** (`responsive`): viewport conditions evaluated in
+  `request_layout` (real window size/scale, no polling); container
+  queries read previous-frame measurements published by measured
+  ancestors (bucketed sizes, so no same-frame feedback loop).
+- **Scoped themes/config**: conversion-time stacks
+  (`theme::with_scoped_theme`, `config::with_scoped_config`) pushed
+  by `Container`/`Flex`/`Box`/`Grid` while converting children —
+  children built inline afterwards inherit transparently.
+- **Icons** (`icons`): original stroke set served via GPUI
+  `AssetSource`; custom paths welcome. No icon font, no embedded
+  raster set.
+- **Events**: GPUI-native handlers everywhere; focus/blur for
+  elements via a prepaint transition watcher (GPUI 0.2.2 has no
+  element focus callbacks), entity listeners for text inputs.
+
 ### Phase 1 status of the map above
 
 - **Implemented:** `colors` (+ compile-time palette data), `tokens`,

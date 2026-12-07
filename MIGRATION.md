@@ -1,0 +1,46 @@
+# Migration notes
+
+PlainUI has not been published yet, so breaking changes are made
+only toward the cleaner long-term API. This file records them.
+
+## Button construction (Phase 2 DX pass)
+
+```rust
+// Before
+Button::new("save-button", "Save")
+
+// After (id derived from the label)
+Button::new("Save")
+
+// Duplicate labels: keep the explicit id
+Button::with_id("save-2", "Save")
+```
+
+## Tooltip placement (`TooltipPlacement` → overlay placements)
+
+`TooltipPlacement` still exists as a type alias of
+`overlay::OverlayPlacement`, so `TooltipPlacement::Bottom` keeps
+working. New code should use the 12 placements
+(`OverlayPlacement::BottomEnd`, `::LeftStart`, …) and the placement
+modes (`Auto` default, `Preferred`, `Fixed`, `Custom`) via
+`Tooltip::placement(..)` / `.fixed(..)` / `TooltipConfig`.
+
+## Tooltip attach API (`.tooltip(..)`)
+
+```rust
+// Name-space style (still supported):
+Tooltip::new("tip", "Save").child(Button::new("Save"))
+
+// Ergonomic (preferred):
+Button::new("Save").tooltip("Save changes")
+Button::new("Save").tooltip(SAVE_TOOLTIP)        // const TooltipConfig
+Button::new("Save").tooltip(Tooltip::text("…"))  // instance / custom content
+```
+
+## Style colours
+
+`Style::bg(..)` takes a `StyleColor` (semantic role, palette entry,
+or concrete colour). For const-friendly palette/semantic shortcuts
+use `.bg_palette(Color::AZURE_600)` / `.bg_semantic(SemanticColor::Primary)`
+(and `text_*` / `border_*` equivalents); `Color` converts into
+`StyleColor` with `.into()` at runtime call sites.

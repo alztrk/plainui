@@ -52,6 +52,22 @@ Implemented today (Phase 0 foundation + Phase 1):
   Per-trigger runtime state lives in GPUI element state (keyed by
   the trigger's element identity), with configurable hover/hide
   delays and keyboard-focus triggering.
+- Unified styling engine: one const-friendly `Style` bag (spacing,
+  sizing, typography, borders, semantic/palette colours) shared by
+  all components, with deterministic conditional states
+  (focus < hover < active) and reusable `const` presets.
+- Configuration engine: zero-config defaults, optional
+  `plainui.toml` (discovery + atomic reload, feature
+  `toml-config`), programmatic `PlainUIConfig`, named presets
+  (styles, tooltips, themes, button variants, layouts), scoped
+  themes/config via `Container`. See [`CONFIGURATION.md`](CONFIGURATION.md).
+- Layout & responsive systems: `Flex`/`Grid`/stacks/center/spacer/
+  split/box/container on GPUI flex+grid, viewport breakpoints and
+  container queries evaluated at layout time, scoped themes.
+- Icon engine: an original 38-kind stroke set served through GPUI's
+  asset pipeline (`Icon::Search`, custom SVG paths welcome), plus
+  a unified event API (`on_focus`/`on_blur`, mouse enter/leave,
+  key-down) across interactive components.
 - The native showcase: `cargo run -p plainui-showcase`.
 - GPUI pinned exactly (`gpui = "=0.2.2"`) with a committed `Cargo.lock` —
   see “GPUI version” below for why, and what current GPUI `main` adds.

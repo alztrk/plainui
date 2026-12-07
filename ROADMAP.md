@@ -120,6 +120,31 @@ redesigned showcase with a page per component and foundation pages kept.
 - [x] Developer-experience pass: `plainui::prelude`, label-only
   `Button::new` + `color_role`, uncontrolled `Checkbox`/`Switch`/
   `ToggleButton` handles, showcase migrated to the ergonomic API.
+- [x] Unified styling engine (`style` module): const `Style` bags,
+  palette `Color` consts, semantic references resolved per theme,
+  conditional hover/focus/active/disabled styles on all interactive
+  components, deterministic precedence.
+- [x] Configuration engine: zero-config defaults, `plainui.toml`
+  discovery (explicit > env > cwd > exe-adjacent), schema-v1
+  validation, atomic reload, named presets (styles/tooltips/
+  themes/button variants/layouts), scoped theme/config stacks.
+  See `CONFIGURATION.md`.
+- [x] Component config & custom variants (`ButtonConfig`,
+  custom variant styles from Rust consts or TOML), text-input
+  leading/trailing slot views.
+- [x] Layout engine: Flex (responsive rules at layout time), Grid
+  (counts-only, per GPUI 0.2.2 limits), Stack/HStack/VStack,
+  Center, Spacer, Wrap, Split, Box, scoped Container.
+- [x] Responsive engine + container queries: viewport conditions
+  (size/orientation/scale, named breakpoints), measured ancestor
+  containers with bucketed previous-frame evaluation (no feedback
+  loops).
+- [x] Icon engine: 38 original stroke icons via GPUI AssetSource/
+  SVG pipeline, `IconConfig`, custom asset paths.
+- [x] Unified events: focus/blur watcher elements, mouse
+  enter/leave, key-down on the button family; text-input focus
+  listeners. All runtime behaviour: compile-verified, owner manual
+  verification pending.
 - [x] Shared overlay engine (`overlay` module) + adaptive Tooltip:
   measured trigger/content/viewport placement, Auto/Preferred/Fixed/
   Custom modes, 12 placements, flip/shift collision handling,

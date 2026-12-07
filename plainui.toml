@@ -1,0 +1,98 @@
+# PlainUI example configuration (schema v1).
+#
+# Copy to `plainui.toml` next to your application (working directory
+# or executable directory) or point $PLAINUI_CONFIG at it. Every
+# value below mirrors the built-in default, so this file is safe to
+# use as a starting point: change only what you need.
+#
+# Full reference: CONFIGURATION.md
+
+schema = 1
+
+[theme]
+# "light" | "dark" | "system"
+# default = "light"
+
+# Semantic colour overrides (any role, #RRGGBB[AA]).
+# [colors.light]
+# primary = "#2563EB"
+# background = "#FFFFFF"
+
+# [colors.dark]
+# primary = "#60A5FA"
+# background = "#09090B"
+
+[radius]
+# none = 0
+# xs = 2
+md = 6
+# lg = 10
+# full = 9999
+
+[border]
+# thin = 1
+
+[spacing]
+unit = 4
+
+[typography]
+# font_family = "Segoe UI"
+# font_size = 16
+# line_height = 1.5
+
+# [shadow]
+# opacity = 1.0
+
+[tooltip]
+placement = "auto"
+gap = 8
+padding = 8
+# hover_delay = 300
+# hide_delay = 100
+# auto_flip = true
+# auto_shift = true
+
+[scrollbar]
+width = 8
+style = "classic"
+# visibility = "auto"
+
+[components.button]
+variant = "solid"
+size = "md"
+# radius = "md"
+
+# Reusable style presets (extends + conditional subtables supported).
+[styles.primary_button]
+background = "#2563EB"
+foreground = "#FFFFFF"
+radius = 8
+padding_x = 16
+padding_y = 8
+
+[styles.primary_button.hover]
+background = "#1D4ED8"
+
+# Reusable tooltip definitions (see TooltipConfig in Rust code).
+[tooltips.save]
+text = "Save your changes"
+placement = "auto"
+gap = 8
+hover_delay = 300
+
+# Custom button variants (style payloads).
+# [variants.button.danger]
+# background = "#DC2626"
+# foreground = "#FFFFFF"
+
+# Named layout presets.
+[layouts.form]
+direction = "column"
+gap = 12
+padding = 16
+
+[breakpoints]
+sm = 640
+md = 768
+lg = 1024
+xl = 1280

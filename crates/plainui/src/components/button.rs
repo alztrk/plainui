@@ -675,7 +675,7 @@ impl ButtonConfig {
 
     /// Base style (merged into the base slot).
     #[must_use]
-    pub fn style(mut self, style: Style) -> ButtonConfig {
+    pub const fn style(mut self, style: Style) -> ButtonConfig {
         self.styles.style = self.styles.style.merge(style);
         self
     }
@@ -1020,15 +1020,18 @@ impl Button {
 
     /// Background colour shortcut (delegates to `.style(..)`).
     #[must_use]
-    pub fn bg(mut self, color: StyleColor) -> Button {
-        self.styles.style = self.styles.style.merge(Style::new().bg(color));
+    pub fn bg(mut self, color: impl Into<StyleColor>) -> Button {
+        self.styles.style = self.styles.style.merge(Style::new().bg(color.into()));
         self
     }
 
     /// Text colour shortcut (delegates to `.style(..)`).
     #[must_use]
-    pub fn text_color(mut self, color: StyleColor) -> Button {
-        self.styles.style = self.styles.style.merge(Style::new().text_color(color));
+    pub fn text_color(mut self, color: impl Into<StyleColor>) -> Button {
+        self.styles.style = self
+            .styles
+            .style
+            .merge(Style::new().text_color(color.into()));
         self
     }
 

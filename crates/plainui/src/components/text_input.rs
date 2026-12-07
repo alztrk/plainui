@@ -7,11 +7,13 @@
 //! (`cx.bind_keys(...)` at startup) to register the keyboard bindings
 //! for the `"PlainUiTextInput"` key context.
 //!
-//! Navigation works on **character boundaries** (no extra Unicode
-//! segmentation dependency is pulled in): combining-mark/ZWJ grapheme
-//! clusters are a documented limitation, while UTF-16 IME ranges,
-//! word navigation (whitespace/punctuation classes), and clipboard
-//! text are handled correctly for ordinary text.
+//! Navigation works on **grapheme cluster boundaries** (a small
+//! built-in UAX #29 subset: CRLF pairs, combining marks, variation
+//! selectors, emoji modifiers, ZWJ sequences, and regional-indicator
+//! pairs; Hangul Jamo rules are the documented gap). No extra
+//! segmentation dependency is pulled in. Word navigation uses
+//! whitespace/punctuation classes, and UTF-16 IME ranges are
+//! handled correctly for ordinary text.
 // GPUI's `actions!` macro generates undocumented action structs.
 #![allow(missing_docs)]
 
@@ -487,17 +489,17 @@ impl TextInputState {
     }
 
     fn previous_boundary(&self, offset: usize) -> usize {
-        self.content
-            .char_indices()
+        grapheme_boundaries(&self.content)
+            .iter()
             .rev()
-            .find_map(|(index, _)| (index < offset).then_some(index))
+            .find_map(|&index| (index < offset).then_some(index))
             .unwrap_or(0)
     }
 
     fn next_boundary(&self, offset: usize) -> usize {
-        self.content
-            .char_indices()
-            .find_map(|(index, _)| (index > offset).then_some(index))
+        grapheme_boundaries(&self.content)
+            .iter()
+            .find_map(|&index| (index > offset).then_some(index))
             .unwrap_or(self.content.len())
     }
 
@@ -938,6 +940,79 @@ impl TextInputState {
             .count()
             * '•'.len_utf8()
     }
+}
+
+/// Combining-mark / extend ranges (simplified UAX #29 Extend set).
+fn is_grapheme_extend(ch: char) -> bool {
+    matches!(ch,
+        '\u{0300}'..='\u{036F}'
+        | '\u{0483}'..='\u{0489}'
+        | '\u{0591}'..='\u{05BD}'
+        | '\u{0610}'..='\u{061A}'
+        | '\u{064B}'..='\u{065F}'
+        | '\u{0670}'
+        | '\u{06D6}'..='\u{06DC}'
+        | '\u{0E31}' | '\u{0E34}'..='\u{0E3A}' | '\u{0E47}'..='\u{0E4E}'
+        | '\u{1AB0}'..='\u{1AFF}'
+        | '\u{1DC0}'..='\u{1DFF}'
+        | '\u{20D0}'..='\u{20FF}'
+        | '\u{FE00}'..='\u{FE0F}'
+        | '\u{FE20}'..='\u{FE2F}'
+        | '\u{1F3FB}'..='\u{1F3FF}'
+        | '\u{E0100}'..='\u{E01EF}'
+    )
+}
+
+fn is_regional_indicator(ch: char) -> bool {
+    matches!(ch, '\u{1F1E6}'..='\u{1F1FF}')
+}
+
+/// All grapheme-cluster byte boundaries of `text` (simplified
+/// UAX #29: GB3 CRLF, GB4/5 controls, GB9 extend/ZWJ, simplified
+/// GB11 ZWJ sequences, GB12/13 regional-indicator pairs).
+/// Hangul Jamo syllable rules are not modelled.
+fn grapheme_boundaries(text: &str) -> Vec<usize> {
+    let chars: Vec<(usize, char)> = text.char_indices().collect();
+    if chars.is_empty() {
+        return vec![0];
+    }
+    let mut boundaries = vec![0];
+    let mut ri_run = usize::from(is_regional_indicator(chars[0].1));
+    for i in 1..chars.len() {
+        let prev = chars[i - 1].1;
+        let cur = chars[i].1;
+        let break_here = if prev == '\r' && cur == '\n' {
+            false
+        } else if prev == '\r'
+            || prev == '\n'
+            || prev.is_control()
+            || cur == '\r'
+            || cur == '\n'
+            || cur.is_control()
+        {
+            true
+        } else if is_grapheme_extend(cur) || cur == '\u{200D}' || prev == '\u{200D}' {
+            false
+        } else if is_regional_indicator(prev) && is_regional_indicator(cur) {
+            ri_run % 2 == 0
+        } else {
+            true
+        };
+        if break_here {
+            boundaries.push(chars[i].0);
+        }
+        ri_run = if is_regional_indicator(cur) {
+            if is_regional_indicator(prev) {
+                ri_run + 1
+            } else {
+                1
+            }
+        } else {
+            0
+        };
+    }
+    boundaries.push(text.len());
+    boundaries
 }
 
 /// Byte offset of the start of the word ending at `offset` (skipping
@@ -1436,9 +1511,10 @@ impl Render for TextInputState {
         };
         let line_height_px = tokens.line_height(LineHeight::Normal, self.font_size);
         if self.multiline && !self.last_lines.is_empty() {
-            // Keep the caret line inside the viewport: adjust the
-            // scroll offset (positive amount = -offset.y) when needed.
+            // Keep the caret inside the viewport on both axes: adjust
+            // the scroll offset (positive amount = -offset) when needed.
             let viewport_h = f32::from(line_height_px * self.rows.max(1));
+            let viewport_w = f32::from(self.scroll_handle.bounds().size.width);
             let cursor = self.cursor_offset();
             if let Some(index) = self
                 .last_lines
@@ -1447,16 +1523,30 @@ impl Render for TextInputState {
             {
                 let line_top = f32::from(line_height_px * index);
                 let line_h = f32::from(line_height_px);
-                let current = f32::from(-self.scroll_handle.offset().y);
-                let mut desired = current;
-                if line_top < current {
-                    desired = line_top;
-                } else if line_top + line_h > current + viewport_h {
-                    desired = line_top + line_h - viewport_h;
+                let current_y = f32::from(-self.scroll_handle.offset().y);
+                let mut desired_y = current_y;
+                if line_top < current_y {
+                    desired_y = line_top;
+                } else if line_top + line_h > current_y + viewport_h {
+                    desired_y = line_top + line_h - viewport_h;
                 }
-                if (desired - current).abs() > 0.01 {
+                let current_x = f32::from(-self.scroll_handle.offset().x);
+                let mut desired_x = current_x;
+                if viewport_w > 0.0 {
+                    let line = &self.last_lines[index];
+                    {
+                        let caret_x = f32::from(line.line.x_for_index(cursor - line.range.start));
+                        let pad = 4.0;
+                        if caret_x < current_x + pad {
+                            desired_x = (caret_x - pad).max(0.0);
+                        } else if caret_x > current_x + viewport_w - pad {
+                            desired_x = caret_x - viewport_w + pad;
+                        }
+                    }
+                }
+                if (desired_y - current_y).abs() > 0.01 || (desired_x - current_x).abs() > 0.01 {
                     self.scroll_handle
-                        .set_offset(point(self.scroll_handle.offset().x, px(-desired)));
+                        .set_offset(point(px(-desired_x), px(-desired_y)));
                 }
             }
         }
@@ -1481,6 +1571,7 @@ impl Render for TextInputState {
             element = element
                 .h(line_height_px * self.rows.max(1) + tokens.spacing(4.0))
                 .overflow_y_scroll()
+                .overflow_x_scroll()
                 .track_scroll(&self.scroll_handle);
         }
         if !self.disabled {

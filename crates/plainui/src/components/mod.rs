@@ -60,12 +60,14 @@ pub use checkbox::{Checkbox, CheckboxHandle, CheckboxState};
 pub use label::Label;
 pub use progress::ProgressBar;
 pub use radio::{RadioButton, RadioGroup};
-pub use scrollbar::{ScrollArea, ScrollOrientation, Scrollbar, ScrollbarVisibility};
+pub use scrollbar::{
+    ScrollArea, ScrollOrientation, Scrollbar, ScrollbarStyle, ScrollbarVisibility,
+};
 pub use select::Select;
 pub use selectable_text::SelectableTextState;
 pub use separator::{Orientation, Separator};
 pub use skeleton::{Skeleton, SkeletonShape};
-pub use slider::Slider;
+pub use slider::{Slider, SliderHandle};
 pub use spinner::{Spinner, SpinnerElement};
 pub use switch::{Switch, SwitchHandle};
 pub use tabs::{Tabs, TabsVariant};

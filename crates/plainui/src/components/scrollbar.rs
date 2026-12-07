@@ -443,7 +443,18 @@ impl IntoElement for Scrollbar {
     }
 }
 
-/// Scrollable viewport with optional overlay-free side scrollbars.
+/// How a [`ScrollArea`] presents its scrollbars.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+pub enum ScrollbarStyle {
+    /// Classic: scrollbars occupy layout space beside/below the viewport.
+    #[default]
+    Classic,
+    /// Overlay: scrollbars float over the viewport edges (absolute,
+    /// no layout space consumed).
+    Overlay,
+}
+
+/// Scrollable viewport with optional side scrollbars.
 pub struct ScrollArea {
     id: ElementId,
     theme: Option<Theme>,
@@ -454,6 +465,7 @@ pub struct ScrollArea {
     max_height: Option<Pixels>,
     thickness: Option<Pixels>,
     visibility: ScrollbarVisibility,
+    style: ScrollbarStyle,
 }
 
 impl std::fmt::Debug for ScrollArea {
@@ -479,6 +491,7 @@ impl ScrollArea {
             max_height: None,
             thickness: None,
             visibility: ScrollbarVisibility::Auto,
+            style: ScrollbarStyle::Classic,
         }
     }
 
@@ -551,6 +564,14 @@ impl ScrollArea {
         self
     }
 
+    /// Scrollbar presentation: classic (layout space) or overlay
+    /// (floating over the viewport edges).
+    #[must_use]
+    pub fn scrollbar_style(mut self, style: ScrollbarStyle) -> ScrollArea {
+        self.style = style;
+        self
+    }
+
     /// Scrollbar visibility (`Auto` default: only when overflowing).
     #[must_use]
     pub fn scrollbar_visibility(mut self, visibility: ScrollbarVisibility) -> ScrollArea {
@@ -599,6 +620,55 @@ impl IntoElement for ScrollArea {
             }
             bar
         };
+        if self.style == ScrollbarStyle::Overlay {
+            let thickness = self.thickness.unwrap_or_else(|| theme.tokens.spacing(2.0));
+            let mut stack = div()
+                .relative()
+                .flex_1()
+                .min_w(px(0.0))
+                .min_h(px(0.0))
+                .child(viewport.absolute().inset_0());
+            if self.orientation != ScrollOrientation::Horizontal && show_vertical {
+                stack = stack.child(
+                    div()
+                        .absolute()
+                        .right_0()
+                        .top_0()
+                        .bottom_0()
+                        .w(thickness)
+                        .child(vbar(
+                            (self.id.clone(), "vbar").into(),
+                            &theme,
+                            self.thickness,
+                        )),
+                );
+            }
+            if self.orientation != ScrollOrientation::Vertical && show_horizontal {
+                stack = stack.child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .right_0()
+                        .bottom_0()
+                        .h(thickness)
+                        .child(hbar(
+                            (self.id.clone(), "hbar").into(),
+                            &theme,
+                            self.thickness,
+                        )),
+                );
+            }
+            let mut root = div().relative().flex().flex_col().child(stack);
+            if let Some(width) = self.max_width {
+                root = root.w(width);
+            } else {
+                root = root.w_full();
+            }
+            if let Some(height) = self.max_height {
+                root = root.h(height);
+            }
+            return root;
+        }
         let mut root = div().flex().flex_col();
         if let Some(width) = self.max_width {
             root = root.w(width);

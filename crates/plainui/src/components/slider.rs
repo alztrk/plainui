@@ -20,6 +20,29 @@ use std::rc::Rc;
 /// Slider change handler receiving the new value.
 pub type SliderHandler = Rc<dyn Fn(f32, &mut Window, &mut App) + 'static>;
 
+/// Shared uncontrolled state for [`Slider::uncontrolled`].
+#[derive(Clone, Debug)]
+pub struct SliderHandle(pub std::rc::Rc<std::cell::Cell<f32>>);
+
+impl SliderHandle {
+    /// New handle with initial value.
+    #[must_use]
+    pub fn new(value: f32) -> SliderHandle {
+        SliderHandle(std::rc::Rc::new(std::cell::Cell::new(value)))
+    }
+
+    /// Current value (unclamped; sliders clamp to their range).
+    #[must_use]
+    pub fn get(&self) -> f32 {
+        self.0.get()
+    }
+
+    /// Set value.
+    pub fn set(&self, value: f32) {
+        self.0.set(value);
+    }
+}
+
 /// Draggable slider.
 pub struct Slider {
     id: ElementId,
@@ -32,6 +55,7 @@ pub struct Slider {
     focus_handle: Option<FocusHandle>,
     cursor: Option<gpui::CursorStyle>,
     on_change: Option<SliderHandler>,
+    handle: Option<SliderHandle>,
     tooltip: Option<TooltipSpec>,
 }
 
@@ -67,6 +91,7 @@ impl Slider {
             focus_handle: None,
             cursor: None,
             on_change: None,
+            handle: None,
             tooltip: None,
         }
     }
@@ -77,6 +102,28 @@ impl Slider {
     pub fn tooltip(mut self, spec: impl IntoTooltipSpec) -> Slider {
         self.tooltip = Some(spec.into_tooltip_spec());
         self
+    }
+
+    /// Uncontrolled slider backed by a shared [`SliderHandle`]:
+    /// drags/keyboard update the handle (and still fire `on_change`).
+    #[must_use]
+    pub fn uncontrolled(
+        id: impl Into<ElementId>,
+        min: f32,
+        max: f32,
+        handle: SliderHandle,
+    ) -> Slider {
+        Slider {
+            handle: Some(handle),
+            ..Slider::new(id, min, max, 0.0)
+        }
+    }
+
+    fn effective_value(&self) -> f32 {
+        self.handle
+            .as_ref()
+            .map_or(self.value, SliderHandle::get)
+            .clamp(self.min, self.max)
     }
 
     /// Theme.
@@ -122,7 +169,7 @@ impl Slider {
     }
 
     fn fraction(&self) -> f32 {
-        ((self.value - self.min) / (self.max - self.min)).clamp(0.0, 1.0)
+        ((self.effective_value() - self.min) / (self.max - self.min)).clamp(0.0, 1.0)
     }
 
     /// Value at a normalised `0.0..=1.0` track fraction (step-snapped).
@@ -319,10 +366,11 @@ impl IntoElement for Slider {
             element = element.track_focus(handle).tab_stop(true);
             let ring = resolve_theme(self.theme.clone()).colors.focus_ring;
             element = element.focus(move |style| style.border_color(ring));
+            let keyboard_handle = self.handle.clone();
             let (min, max, value, step, handler) = (
                 self.min,
                 self.max,
-                self.value,
+                self.effective_value(),
                 self.keyboard_step(),
                 self.on_change.clone(),
             );
@@ -338,7 +386,11 @@ impl IntoElement for Slider {
                         _ => None,
                     };
                     if let Some(next) = next {
-                        handler(next.clamp(min, max), window, cx);
+                        let next = next.clamp(min, max);
+                        if let Some(handle) = &keyboard_handle {
+                            handle.set(next);
+                        }
+                        handler(next, window, cx);
                     }
                 });
             }
@@ -349,6 +401,7 @@ impl IntoElement for Slider {
             let handler = handler.clone();
             let sink = bounds_sink.clone();
             let (min, max, step) = (self.min, self.max, self.step);
+            let slider_handle = self.handle.clone();
             let value_at = SliderValueAt {
                 sink: sink.clone(),
                 min,
@@ -358,9 +411,13 @@ impl IntoElement for Slider {
             element = element
                 .on_mouse_down(MouseButton::Left, {
                     let handler = handler.clone();
+                    let slider_handle = slider_handle.clone();
                     let value_at = value_at.clone();
                     move |event: &MouseDownEvent, window, cx| {
                         if let Some(value) = value_at.compute(event.position.x) {
+                            if let Some(handle) = &slider_handle {
+                                handle.set(value);
+                            }
                             handler(value, window, cx);
                         }
                     }
@@ -370,6 +427,7 @@ impl IntoElement for Slider {
                 })
                 .on_drag_move::<SliderDrag>({
                     let handler = handler.clone();
+                    let slider_handle = slider_handle.clone();
                     move |event: &DragMoveEvent<SliderDrag>, window, cx| {
                         let bounds = event.bounds;
                         if bounds.size.width <= px(0.0) {
@@ -378,7 +436,11 @@ impl IntoElement for Slider {
                         let fraction = (f32::from(event.event.position.x - bounds.left())
                             / f32::from(bounds.size.width))
                         .clamp(0.0, 1.0);
-                        handler(snap_value(min, max, step, fraction), window, cx);
+                        let value = snap_value(min, max, step, fraction);
+                        if let Some(handle) = &slider_handle {
+                            handle.set(value);
+                        }
+                        handler(value, window, cx);
                     }
                 });
         }

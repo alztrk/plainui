@@ -230,6 +230,8 @@ pub struct PlainUIConfig {
     pub button_variants: Vec<(String, Style)>,
     /// Breakpoint width overrides (logical px by name).
     pub breakpoints: Vec<(String, f32)>,
+    /// Named layout presets ([layouts.<name>]).
+    pub layouts: Vec<(String, crate::layout::LayoutConfig)>,
 }
 
 impl PlainUIConfig {
@@ -382,6 +384,26 @@ impl PlainUIConfig {
             .map(|(_, v)| *v)
     }
 
+    /// Register/replace a named layout preset.
+    #[must_use]
+    pub fn layout_preset(
+        mut self,
+        name: impl Into<String>,
+        config: crate::layout::LayoutConfig,
+    ) -> PlainUIConfig {
+        upsert(&mut self.layouts, name.into(), config);
+        self
+    }
+
+    /// Look up a named layout preset.
+    #[must_use]
+    pub fn layout_named(&self, name: &str) -> Option<crate::layout::LayoutConfig> {
+        self.layouts
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| *v)
+    }
+
     /// Breakpoint width by name (config override or built-in default).
     #[must_use]
     pub fn breakpoint_width(&self, name: &str) -> Option<f32> {
@@ -408,6 +430,7 @@ impl PlainUIConfig {
         merge_vec(&mut self.themes, overrides.themes);
         merge_vec(&mut self.button_variants, overrides.button_variants);
         merge_vec(&mut self.breakpoints, overrides.breakpoints);
+        merge_vec(&mut self.layouts, overrides.layouts);
         if overrides.spacing_unit.is_some() {
             self.spacing_unit = overrides.spacing_unit;
         }

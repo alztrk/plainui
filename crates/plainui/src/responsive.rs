@@ -1,0 +1,662 @@
+//! Responsive engine and container queries.
+//!
+//! Two complementary mechanisms, both evaluated in GPUI's layout
+//! phase (`request_layout`, where the real window size, scale
+//! factor, and measured container sizes are available):
+//!
+//! - **Viewport rules** ([`ResponsiveCondition`]) match against the
+//!   window's logical size/scale at layout time — no polling, no
+//!   timers, no per-frame allocation beyond the matched styles.
+//! - **Container rules** ([`ContainerCondition`]) match against the
+//!   nearest ancestor container (by name) measured in the previous
+//!   frame. Using last-frame measurements keeps evaluation
+//!   loop-free: a query result can never change the measurement it
+//!   was computed from within the same frame, and sizes are
+//!   published bucketed to 4px steps so sub-pixel oscillation
+//!   cannot flap styles back and forth.
+//!
+//! The universal entry point is [`Responsive`], a wrapper element
+//! usable around any component:
+//!
+//! ```text
+//! Responsive::new(card)
+//!     .viewport(ResponsiveCondition::new().min_width(768.0), Style::new().p(24.0))
+//!     .container("content", ContainerCondition::new().max_width(600.0), Style::new().p(8.0))
+//! ```
+//!
+//! (Shown as text, not a doctest.) Flex and Container integrate the
+//! same machinery for layout-level changes (direction, gaps).
+
+use crate::style::Style;
+use crate::theme::{Theme, resolve_theme};
+use gpui::{
+    AnyElement, App, Bounds, Element, GlobalElementId, InspectorElementId, IntoElement, LayoutId,
+    Pixels, Refineable, Size, Style as GpuiStyle, Window, px,
+};
+use std::cell::RefCell;
+use std::collections::HashMap;
+
+/// Orientation condition.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ResponsiveOrientation {
+    /// Height >= width.
+    Portrait,
+    /// Width > height.
+    Landscape,
+}
+
+/// A composable viewport condition (all set fields must match).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ResponsiveCondition {
+    /// Minimum viewport width (logical px, inclusive).
+    pub min_width: Option<f32>,
+    /// Maximum viewport width (logical px, inclusive).
+    pub max_width: Option<f32>,
+    /// Minimum viewport height (logical px, inclusive).
+    pub min_height: Option<f32>,
+    /// Maximum viewport height (logical px, inclusive).
+    pub max_height: Option<f32>,
+    /// Orientation requirement.
+    pub orientation: Option<ResponsiveOrientation>,
+    /// Minimum scale factor.
+    pub min_scale: Option<f32>,
+    /// Maximum scale factor.
+    pub max_scale: Option<f32>,
+}
+
+impl ResponsiveCondition {
+    /// Empty condition (matches everything).
+    pub const fn new() -> ResponsiveCondition {
+        ResponsiveCondition {
+            min_width: None,
+            max_width: None,
+            min_height: None,
+            max_height: None,
+            orientation: None,
+            min_scale: None,
+            max_scale: None,
+        }
+    }
+
+    /// Minimum width (logical px).
+    #[must_use]
+    pub const fn min_width(mut self, value: f32) -> ResponsiveCondition {
+        self.min_width = Some(value);
+        self
+    }
+
+    /// Maximum width (logical px).
+    #[must_use]
+    pub const fn max_width(mut self, value: f32) -> ResponsiveCondition {
+        self.max_width = Some(value);
+        self
+    }
+
+    /// Width range (inclusive both ends).
+    #[must_use]
+    pub const fn width_range(mut self, min: f32, max: f32) -> ResponsiveCondition {
+        self.min_width = Some(min);
+        self.max_width = Some(max);
+        self
+    }
+
+    /// Minimum height (logical px).
+    #[must_use]
+    pub const fn min_height(mut self, value: f32) -> ResponsiveCondition {
+        self.min_height = Some(value);
+        self
+    }
+
+    /// Maximum height (logical px).
+    #[must_use]
+    pub const fn max_height(mut self, value: f32) -> ResponsiveCondition {
+        self.max_height = Some(value);
+        self
+    }
+
+    /// Height range (inclusive both ends).
+    #[must_use]
+    pub const fn height_range(mut self, min: f32, max: f32) -> ResponsiveCondition {
+        self.min_height = Some(min);
+        self.max_height = Some(max);
+        self
+    }
+
+    /// Portrait orientation.
+    #[must_use]
+    pub const fn portrait(mut self) -> ResponsiveCondition {
+        self.orientation = Some(ResponsiveOrientation::Portrait);
+        self
+    }
+
+    /// Landscape orientation.
+    #[must_use]
+    pub const fn landscape(mut self) -> ResponsiveCondition {
+        self.orientation = Some(ResponsiveOrientation::Landscape);
+        self
+    }
+
+    /// Minimum scale factor.
+    #[must_use]
+    pub const fn min_scale(mut self, value: f32) -> ResponsiveCondition {
+        self.min_scale = Some(value);
+        self
+    }
+
+    /// Maximum scale factor.
+    #[must_use]
+    pub const fn max_scale(mut self, value: f32) -> ResponsiveCondition {
+        self.max_scale = Some(value);
+        self
+    }
+
+    /// Whether the condition matches the given viewport/scale.
+    #[must_use]
+    pub fn matches(self, viewport: Size<Pixels>, scale: f32) -> bool {
+        let w = f32::from(viewport.width);
+        let h = f32::from(viewport.height);
+        if self.min_width.is_some_and(|min| w < min) {
+            return false;
+        }
+        if self.max_width.is_some_and(|max| w > max) {
+            return false;
+        }
+        if self.min_height.is_some_and(|min| h < min) {
+            return false;
+        }
+        if self.max_height.is_some_and(|max| h > max) {
+            return false;
+        }
+        if self.min_scale.is_some_and(|min| scale < min) {
+            return false;
+        }
+        if self.max_scale.is_some_and(|max| scale > max) {
+            return false;
+        }
+        match self.orientation {
+            Some(ResponsiveOrientation::Portrait) => h >= w,
+            Some(ResponsiveOrientation::Landscape) => w > h,
+            None => true,
+        }
+    }
+
+    /// Named breakpoint condition: `min-width` at the named
+    /// breakpoint from the active config (built-in defaults
+    /// sm=640, md=768, lg=1024, xl=1280, 2xl=1536).
+    #[must_use]
+    pub fn breakpoint(name: &str) -> ResponsiveCondition {
+        match crate::config::current().breakpoint_width(name) {
+            Some(width) => ResponsiveCondition::new().min_width(width),
+            None => ResponsiveCondition::new().min_width(f32::MAX),
+        }
+    }
+}
+
+/// A container-size condition (all set fields must match).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ContainerCondition {
+    /// Minimum container width (logical px, inclusive).
+    pub min_width: Option<f32>,
+    /// Maximum container width (logical px, inclusive).
+    pub max_width: Option<f32>,
+    /// Minimum container height (logical px, inclusive).
+    pub min_height: Option<f32>,
+    /// Maximum container height (logical px, inclusive).
+    pub max_height: Option<f32>,
+}
+
+impl ContainerCondition {
+    /// Empty condition (matches any measured container).
+    pub const fn new() -> ContainerCondition {
+        ContainerCondition {
+            min_width: None,
+            max_width: None,
+            min_height: None,
+            max_height: None,
+        }
+    }
+
+    /// Minimum width (logical px).
+    #[must_use]
+    pub const fn min_width(mut self, value: f32) -> ContainerCondition {
+        self.min_width = Some(value);
+        self
+    }
+
+    /// Maximum width (logical px).
+    #[must_use]
+    pub const fn max_width(mut self, value: f32) -> ContainerCondition {
+        self.max_width = Some(value);
+        self
+    }
+
+    /// Width range (inclusive both ends).
+    #[must_use]
+    pub const fn width_range(mut self, min: f32, max: f32) -> ContainerCondition {
+        self.min_width = Some(min);
+        self.max_width = Some(max);
+        self
+    }
+
+    /// Minimum height (logical px).
+    #[must_use]
+    pub const fn min_height(mut self, value: f32) -> ContainerCondition {
+        self.min_height = Some(value);
+        self
+    }
+
+    /// Maximum height (logical px).
+    #[must_use]
+    pub const fn max_height(mut self, value: f32) -> ContainerCondition {
+        self.max_height = Some(value);
+        self
+    }
+
+    /// Height range (inclusive both ends).
+    #[must_use]
+    pub const fn height_range(mut self, min: f32, max: f32) -> ContainerCondition {
+        self.min_height = Some(min);
+        self.max_height = Some(max);
+        self
+    }
+
+    /// Whether the condition matches a measured container size.
+    #[must_use]
+    pub fn matches(self, size: Size<Pixels>) -> bool {
+        let w = f32::from(size.width);
+        let h = f32::from(size.height);
+        if self.min_width.is_some_and(|min| w < min) {
+            return false;
+        }
+        if self.max_width.is_some_and(|max| w > max) {
+            return false;
+        }
+        if self.min_height.is_some_and(|min| h < min) {
+            return false;
+        }
+        if self.max_height.is_some_and(|max| h > max) {
+            return false;
+        }
+        true
+    }
+}
+
+#[derive(Clone)]
+struct ContainerEntry {
+    name: String,
+    path: Vec<gpui::ElementId>,
+    size: Size<Pixels>,
+}
+
+thread_local! {
+    /// Published container measurements from the previous frame's
+    /// prepaint pass, keyed by element-id path. Paths are recycled
+    /// naturally: a new container at the same path replaces the
+    /// entry. Entries whose path never appears again simply stop
+    /// matching (no query element will carry that prefix).
+    static CONTAINER_REGISTRY: RefCell<HashMap<String, ContainerEntry>> =
+        RefCell::new(HashMap::new());
+}
+
+fn path_key(path: &[gpui::ElementId]) -> String {
+    path.iter()
+        .map(|id| id.to_string())
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+/// Bucket a size to 4px steps (feedback-loop hysteresis).
+fn bucket(value: f32) -> f32 {
+    (value / 4.0).round() * 4.0
+}
+
+fn publish_container(name: &str, path: &[gpui::ElementId], size: Size<Pixels>) {
+    let key = format!("{name}@{}", path_key(path));
+    let size = Size {
+        width: px(bucket(f32::from(size.width))),
+        height: px(bucket(f32::from(size.height))),
+    };
+    CONTAINER_REGISTRY.with(|registry| {
+        registry.borrow_mut().insert(
+            key,
+            ContainerEntry {
+                name: name.to_string(),
+                path: path.to_vec(),
+                size,
+            },
+        );
+    });
+}
+
+/// Find the nearest ancestor container named `name` for an element
+/// at `own_path`: longest published path that is a proper prefix.
+fn lookup_container(name: &str, own_path: &[gpui::ElementId]) -> Option<Size<Pixels>> {
+    CONTAINER_REGISTRY.with(|registry| {
+        let registry = registry.borrow();
+        let mut best: Option<(usize, Size<Pixels>)> = None;
+        for entry in registry.values() {
+            if entry.path.len() >= own_path.len() {
+                continue;
+            }
+            if own_path[..entry.path.len()] == entry.path[..] {
+                if name.is_empty() || entry.name == name {
+                    if best.is_none_or(|(len, _)| entry.path.len() > len) {
+                        best = Some((entry.path.len(), entry.size));
+                    }
+                }
+            }
+        }
+        best.map(|(_, size)| size)
+    })
+}
+
+/// Nearest ancestor container size for `own_path` (crate-internal
+/// shared lookup used by layout rules).
+pub(crate) fn lookup_container_size(
+    name: &str,
+    own_path: &[gpui::ElementId],
+) -> Option<Size<Pixels>> {
+    lookup_container(name, own_path)
+}
+
+/// One responsive rule on a [`Responsive`] wrapper.
+#[derive(Clone, Copy)]
+pub(crate) enum ResponsiveRule {
+    /// Viewport condition → style.
+    Viewport(ResponsiveCondition, Style),
+    /// Named-container condition → style.
+    Container(&'static str, ContainerCondition, Style),
+}
+
+/// Universal responsive wrapper: applies matched [`Style`]s to a
+/// wrapper around any child element, evaluated at layout time from
+/// the real window size and/or measured ancestor containers.
+///
+/// ```text
+/// Responsive::new(card)
+///     .viewport(ResponsiveCondition::new().min_width(768.0), Style::new().p(24.0))
+///     .container("content", ContainerCondition::new().max_width(600.0), Style::new().p(8.0))
+/// ```
+pub struct Responsive {
+    child: AnyElement,
+    rules: Vec<ResponsiveRule>,
+    theme: Option<Theme>,
+}
+
+impl Responsive {
+    /// Wrap `child`.
+    #[must_use]
+    pub fn new(child: impl IntoElement) -> Responsive {
+        Responsive {
+            child: child.into_any_element(),
+            rules: Vec::new(),
+            theme: None,
+        }
+    }
+
+    /// Style to apply when the viewport matches `condition`.
+    /// Rules apply in registration order (later wins per field).
+    #[must_use]
+    pub fn viewport(mut self, condition: ResponsiveCondition, style: Style) -> Responsive {
+        self.rules.push(ResponsiveRule::Viewport(condition, style));
+        self
+    }
+
+    /// Style to apply when the nearest ancestor container named
+    /// `name` (see `Container::query_container`) matches.
+    #[must_use]
+    pub fn container(
+        mut self,
+        name: &'static str,
+        condition: ContainerCondition,
+        style: Style,
+    ) -> Responsive {
+        self.rules
+            .push(ResponsiveRule::Container(name, condition, style));
+        self
+    }
+
+    /// Named-breakpoint style (`min-width` at the breakpoint).
+    #[must_use]
+    pub fn breakpoint(self, name: &'static str, style: Style) -> Responsive {
+        self.viewport(ResponsiveCondition::breakpoint(name), style)
+    }
+
+    /// Theme used to resolve semantic colours in rule styles.
+    #[must_use]
+    pub fn theme(mut self, theme: Theme) -> Responsive {
+        self.theme = Some(theme);
+        self
+    }
+}
+
+impl std::fmt::Debug for Responsive {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Responsive")
+            .field("rules", &self.rules.len())
+            .finish_non_exhaustive()
+    }
+}
+
+impl IntoElement for Responsive {
+    type Element = ResponsiveView;
+
+    fn into_element(self) -> ResponsiveView {
+        ResponsiveView {
+            child: self.child,
+            rules: self.rules,
+            theme: self.theme,
+        }
+    }
+}
+
+/// Custom element backing [`Responsive`]: computes the merged style
+/// in `request_layout` (viewport fresh, containers previous-frame)
+/// and lays out its child inside a wrapper with that style.
+pub struct ResponsiveView {
+    child: AnyElement,
+    rules: Vec<ResponsiveRule>,
+    theme: Option<Theme>,
+}
+
+/// Layout state for [`ResponsiveView`].
+pub struct ResponsiveViewState {
+    /// Layout id of the wrapped child.
+    pub child_layout: LayoutId,
+}
+
+impl ResponsiveView {
+    fn merged_style(&self, window: &Window, own_path: &[gpui::ElementId]) -> Style {
+        let mut merged = Style::new();
+        let viewport = window.viewport_size();
+        let scale = window.scale_factor();
+        for rule in &self.rules {
+            let applies = match *rule {
+                ResponsiveRule::Viewport(condition, _) => condition.matches(viewport, scale),
+                ResponsiveRule::Container(name, condition, _) => {
+                    lookup_container(name, own_path).is_some_and(|size| condition.matches(size))
+                }
+            };
+            if applies {
+                let style = match *rule {
+                    ResponsiveRule::Viewport(_, style) | ResponsiveRule::Container(_, _, style) => {
+                        style
+                    }
+                };
+                merged = merged.merge(style);
+            }
+        }
+        merged
+    }
+}
+
+impl Element for ResponsiveView {
+    type RequestLayoutState = ResponsiveViewState;
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<gpui::ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ResponsiveViewState) {
+        let own_path: Vec<gpui::ElementId> = id.map_or_else(Vec::new, |gid| gid.to_vec());
+        let child_layout = self.child.request_layout(window, cx);
+        let mut style = self.merged_style(window, &own_path);
+        if style.is_empty() {
+            style = Style::new();
+        }
+        let theme = resolve_theme(self.theme.clone());
+        let refinement = style.to_refinement(&theme);
+        let mut layout_style = GpuiStyle::default();
+        layout_style.refine(&refinement);
+        let layout_id = window.request_layout(layout_style, [child_layout], cx);
+        (layout_id, ResponsiveViewState { child_layout })
+    }
+
+    fn prepaint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        _bounds: Bounds<Pixels>,
+        _request_layout: &mut ResponsiveViewState,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.child.prepaint(window, cx);
+    }
+
+    fn paint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        _bounds: Bounds<Pixels>,
+        _request_layout: &mut ResponsiveViewState,
+        _prepaint: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.child.paint(window, cx);
+    }
+}
+
+impl IntoElement for ResponsiveView {
+    type Element = ResponsiveView;
+
+    fn into_element(self) -> ResponsiveView {
+        self
+    }
+}
+
+/// Measuring wrapper published by `Container::query_container`:
+/// records its bounds (bucketed) under its name during prepaint.
+pub struct ContainerMeasure {
+    child: AnyElement,
+    name: String,
+    id_hint: Option<gpui::ElementId>,
+}
+
+impl ContainerMeasure {
+    /// Wrap `child` as a named query container.
+    #[must_use]
+    pub fn new(
+        name: impl Into<String>,
+        id_hint: Option<gpui::ElementId>,
+        child: AnyElement,
+    ) -> ContainerMeasure {
+        ContainerMeasure {
+            child,
+            name: name.into(),
+            id_hint,
+        }
+    }
+}
+
+impl Element for ContainerMeasure {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<gpui::ElementId> {
+        self.id_hint.clone()
+    }
+
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        let child_layout = self.child.request_layout(window, cx);
+        let style = GpuiStyle {
+            position: gpui::Position::Relative,
+            display: gpui::Display::Flex,
+            ..GpuiStyle::default()
+        };
+        let layout_id = window.request_layout(style, [child_layout], cx);
+        (layout_id, ())
+    }
+
+    fn prepaint(
+        &mut self,
+        id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _request_layout: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        if let Some(global_id) = id {
+            let size = bounds.size;
+            let name = self.name.clone();
+            let path: Vec<gpui::ElementId> = global_id.iter().cloned().collect();
+            publish_container(&name, &path, size);
+        }
+        self.child.prepaint(window, cx);
+    }
+
+    fn paint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        _bounds: Bounds<Pixels>,
+        _request_layout: &mut (),
+        _prepaint: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.child.paint(window, cx);
+    }
+}
+
+impl IntoElement for ContainerMeasure {
+    type Element = ContainerMeasure;
+
+    fn into_element(self) -> ContainerMeasure {
+        self
+    }
+}
+
+/// Convenience: a plain div used as a named query container root
+/// (prefer `Container::query_container` in the layout module).
+#[must_use]
+pub fn query_container_div(
+    name: impl Into<String>,
+    id_hint: Option<gpui::ElementId>,
+    child: impl IntoElement,
+) -> ContainerMeasure {
+    ContainerMeasure::new(name, id_hint, child.into_any_element())
+}

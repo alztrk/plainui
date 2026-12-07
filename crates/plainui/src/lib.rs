@@ -47,11 +47,15 @@ pub mod components;
 pub mod config;
 #[cfg(feature = "toml-config")]
 mod config_schema;
+/// Flex/Grid layout primitives and reusable layout configs.
+pub mod layout;
 /// Shared overlay positioning engine (tooltips now; popovers,
 /// dropdowns, selects, and context menus can reuse it).
 pub mod overlay;
 /// Ergonomic prelude: the commonly used builders in one import line.
 pub mod prelude;
+/// Responsive engine: viewport conditions and container queries.
+pub mod responsive;
 /// Semantic colour roles separated from the raw palette.
 pub mod semantic;
 /// Unified reusable styling: const-friendly `Style` bags shared by

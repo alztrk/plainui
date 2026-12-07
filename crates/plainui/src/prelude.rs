@@ -29,8 +29,15 @@ pub use crate::config::{
     StylePreset, ThemeDefault, TooltipDefaults,
 };
 pub use crate::gpui;
+pub use crate::layout::{
+    Box as PlainBox, Center, Container, Flex, Grid, LayoutAlignContent, LayoutAlignItems,
+    LayoutConfig, LayoutDirection, LayoutJustify, Spacer, Split, Wrap,
+};
 pub use crate::overlay::{
     OverlayAlignment, OverlayConfig, OverlayFrame, OverlayMode, OverlayPlacement, OverlaySide,
+};
+pub use crate::responsive::{
+    ContainerCondition, Responsive, ResponsiveCondition, ResponsiveOrientation,
 };
 pub use crate::semantic::SemanticColor;
 pub use crate::style::{Color, PlainStyleExt, Style, StyleColor, StyleLength};

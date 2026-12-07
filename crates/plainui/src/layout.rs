@@ -1,0 +1,1331 @@
+//! Layout primitives on GPUI's Flex/Grid (Taffy) layout: [`Flex`],
+//! [`Grid`], [`Stack`]/[`HStack`]/[`VStack`], [`Center`], [`Spacer`],
+//! [`Wrap`], [`Split`], [`Box`], and the theme/config-scoping
+//! [`Container`].
+//!
+//! GPUI 0.2.2 exposes flex fully, but grid only as column/row
+//! *counts* (`Style::grid_cols`/`grid_rows`, no template tracks) —
+//! the [`Grid`] component is honest about that limit.
+//!
+//! Layout definitions are reusable const data ([`LayoutConfig`]),
+//! the same definitions load from `plainui.toml` presets
+//! (`[layouts.<name>]`), and every layout component accepts the
+//! unified [`Style`] plus scoped theme/config overrides.
+//!
+//! Responsive behaviour is integrated: [`Flex`] accepts viewport
+//! and container-query rules evaluated at layout time (see
+//! [`crate::responsive`]).
+
+use crate::config::PlainUIConfig;
+use crate::responsive::{ContainerCondition, ContainerMeasure, ResponsiveCondition};
+use crate::style::Style;
+use crate::theme::{Theme, resolve_theme};
+use gpui::{
+    AlignContent, AlignItems, AlignSelf, App, Bounds, DefiniteLength, Display, Div, Element,
+    ElementId, FlexDirection, FlexWrap, GlobalElementId, InspectorElementId, IntoElement,
+    JustifyContent, LayoutId, ParentElement, Pixels, Refineable, Style as GpuiStyle,
+    StyleRefinement, Styled, Window, div, px,
+};
+use std::rc::Rc;
+
+/// Flex direction.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+pub enum LayoutDirection {
+    /// Horizontal, left to right.
+    Row,
+    /// Vertical, top to bottom (default).
+    #[default]
+    Column,
+    /// Horizontal, right to left.
+    RowReverse,
+    /// Vertical, bottom to top.
+    ColumnReverse,
+}
+
+impl LayoutDirection {
+    fn to_gpui(self) -> FlexDirection {
+        match self {
+            LayoutDirection::Row => FlexDirection::Row,
+            LayoutDirection::Column => FlexDirection::Column,
+            LayoutDirection::RowReverse => FlexDirection::RowReverse,
+            LayoutDirection::ColumnReverse => FlexDirection::ColumnReverse,
+        }
+    }
+}
+
+/// Cross-axis alignment of flex items.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum LayoutAlignItems {
+    /// Start edge.
+    Start,
+    /// Center.
+    Center,
+    /// End edge.
+    End,
+    /// Stretch.
+    Stretch,
+    /// Baseline.
+    Baseline,
+}
+
+impl LayoutAlignItems {
+    fn to_gpui(self) -> AlignItems {
+        match self {
+            LayoutAlignItems::Start => AlignItems::Start,
+            LayoutAlignItems::Center => AlignItems::Center,
+            LayoutAlignItems::End => AlignItems::End,
+            LayoutAlignItems::Stretch => AlignItems::Stretch,
+            LayoutAlignItems::Baseline => AlignItems::Baseline,
+        }
+    }
+}
+
+/// Main-axis justification.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum LayoutJustify {
+    /// Start edge.
+    Start,
+    /// Center.
+    Center,
+    /// End edge.
+    End,
+    /// Space between.
+    Between,
+    /// Space around.
+    Around,
+    /// Space evenly.
+    Evenly,
+}
+
+impl LayoutJustify {
+    fn to_gpui(self) -> JustifyContent {
+        match self {
+            LayoutJustify::Start => JustifyContent::Start,
+            LayoutJustify::Center => JustifyContent::Center,
+            LayoutJustify::End => JustifyContent::End,
+            LayoutJustify::Between => JustifyContent::SpaceBetween,
+            LayoutJustify::Around => JustifyContent::SpaceAround,
+            LayoutJustify::Evenly => JustifyContent::SpaceEvenly,
+        }
+    }
+}
+
+/// Cross-axis line alignment (multi-line containers).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum LayoutAlignContent {
+    /// Start edge.
+    Start,
+    /// Center.
+    Center,
+    /// End edge.
+    End,
+    /// Space between lines.
+    Between,
+    /// Space around lines.
+    Around,
+    /// Space evenly between lines.
+    Evenly,
+    /// Stretch lines.
+    Stretch,
+}
+
+impl LayoutAlignContent {
+    fn to_gpui(self) -> AlignContent {
+        match self {
+            LayoutAlignContent::Start => AlignContent::Start,
+            LayoutAlignContent::Center => AlignContent::Center,
+            LayoutAlignContent::End => AlignContent::End,
+            LayoutAlignContent::Between => AlignContent::SpaceBetween,
+            LayoutAlignContent::Around => AlignContent::SpaceAround,
+            LayoutAlignContent::Evenly => AlignContent::SpaceEvenly,
+            LayoutAlignContent::Stretch => AlignContent::Stretch,
+        }
+    }
+}
+
+/// Reusable layout definition (const-friendly). Unset fields
+/// inherit when merged (see [`LayoutConfig::merge`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct LayoutConfig {
+    /// Main-axis direction.
+    pub direction: Option<LayoutDirection>,
+    /// Cross-axis alignment.
+    pub align_items: Option<LayoutAlignItems>,
+    /// Main-axis justification.
+    pub justify: Option<LayoutJustify>,
+    /// Multi-line cross alignment.
+    pub align_content: Option<LayoutAlignContent>,
+    /// Wrap behaviour (`true` = wrap).
+    pub wrap: Option<bool>,
+    /// Gap between items (logical px).
+    pub gap: Option<f32>,
+    /// Row gap (logical px).
+    pub row_gap: Option<f32>,
+    /// Column gap (logical px).
+    pub column_gap: Option<f32>,
+    /// Uniform padding (logical px).
+    pub padding: Option<f32>,
+}
+
+impl LayoutConfig {
+    /// Empty layout config (all inherited/default).
+    pub const fn new() -> LayoutConfig {
+        LayoutConfig {
+            direction: None,
+            align_items: None,
+            justify: None,
+            align_content: None,
+            wrap: None,
+            gap: None,
+            row_gap: None,
+            column_gap: None,
+            padding: None,
+        }
+    }
+
+    /// Horizontal row.
+    #[must_use]
+    pub const fn row(mut self) -> LayoutConfig {
+        self.direction = Some(LayoutDirection::Row);
+        self
+    }
+
+    /// Vertical column.
+    #[must_use]
+    pub const fn column(mut self) -> LayoutConfig {
+        self.direction = Some(LayoutDirection::Column);
+        self
+    }
+
+    /// Horizontal padding on all sides is not a layout field; see
+    /// `padding` below. (Kept as a named constructor for presets.)
+    #[must_use]
+    pub const fn padding(mut self, value: f32) -> LayoutConfig {
+        self.padding = Some(value);
+        self
+    }
+
+    /// Merge `other` over `self` (set fields win).
+    #[must_use]
+    pub fn merge(self, other: LayoutConfig) -> LayoutConfig {
+        LayoutConfig {
+            direction: other.direction.or(self.direction),
+            align_items: other.align_items.or(self.align_items),
+            justify: other.justify.or(self.justify),
+            align_content: other.align_content.or(self.align_content),
+            wrap: other.wrap.or(self.wrap),
+            gap: other.gap.or(self.gap),
+            row_gap: other.row_gap.or(self.row_gap),
+            column_gap: other.column_gap.or(self.column_gap),
+            padding: other.padding.or(self.padding),
+        }
+    }
+
+    /// Gap between items (logical px).
+    #[must_use]
+    pub const fn gap(mut self, value: f32) -> LayoutConfig {
+        self.gap = Some(value);
+        self
+    }
+
+    /// Allow wrapping.
+    #[must_use]
+    pub const fn wrap(mut self) -> LayoutConfig {
+        self.wrap = Some(true);
+        self
+    }
+
+    /// Center items on the cross axis.
+    #[must_use]
+    pub const fn items_center(mut self) -> LayoutConfig {
+        self.align_items = Some(LayoutAlignItems::Center);
+        self
+    }
+
+    /// Justify content to the main-axis start.
+    #[must_use]
+    pub const fn justify_start(mut self) -> LayoutConfig {
+        self.justify = Some(LayoutJustify::Start);
+        self
+    }
+
+    /// Justify content centered on the main axis.
+    #[must_use]
+    pub const fn justify_center(mut self) -> LayoutConfig {
+        self.justify = Some(LayoutJustify::Center);
+        self
+    }
+
+    /// Space items evenly apart on the main axis.
+    #[must_use]
+    pub const fn justify_between(mut self) -> LayoutConfig {
+        self.justify = Some(LayoutJustify::Between);
+        self
+    }
+
+    /// Effective direction (default column).
+    #[must_use]
+    pub const fn effective_direction(self) -> LayoutDirection {
+        match self.direction {
+            Some(direction) => direction,
+            None => LayoutDirection::Column,
+        }
+    }
+
+    /// Apply this layout config to a refinement (display flex +
+    /// direction/wrap/align/justify/gap/padding).
+    pub fn apply_to(self, refinement: &mut StyleRefinement) {
+        refinement.display = Some(Display::Flex);
+        refinement.flex_direction = Some(self.effective_direction().to_gpui());
+        refinement.flex_wrap = Some(match self.wrap {
+            Some(true) => FlexWrap::Wrap,
+            _ => FlexWrap::NoWrap,
+        });
+        if let Some(align) = self.align_items {
+            refinement.align_items = Some(align.to_gpui());
+        }
+        if let Some(justify) = self.justify {
+            refinement.justify_content = Some(justify.to_gpui());
+        }
+        if let Some(content) = self.align_content {
+            refinement.align_content = Some(content.to_gpui());
+        }
+        if self.gap.is_some() || self.row_gap.is_some() || self.column_gap.is_some() {
+            let gap = self.gap;
+            refinement.gap = gpui::SizeRefinement {
+                width: self
+                    .column_gap
+                    .or(gap)
+                    .map(|v| DefiniteLength::Absolute(gpui::AbsoluteLength::Pixels(px(v)))),
+                height: self
+                    .row_gap
+                    .or(gap)
+                    .map(|v| DefiniteLength::Absolute(gpui::AbsoluteLength::Pixels(px(v)))),
+            };
+        }
+        if let Some(padding) = self.padding {
+            let value = DefiniteLength::Absolute(gpui::AbsoluteLength::Pixels(px(padding)));
+            refinement.padding = gpui::EdgesRefinement {
+                top: Some(value),
+                right: Some(value),
+                bottom: Some(value),
+                left: Some(value),
+            };
+        }
+    }
+}
+
+fn child_scoped<R>(
+    theme: &Option<Theme>,
+    config: &Option<Rc<PlainUIConfig>>,
+    f: impl FnOnce() -> R,
+) -> R {
+    match (theme, config) {
+        (Some(theme), Some(config)) => {
+            crate::theme::with_scoped_theme(theme, || crate::config::with_scoped_config(config, f))
+        }
+        (Some(theme), None) => crate::theme::with_scoped_theme(theme, f),
+        (None, Some(config)) => crate::config::with_scoped_config(config, f),
+        (None, None) => f(),
+    }
+}
+
+/// A responsive layout rule for [`Flex`]: when the viewport
+/// condition matches, merge the layout config.
+#[derive(Clone, Copy)]
+pub enum FlexRule {
+    /// Viewport condition → layout overrides.
+    Viewport(ResponsiveCondition, LayoutConfig),
+    /// Named-container condition → layout overrides.
+    Container(&'static str, ContainerCondition, LayoutConfig),
+}
+
+/// Flex container (row/column, wrap, grow/shrink/basis as an item,
+/// gap/alignment), with optional viewport/container responsive
+/// rules evaluated at layout time.
+pub struct Flex {
+    config: LayoutConfig,
+    style: Style,
+    theme: Option<Theme>,
+    scoped_config: Option<Rc<PlainUIConfig>>,
+    grow: Option<f32>,
+    shrink: Option<f32>,
+    basis_px: Option<f32>,
+    basis_percent: Option<f32>,
+    align_self: Option<AlignSelf>,
+    rules: Vec<FlexRule>,
+    children: Vec<gpui::AnyElement>,
+}
+
+impl Flex {
+    /// New empty flex container (column by default).
+    #[must_use]
+    pub fn new() -> Flex {
+        Flex {
+            config: LayoutConfig::default(),
+            style: Style::new(),
+            theme: None,
+            scoped_config: None,
+            grow: None,
+            shrink: None,
+            basis_px: None,
+            basis_percent: None,
+            align_self: None,
+            rules: Vec::new(),
+            children: Vec::new(),
+        }
+    }
+
+    /// Horizontal row.
+    #[must_use]
+    pub fn row(mut self) -> Flex {
+        self.config.direction = Some(LayoutDirection::Row);
+        self
+    }
+
+    /// Vertical column.
+    #[must_use]
+    pub fn column(mut self) -> Flex {
+        self.config.direction = Some(LayoutDirection::Column);
+        self
+    }
+
+    /// Reverse row.
+    #[must_use]
+    pub fn row_reverse(mut self) -> Flex {
+        self.config.direction = Some(LayoutDirection::RowReverse);
+        self
+    }
+
+    /// Reverse column.
+    #[must_use]
+    pub fn column_reverse(mut self) -> Flex {
+        self.config.direction = Some(LayoutDirection::ColumnReverse);
+        self
+    }
+
+    /// Allow wrapping.
+    #[must_use]
+    pub fn wrap(mut self) -> Flex {
+        self.config.wrap = Some(true);
+        self
+    }
+
+    /// Disable wrapping.
+    #[must_use]
+    pub fn nowrap(mut self) -> Flex {
+        self.config.wrap = Some(false);
+        self
+    }
+
+    /// Gap between items (logical px).
+    #[must_use]
+    pub fn gap(mut self, value: f32) -> Flex {
+        self.config.gap = Some(value);
+        self
+    }
+
+    /// Row gap (logical px).
+    #[must_use]
+    pub fn row_gap(mut self, value: f32) -> Flex {
+        self.config.row_gap = Some(value);
+        self
+    }
+
+    /// Column gap (logical px).
+    #[must_use]
+    pub fn column_gap(mut self, value: f32) -> Flex {
+        self.config.column_gap = Some(value);
+        self
+    }
+
+    /// Center items on the cross axis.
+    #[must_use]
+    pub fn items_center(mut self) -> Flex {
+        self.config.align_items = Some(LayoutAlignItems::Center);
+        self
+    }
+
+    /// Align items to the cross-axis start.
+    #[must_use]
+    pub fn items_start(mut self) -> Flex {
+        self.config.align_items = Some(LayoutAlignItems::Start);
+        self
+    }
+
+    /// Align items to the cross-axis end.
+    #[must_use]
+    pub fn items_end(mut self) -> Flex {
+        self.config.align_items = Some(LayoutAlignItems::End);
+        self
+    }
+
+    /// Stretch items on the cross axis.
+    #[must_use]
+    pub fn items_stretch(mut self) -> Flex {
+        self.config.align_items = Some(LayoutAlignItems::Stretch);
+        self
+    }
+
+    /// Justify content to the main-axis start.
+    #[must_use]
+    pub fn justify_start(mut self) -> Flex {
+        self.config.justify = Some(LayoutJustify::Start);
+        self
+    }
+
+    /// Justify content centered.
+    #[must_use]
+    pub fn justify_center(mut self) -> Flex {
+        self.config.justify = Some(LayoutJustify::Center);
+        self
+    }
+
+    /// Justify content to the main-axis end.
+    #[must_use]
+    pub fn justify_end(mut self) -> Flex {
+        self.config.justify = Some(LayoutJustify::End);
+        self
+    }
+
+    /// Space items between with equal gaps at the edges removed.
+    #[must_use]
+    pub fn justify_between(mut self) -> Flex {
+        self.config.justify = Some(LayoutJustify::Between);
+        self
+    }
+
+    /// Space items with equal surrounding gaps.
+    #[must_use]
+    pub fn justify_around(mut self) -> Flex {
+        self.config.justify = Some(LayoutJustify::Around);
+        self
+    }
+
+    /// Space items evenly.
+    #[must_use]
+    pub fn justify_evenly(mut self) -> Flex {
+        self.config.justify = Some(LayoutJustify::Evenly);
+        self
+    }
+
+    /// Grow factor as a flex item.
+    #[must_use]
+    pub fn grow(mut self, factor: f32) -> Flex {
+        self.grow = Some(factor.max(0.0));
+        self
+    }
+
+    /// Shrink factor as a flex item.
+    #[must_use]
+    pub fn shrink(mut self, factor: f32) -> Flex {
+        self.shrink = Some(factor.max(0.0));
+        self
+    }
+
+    /// Flex basis in logical px.
+    #[must_use]
+    pub fn basis_px(mut self, value: f32) -> Flex {
+        self.basis_px = Some(value.max(0.0));
+        self
+    }
+
+    /// Flex basis as a fraction of the parent main size.
+    #[must_use]
+    pub fn basis_percent(mut self, fraction: f32) -> Flex {
+        self.basis_percent = Some(fraction.max(0.0));
+        self
+    }
+
+    /// Apply a reusable layout config.
+    #[must_use]
+    pub fn config(mut self, config: LayoutConfig) -> Flex {
+        self.config = self.config.merge(config);
+        self
+    }
+
+    /// Apply a named layout preset from the active config, if any.
+    #[must_use]
+    pub fn preset(self, name: &str) -> Flex {
+        match crate::config::current().layout_named(name) {
+            Some(config) => self.config(config),
+            None => self,
+        }
+    }
+
+    /// Unified style overrides for the container element.
+    #[must_use]
+    pub fn style(mut self, style: Style) -> Flex {
+        self.style = self.style.merge(style);
+        self
+    }
+
+    /// Explicit theme for this subtree (children built afterwards
+    /// resolve against it; see scoped themes).
+    #[must_use]
+    pub fn theme(mut self, theme: Theme) -> Flex {
+        self.theme = Some(theme);
+        self
+    }
+
+    /// Scoped PlainUI configuration for children built afterwards.
+    #[must_use]
+    pub fn scoped_config(mut self, config: PlainUIConfig) -> Flex {
+        self.scoped_config = Some(Rc::new(config));
+        self
+    }
+
+    /// Layout overrides when the viewport matches `condition`
+    /// (evaluated at layout time; later rules win per field).
+    #[must_use]
+    pub fn responsive(mut self, condition: ResponsiveCondition, config: LayoutConfig) -> Flex {
+        self.rules.push(FlexRule::Viewport(condition, config));
+        self
+    }
+
+    /// Layout overrides when the named ancestor container matches.
+    #[must_use]
+    pub fn container_query(
+        mut self,
+        name: &'static str,
+        condition: ContainerCondition,
+        config: LayoutConfig,
+    ) -> Flex {
+        self.rules
+            .push(FlexRule::Container(name, condition, config));
+        self
+    }
+
+    /// Append a child (converted under this flex's scoped theme/config).
+    #[must_use]
+    pub fn child(mut self, child: impl IntoElement) -> Flex {
+        let theme = self.theme.clone();
+        let config = self.scoped_config.clone();
+        let converted = child_scoped(&theme, &config, || child.into_any_element());
+        self.children.push(converted);
+        self
+    }
+
+    /// Append many children (see [`Flex::child`]).
+    #[must_use]
+    pub fn children(mut self, children: impl IntoIterator<Item = gpui::AnyElement>) -> Flex {
+        self.children.extend(children);
+        self
+    }
+
+    fn effective_config(&self, window: &Window, own_path: &[ElementId]) -> LayoutConfig {
+        let mut effective = self.config;
+        let viewport = window.viewport_size();
+        let scale = window.scale_factor();
+        for rule in &self.rules {
+            let applies = match *rule {
+                FlexRule::Viewport(condition, _) => condition.matches(viewport, scale),
+                FlexRule::Container(name, condition, _) => {
+                    crate::responsive::lookup_container_size(name, own_path)
+                        .is_some_and(|size| condition.matches(size))
+                }
+            };
+            if applies {
+                let extra = match *rule {
+                    FlexRule::Viewport(_, config) | FlexRule::Container(_, _, config) => config,
+                };
+                effective = effective.merge(extra);
+            }
+        }
+        effective
+    }
+
+    fn refinement(&self, config: LayoutConfig, theme: &Theme) -> StyleRefinement {
+        let mut refinement = self.style.to_refinement(theme);
+        config.apply_to(&mut refinement);
+        if let Some(grow) = self.grow {
+            refinement.flex_grow = Some(grow);
+        }
+        if let Some(shrink) = self.shrink {
+            refinement.flex_shrink = Some(shrink);
+        }
+        if let Some(basis) = self.basis_px {
+            refinement.flex_basis =
+                Some(DefiniteLength::Absolute(gpui::AbsoluteLength::Pixels(px(basis))).into());
+        } else if let Some(fraction) = self.basis_percent {
+            refinement.flex_basis = Some(DefiniteLength::Fraction(fraction).into());
+        }
+        if let Some(align_self) = self.align_self {
+            refinement.align_self = Some(align_self);
+        }
+        refinement
+    }
+}
+
+impl Default for Flex {
+    fn default() -> Flex {
+        Flex::new()
+    }
+}
+
+impl std::fmt::Debug for Flex {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Flex")
+            .field("children", &self.children.len())
+            .finish_non_exhaustive()
+    }
+}
+
+/// Custom element used when a [`Flex`] has responsive rules: layout
+/// style is computed in `request_layout` from the live viewport /
+/// container measurements.
+pub(crate) struct FlexElement {
+    flex: Flex,
+}
+
+impl Element for FlexElement {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        let own_path: Vec<ElementId> = id.map_or_else(Vec::new, |gid| gid.to_vec());
+        let config = self.flex.effective_config(window, &own_path);
+        let theme = resolve_theme(self.flex.theme.clone());
+        let child_layouts: Vec<LayoutId> = self
+            .flex
+            .children
+            .iter_mut()
+            .map(|child| child.request_layout(window, cx))
+            .collect();
+        let refinement = self.flex.refinement(config, &theme);
+        let mut style = GpuiStyle::default();
+        style.refine(&refinement);
+        let layout_id = window.request_layout(style, child_layouts.iter().copied(), cx);
+        (layout_id, ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        _bounds: Bounds<Pixels>,
+        _request_layout: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        for child in &mut self.flex.children {
+            child.prepaint(window, cx);
+        }
+    }
+
+    fn paint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        _bounds: Bounds<Pixels>,
+        _request_layout: &mut (),
+        _prepaint: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        for child in &mut self.flex.children {
+            child.paint(window, cx);
+        }
+    }
+}
+
+impl IntoElement for FlexElement {
+    type Element = FlexElement;
+
+    fn into_element(self) -> FlexElement {
+        self
+    }
+}
+
+impl IntoElement for Flex {
+    type Element = gpui::AnyElement;
+
+    fn into_element(self) -> gpui::AnyElement {
+        if !self.rules.is_empty() {
+            return FlexElement { flex: self }.into_any_element();
+        }
+        let theme = resolve_theme(self.theme.clone());
+        let config = self.config;
+        let refinement = self.refinement(config, &theme);
+        let mut element = div();
+        element.style().refine(&refinement);
+        for child in self.children {
+            element = element.child(child);
+        }
+        element.into_any_element()
+    }
+}
+
+/// Vertical stack (flex column with a default gap).
+#[must_use]
+#[allow(non_snake_case)]
+pub fn Stack() -> Flex {
+    Flex::new().column().gap(8.0)
+}
+
+/// Horizontal stack (flex row with a default gap).
+#[must_use]
+#[allow(non_snake_case)]
+pub fn HStack() -> Flex {
+    Flex::new().row().gap(8.0)
+}
+
+/// Vertical stack alias.
+#[must_use]
+#[allow(non_snake_case)]
+pub fn VStack() -> Flex {
+    Flex::new().column().gap(8.0)
+}
+
+/// Centers its single child on both axes (fills the parent).
+pub struct Center {
+    child: Option<gpui::AnyElement>,
+    style: Style,
+    theme: Option<Theme>,
+}
+
+impl Center {
+    /// New centering container.
+    #[must_use]
+    pub fn new() -> Center {
+        Center {
+            child: None,
+            style: Style::new(),
+            theme: None,
+        }
+    }
+
+    /// Centered child.
+    #[must_use]
+    pub fn child(mut self, child: impl IntoElement) -> Center {
+        self.child = Some(child.into_any_element());
+        self
+    }
+
+    /// Unified style overrides.
+    #[must_use]
+    pub fn style(mut self, style: Style) -> Center {
+        self.style = self.style.merge(style);
+        self
+    }
+
+    /// Explicit theme.
+    #[must_use]
+    pub fn theme(mut self, theme: Theme) -> Center {
+        self.theme = Some(theme);
+        self
+    }
+}
+
+impl Default for Center {
+    fn default() -> Center {
+        Center::new()
+    }
+}
+
+impl IntoElement for Center {
+    type Element = Div;
+
+    fn into_element(self) -> Div {
+        let theme = resolve_theme(self.theme.clone());
+        let mut element = div().flex().items_center().justify_center().size_full();
+        element = self.style.apply(element, &theme);
+        match self.child {
+            Some(child) => element.child(child),
+            None => element,
+        }
+    }
+}
+
+/// Flexible empty space (greedy spacer along the parent's main axis).
+pub struct Spacer {
+    grow: f32,
+}
+
+impl Spacer {
+    /// New spacer (grow factor 1).
+    #[must_use]
+    pub fn new() -> Spacer {
+        Spacer { grow: 1.0 }
+    }
+
+    /// Grow factor.
+    #[must_use]
+    pub fn grow(mut self, factor: f32) -> Spacer {
+        self.grow = factor.max(0.0);
+        self
+    }
+}
+
+impl Default for Spacer {
+    fn default() -> Spacer {
+        Spacer::new()
+    }
+}
+
+impl IntoElement for Spacer {
+    type Element = Div;
+
+    fn into_element(self) -> Div {
+        let mut element = div();
+        element.style().flex_grow = Some(self.grow);
+        element
+    }
+}
+
+/// Wrapping flex row (items flow onto new lines as needed).
+#[must_use]
+#[allow(non_snake_case)]
+pub fn Wrap() -> Flex {
+    Flex::new().row().wrap()
+}
+
+/// Two-pane split layout along an axis. `ratio` is the first pane's
+/// share of the main axis (0.0–1.0, clamped).
+pub struct Split {
+    horizontal: bool,
+    ratio: f32,
+    first: Option<gpui::AnyElement>,
+    second: Option<gpui::AnyElement>,
+    gap: Option<f32>,
+}
+
+impl Split {
+    /// New horizontal split.
+    #[must_use]
+    pub fn horizontal() -> Split {
+        Split {
+            horizontal: true,
+            ratio: 0.5,
+            first: None,
+            second: None,
+            gap: None,
+        }
+    }
+
+    /// New vertical split.
+    #[must_use]
+    pub fn vertical() -> Split {
+        Split {
+            horizontal: false,
+            ratio: 0.5,
+            first: None,
+            second: None,
+            gap: None,
+        }
+    }
+
+    /// First pane share of the main axis.
+    #[must_use]
+    pub fn ratio(mut self, ratio: f32) -> Split {
+        self.ratio = ratio.clamp(0.0, 1.0);
+        self
+    }
+
+    /// Gap between panes (logical px).
+    #[must_use]
+    pub fn gap(mut self, value: f32) -> Split {
+        self.gap = Some(value);
+        self
+    }
+
+    /// First pane content.
+    #[must_use]
+    pub fn first(mut self, content: impl IntoElement) -> Split {
+        self.first = Some(content.into_any_element());
+        self
+    }
+
+    /// Second pane content.
+    #[must_use]
+    pub fn second(mut self, content: impl IntoElement) -> Split {
+        self.second = Some(content.into_any_element());
+        self
+    }
+}
+
+impl IntoElement for Split {
+    type Element = Div;
+
+    fn into_element(self) -> Div {
+        let mut root = div().flex().size_full();
+        root = if self.horizontal {
+            root.flex_row()
+        } else {
+            root.flex_col()
+        };
+        if let Some(gap) = self.gap {
+            root = root.gap(px(gap));
+        }
+        let first_basis = if self.horizontal {
+            DefiniteLength::Fraction(self.ratio)
+        } else {
+            DefiniteLength::Fraction(self.ratio)
+        };
+        let second_basis = DefiniteLength::Fraction(1.0 - self.ratio);
+        let mut first = div().flex();
+        first.style().flex_basis = Some(first_basis.into());
+        if let Some(content) = self.first {
+            first = first.child(content);
+        }
+        let mut second = div().flex();
+        second.style().flex_basis = Some(second_basis.into());
+        if let Some(content) = self.second {
+            second = second.child(content);
+        }
+        root.child(first).child(second)
+    }
+}
+
+/// Basic styled box: a div shell applying a unified [`Style`]
+/// (padding/gap/background/…) around children.
+pub struct Box {
+    style: Style,
+    theme: Option<Theme>,
+    scoped_config: Option<Rc<PlainUIConfig>>,
+    children: Vec<gpui::AnyElement>,
+}
+
+impl Box {
+    /// New empty box.
+    #[must_use]
+    pub fn new() -> Box {
+        Box {
+            style: Style::new(),
+            theme: None,
+            scoped_config: None,
+            children: Vec::new(),
+        }
+    }
+
+    /// Unified style overrides.
+    #[must_use]
+    pub fn style(mut self, style: Style) -> Box {
+        self.style = self.style.merge(style);
+        self
+    }
+
+    /// Explicit theme (also scopes children built afterwards).
+    #[must_use]
+    pub fn theme(mut self, theme: Theme) -> Box {
+        self.theme = Some(theme);
+        self
+    }
+
+    /// Scoped config for children built afterwards.
+    #[must_use]
+    pub fn scoped_config(mut self, config: PlainUIConfig) -> Box {
+        self.scoped_config = Some(Rc::new(config));
+        self
+    }
+
+    /// Append a child (converted under this box's scope).
+    #[must_use]
+    pub fn child(mut self, child: impl IntoElement) -> Box {
+        let theme = self.theme.clone();
+        let config = self.scoped_config.clone();
+        let converted = child_scoped(&theme, &config, || child.into_any_element());
+        self.children.push(converted);
+        self
+    }
+
+    /// Append many children.
+    #[must_use]
+    pub fn children(mut self, children: impl IntoIterator<Item = gpui::AnyElement>) -> Box {
+        self.children.extend(children);
+        self
+    }
+}
+
+impl Default for Box {
+    fn default() -> Box {
+        Box::new()
+    }
+}
+
+impl IntoElement for Box {
+    type Element = Div;
+
+    fn into_element(self) -> Div {
+        let theme = resolve_theme(self.theme.clone());
+        let mut element = div().flex().flex_col();
+        element = self.style.apply(element, &theme);
+        for child in self.children {
+            element = element.child(child);
+        }
+        element
+    }
+}
+
+/// Grid container. GPUI 0.2.2 exposes grid as column/row *counts*
+/// only (no template track sizing), so this component offers
+/// counts, gaps, and alignment — honest about the platform limit
+/// (see `GPUI_CAPABILITIES.md`).
+pub struct Grid {
+    cols: Option<u16>,
+    rows: Option<u16>,
+    gap: Option<f32>,
+    row_gap: Option<f32>,
+    column_gap: Option<f32>,
+    style: Style,
+    theme: Option<Theme>,
+    scoped_config: Option<Rc<PlainUIConfig>>,
+    children: Vec<gpui::AnyElement>,
+}
+
+impl Grid {
+    /// New empty grid.
+    #[must_use]
+    pub fn new() -> Grid {
+        Grid {
+            cols: None,
+            rows: None,
+            gap: None,
+            row_gap: None,
+            column_gap: None,
+            style: Style::new(),
+            theme: None,
+            scoped_config: None,
+            children: Vec::new(),
+        }
+    }
+
+    /// Number of columns (equal-width tracks).
+    #[must_use]
+    pub fn cols(mut self, cols: u16) -> Grid {
+        self.cols = Some(cols.max(1));
+        self
+    }
+
+    /// Number of rows (equal-height tracks).
+    #[must_use]
+    pub fn rows(mut self, rows: u16) -> Grid {
+        self.rows = Some(rows.max(1));
+        self
+    }
+
+    /// Gap between tracks (logical px).
+    #[must_use]
+    pub fn gap(mut self, value: f32) -> Grid {
+        self.gap = Some(value);
+        self
+    }
+
+    /// Row gap (logical px).
+    #[must_use]
+    pub fn row_gap(mut self, value: f32) -> Grid {
+        self.row_gap = Some(value);
+        self
+    }
+
+    /// Column gap (logical px).
+    #[must_use]
+    pub fn column_gap(mut self, value: f32) -> Grid {
+        self.column_gap = Some(value);
+        self
+    }
+
+    /// Unified style overrides for the grid element.
+    #[must_use]
+    pub fn style(mut self, style: Style) -> Grid {
+        self.style = self.style.merge(style);
+        self
+    }
+
+    /// Explicit theme (also scopes children built afterwards).
+    #[must_use]
+    pub fn theme(mut self, theme: Theme) -> Grid {
+        self.theme = Some(theme);
+        self
+    }
+
+    /// Scoped config for children built afterwards.
+    #[must_use]
+    pub fn scoped_config(mut self, config: PlainUIConfig) -> Grid {
+        self.scoped_config = Some(Rc::new(config));
+        self
+    }
+
+    /// Append a child (converted under this grid's scope).
+    #[must_use]
+    pub fn child(mut self, child: impl IntoElement) -> Grid {
+        let theme = self.theme.clone();
+        let config = self.scoped_config.clone();
+        let converted = child_scoped(&theme, &config, || child.into_any_element());
+        self.children.push(converted);
+        self
+    }
+
+    /// Append many children.
+    #[must_use]
+    pub fn children(mut self, children: impl IntoIterator<Item = gpui::AnyElement>) -> Grid {
+        self.children.extend(children);
+        self
+    }
+}
+
+impl Default for Grid {
+    fn default() -> Grid {
+        Grid::new()
+    }
+}
+
+impl IntoElement for Grid {
+    type Element = Div;
+
+    fn into_element(self) -> Div {
+        let theme = resolve_theme(self.theme.clone());
+        let mut element = div().grid();
+        element = self.style.apply(element, &theme);
+        let style = element.style();
+        if let Some(cols) = self.cols {
+            style.grid_cols = Some(cols);
+        }
+        if let Some(rows) = self.rows {
+            style.grid_rows = Some(rows);
+        }
+        if self.gap.is_some() || self.row_gap.is_some() || self.column_gap.is_some() {
+            let gap = self.gap;
+            style.gap = gpui::SizeRefinement {
+                width: self
+                    .column_gap
+                    .or(gap)
+                    .map(|v| DefiniteLength::Absolute(gpui::AbsoluteLength::Pixels(px(v)))),
+                height: self
+                    .row_gap
+                    .or(gap)
+                    .map(|v| DefiniteLength::Absolute(gpui::AbsoluteLength::Pixels(px(v)))),
+            };
+        }
+        for child in self.children {
+            element = element.child(child);
+        }
+        element
+    }
+}
+
+/// Scoped container: layout shell whose theme/config overrides
+/// apply to children built afterwards (conversion-time scoping —
+/// the normal inline builder pattern).
+///
+/// ```text
+/// Container::new()
+///     .theme(CUSTOM_THEME)
+///     .child(Button::new("Save"))
+/// ```
+///
+/// With [`query_container`](Container::query_container) it also
+/// publishes its measured size for descendant container queries.
+pub struct Container {
+    theme: Option<Theme>,
+    scoped_config: Option<Rc<PlainUIConfig>>,
+    style: Style,
+    query_name: Option<String>,
+    id_hint: Option<ElementId>,
+    child: Option<gpui::AnyElement>,
+}
+
+impl Container {
+    /// New empty container.
+    #[must_use]
+    pub fn new() -> Container {
+        Container {
+            theme: None,
+            scoped_config: None,
+            style: Style::new(),
+            query_name: None,
+            id_hint: None,
+            child: None,
+        }
+    }
+
+    /// Element id (also the query-container identity when set).
+    #[must_use]
+    pub fn id(mut self, id: impl Into<ElementId>) -> Container {
+        self.id_hint = Some(id.into());
+        self
+    }
+
+    /// Scoped theme for children built afterwards.
+    #[must_use]
+    pub fn theme(mut self, theme: Theme) -> Container {
+        self.theme = Some(theme);
+        self
+    }
+
+    /// Scoped PlainUI configuration for children built afterwards.
+    #[must_use]
+    pub fn config(mut self, config: PlainUIConfig) -> Container {
+        self.scoped_config = Some(Rc::new(config));
+        self
+    }
+
+    /// Unified style overrides for the container element.
+    #[must_use]
+    pub fn style(mut self, style: Style) -> Container {
+        self.style = self.style.merge(style);
+        self
+    }
+
+    /// Publish this container's measured size under `name` for
+    /// descendant container queries. Sibling query containers
+    /// should also set distinct [`Container::id`]s.
+    #[must_use]
+    pub fn query_container(mut self, name: impl Into<String>) -> Container {
+        self.query_name = Some(name.into());
+        self
+    }
+
+    /// Child content (converted under this container's scope).
+    #[must_use]
+    pub fn child(mut self, child: impl IntoElement) -> Container {
+        let theme = self.theme.clone();
+        let config = self.scoped_config.clone();
+        self.child = Some(child_scoped(&theme, &config, || child.into_any_element()));
+        self
+    }
+}
+
+impl Default for Container {
+    fn default() -> Container {
+        Container::new()
+    }
+}
+
+impl IntoElement for Container {
+    type Element = gpui::AnyElement;
+
+    fn into_element(self) -> gpui::AnyElement {
+        let theme = resolve_theme(self.theme.clone());
+        let mut element = div().flex().flex_col();
+        element = self.style.apply(element, &theme);
+        let inner: gpui::AnyElement = match self.child {
+            Some(child) => element.child(child).into_any_element(),
+            None => element.into_any_element(),
+        };
+        match self.query_name {
+            Some(name) => {
+                let hint = self
+                    .id_hint
+                    .clone()
+                    .or_else(|| Some(ElementId::Name(name.clone().into())));
+                ContainerMeasure::new(name, hint, inner).into_any_element()
+            }
+            None => inner,
+        }
+    }
+}

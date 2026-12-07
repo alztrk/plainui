@@ -469,6 +469,91 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
         }
     }
 
+    // Named layout presets.
+    {
+        use crate::layout::{
+            LayoutAlignContent, LayoutAlignItems, LayoutConfig, LayoutDirection, LayoutJustify,
+        };
+        let mut layout_names: Vec<String> = Vec::new();
+        for table in &doc.tables {
+            if let Some(rest) = table.strip_prefix("layouts.") {
+                let name = rest.split('.').next().unwrap_or(rest).to_string();
+                if !layout_names.contains(&name) {
+                    layout_names.push(name);
+                }
+            }
+        }
+        layout_names.sort();
+        for name in &layout_names {
+            let prefix = format!("layouts.{name}.");
+            let mut layout = LayoutConfig::new();
+            if let Some(raw) = want_str(&mut values, &format!("{prefix}direction"))? {
+                layout.direction = Some(match raw.trim().to_lowercase().as_str() {
+                    "row" => LayoutDirection::Row,
+                    "column" => LayoutDirection::Column,
+                    "row-reverse" => LayoutDirection::RowReverse,
+                    "column-reverse" => LayoutDirection::ColumnReverse,
+                    other => {
+                        return Err(validation(format!(
+                            "{prefix}direction: unknown direction {other:?}"
+                        )));
+                    }
+                });
+            }
+            if let Some(raw) = want_str(&mut values, &format!("{prefix}align_items"))? {
+                layout.align_items = Some(match raw.trim().to_lowercase().as_str() {
+                    "start" => LayoutAlignItems::Start,
+                    "center" => LayoutAlignItems::Center,
+                    "end" => LayoutAlignItems::End,
+                    "stretch" => LayoutAlignItems::Stretch,
+                    "baseline" => LayoutAlignItems::Baseline,
+                    other => {
+                        return Err(validation(format!(
+                            "{prefix}align_items: unknown value {other:?}"
+                        )));
+                    }
+                });
+            }
+            if let Some(raw) = want_str(&mut values, &format!("{prefix}justify"))? {
+                layout.justify = Some(match raw.trim().to_lowercase().as_str() {
+                    "start" => LayoutJustify::Start,
+                    "center" => LayoutJustify::Center,
+                    "end" => LayoutJustify::End,
+                    "between" => LayoutJustify::Between,
+                    "around" => LayoutJustify::Around,
+                    "evenly" => LayoutJustify::Evenly,
+                    other => {
+                        return Err(validation(format!(
+                            "{prefix}justify: unknown value {other:?}"
+                        )));
+                    }
+                });
+            }
+            if let Some(raw) = want_str(&mut values, &format!("{prefix}align_content"))? {
+                layout.align_content = Some(match raw.trim().to_lowercase().as_str() {
+                    "start" => LayoutAlignContent::Start,
+                    "center" => LayoutAlignContent::Center,
+                    "end" => LayoutAlignContent::End,
+                    "between" => LayoutAlignContent::Between,
+                    "around" => LayoutAlignContent::Around,
+                    "evenly" => LayoutAlignContent::Evenly,
+                    "stretch" => LayoutAlignContent::Stretch,
+                    other => {
+                        return Err(validation(format!(
+                            "{prefix}align_content: unknown value {other:?}"
+                        )));
+                    }
+                });
+            }
+            layout.wrap = want_bool(&mut values, &format!("{prefix}wrap"))?;
+            layout.gap = want_nonnegative(&mut values, &format!("{prefix}gap"))?;
+            layout.row_gap = want_nonnegative(&mut values, &format!("{prefix}row_gap"))?;
+            layout.column_gap = want_nonnegative(&mut values, &format!("{prefix}column_gap"))?;
+            layout.padding = want_nonnegative(&mut values, &format!("{prefix}padding"))?;
+            config = config.layout_preset(name.clone(), layout);
+        }
+    }
+
     // Style presets (names from the styles table and its children).
     let mut style_names: Vec<String> = Vec::new();
     for table in &doc.tables {

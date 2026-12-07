@@ -47,10 +47,18 @@ pub mod components;
 pub mod config;
 #[cfg(feature = "toml-config")]
 mod config_schema;
+/// Visual Effects Engine: gradients, layered shadows,
+/// glass/glow compositions, transforms, and colour filters
+/// (see module documentation for capability truth).
+pub mod effects;
 /// Original stroke-icon set served through GPUI's asset pipeline.
 pub mod icons;
 /// Flex/Grid layout primitives and reusable layout configs.
 pub mod layout;
+/// Shared Motion Engine: easings, transitions, springs,
+/// keyframe animations, programmatic handles, stagger, and
+/// enter/exit presence (see module documentation).
+pub mod motion;
 /// Shared overlay positioning engine (tooltips now; popovers,
 /// dropdowns, selects, and context menus can reuse it).
 pub mod overlay;

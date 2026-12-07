@@ -30,8 +30,19 @@ pub use crate::config::{
     PlainUIConfig, ScrollbarDefaults, ShadowPreset, StylePreset, ThemeDefault, TooltipDefaults,
     TypographyPreset,
 };
+pub use crate::effects::{
+    ColorFilterConfig, Effect, EffectCapabilities, EffectConfig, EffectExt, EffectView,
+    GradientConfig, GradientDirection, ShadowConfig, TransformConfig, apply_effect,
+};
 pub use crate::gpui;
 pub use crate::icons::{CombinedAssets, Icon, IconConfig, IconKind, PlainUiAssets};
+pub use crate::motion::{
+    Animated, AnimatedView, AnimationConfig, AnimationDirection, AnimationFillMode,
+    AnimationHandle, AnimationPlayback, AnimationRepeat, AnimationTrigger, Easing, Interpolate,
+    Keyframe, MotionConfig, MotionExt, MotionPreference, PresenceView, Property,
+    PropertyTransition, SpringConfig, StaggerConfig, StaggerOrder, Transition, TransitionDriver,
+    interpolate_style, sanitize, staggered_animation,
+};
 pub use crate::layout::{
     Box as PlainBox, Center, Container, Flex, Grid, HStack, LayoutAlignContent, LayoutAlignItems,
     LayoutConfig, LayoutDirection, LayoutJustify, Spacer, Split, Stack, VStack, Wrap,

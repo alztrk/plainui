@@ -357,9 +357,7 @@ impl IRawElementProviderFragment_Impl for UiaProvider_Impl {
         }
     }
 
-    fn GetRuntimeId(
-        &self,
-    ) -> windows::core::Result<*mut windows::Win32::System::Com::SAFEARRAY> {
+    fn GetRuntimeId(&self) -> windows::core::Result<*mut windows::Win32::System::Com::SAFEARRAY> {
         Err(uia_error(E_NOTIMPL))
     }
 

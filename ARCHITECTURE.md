@@ -159,6 +159,24 @@ Remarks on specific boundaries:
   fallback — resolution order is explicit `.theme(..)` > global >
   light default, never the reverse.
 
+### Overlay positioning (shared system)
+
+Floating content (tooltips now; popovers, dropdowns, selects, and
+context menus later) shares one placement core, `overlay`:
+pure geometry over real trigger bounds, real content size, and the
+window viewport. Modes are `Auto` (adaptive flip/shift by available
+space), `Preferred` (requested placement first, may flip/shift),
+`Fixed` (placement never changes), and `Custom` (manual offsets,
+flip/shift off unless enabled). Twelve placements cover
+side × Start/Center/End alignment. Invariants: an overlay never
+paints over its trigger (it shrinks to the available space or hides
+instead), positioning is recomputed from fresh measurements every
+frame (scroll/resize/DPI/movement/content changes are picked up
+automatically), and rendering goes through GPUI's deferred overlay
+path so parent clipping cannot affect it. Attachments are data-first:
+static `Copy` configs (usable as `const`) carry no runtime state;
+hover/timer/positioning state is per-trigger, keyed by element id.
+
 ### Phase 1 status of the map above
 
 - **Implemented:** `colors` (+ compile-time palette data), `tokens`,

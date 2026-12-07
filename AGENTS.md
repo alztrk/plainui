@@ -52,6 +52,25 @@ uncontrolled handles) and preserve explicit escape hatches. Read
    exist in the pinned 0.2.2**. Never write code or docs that assume
    main-only APIs without recording the upgrade decision first.
 
+6. **Library distribution model.** PlainUI is a native UI *library*
+   consumed as a Cargo dependency by other Rust projects — not an
+   end-user application. Do not create GitHub releases, installers, or
+   end-user distribution packages. Public API, crate structure,
+   manifest, dependency management, feature flags, and docs must suit
+   library consumption. The showcase is only the library's reference
+   application, documentation surface, and the owner's manual-test
+   environment: it must use the public PlainUI API like a user would,
+   and must never host component implementations that belong in the
+   library (missing capability → build it in the library first).
+7. **Testing is owner-run.** Agents must not write or run tests of any
+   kind (unit, integration, regression, doctests, UI automation,
+   benchmarks, test scripts). Existing tests stay in the tree; when an
+   API change breaks their compilation, fix the compilation without
+   changing what they assert, but never execute them. All manual
+   testing is performed by the project owner. Report compile results
+   honestly and list runtime behaviour as owner-to-verify — never
+   present untested behaviour as verified.
+
 ## Engineering rules
 
 - **Reuse GPUI's systems**: Taffy layout (flex/grid/block), `Styled`/
@@ -93,14 +112,20 @@ uncontrolled handles) and preserve explicit escape hatches. Read
 
 ## Verification (required before declaring done)
 
-Run, and report the actual results of:
+Compilation only — tests are owner-run (hard scope rule 7); never run
+`cargo test` or any test/automation script. Run, and report the actual
+results of:
 
 ```sh
 cargo fmt --all --check
-cargo clippy --locked --all-targets --all-features -- -D warnings
 cargo check --locked --all-targets
-cargo test --locked
+cargo build --release --locked -p plainui-showcase
 ```
+
+When the showcase changes, also refresh the packaged executable at
+`dist/showcase/PlainUI Showcase.exe` from the release build. Fix every
+compilation error before declaring done; runtime behaviour that was
+not exercised must be reported as owner-to-verify, never as verified.
 
 Environment note: if a machine-local `sccache` wrapper in
 `~/.cargo/config.toml` makes every compilation fail inside the wrapper,
@@ -115,8 +140,11 @@ and never push or create remotes without explicit approval.
 ## Final report checklist
 
 When finishing assigned work, report: what was done, the resulting tree/
-structure, architectural decisions and their rationale, exact test/check
-results (including toolchain and platform), GPUI gaps found that affect
-later phases, upgrade decisions still pending, and the next
-phase's entry conditions. Distinguish clearly between *verified by
-running/testing*, *verified in source*, and *unverified*.
+structure, architectural decisions and their rationale, exact
+compile-check results (including toolchain and platform), public API
+examples, GPUI gaps found that affect later phases, upgrade decisions
+still pending, and the next phase's entry conditions. Runtime
+behaviour is owner-verified (hard scope rule 7): list the behaviours
+the owner should check manually, and distinguish clearly between
+*compile-verified*, *verified in source*, and *unverified* — never
+report untested behaviour as verified.

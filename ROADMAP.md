@@ -120,6 +120,11 @@ redesigned showcase with a page per component and foundation pages kept.
 - [x] Developer-experience pass: `plainui::prelude`, label-only
   `Button::new` + `color_role`, uncontrolled `Checkbox`/`Switch`/
   `ToggleButton` handles, showcase migrated to the ergonomic API.
+- [x] Shared overlay engine (`overlay` module) + adaptive Tooltip:
+  measured trigger/content/viewport placement, Auto/Preferred/Fixed/
+  Custom modes, 12 placements, flip/shift collision handling,
+  `const TooltipConfig`, `.tooltip(..)` extension trait. Runtime
+  behaviour pending owner manual verification (compile-verified).
 - [x] Behaviour verified by GPUI test-context simulations (typing,
   navigation, undo/redo, readonly, drag-copy, button/checkbox/switch/
   radio/slider/select/tabs clicks); unit + foundation + doctest suites

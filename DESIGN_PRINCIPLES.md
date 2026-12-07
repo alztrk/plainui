@@ -110,7 +110,14 @@ simple: `plainui::prelude::*` imports the builders in one line,
 pair of overrides, and checkbox/switch/toggle offer uncontrolled
 handles for local state — escape hatches (explicit ids, controlled
 values, `.theme(..)`, raw GPUI) remain available when a case stops
-being simple.
+being simple. Cross-cutting behaviour attaches the same way: an
+extension trait (e.g. `TooltipExt::tooltip(..)`) gives every suitable
+component — and raw GPUI elements — one consistent, chainable entry
+point, and static aspects are plain `Copy` data usable in `const`
+(`TooltipConfig`), strictly separated from per-instance runtime
+state. This pattern (extension trait + const config + per-instance
+state keyed by element id) is the permanent shape for future styling,
+animation, effects, responsive, layout, and event systems.
 
 ## 10. Evolve in verified phases; never ship placeholders
 

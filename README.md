@@ -44,6 +44,11 @@ Implemented today (Phase 0 foundation + Phase 1):
   (`theme::set_global_theme`, explicit `.theme(..)` still wins), and
   uncontrolled `Checkbox`/`Switch`/`ToggleButton` handles. Textarea
   scrolls long content and tracks the caret line.
+- Adaptive tooltips on the shared overlay engine: `.tooltip("…")`,
+  `.tooltip(TOOLTIP_CONFIG)` (a `const TooltipConfig`), or
+  `.tooltip(Tooltip::text("…"))` on components and raw GPUI elements;
+  Auto/Preferred/Fixed/Custom placement, 12 placements, 8px default
+  gap, flip/shift collision handling, never covering the trigger.
 - The native showcase: `cargo run -p plainui-showcase`.
 - GPUI pinned exactly (`gpui = "=0.2.2"`) with a committed `Cargo.lock` —
   see “GPUI version” below for why, and what current GPUI `main` adds.

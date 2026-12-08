@@ -2922,6 +2922,7 @@ pub struct SplitButton {
     open: bool,
     menu: Option<AnyElement>,
     on_open_change: Option<ToggleHandler>,
+    peer_id: Option<String>,
     tooltip: Option<TooltipSpec>,
     styles: StyleProps,
     on_focus: Option<crate::components::focus_watcher::FocusHandler>,
@@ -2949,6 +2950,7 @@ impl SplitButton {
             open,
             menu: None,
             on_open_change: None,
+            peer_id: None,
             tooltip: None,
             styles: StyleProps::default(),
             on_focus: None,
@@ -3066,6 +3068,14 @@ impl SplitButton {
         self
     }
 
+    /// Automatic peer-state publishing id (open/disabled
+    /// published from the chevron toggle path).
+    #[must_use]
+    pub fn peer_id(mut self, id: impl Into<String>) -> SplitButton {
+        self.peer_id = Some(id.into());
+        self
+    }
+
     /// Hover/focus tooltip: text, a static TooltipConfig, or a Tooltip instance.
     /// State is keyed by this component's id, fully independent per trigger.
     #[must_use]
@@ -3087,6 +3097,7 @@ impl IntoElement for SplitButton {
         let main_button = self.main.joined(Join::First);
         let main_size = main_button.size;
         let split_disabled = main_button.disabled;
+        let split_disabled_peer = split_disabled;
         let chevron_id: ElementId = (main_id.clone(), "chevron").into();
         // Chevron segment: a real joined button-core segment
         // (Join::Last) sharing the main segment's height, variant,
@@ -3107,10 +3118,27 @@ impl IntoElement for SplitButton {
             )
             .padding_steps(2.0)
             .joined(Join::Last);
-        if let Some(handler) = on_open_change {
-            chevron = chevron.on_click(move |_event, window, cx| {
-                handler(!open, window, cx);
-            });
+        {
+            // Shared overlay-trigger behaviour owns the
+            // chevron toggle contract (controlled `open`).
+            let mut trigger =
+                crate::interaction::OverlayTriggerBehavior::controlled(open)
+                    .disabled(split_disabled);
+            let peer = self.peer_id.clone();
+            if let Some(handler) = on_open_change {
+                chevron = chevron.on_click(move |_event, window, cx| {
+                    let mut trigger = trigger;
+                    if let Some(next) = trigger.toggle() {
+                        if let Some(peer) = &peer {
+                            crate::responsive::update_peer_state(window, peer, |peer| {
+                                peer.open = next;
+                                peer.disabled = split_disabled_peer;
+                            });
+                        }
+                        handler(next, window, cx);
+                    }
+                });
+            }
         }
 
         let mut root = div()

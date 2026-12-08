@@ -1293,8 +1293,24 @@ impl PeerSnapshot {
 const PEER_REGISTRY_CAP: usize = 256;
 
 thread_local! {
-    static PEER_REGISTRY: RefCell<(HashMap<String, PeerSnapshot>, std::collections::VecDeque<String>)> =
-        RefCell::new((HashMap::new(), std::collections::VecDeque::new()));
+    static PEER_REGISTRY: RefCell<(
+        HashMap<String, (PeerSnapshot, u64)>,
+        std::collections::VecDeque<String>,
+    )> = RefCell::new((HashMap::new(), std::collections::VecDeque::new()));
+}
+
+/// Lifecycle sweep: drop peer entries neither published nor
+/// looked up within the last frame generation (their scopes
+/// stopped rendering). Mounted scopes look their peers up
+/// every frame, so live peers are never evicted; the FIFO cap
+/// remains as a backstop.
+pub(crate) fn sweep_peers(generation: u64) {
+    PEER_REGISTRY.with(|registry| {
+        let mut registry = registry.borrow_mut();
+        let (map, order) = &mut *registry;
+        map.retain(|_, (_, gen_val)| generation.saturating_sub(*gen_val) <= 1);
+        order.retain(|k| map.contains_key(k));
+    });
 }
 
 /// Publish (or replace) the state of a peer element under `id`
@@ -1303,10 +1319,16 @@ thread_local! {
 /// [`clear_peer_state`] on unmount. Bounded registry.
 pub fn publish_peer_state(window: &Window, id: &str, snapshot: PeerSnapshot) {
     let key = format!("{:?}:{id}", window.window_handle().window_id());
-    PEER_REGISTRY.with(|registry| {
+    let generation = crate::lifecycle::current_generation();
+    let changed = PEER_REGISTRY.with(|registry| {
         let mut registry = registry.borrow_mut();
         let is_new = !registry.0.contains_key(&key);
-        registry.0.insert(key, snapshot);
+        let changed = registry
+            .0
+            .get(&key)
+            .map(|(existing, _)| *existing != snapshot)
+            .unwrap_or(true);
+        registry.0.insert(key, (snapshot, generation));
         if is_new {
             registry.1.push_back({
                 let key = format!("{:?}:{id}", window.window_handle().window_id());
@@ -1321,7 +1343,15 @@ pub fn publish_peer_state(window: &Window, id: &str, snapshot: PeerSnapshot) {
                 }
             }
         }
+        changed
     });
+    // Conditional invalidation: a changed peer snapshot
+    // schedules one coalesced frame so dependent scopes
+    // re-evaluate promptly (no polling; unchanged publishes
+    // schedule nothing).
+    if changed {
+        crate::motion::request_frame_coalesced(window);
+    }
 }
 
 /// Clear a peer's published state (unmount cleanup).
@@ -1334,7 +1364,19 @@ pub fn clear_peer_state(window: &Window, id: &str) {
 
 fn lookup_peer_state(window: &Window, id: &str) -> Option<PeerSnapshot> {
     let key = format!("{:?}:{id}", window.window_handle().window_id());
-    PEER_REGISTRY.with(|registry| registry.borrow().0.get(&key).copied())
+    let generation = crate::lifecycle::current_generation();
+    PEER_REGISTRY.with(|registry| {
+        let mut registry = registry.borrow_mut();
+        // Touch: a scope evaluating this peer each frame keeps
+        // the entry alive across lifecycle sweeps.
+        match registry.0.get_mut(&key) {
+            Some((snapshot, gen_val)) => {
+                *gen_val = generation;
+                Some(*snapshot)
+            }
+            None => None,
+        }
+    })
 }
 
 /// Current published peer snapshot, if any.
@@ -1352,11 +1394,18 @@ pub fn update_peer_state(
     update: impl FnOnce(&mut PeerSnapshot),
 ) {
     let key = format!("{:?}:{id}", window.window_handle().window_id());
-    PEER_REGISTRY.with(|registry| {
+    let generation = crate::lifecycle::current_generation();
+    let changed = PEER_REGISTRY.with(|registry| {
         let mut registry = registry.borrow_mut();
         let is_new = !registry.0.contains_key(&key);
-        let entry = registry.0.entry(key.clone()).or_default();
-        update(entry);
+        let before = registry.0.get(&key).map(|(snapshot, _)| *snapshot);
+        let entry = registry
+            .0
+            .entry(key.clone())
+            .or_insert((PeerSnapshot::default(), generation));
+        update(&mut entry.0);
+        entry.1 = generation;
+        let changed = before != Some(entry.0);
         if is_new {
             registry.1.push_back(key);
             while registry.0.len() > PEER_REGISTRY_CAP {
@@ -1368,7 +1417,11 @@ pub fn update_peer_state(
                 }
             }
         }
+        changed
     });
+    if changed {
+        crate::motion::request_frame_coalesced(window);
+    }
 }
 
 fn update_peer_hover(window: &Window, id: &str, hovered: bool) {
@@ -1727,16 +1780,31 @@ impl Element for ScopedStyleElement {
             .focus_handle
             .as_ref()
             .is_some_and(|handle| handle.within_focused(window, cx));
-        // Resolve peer states referenced by this scope's rules.
+        // Resolve peer states referenced by this scope's rules
+        // (skipped entirely when no rule references a peer).
         {
-            let mut peer_ids: Vec<&str> = Vec::new();
-            for (condition, _) in &self.rules {
-                condition.collect_peer_ids(&mut peer_ids);
+            fn has_peer(condition: &ScopeCondition) -> bool {
+                match condition {
+                    ScopeCondition::Peer { .. } => true,
+                    ScopeCondition::And(a, b) | ScopeCondition::Or(a, b) => {
+                        has_peer(a) || has_peer(b)
+                    }
+                    ScopeCondition::Not(inner) => has_peer(inner),
+                    _ => false,
+                }
             }
-            snapshot.peers = peer_ids
-                .iter()
-                .filter_map(|id| lookup_peer_state(window, id).map(|state| (id.to_string(), state)))
-                .collect();
+            if self.rules.iter().any(|(condition, _)| has_peer(condition)) {
+                let mut peer_ids: Vec<&str> = Vec::new();
+                for (condition, _) in &self.rules {
+                    condition.collect_peer_ids(&mut peer_ids);
+                }
+                snapshot.peers = peer_ids
+                    .iter()
+                    .filter_map(|id| {
+                        lookup_peer_state(window, id).map(|state| (id.to_string(), state))
+                    })
+                    .collect();
+            }
         }
         let mut merged = self.base;
         for (condition, style) in &self.rules {

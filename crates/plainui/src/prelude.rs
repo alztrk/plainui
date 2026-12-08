@@ -20,6 +20,7 @@ pub use crate::accessibility::{
     ComponentAccessibilityConfig, ContrastLevel, HighContrastPreference, SemanticRole,
     accessibility_tree, contrast_ratio, meets_contrast, path_automation_id, system_high_contrast,
 };
+pub use crate::canvas::{CanvasPainter, CanvasView, PathCmd, Vec2, VectorPath};
 pub use crate::charts::{Chart, ChartKind, ChartSeries, LinearScale, nice_ticks};
 pub use crate::command::{
     Command, CommandError, CommandOverride, CommandRegistry, InvokePlainUiCommand, command_button,

@@ -8,6 +8,15 @@ compile verification is reported per change in `ROADMAP.md`.
 
 ## Unreleased
 
+### Native Canvas & Vector Graphics
+
+- New `canvas` module: `CanvasView` paint-callback canvas,
+  `CanvasPainter` local-coordinate helpers (rects, circles,
+  arcs, polylines, dots, path fill/stroke) and `VectorPath`
+  builder (move/line/quad/cubic/arc/close + rect/polyline/
+  circle constructors) on GPUI's native canvas/path APIs.
+  See `CANVAS.md`.
+
 ### Advanced Text & Content
 
 - New `richtext` module: `RichText` styled-span paragraphs

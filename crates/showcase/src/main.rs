@@ -91,6 +91,7 @@ pub enum Page {
     Virtualization,
     Charts,
     TextContent,
+    Canvas,
     Accessibility,
     Overlays,
 }
@@ -131,7 +132,7 @@ impl Page {
 
     pub const OVERLAYS: [Page; 2] = [Page::Accessibility, Page::Overlays];
 
-    pub const COMPONENTS: [Page; 30] = [
+    pub const COMPONENTS: [Page; 31] = [
         Page::Button,
         Page::IconButton,
         Page::ButtonGroup,
@@ -162,6 +163,7 @@ impl Page {
         Page::Virtualization,
         Page::Charts,
         Page::TextContent,
+        Page::Canvas,
     ];
 
     #[must_use]
@@ -224,6 +226,7 @@ impl Page {
             Page::Virtualization => "Virtualization & Data",
             Page::Charts => "Charts",
             Page::TextContent => "Advanced Text",
+            Page::Canvas => "Canvas & Vector",
             Page::Accessibility => "Accessibility",
             Page::Overlays => "Overlays",
         }
@@ -348,6 +351,9 @@ impl Page {
             }
             Page::TextContent => {
                 "Rich text spans, inline links, code blocks with copy, and callouts — composed on GPUI's text system and theme tokens."
+            }
+            Page::Canvas => {
+                "Native canvas painting with vector paths: star polygon, Bézier wave with control points, and an arc gauge drawn in local coordinates."
             }
             Page::Accessibility => {
                 "Semantic roles, live accessibility tree inspector, accessible names, focus-visible, high contrast, and reduced motion."
@@ -1793,6 +1799,7 @@ impl Showcase {
             Page::Virtualization => self.virtualization_page(cx),
             Page::Charts => self.charts_page(cx),
             Page::TextContent => self.textcontent_page(cx),
+            Page::Canvas => self.canvas_page(cx),
             Page::Accessibility => self.accessibility_page(cx),
             Page::Overlays => self.overlays_page(cx),
         }

@@ -1429,6 +1429,113 @@ impl Showcase {
             )
     }
 
+    pub(crate) fn canvas_page(&self, _cx: &mut Context<Self>) -> Div {
+        let theme = self.theme.clone();
+        let primary = theme.colors.primary;
+        let accent = theme.colors.get(SemanticColor::Accent);
+        let muted = theme.colors.get(SemanticColor::MutedForeground);
+        div()
+            .flex()
+            .flex_col()
+            .gap(theme.tokens.spacing(8.0))
+            .child(self.event_line())
+            .child(
+                self.section(
+                    "Star polygon + ring (VectorPath polyline, painter helpers)",
+                    self.preview(
+                        div().w(px(420.0)).child(
+                            CanvasView::new()
+                                .theme(theme.clone())
+                                .height(180.0)
+                                .accessible_label("Star polygon drawing")
+                                .paint(move |painter, bounds, _cx| {
+                                    let center = Vec2::new(
+                                        f32::from(bounds.size.width) * 0.5,
+                                        f32::from(bounds.size.height) * 0.5,
+                                    );
+                                    let mut points = Vec::new();
+                                    for step in 0..10 {
+                                        let angle = -std::f32::consts::FRAC_PI_2
+                                            + (step as f32) * std::f32::consts::PI / 5.0;
+                                        let radius = if step % 2 == 0 { 64.0 } else { 28.0 };
+                                        points.push(Vec2::new(
+                                            center.x + angle.cos() * radius,
+                                            center.y + angle.sin() * radius,
+                                        ));
+                                    }
+                                    painter.polygon(&points, primary);
+                                    painter.stroke_circle(center, 78.0, 2.0, accent);
+                                }),
+                        ),
+                    ),
+                ),
+            )
+            .child(
+                self.section(
+                    "Cubic Bézier wave (control points dotted)",
+                    self.preview(
+                        div().w(px(520.0)).child(
+                            CanvasView::new()
+                                .theme(theme.clone())
+                                .height(160.0)
+                                .accessible_label("Bezier wave drawing")
+                                .paint(move |painter, bounds, _cx| {
+                                    let w = f32::from(bounds.size.width);
+                                    let h = f32::from(bounds.size.height);
+                                    let path = VectorPath::new().move_to(10.0, h * 0.5).cubic_to(
+                                        w * 0.3,
+                                        10.0,
+                                        w * 0.6,
+                                        h - 10.0,
+                                        w - 10.0,
+                                        h * 0.5,
+                                    );
+                                    painter.stroke_path(&path, 3.0, primary);
+                                    painter.dot(Vec2::new(10.0, h * 0.5), 4.0, accent);
+                                    painter.dot(Vec2::new(w * 0.3, 10.0), 4.0, muted);
+                                    painter.dot(Vec2::new(w * 0.6, h - 10.0), 4.0, muted);
+                                    painter.dot(Vec2::new(w - 10.0, h * 0.5), 4.0, accent);
+                                }),
+                        ),
+                    ),
+                ),
+            )
+            .child(
+                self.section(
+                    "Arc gauge (arc_stroke + ticks)",
+                    self.preview(
+                        div().w(px(420.0)).child(
+                            CanvasView::new()
+                                .theme(theme.clone())
+                                .height(170.0)
+                                .accessible_label("Arc gauge drawing")
+                                .paint(move |painter, bounds, _cx| {
+                                    let center = Vec2::new(
+                                        f32::from(bounds.size.width) * 0.5,
+                                        f32::from(bounds.size.height) * 0.62,
+                                    );
+                                    painter.arc_stroke(center, 84.0, 180.0, 360.0, 10.0, muted);
+                                    painter.arc_stroke(center, 84.0, 180.0, 288.0, 10.0, primary);
+                                    for tick in 0..=4 {
+                                        let angle = (180.0 + tick as f32 * 45.0).to_radians();
+                                        let inner = Vec2::new(
+                                            center.x + angle.cos() * 68.0,
+                                            center.y + angle.sin() * 68.0,
+                                        );
+                                        let outer = Vec2::new(
+                                            center.x + angle.cos() * 76.0,
+                                            center.y + angle.sin() * 76.0,
+                                        );
+                                        painter.line(inner, outer, 2.0, accent);
+                                    }
+                                    painter.dot(center, 6.0, accent);
+                                }),
+                        ),
+                    ),
+                ),
+            )
+    }
+
     pub(crate) fn select_page(&self, cx: &mut Context<Self>) -> Div {
         let theme = self.theme.clone();
         let weak = Self::weak(cx);

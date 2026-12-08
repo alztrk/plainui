@@ -291,7 +291,14 @@ tests, benchmarks or the showcase); **planned** = not started.
     (language label, line numbers, copy-to-clipboard), and
     `Callout` variants. No markdown parsing (policy) — spans
     are built in Rust. See `RICHTEXT.md`.
-18. Native Canvas & Vector Graphics — planned.
+18. **Native Canvas & Vector Graphics — ✅
+    implementation-complete (compile-verified).** `canvas`
+    module: `CanvasView` paint-callback canvas (real bounds in
+    prepaint/paint), `CanvasPainter` local-coordinate helpers
+    (rects, circles, arcs, polylines, dots), and `VectorPath`
+    (`move_to`/`line_to`/`quad_to`/`cubic_to`/`arc_to`/`close`
+    + rect/polyline/circle constructors) on GPUI
+    `paint_path`/`paint_quad`. See `CANVAS.md`.
 19. Assets, Fonts & Internationalization — planned.
 20. Developer Experience & DevTools — planned (component metadata
     registry shared by Showcase/Pages/Studio).

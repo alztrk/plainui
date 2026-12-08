@@ -12,7 +12,7 @@
 //! they render, so active state is never evicted by caps (the
 //! FIFO caps remain only as unbounded-growth backstops).
 
-use gpui::Window;
+use gpui::{ElementId, Window};
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 
@@ -20,6 +20,17 @@ thread_local! {
     static FRAME_GENERATION: Cell<u64> = const { Cell::new(0) };
     static REGISTERED_WINDOWS: RefCell<HashSet<gpui::WindowId>> =
         RefCell::new(HashSet::new());
+}
+
+/// Stable string key for an element-id path (the shared identity
+/// format for path-keyed registries: accessibility tree, container
+/// measurements, scrollbar publish state, semantic actions).
+#[must_use]
+pub(crate) fn path_key(path: &[ElementId]) -> String {
+    path.iter()
+        .map(|id| id.to_string())
+        .collect::<Vec<_>>()
+        .join("/")
 }
 
 /// Current frame generation (incremented once per rendered frame

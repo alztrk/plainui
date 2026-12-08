@@ -11,6 +11,7 @@
 //!     .child(div().h(px(600.0)).child("Tall content"));
 //! ```
 
+use crate::lifecycle::path_key;
 use crate::semantic::SemanticColor;
 use crate::theme::{Theme, resolve_theme};
 use gpui::{
@@ -1310,13 +1311,6 @@ pub(crate) struct ScrollPublish {
 thread_local! {
     static SCROLL_PUBLISH: RefCell<(HashMap<String, ScrollPublish>, VecDeque<String>)> =
         RefCell::new((HashMap::new(), VecDeque::new()));
-}
-
-fn path_key(path: &[ElementId]) -> String {
-    path.iter()
-        .map(|id| id.to_string())
-        .collect::<Vec<_>>()
-        .join("/")
 }
 
 fn publish_scroll_state(

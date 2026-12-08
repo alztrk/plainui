@@ -1,0 +1,295 @@
+//! capabilities (split from `effects.rs`; see the parent module docs).
+
+use crate::effects::GradientDirection::*;
+use crate::motion::{Interpolate, Property, Transition, sanitize};
+use crate::style::StyleColor;
+use crate::theme::Theme;
+use crate::tokens::ShadowLevel;
+use gpui::{
+    AbsoluteLength, AnyElement, App, Background, Bounds, BoxShadow, Corners, Display, Element,
+    ElementId, GlobalElementId, Hsla, InspectorElementId, IntoElement, LayoutId, Pixels, Point,
+    Position, Refineable, Style as GpuiStyle, StyleRefinement, Styled, Window, div,
+    linear_color_stop, linear_gradient, point, px,
+};
+use std::time::{Duration, Instant};
+
+use super::config::*;
+use super::ext::*;
+use super::glass_config::*;
+use super::gradient::*;
+use super::transform_filter::*;
+use super::transition::*;
+use super::view::*;
+use super::*;
+
+/// What the pinned GPUI 0.2.2 public API can actually render.
+/// Query before applying an effect that needs a missing
+/// capability.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EffectCapabilities {
+    /// Two-stop linear gradients.
+    pub linear_gradient: bool,
+    /// Multiple box shadows.
+    pub multiple_shadows: bool,
+    /// Opacity.
+    pub opacity: bool,
+    /// Paint translation.
+    pub translate: bool,
+    /// Scale transform (not in GPUI 0.2.2 public API).
+    pub scale: bool,
+    /// Rotation transform (not in GPUI 0.2.2 public API).
+    pub rotate: bool,
+    /// Blur (not in GPUI 0.2.2 public API).
+    pub blur: bool,
+    /// Backdrop blur (not in GPUI 0.2.2 public API).
+    pub backdrop_blur: bool,
+    /// Radial gradients (not in GPUI 0.2.2 public API).
+    pub radial_gradient: bool,
+    /// Colour filters (not in GPUI 0.2.2 public API).
+    pub color_filter: bool,
+}
+
+impl EffectCapabilities {
+    /// Capabilities of the pinned GPUI 0.2.2 public API.
+    #[must_use]
+    pub const fn current() -> EffectCapabilities {
+        EffectCapabilities {
+            linear_gradient: true,
+            multiple_shadows: true,
+            opacity: true,
+            translate: true,
+            scale: false,
+            rotate: false,
+            blur: false,
+            backdrop_blur: false,
+            radial_gradient: false,
+            color_filter: false,
+        }
+    }
+
+    /// Whether every part of `transform` can be rendered.
+    #[must_use]
+    pub fn supports_transform(self, transform: TransformConfig) -> bool {
+        (transform.scale == 1.0 || self.scale) && (transform.rotate_deg == 0.0 || self.rotate)
+    }
+
+    /// Whether `filter` can be rendered (only identity today).
+    #[must_use]
+    pub fn supports_filter(self, filter: ColorFilterConfig) -> bool {
+        filter.is_identity() || self.color_filter
+    }
+
+    /// Window-aware capabilities: blur/backdrop-blur/colour-filter
+    /// follow the window renderer's fx support (vendored GPUI
+    /// DirectX/Blade capture composite).
+    #[must_use]
+    pub fn for_window(window: &Window) -> EffectCapabilities {
+        let mut caps = Self::current();
+        if window.fx_supported() {
+            caps.blur = true;
+            caps.backdrop_blur = true;
+            caps.color_filter = true;
+        }
+        caps
+    }
+}
+
+/// Blur algorithm quality (real GPU behaviour differs per mode):
+/// `Low` = 5-tap cross, `Medium` = 13-tap gaussian cross,
+/// `High` = separable two-pass gaussian (ping-pong textures),
+/// `Auto` = radius-based selection (≤4px low, ≤16px medium, else high).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum BlurQuality {
+    /// Radius-based selection.
+    #[default]
+    Auto,
+    /// Cheap 5-tap cross.
+    Low,
+    /// 13-tap gaussian cross.
+    Medium,
+    /// Separable two-pass gaussian (best quality/cost for large radii).
+    High,
+}
+
+impl BlurQuality {
+    /// Resolve to a GPU blur mode: 0 low, 1 medium, 2 high.
+    #[must_use]
+    pub fn resolved(self, radius_px: f32) -> u32 {
+        let r = sanitize(radius_px).max(0.0);
+        match self {
+            BlurQuality::Low => 0,
+            BlurQuality::Medium => 1,
+            BlurQuality::High => 2,
+            BlurQuality::Auto => {
+                if r <= 4.0 {
+                    0
+                } else if r <= 16.0 {
+                    1
+                } else {
+                    2
+                }
+            }
+        }
+    }
+
+    /// Parse a config name (`auto|low|medium|high`).
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<BlurQuality> {
+        Some(match name.trim().to_lowercase().as_str() {
+            "auto" => BlurQuality::Auto,
+            "low" => BlurQuality::Low,
+            "medium" => BlurQuality::Medium,
+            "high" => BlurQuality::High,
+            _ => return None,
+        })
+    }
+}
+
+/// Inner shadow / inner glow parameters (SDF-based, applied in
+/// the fx composite shader over the captured content).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct InnerShadowConfig {
+    /// Shadow/glow colour (straight alpha).
+    pub color: StyleColor,
+    /// Falloff distance in logical px.
+    pub blur: f32,
+    /// Offset (logical px); shifts the falloff (shadow only
+    /// meaningful directionally, glow uses magnitude via shift).
+    pub offset_x: f32,
+    /// Offset Y (logical px).
+    pub offset_y: f32,
+    /// Strength 0..=1 (clamped at resolve).
+    pub intensity: f32,
+}
+
+impl InnerShadowConfig {
+    /// New inner effect.
+    #[must_use]
+    pub const fn new(color: StyleColor) -> InnerShadowConfig {
+        InnerShadowConfig {
+            color,
+            blur: 8.0,
+            offset_x: 0.0,
+            offset_y: 2.0,
+            intensity: 1.0,
+        }
+    }
+
+    /// Falloff distance (logical px).
+    #[must_use]
+    pub const fn blur(mut self, value: f32) -> InnerShadowConfig {
+        self.blur = value;
+        self
+    }
+
+    /// Offset (logical px).
+    #[must_use]
+    pub const fn offset(mut self, x: f32, y: f32) -> InnerShadowConfig {
+        self.offset_x = x;
+        self.offset_y = y;
+        self
+    }
+
+    /// Strength (0..=1).
+    #[must_use]
+    pub const fn intensity(mut self, value: f32) -> InnerShadowConfig {
+        self.intensity = value;
+        self
+    }
+}
+
+/// CSS blend mode for captured-group compositing (applied
+/// in the fx composite pass against the already-painted
+/// backdrop; code 0 = normal). Supported on the DirectX fx
+/// path; elsewhere the composite falls back to normal.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum BlendMode {
+    /// Normal source-over compositing (default).
+    #[default]
+    Normal,
+    /// Multiply.
+    Multiply,
+    /// Screen.
+    Screen,
+    /// Overlay.
+    Overlay,
+    /// Darken.
+    Darken,
+    /// Lighten.
+    Lighten,
+    /// Color dodge.
+    ColorDodge,
+    /// Color burn.
+    ColorBurn,
+    /// Hard light.
+    HardLight,
+    /// Soft light.
+    SoftLight,
+    /// Difference.
+    Difference,
+    /// Exclusion.
+    Exclusion,
+    /// Hue.
+    Hue,
+    /// Saturation.
+    Saturation,
+    /// Color.
+    Color,
+    /// Luminosity.
+    Luminosity,
+    /// Plus (additive, saturating).
+    Plus,
+}
+
+impl BlendMode {
+    /// Vendor blend code (0 = normal; see `fx_quad_fragment`).
+    #[must_use]
+    pub const fn code(self) -> u32 {
+        match self {
+            BlendMode::Normal => 0,
+            BlendMode::Multiply => 1,
+            BlendMode::Screen => 2,
+            BlendMode::Overlay => 3,
+            BlendMode::Darken => 4,
+            BlendMode::Lighten => 5,
+            BlendMode::ColorDodge => 6,
+            BlendMode::ColorBurn => 7,
+            BlendMode::HardLight => 8,
+            BlendMode::SoftLight => 9,
+            BlendMode::Difference => 10,
+            BlendMode::Exclusion => 11,
+            BlendMode::Hue => 12,
+            BlendMode::Saturation => 13,
+            BlendMode::Color => 14,
+            BlendMode::Luminosity => 15,
+            BlendMode::Plus => 16,
+        }
+    }
+
+    /// Parse a TOML/config name (`normal`, `multiply`, ...).
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<BlendMode> {
+        Some(
+            match name.trim().to_lowercase().replace('-', "_").as_str() {
+                "normal" => BlendMode::Normal,
+                "multiply" => BlendMode::Multiply,
+                "screen" => BlendMode::Screen,
+                "overlay" => BlendMode::Overlay,
+                "darken" => BlendMode::Darken,
+                "lighten" => BlendMode::Lighten,
+                "color_dodge" | "color-dodge" | "dodge" => BlendMode::ColorDodge,
+                "color_burn" | "color-burn" | "burn" => BlendMode::ColorBurn,
+                "hard_light" | "hard-light" => BlendMode::HardLight,
+                "soft_light" | "soft-light" => BlendMode::SoftLight,
+                "difference" => BlendMode::Difference,
+                "exclusion" => BlendMode::Exclusion,
+                "hue" => BlendMode::Hue,
+                "saturation" => BlendMode::Saturation,
+                "color" => BlendMode::Color,
+                "luminosity" => BlendMode::Luminosity,
+                "plus" | "add" | "additive" => BlendMode::Plus,
+                _ => return None,
+            },
+        )
+    }
+}

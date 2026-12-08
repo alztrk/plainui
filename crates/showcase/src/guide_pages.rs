@@ -2434,6 +2434,47 @@ impl Showcase {
             )
     }
 
+    pub(crate) fn design_systems_page(&self, _cx: &mut Context<Self>) -> Div {
+        let theme = &self.theme;
+        let mut systems = div().flex().flex_col().gap(theme.tokens.spacing(6.0));
+        for system in DesignSystem::all_presets() {
+            let kind_name = system.name.clone();
+            let preview = system.with_scoped(|| {
+                div()
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(px(8.0))
+                    .child(Button::new("Primary action"))
+                    .child(Button::new("Secondary").variant(ButtonVariant::Secondary))
+                    .child(Badge::new("Badge"))
+                    .child(div().child("Scoped preview text".to_string()))
+            });
+            systems = systems.child(
+                self.section(
+                    &kind_name,
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(theme.tokens.spacing(2.0))
+                        .child(self.preview(preview))
+                        .child(note(
+                            theme,
+                            "Scoped via DesignSystem::with_scoped (theme + bundled config). Behaviours, semantics and keyboard contracts are identical across systems.",
+                        )),
+                ),
+            );
+        }
+        div()
+            .flex()
+            .flex_col()
+            .gap(theme.tokens.spacing(8.0))
+            .child(self.event_line())
+            .child(note(theme, "Dark bases: DesignSystem::preset_dark(kind). Lookup: DesignSystem::preset_named(\"material\"). Headless: Plain Modern tokens with the no-visual-opinion contract — restyle via StyleProps/custom variants."))
+            .child(systems)
+    }
+
     pub(crate) fn gpu_playground_page(&self) -> Div {
         let theme = &self.theme;
         let caps = plainui::rendering::RendererCapabilities::current();

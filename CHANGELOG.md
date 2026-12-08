@@ -8,6 +8,17 @@ compile verification is reported per change in `ROADMAP.md`.
 
 ## Unreleased
 
+### Multi-Design Systems
+
+- New `design_systems` module: seven built-in design-system
+  presets (Plain Modern, Material, Fluent, Cupertino,
+  Minimal, Retro, Headless) as token/theme/bundled-config
+  packages — accent recoloring, density, radius scaling,
+  typography tokens, button-radius defaults — via
+  `DesignSystem::preset`/`preset_dark`/`preset_named`/
+  `all_presets`, applied scoped or installed globally. No
+  per-system behaviour forks. See `DESIGN_SYSTEMS.md`.
+
 ### Developer Experience & DevTools
 
 - New `devtools` module: `diagnostics_lines` snapshots

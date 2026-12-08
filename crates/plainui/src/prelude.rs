@@ -55,6 +55,7 @@ pub use crate::config::{
 };
 pub use crate::connected::{ConnectedGeometry, GroupOrientation, GroupPosition, GroupSeparator};
 pub use crate::context::{ContextConsumer, ContextKey, ContextProvider, context, with_context};
+pub use crate::design_systems::DesignSystemKind;
 pub use crate::devtools::{
     AccessibilityTreeView, DiagnosticsPanel, PerfSample, clear_perf_samples, diagnostics_lines,
     measure, metadata_lines, perf_samples, tree_node_count, tree_summary,

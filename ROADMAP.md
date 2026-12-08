@@ -340,8 +340,16 @@ tests, benchmarks or the showcase); **planned** = not started.
     WGSL blend modes land against that verified baseline.
     No blind cross-platform code is written from the Windows
     host.
-23. Multi-Design System Implementation — planned
-    (`.dev/docs/DESIGN_SYSTEMS.md`; shared behaviour engines, per-system visuals).
+23. **Multi-Design System Implementation — ✅
+    implementation-complete (compile-verified).** `design_systems`
+    module: seven built-in presets (Plain Modern, Material,
+    Fluent, Cupertino, Minimal, Retro, Headless) as
+    token/theme/bundled-config packages over the shared
+    engines — accent recoloring, density, radius scaling,
+    typography tokens, button radius defaults — with
+    `DesignSystem::preset`/`preset_dark`/`preset_named`/
+    `all_presets` and scoped application. Community systems
+    use the same public extension points. See `DESIGN_SYSTEMS.md`.
 24. Complete Visual Refinement — planned (deliberately last among
     functional work).
 25. Recipes & Composition Gallery — planned (`.dev/docs/RECIPES.md`).

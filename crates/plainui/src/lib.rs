@@ -70,6 +70,9 @@ pub mod connected;
 /// Typed context propagation: type-keyed scoped values resolved
 /// nearest-provider-first at conversion or layout time.
 pub mod context;
+/// Multi-design systems: named token/theme/variant presets
+/// over the shared behaviour engines.
+pub mod design_systems;
 /// Developer tools: diagnostics snapshots, bounded perf
 /// sampling, accessibility-tree inspection panels.
 pub mod devtools;

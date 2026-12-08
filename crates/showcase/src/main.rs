@@ -47,6 +47,7 @@ pub enum Page {
     Shell,
     Assets,
     DevTools,
+    DesignSystems,
     // Foundation
     Colors,
     SemanticColors,
@@ -99,7 +100,7 @@ pub enum Page {
 }
 
 impl Page {
-    pub const GUIDE: [Page; 15] = [
+    pub const GUIDE: [Page; 16] = [
         Page::GettingStarted,
         Page::Configuration,
         Page::Styling,
@@ -115,6 +116,7 @@ impl Page {
         Page::Shell,
         Page::Assets,
         Page::DevTools,
+        Page::DesignSystems,
     ];
 
     pub const FOUNDATION: [Page; 14] = [
@@ -188,6 +190,7 @@ impl Page {
             Page::Shell => "Application Shell",
             Page::Assets => "Assets, Fonts & i18n",
             Page::DevTools => "DevTools",
+            Page::DesignSystems => "Design Systems",
             Page::Colors => "Colors",
             Page::SemanticColors => "Semantic Colors",
             Page::Typography => "Typography",
@@ -285,6 +288,9 @@ impl Page {
             }
             Page::DevTools => {
                 "Live diagnostics panel, bounded perf sampling, and the accessibility-tree inspector over the shared metadata/registry state."
+            }
+            Page::DesignSystems => {
+                "Built-in design systems (Plain Modern, Material, Fluent, Cupertino, Minimal, Retro, Headless) — same behaviours, different tokens/themes/variants."
             }
             Page::Colors => {
                 "The original OKLCH palette: 15 families × steps 50–950, gamut-mapped to sRGB. Click a swatch to copy its hex value."
@@ -1804,6 +1810,7 @@ impl Showcase {
             Page::Shell => self.shell_page(cx),
             Page::Assets => self.assets_page(cx),
             Page::DevTools => self.devtools_page(cx),
+            Page::DesignSystems => self.design_systems_page(cx),
             Page::GpuPlayground => self.gpu_playground_page(),
             Page::Glass => self.glass_page(),
             Page::Colors => self.colors_page(cx),

@@ -2,7 +2,9 @@
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::super::core_types::resolve;
+    use super::super::*;
+    use crate::theme::Theme;
     use crate::tokens::Tokens;
     use gpui::{TestAppContext, div, prelude::*, px};
 

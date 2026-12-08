@@ -2,6 +2,7 @@
 
 #[cfg(feature = "bootstrap")]
 use super::bootstrap;
+use super::core::*;
 #[cfg(feature = "fluent")]
 use super::fluent;
 #[cfg(feature = "heroicons")]
@@ -16,10 +17,9 @@ use super::material;
 use super::phosphor;
 #[cfg(feature = "radix")]
 use super::radix;
+use super::semantic::*;
 #[cfg(feature = "tabler")]
 use super::tabler;
-use super::core::*;
-use super::semantic::*;
 
 /// Resolve a pack icon to its SVG bytes (lazy slice of the
 /// pack blob; `None` when the pack feature is off or the icon

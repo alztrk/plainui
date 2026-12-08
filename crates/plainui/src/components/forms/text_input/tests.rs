@@ -3,8 +3,13 @@
 #[cfg(test)]
 #[allow(clippy::expect_used, clippy::float_cmp)]
 mod tests {
-    use super::*;
-    use gpui::{AppContext, ParentElement, TestAppContext, div};
+    use super::super::paint::TextPaintElement;
+    use super::super::*;
+    use gpui::prelude::Styled as _;
+    use gpui::{
+        AppContext, Bounds, Context, Entity, IntoElement, ParentElement, Render, TestAppContext,
+        Window, div, point, px, size,
+    };
 
     struct Root {
         pub(super) input: Entity<TextInputState>,

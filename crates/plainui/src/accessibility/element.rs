@@ -279,6 +279,7 @@ pub fn wrap_accessible_dynamic(
 
 #[cfg(test)]
 mod tests {
+    use super::super::SemanticRole;
     use super::*;
 
     #[test]

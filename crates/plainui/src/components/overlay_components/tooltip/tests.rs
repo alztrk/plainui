@@ -3,9 +3,11 @@
 #[cfg(test)]
 #[allow(clippy::expect_used)]
 mod tests {
-    use super::*;
+    use super::super::*;
     use crate::components::Button;
-    use gpui::{Context, Modifiers, ParentElement, TestAppContext, point};
+    use gpui::{Context, IntoElement, Modifiers, ParentElement, TestAppContext, div, point, px};
+    use std::cell::Cell;
+    use std::rc::Rc;
 
     struct Root {
         pub(super) hovered: Rc<Cell<bool>>,

@@ -19,9 +19,9 @@ use super::material;
 use super::phosphor;
 #[cfg(feature = "radix")]
 use super::radix;
+use super::semantic::*;
 #[cfg(feature = "tabler")]
 use super::tabler;
-use super::semantic::*;
 
 /// Reusable icon configuration (static data).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

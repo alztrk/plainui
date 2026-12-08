@@ -26,14 +26,12 @@ use std::ops::Range;
 
 /// Read-only selectable text entity.
 pub struct SelectableTextState {
-    text: String,
+    engine: crate::text_engine::TextEditingEngine,
     theme: Option<Theme>,
     font_size: TextSize,
     font_weight: Weight,
     line_height: LineHeight,
     focus_handle: FocusHandle,
-    selected_range: Range<usize>,
-    selection_reversed: bool,
     is_selecting: bool,
     last_lines: Vec<PaintLine>,
     paint_transform: Option<crate::rendering::Transform2D>,
@@ -46,14 +44,12 @@ impl SelectableTextState {
     pub fn new(cx: &mut Context<Self>, text: impl Into<String>) -> SelectableTextState {
         SelectableTextState {
             styles: StyleProps::default(),
-            text: text.into(),
+            engine: crate::text_engine::TextEditingEngine::with_content(text),
             theme: None,
             font_size: TextSize::Base,
             font_weight: Weight::Normal,
             line_height: LineHeight::Normal,
             focus_handle: cx.focus_handle(),
-            selected_range: 0..0,
-            selection_reversed: false,
             is_selecting: false,
             last_lines: Vec::new(),
             paint_transform: None,
@@ -163,41 +159,42 @@ impl SelectableTextState {
     /// The full text.
     #[must_use]
     pub fn text(&self) -> &str {
-        &self.text
+        &self.engine.content
     }
 
     /// Current selection (byte range).
     #[must_use]
     pub fn selection_range(&self) -> Range<usize> {
-        self.selected_range.clone()
+        self.engine.selected_range.clone()
+    }
+
+    /// Shared text-editing engine (read-only use: buffer +
+    /// selection; editing methods stay unused here).
+    #[must_use]
+    pub fn editing_engine(&self) -> &crate::text_engine::TextEditingEngine {
+        &self.engine
     }
 
     /// Selected text slice.
     #[must_use]
     pub fn selected_text(&self) -> &str {
-        &self.text[self.selected_range.clone()]
+        self.engine.selected_text()
     }
 
     /// Replace the text (selection collapses to the start).
     pub fn set_text(&mut self, text: impl Into<String>, cx: &mut Context<Self>) {
-        self.text = text.into();
-        self.selected_range = 0..0;
-        self.selection_reversed = false;
+        self.engine.set_programmatic(text);
+        self.engine.move_to(0);
         self.last_lines.clear();
         cx.notify();
     }
 
     fn cursor_offset(&self) -> usize {
-        if self.selection_reversed {
-            self.selected_range.start
-        } else {
-            self.selected_range.end
-        }
+        self.engine.cursor_offset()
     }
 
     fn move_to(&mut self, offset: usize, cx: &mut Context<Self>) {
-        self.selected_range = offset..offset;
-        self.selection_reversed = false;
+        self.engine.move_to(offset);
         cx.notify();
     }
 
@@ -210,31 +207,16 @@ impl SelectableTextState {
         if !self.selection_enabled() {
             return;
         }
-        if self.selection_reversed {
-            self.selected_range.start = offset;
-        } else {
-            self.selected_range.end = offset;
-        }
-        if self.selected_range.end < self.selected_range.start {
-            self.selection_reversed = !self.selection_reversed;
-            self.selected_range = self.selected_range.end..self.selected_range.start;
-        }
+        self.engine.select_to(offset, true);
         cx.notify();
     }
 
     fn previous_boundary(&self, offset: usize) -> usize {
-        super::text_input::grapheme_boundaries(&self.text)
-            .iter()
-            .rev()
-            .find_map(|&index| (index < offset).then_some(index))
-            .unwrap_or(0)
+        self.engine.previous_boundary(offset)
     }
 
     fn next_boundary(&self, offset: usize) -> usize {
-        super::text_input::grapheme_boundaries(&self.text)
-            .iter()
-            .find_map(|&index| (index > offset).then_some(index))
-            .unwrap_or(self.text.len())
+        self.engine.next_boundary(offset)
     }
 
     /// Map a window-space pointer position into layout space using
@@ -251,7 +233,7 @@ impl SelectableTextState {
     }
 
     fn index_for_mouse_position(&self, position: Point<Pixels>) -> usize {
-        if self.last_lines.is_empty() || self.text.is_empty() {
+        if self.last_lines.is_empty() || self.engine.content.is_empty() {
             return 0;
         }
         let mut chosen = &self.last_lines[0];
@@ -265,7 +247,7 @@ impl SelectableTextState {
         let local = chosen
             .line
             .closest_index_for_x(position.x - chosen.bounds.left());
-        (chosen.range.start + local).min(self.text.len())
+        (chosen.range.start + local).min(self.engine.content.len())
     }
 
     fn on_mouse_down(
@@ -278,10 +260,10 @@ impl SelectableTextState {
         self.is_selecting = true;
         if event.click_count >= 2 && self.selection_enabled() {
             let at = self.index_for_mouse_position(self.localize_point(window.mouse_position()));
-            let start = prev_word_boundary(&self.text, at);
-            let end = next_word_boundary(&self.text, start);
-            self.selected_range = start..end;
-            self.selection_reversed = false;
+            let start = prev_word_boundary(&self.engine.content, at);
+            let end = next_word_boundary(&self.engine.content, start);
+            self.engine.selected_range = start..end;
+            self.engine.selection_reversed = false;
             cx.notify();
         } else if event.modifiers.shift {
             self.select_to(
@@ -320,9 +302,9 @@ impl SelectableTextState {
     }
 
     fn act_copy(&mut self, _action: &Copy, _window: &mut Window, cx: &mut Context<Self>) {
-        if !self.selected_range.is_empty() {
+        if !self.engine.selected_range.is_empty() {
             cx.write_to_clipboard(ClipboardItem::new_string(
-                self.text[self.selected_range.clone()].to_string(),
+                self.engine.content[self.engine.selected_range.clone()].to_string(),
             ));
         }
     }
@@ -411,7 +393,7 @@ impl gpui::Element for SelectablePaintElement {
         let text_colour = theme.colors.get(SemanticColor::Foreground);
         let shaped = wrap_lines(
             window,
-            &state.text,
+            &state.engine.content,
             bounds.size.width,
             true,
             font_size,
@@ -439,8 +421,8 @@ impl gpui::Element for SelectablePaintElement {
                 point(bounds.left(), top),
                 size(bounds.size.width, line_height_px),
             );
-            let sel_start = state.selected_range.start.max(range.start);
-            let sel_end = state.selected_range.end.min(range.end);
+            let sel_start = state.engine.selected_range.start.max(range.start);
+            let sel_end = state.engine.selected_range.end.min(range.end);
             if sel_start < sel_end {
                 quads.push(gpui::fill(
                     Bounds::from_corners(
@@ -492,7 +474,7 @@ impl gpui::Element for SelectablePaintElement {
 
 impl Render for SelectableTextState {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let logical_lines = self.text.matches('\n').count() + 1;
+        let logical_lines = self.engine.content.matches('\n').count() + 1;
         let theme = resolve_theme(self.theme.clone());
         let height = theme.tokens.line_height(self.line_height, self.font_size) * logical_lines;
         let element = div()
@@ -510,24 +492,24 @@ impl Render for SelectableTextState {
                     if !this.selection_enabled() {
                         return;
                     }
-                    this.selected_range = 0..this.text.len();
-                    this.selection_reversed = false;
+                    this.engine.selected_range = 0..this.engine.content.len();
+                    this.engine.selection_reversed = false;
                     cx.notify();
                 }),
             )
             .on_action(cx.listener(|this: &mut Self, _event: &Left, _window, cx| {
-                let target = if this.selected_range.is_empty() {
+                let target = if this.engine.selected_range.is_empty() {
                     this.previous_boundary(this.cursor_offset())
                 } else {
-                    this.selected_range.start
+                    this.engine.selected_range.start
                 };
                 this.move_to(target, cx);
             }))
             .on_action(cx.listener(|this: &mut Self, _event: &Right, _window, cx| {
-                let target = if this.selected_range.is_empty() {
+                let target = if this.engine.selected_range.is_empty() {
                     this.next_boundary(this.cursor_offset())
                 } else {
-                    this.selected_range.end
+                    this.engine.selected_range.end
                 };
                 this.move_to(target, cx);
             }))
@@ -545,25 +527,25 @@ impl Render for SelectableTextState {
             )
             .on_action(
                 cx.listener(|this: &mut Self, _event: &WordLeft, _window, cx| {
-                    let target = prev_word_boundary(&this.text, this.cursor_offset());
+                    let target = prev_word_boundary(&this.engine.content, this.cursor_offset());
                     this.move_to(target, cx);
                 }),
             )
             .on_action(
                 cx.listener(|this: &mut Self, _event: &WordRight, _window, cx| {
-                    let target = next_word_boundary(&this.text, this.cursor_offset());
+                    let target = next_word_boundary(&this.engine.content, this.cursor_offset());
                     this.move_to(target, cx);
                 }),
             )
             .on_action(
                 cx.listener(|this: &mut Self, _event: &SelectWordLeft, _window, cx| {
-                    let target = prev_word_boundary(&this.text, this.cursor_offset());
+                    let target = prev_word_boundary(&this.engine.content, this.cursor_offset());
                     this.select_to(target, cx);
                 }),
             )
             .on_action(
                 cx.listener(|this: &mut Self, _event: &SelectWordRight, _window, cx| {
-                    let target = next_word_boundary(&this.text, this.cursor_offset());
+                    let target = next_word_boundary(&this.engine.content, this.cursor_offset());
                     this.select_to(target, cx);
                 }),
             )
@@ -571,7 +553,7 @@ impl Render for SelectableTextState {
                 this.move_to(0, cx);
             }))
             .on_action(cx.listener(|this: &mut Self, _event: &End, _window, cx| {
-                let end = this.text.len();
+                let end = this.engine.content.len();
                 this.move_to(end, cx);
             }))
             // Editing actions are intentionally ignored (read-only):
@@ -599,9 +581,9 @@ impl Render for SelectableTextState {
             Some(self.focus_handle.clone()),
             move |info, _window, cx| {
                 let state = dynamic_entity.read(cx);
-                info.text_value = Some(state.text.clone().into());
-                info.selection_start = Some(state.selected_range.start);
-                info.selection_end = Some(state.selected_range.end);
+                info.text_value = Some(state.engine.content.clone().into());
+                info.selection_start = Some(state.engine.selected_range.start);
+                info.selection_end = Some(state.engine.selected_range.end);
                 info.read_only = true;
             },
         )
@@ -611,16 +593,16 @@ impl Render for SelectableTextState {
                 SemanticAction::SetText(_) => Err(ActionError::ReadOnly),
                 SemanticAction::SetTextSelection { start, end } => {
                     semantic_entity.update(cx, |state, _cx| {
-                        let len = state.text.len();
+                        let len = state.engine.content.len();
                         let mut start = start.min(len);
                         let mut end = end.min(len).max(start);
-                        while start > 0 && !state.text.is_char_boundary(start) {
+                        while start > 0 && !state.engine.content.is_char_boundary(start) {
                             start -= 1;
                         }
-                        while end < len && !state.text.is_char_boundary(end) {
+                        while end < len && !state.engine.content.is_char_boundary(end) {
                             end += 1;
                         }
-                        state.selected_range = start..end;
+                        state.engine.selected_range = start..end;
                     });
                     Ok(())
                 }
@@ -642,7 +624,7 @@ mod tests {
 
     impl Render for Root {
         fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-            div().size_full().p(px(8.0)).child(self.text.clone())
+            div().size_full().p(px(8.0)).child(self.engine.content.clone())
         }
     }
 

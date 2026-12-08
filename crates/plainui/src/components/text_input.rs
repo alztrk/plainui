@@ -371,11 +371,8 @@ impl TextInputConfig {
 #[allow(clippy::struct_excessive_bools)] // independent input mode flags
 pub struct TextInputState {
     focus_handle: FocusHandle,
-    content: String,
+    engine: crate::text_engine::TextEditingEngine,
     placeholder: String,
-    selected_range: Range<usize>,
-    selection_reversed: bool,
-    marked_range: Option<Range<usize>>,
     last_lines: Vec<PaintLine>,
     last_bounds: Option<Bounds<Pixels>>,
     paint_transform: Option<crate::rendering::Transform2D>,
@@ -393,8 +390,6 @@ pub struct TextInputState {
     blink_visible: bool,
     blink_epoch: usize,
     blink_task: Option<Task<()>>,
-    undo_stack: Vec<(String, Range<usize>, bool)>,
-    redo_stack: Vec<(String, Range<usize>, bool)>,
     on_change: Option<ValueHandler>,
     on_submit: Option<ValueHandler>,
     on_focus: Option<crate::components::focus_watcher::FocusHandler>,
@@ -426,11 +421,8 @@ impl TextInputState {
     pub fn new(cx: &mut Context<Self>) -> TextInputState {
         let mut state = TextInputState {
             focus_handle: cx.focus_handle(),
-            content: String::new(),
+            engine: crate::text_engine::TextEditingEngine::new(),
             placeholder: String::new(),
-            selected_range: 0..0,
-            selection_reversed: false,
-            marked_range: None,
             last_lines: Vec::new(),
             last_bounds: None,
             paint_transform: None,
@@ -450,8 +442,6 @@ impl TextInputState {
             blink_visible: true,
             blink_epoch: 0,
             blink_task: None,
-            undo_stack: Vec::new(),
-            redo_stack: Vec::new(),
             on_change: None,
             on_submit: None,
             on_focus: None,
@@ -718,9 +708,9 @@ impl TextInputState {
     /// Initial value (selection placed at the end).
     #[must_use]
     pub fn initial_value(mut self, value: impl Into<String>) -> TextInputState {
-        self.content = value.into();
-        let end = self.content.len();
-        self.selected_range = end..end;
+        self.engine.content = value.into();
+        let end = self.engine.content.len();
+        self.engine.selected_range = end..end;
         self
     }
 
@@ -811,37 +801,47 @@ impl TextInputState {
         self
     }
 
+    /// Shared text-editing engine (authoritative buffer,
+    /// selection, marked range, undo/redo for this entity).
+    #[must_use]
+    pub fn editing_engine(&self) -> &crate::text_engine::TextEditingEngine {
+        &self.engine
+    }
+
+    /// Headless editable policy snapshot for this entity.
+    #[must_use]
+    pub fn editable_config(&self) -> crate::interaction::EditableConfig {
+        crate::interaction::EditableConfig {
+            read_only: self.readonly,
+            disabled: self.disabled,
+            password: self.password,
+            invalid: self.validation == ValidationState::Invalid,
+            required: self.accessibility.required,
+        }
+    }
+
     /// Current value.
     #[must_use]
     pub fn value(&self) -> &str {
-        &self.content
+        self.engine.content()
     }
 
     /// Currently selected text (`""` for a caret).
     #[must_use]
     pub fn selected_text(&self) -> &str {
-        &self.content[self.selected_range.clone()]
+        self.engine.selected_text()
     }
 
     /// Selection byte range in the value.
     #[must_use]
     pub fn selection_range(&self) -> Range<usize> {
-        self.selected_range.clone()
+        self.engine.selected_range()
     }
 
     /// Programmatically replace the value (selection moves to the end;
     /// not recorded on the undo stack). Returns whether it changed.
     pub fn set_value(&mut self, value: impl Into<String>) -> bool {
-        let value = value.into();
-        if value == self.content {
-            return false;
-        }
-        self.content = value;
-        let end = self.content.len();
-        self.selected_range = end..end;
-        self.selection_reversed = false;
-        self.marked_range = None;
-        true
+        self.engine.set_programmatic(value)
     }
 
     /// Focus this input.
@@ -874,16 +874,11 @@ impl TextInputState {
     }
 
     fn cursor_offset(&self) -> usize {
-        if self.selection_reversed {
-            self.selected_range.start
-        } else {
-            self.selected_range.end
-        }
+        self.engine.cursor_offset()
     }
 
     fn move_to(&mut self, offset: usize, cx: &mut Context<Self>) {
-        self.selected_range = offset..offset;
-        self.selection_reversed = false;
+        self.engine.move_to(offset);
         self.reset_blink();
         cx.notify();
     }
@@ -897,46 +892,29 @@ impl TextInputState {
         if !self.selection_enabled() {
             return;
         }
-        if self.selection_reversed {
-            self.selected_range.start = offset;
-        } else {
-            self.selected_range.end = offset;
-        }
-        if self.selected_range.end < self.selected_range.start {
-            self.selection_reversed = !self.selection_reversed;
-            self.selected_range = self.selected_range.end..self.selected_range.start;
-        }
+        self.engine.select_to(offset, true);
         self.reset_blink();
         cx.notify();
     }
 
     fn previous_boundary(&self, offset: usize) -> usize {
-        grapheme_boundaries(&self.content)
-            .iter()
-            .rev()
-            .find_map(|&index| (index < offset).then_some(index))
-            .unwrap_or(0)
+        self.engine.previous_boundary(offset)
     }
 
     fn next_boundary(&self, offset: usize) -> usize {
-        grapheme_boundaries(&self.content)
-            .iter()
-            .find_map(|&index| (index > offset).then_some(index))
-            .unwrap_or(self.content.len())
+        self.engine.next_boundary(offset)
     }
 
     fn word_boundaries_prev(&self, offset: usize) -> usize {
-        prev_word_boundary(&self.content, offset)
+        self.engine.word_boundaries_prev(offset)
     }
 
     fn word_boundaries_next(&self, offset: usize) -> usize {
-        next_word_boundary(&self.content, offset)
+        self.engine.word_boundaries_next(offset)
     }
 
     fn word_range_at(&self, offset: usize) -> Range<usize> {
-        let start = self.word_boundaries_prev(offset.min(self.content.len()));
-        let end = self.word_boundaries_next(start);
-        start..end.max(start)
+        self.engine.word_range_at(offset)
     }
 
     /// Map a window-space pointer position into layout space using
@@ -965,7 +943,7 @@ impl TextInputState {
             best = Some(line);
         }
         let Some(line) = best else { return 0 };
-        if self.content.is_empty() {
+        if self.engine.content.is_empty() {
             return 0;
         }
         let local = line
@@ -976,12 +954,13 @@ impl TextInputState {
             // per bullet); convert bullet count back to a content offset.
             let bullets = local / '•'.len_utf8();
             return self
+                .engine
                 .content
                 .char_indices()
                 .nth(bullets)
-                .map_or(self.content.len(), |(index, _)| index);
+                .map_or(self.engine.content.len(), |(index, _)| index);
         }
-        (line.range.start + local).min(self.content.len())
+        (line.range.start + local).min(self.engine.content.len())
     }
 
     fn replace_range(
@@ -994,38 +973,10 @@ impl TextInputState {
         if self.readonly || self.disabled {
             return;
         }
-        let range = range.start.min(self.content.len())..range.end.min(self.content.len());
-        if range.start > range.end {
+        let Some(value) = self.engine.replace_range(range, new_text, self.multiline) else {
             return;
-        }
-        let sanitised: String = if self.multiline {
-            new_text.to_string()
-        } else {
-            new_text
-                .chars()
-                .map(|ch| if ch == '\n' || ch == '\r' { ' ' } else { ch })
-                .collect()
         };
-        let mut next =
-            String::with_capacity(self.content.len() - (range.end - range.start) + sanitised.len());
-        next.push_str(&self.content[..range.start]);
-        next.push_str(&sanitised);
-        next.push_str(&self.content[range.end..]);
-        if next == self.content && range.is_empty() {
-            return;
-        }
-        self.undo_stack.push((
-            std::mem::replace(&mut self.content, next),
-            self.selected_range.clone(),
-            self.selection_reversed,
-        ));
-        self.redo_stack.clear();
-        let cursor = range.start + sanitised.len();
-        self.selected_range = cursor..cursor;
-        self.selection_reversed = false;
-        self.marked_range = None;
         self.reset_blink();
-        let value = self.content.clone();
         if let Some(handler) = &self.on_change {
             handler(&value, window, cx);
         }
@@ -1033,18 +984,9 @@ impl TextInputState {
     }
 
     fn undo(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some((previous, range, reversed)) = self.undo_stack.pop() else {
+        let Some(value) = self.engine.undo() else {
             return;
         };
-        self.redo_stack.push((
-            std::mem::replace(&mut self.content, previous),
-            self.selected_range.clone(),
-            self.selection_reversed,
-        ));
-        self.selected_range = range;
-        self.selection_reversed = reversed;
-        self.marked_range = None;
-        let value = self.content.clone();
         if let Some(handler) = &self.on_change {
             handler(&value, window, cx);
         }
@@ -1052,18 +994,9 @@ impl TextInputState {
     }
 
     fn redo(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some((next, range, reversed)) = self.redo_stack.pop() else {
+        let Some(value) = self.engine.redo() else {
             return;
         };
-        self.undo_stack.push((
-            std::mem::replace(&mut self.content, next),
-            self.selected_range.clone(),
-            self.selection_reversed,
-        ));
-        self.selected_range = range;
-        self.selection_reversed = reversed;
-        self.marked_range = None;
-        let value = self.content.clone();
         if let Some(handler) = &self.on_change {
             handler(&value, window, cx);
         }
@@ -1105,10 +1038,10 @@ impl TextInputState {
         if self.readonly || self.disabled {
             return;
         }
-        let range = if self.selected_range.is_empty() {
+        let range = if self.engine.selected_range.is_empty() {
             self.previous_boundary(self.cursor_offset())..self.cursor_offset()
         } else {
-            self.selected_range.clone()
+            self.engine.selected_range.clone()
         };
         self.replace_range(range, "", window, cx);
     }
@@ -1117,28 +1050,28 @@ impl TextInputState {
         if self.readonly || self.disabled {
             return;
         }
-        let range = if self.selected_range.is_empty() {
+        let range = if self.engine.selected_range.is_empty() {
             self.cursor_offset()..self.next_boundary(self.cursor_offset())
         } else {
-            self.selected_range.clone()
+            self.engine.selected_range.clone()
         };
         self.replace_range(range, "", window, cx);
     }
 
     fn act_left(&mut self, _a: &Left, _window: &mut Window, cx: &mut Context<Self>) {
-        let target = if self.selected_range.is_empty() {
+        let target = if self.engine.selected_range.is_empty() {
             self.previous_boundary(self.cursor_offset())
         } else {
-            self.selected_range.start
+            self.engine.selected_range.start
         };
         self.move_to(target, cx);
     }
 
     fn act_right(&mut self, _a: &Right, _window: &mut Window, cx: &mut Context<Self>) {
-        let target = if self.selected_range.is_empty() {
+        let target = if self.engine.selected_range.is_empty() {
             self.next_boundary(self.cursor_offset())
         } else {
-            self.selected_range.end
+            self.engine.selected_range.end
         };
         self.move_to(target, cx);
     }
@@ -1181,8 +1114,7 @@ impl TextInputState {
         if !self.selection_enabled() {
             return;
         }
-        self.selected_range = 0..self.content.len();
-        self.selection_reversed = false;
+        self.engine.select_all();
         cx.notify();
     }
 
@@ -1191,7 +1123,7 @@ impl TextInputState {
     }
 
     fn act_end(&mut self, _a: &End, _window: &mut Window, cx: &mut Context<Self>) {
-        self.move_to(self.content.len(), cx);
+        self.move_to(self.engine.content.len(), cx);
     }
 
     fn act_line_up(&mut self, _a: &LineUp, window: &mut Window, cx: &mut Context<Self>) {
@@ -1200,13 +1132,13 @@ impl TextInputState {
             return;
         }
         let cursor = self.cursor_offset();
-        let line_start = self.content[..cursor].rfind('\n').map_or(0, |i| i + 1);
+        let line_start = self.engine.content[..cursor].rfind('\n').map_or(0, |i| i + 1);
         let previous_end = if line_start == 0 { 0 } else { line_start - 1 };
-        let column = self.content[line_start..cursor].chars().count();
-        let prev_start = self.content[..previous_end]
+        let column = self.engine.content[line_start..cursor].chars().count();
+        let prev_start = self.engine.content[..previous_end]
             .rfind('\n')
             .map_or(0, |i| i + 1);
-        let prev_line = &self.content[prev_start..previous_end];
+        let prev_line = &self.engine.content[prev_start..previous_end];
         let target = prev_start
             + prev_line
                 .char_indices()
@@ -1217,24 +1149,24 @@ impl TextInputState {
 
     fn act_line_down(&mut self, _a: &LineDown, _window: &mut Window, cx: &mut Context<Self>) {
         if !self.multiline {
-            self.move_to(self.content.len(), cx);
+            self.move_to(self.engine.content.len(), cx);
             return;
         }
         let cursor = self.cursor_offset();
-        let line_start = self.content[..cursor].rfind('\n').map_or(0, |i| i + 1);
-        let line_end = self.content[cursor..]
+        let line_start = self.engine.content[..cursor].rfind('\n').map_or(0, |i| i + 1);
+        let line_end = self.engine.content[cursor..]
             .find('\n')
-            .map_or(self.content.len(), |i| cursor + i);
-        let column = self.content[line_start..cursor].chars().count();
-        if line_end >= self.content.len() {
-            self.move_to(self.content.len(), cx);
+            .map_or(self.engine.content.len(), |i| cursor + i);
+        let column = self.engine.content[line_start..cursor].chars().count();
+        if line_end >= self.engine.content.len() {
+            self.move_to(self.engine.content.len(), cx);
             return;
         }
         let next_start = line_end + 1;
-        let next_end = self.content[next_start..]
+        let next_end = self.engine.content[next_start..]
             .find('\n')
-            .map_or(self.content.len(), |i| next_start + i);
-        let next_line = &self.content[next_start..next_end];
+            .map_or(self.engine.content.len(), |i| next_start + i);
+        let next_line = &self.engine.content[next_start..next_end];
         let target = next_start
             + next_line
                 .char_indices()
@@ -1245,10 +1177,10 @@ impl TextInputState {
 
     fn act_enter(&mut self, _a: &Enter, window: &mut Window, cx: &mut Context<Self>) {
         if self.multiline {
-            let range = self.selected_range.clone();
+            let range = self.engine.selected_range.clone();
             self.replace_range(range, "\n", window, cx);
         } else if let Some(handler) = &self.on_submit {
-            let value = self.content.clone();
+            let value = self.engine.content.clone();
             handler(&value, window, cx);
         }
     }
@@ -1266,7 +1198,7 @@ impl TextInputState {
             return;
         }
         if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
-            let range = self.selected_range.clone();
+            let range = self.engine.selected_range.clone();
             let text = if self.multiline {
                 text
             } else {
@@ -1277,21 +1209,21 @@ impl TextInputState {
     }
 
     fn act_copy(&mut self, _a: &Copy, _window: &mut Window, cx: &mut Context<Self>) {
-        if !self.selected_range.is_empty() {
+        if !self.engine.selected_range.is_empty() {
             cx.write_to_clipboard(ClipboardItem::new_string(
-                self.content[self.selected_range.clone()].to_string(),
+                self.engine.content[self.engine.selected_range.clone()].to_string(),
             ));
         }
     }
 
     fn act_cut(&mut self, _a: &Cut, window: &mut Window, cx: &mut Context<Self>) {
-        if self.readonly || self.disabled || self.selected_range.is_empty() {
+        if self.readonly || self.disabled || self.engine.selected_range.is_empty() {
             return;
         }
         cx.write_to_clipboard(ClipboardItem::new_string(
-            self.content[self.selected_range.clone()].to_string(),
+            self.engine.content[self.engine.selected_range.clone()].to_string(),
         ));
-        let range = self.selected_range.clone();
+        let range = self.engine.selected_range.clone();
         self.replace_range(range, "", window, cx);
     }
 
@@ -1310,8 +1242,8 @@ impl TextInputState {
         if event.click_count >= 2 && self.selection_enabled() {
             let at = self.index_for_mouse_position(self.localize_point(window.mouse_position()));
             let word = self.word_range_at(at);
-            self.selected_range = word;
-            self.selection_reversed = false;
+            self.engine.selected_range = word;
+            self.engine.selection_reversed = false;
             cx.notify();
         } else if event.modifiers.shift {
             self.select_to(
@@ -1352,18 +1284,18 @@ impl TextInputState {
     fn offset_from_utf16(&self, offset: usize) -> usize {
         let mut utf8_offset = 0;
         let mut utf16_count = 0;
-        for ch in self.content.chars() {
+        for ch in self.engine.content.chars() {
             if utf16_count >= offset {
                 break;
             }
             utf16_count += ch.len_utf16();
             utf8_offset += ch.len_utf8();
         }
-        utf8_offset.min(self.content.len())
+        utf8_offset.min(self.engine.content.len())
     }
 
     fn offset_to_utf16(&self, offset: usize) -> usize {
-        self.content[..offset.min(self.content.len())]
+        self.engine.content[..offset.min(self.engine.content.len())]
             .chars()
             .map(char::len_utf16)
             .sum()
@@ -1380,91 +1312,20 @@ impl TextInputState {
     fn display_offset(&self, byte_offset: usize) -> usize {
         // Byte offset into the *displayed* text (password bullets differ).
         if !self.password {
-            return byte_offset.min(self.content.len());
+            return byte_offset.min(self.engine.content.len());
         }
-        self.content[..byte_offset.min(self.content.len())]
+        self.engine.content[..byte_offset.min(self.engine.content.len())]
             .chars()
             .count()
             * '•'.len_utf8()
     }
 }
 
-/// All grapheme-cluster byte boundaries of `text`, via the
-/// `unicode-segmentation` crate (full UAX #29 segmentation,
-/// including Hangul Jamo, CRLF, extend, ZWJ/emoji, and
-/// regional-indicator rules).
-pub(crate) fn grapheme_boundaries(text: &str) -> Vec<usize> {
-    use unicode_segmentation::UnicodeSegmentation;
-    let mut boundaries: Vec<usize> = text.grapheme_indices(true).map(|(i, _)| i).collect();
-    if boundaries.first() != Some(&0) {
-        boundaries.insert(0, 0);
-    }
-    if boundaries.last() != Some(&text.len()) {
-        boundaries.push(text.len());
-    }
-    boundaries
-}
+#[allow(unused_imports)] // grapheme_boundaries re-exported for selectable_text
+pub(crate) use crate::text_engine::{
+    grapheme_boundaries, next_word_boundary, prev_word_boundary,
+};
 
-/// Byte offset of the start of the word ending at `offset` (skipping
-/// trailing whitespace, then one character class: word or punctuation).
-pub(crate) fn prev_word_boundary(text: &str, offset: usize) -> usize {
-    fn class_of(ch: char) -> u8 {
-        if ch.is_whitespace() {
-            0
-        } else if ch.is_alphanumeric() || ch == '_' {
-            1
-        } else {
-            2
-        }
-    }
-    let slice = &text[..offset.min(text.len())];
-    let chars: Vec<(usize, char)> = slice.char_indices().collect();
-    let mut pos = chars.len();
-    while pos > 0 && chars[pos - 1].1.is_whitespace() {
-        pos -= 1;
-    }
-    if pos == 0 {
-        return 0;
-    }
-    let class = class_of(chars[pos - 1].1);
-    while pos > 0 && class_of(chars[pos - 1].1) == class {
-        pos -= 1;
-    }
-    chars.get(pos).map_or(0, |(index, _)| *index)
-}
-
-/// Byte offset just past the word starting at `offset` (skipping
-/// leading whitespace, then one character class).
-pub(crate) fn next_word_boundary(text: &str, offset: usize) -> usize {
-    fn class_of(ch: char) -> u8 {
-        if ch.is_whitespace() {
-            0
-        } else if ch.is_alphanumeric() || ch == '_' {
-            1
-        } else {
-            2
-        }
-    }
-    let start = offset.min(text.len());
-    let mut chars = text[start..].char_indices();
-    let mut class: Option<u8> = None;
-    for (relative, ch) in &mut chars {
-        let cls = class_of(ch);
-        match class {
-            None => {
-                if cls != 0 {
-                    class = Some(cls);
-                }
-            }
-            Some(current) => {
-                if cls != current {
-                    return start + relative;
-                }
-            }
-        }
-    }
-    text.len()
-}
 
 impl Focusable for TextInputState {
     fn focus_handle(&self, _cx: &App) -> FocusHandle {
@@ -1482,7 +1343,7 @@ impl EntityInputHandler for TextInputState {
     ) -> Option<String> {
         let range = self.range_from_utf16(&range_utf16);
         actual_range.replace(self.range_to_utf16(&range));
-        Some(self.content[range].to_string())
+        Some(self.engine.content[range].to_string())
     }
 
     fn selected_text_range(
@@ -1492,8 +1353,8 @@ impl EntityInputHandler for TextInputState {
         _cx: &mut Context<Self>,
     ) -> Option<UTF16Selection> {
         Some(UTF16Selection {
-            range: self.range_to_utf16(&self.selected_range),
-            reversed: self.selection_reversed,
+            range: self.range_to_utf16(&self.engine.selected_range),
+            reversed: self.engine.selection_reversed,
         })
     }
 
@@ -1502,13 +1363,13 @@ impl EntityInputHandler for TextInputState {
         _window: &mut Window,
         _cx: &mut Context<Self>,
     ) -> Option<Range<usize>> {
-        self.marked_range
+        self.engine.marked_range
             .as_ref()
             .map(|range| self.range_to_utf16(range))
     }
 
     fn unmark_text(&mut self, _window: &mut Window, _cx: &mut Context<Self>) {
-        self.marked_range = None;
+        self.engine.marked_range = None;
     }
 
     fn replace_text_in_range(
@@ -1521,8 +1382,8 @@ impl EntityInputHandler for TextInputState {
         let range = range_utf16
             .as_ref()
             .map(|range| self.range_from_utf16(range))
-            .or_else(|| self.marked_range.clone())
-            .unwrap_or_else(|| self.selected_range.clone());
+            .or_else(|| self.engine.marked_range.clone())
+            .unwrap_or_else(|| self.engine.selected_range.clone());
         self.replace_range(range, new_text, window, cx);
     }
 
@@ -1537,14 +1398,14 @@ impl EntityInputHandler for TextInputState {
         let range = range_utf16
             .as_ref()
             .map(|range| self.range_from_utf16(range))
-            .or_else(|| self.marked_range.clone())
-            .unwrap_or_else(|| self.selected_range.clone());
+            .or_else(|| self.engine.marked_range.clone())
+            .unwrap_or_else(|| self.engine.selected_range.clone());
         let start = range.start;
         self.replace_range(range, new_text, window, cx);
         if self.readonly || self.disabled {
             return;
         }
-        self.marked_range = if new_text.is_empty() {
+        self.engine.marked_range = if new_text.is_empty() {
             None
         } else {
             Some(start..start + new_text.len())
@@ -1552,7 +1413,7 @@ impl EntityInputHandler for TextInputState {
         if let Some(selected) = new_selected_range_utf16 {
             let name_start = start + self.offset_from_utf16(selected.start);
             let name_end = start + self.offset_from_utf16(selected.end);
-            self.selected_range = name_start..name_end.max(name_start);
+            self.engine.selected_range = name_start..name_end.max(name_start);
         }
         cx.notify();
     }
@@ -1701,14 +1562,14 @@ impl gpui::Element for TextPaintElement {
         });
         let state = self.input.read(cx);
         let theme = resolve_theme(state.theme.clone());
-        let display_text: String = if state.content.is_empty() {
+        let display_text: String = if state.engine.content.is_empty() {
             state.placeholder.clone()
         } else if state.password {
-            "•".repeat(state.content.chars().count())
+            "•".repeat(state.engine.content.chars().count())
         } else {
-            state.content.clone()
+            state.engine.content.clone()
         };
-        let is_placeholder = state.content.is_empty();
+        let is_placeholder = state.engine.content.is_empty();
         let text_colour: Hsla = if is_placeholder {
             theme.colors.get(SemanticColor::MutedForeground)
         } else if state.disabled {
@@ -1729,6 +1590,7 @@ impl gpui::Element for TextPaintElement {
             .tokens
             .line_height(LineHeight::Normal, state.font_size);
         let marked = state
+            .engine
             .marked_range
             .clone()
             .filter(|_| !state.password && !is_placeholder);
@@ -1804,8 +1666,8 @@ impl gpui::Element for TextPaintElement {
             );
             // Selection intersection (content byte space; skipped for placeholder/password display mapping handled via display_offset on the state side for bounds_for_range, painting uses local indices on the display line).
             if !is_placeholder {
-                let sel_start = state.selected_range.start.max(range.start);
-                let sel_end = state.selected_range.end.min(range.end);
+                let sel_start = state.engine.selected_range.start.max(range.start);
+                let sel_end = state.engine.selected_range.end.min(range.end);
                 if sel_start < sel_end {
                     let local_start =
                         state.display_offset(sel_start) - state.display_offset(range.start);
@@ -1828,7 +1690,7 @@ impl gpui::Element for TextPaintElement {
             }
             // The caret must render independently of content: an empty
             // (placeholder-showing) input still has a caret at offset 0.
-            if state.selected_range.is_empty() {
+            if state.engine.selected_range.is_empty() {
                 let cursor = state.cursor_offset();
                 if cursor >= range.start && cursor <= range.end {
                     let local = state.display_offset(cursor) - state.display_offset(range.start);
@@ -2081,15 +1943,15 @@ impl Render for TextInputState {
             move |info, _window, cx| {
                 let state = input_entity.read(cx);
                 if state.password {
-                    info.value_text = Some("•".repeat(state.content.chars().count()).into());
+                    info.value_text = Some("•".repeat(state.engine.content.chars().count()).into());
                     info.text_value = None;
                     info.selection_start = None;
                     info.selection_end = None;
                 } else {
-                    info.value_text = Some(state.content.clone().into());
-                    info.text_value = Some(state.content.clone().into());
-                    info.selection_start = Some(state.selected_range.start);
-                    info.selection_end = Some(state.selected_range.end);
+                    info.value_text = Some(state.engine.content.clone().into());
+                    info.text_value = Some(state.engine.content.clone().into());
+                    info.selection_start = Some(state.engine.selected_range.start);
+                    info.selection_end = Some(state.engine.selected_range.end);
                 }
                 info.read_only = state.readonly;
                 info.disabled = state.disabled;
@@ -2116,17 +1978,17 @@ impl Render for TextInputState {
                 }
                 SemanticAction::SetTextSelection { start, end } => {
                     semantic_entity.update(cx, |state, _cx| {
-                        let len = state.content.len();
+                        let len = state.engine.content.len();
                         let mut start = start.min(len);
                         let mut end = end.min(len).max(start);
-                        while start > 0 && !state.content.is_char_boundary(start) {
+                        while start > 0 && !state.engine.content.is_char_boundary(start) {
                             start -= 1;
                         }
-                        while end < len && !state.content.is_char_boundary(end) {
+                        while end < len && !state.engine.content.is_char_boundary(end) {
                             end += 1;
                         }
-                        state.selected_range = start..end;
-                        state.marked_range = None;
+                        state.engine.selected_range = start..end;
+                        state.engine.marked_range = None;
                     });
                     Ok(())
                 }

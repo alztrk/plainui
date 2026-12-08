@@ -113,3 +113,6 @@ pub mod styling;
 pub mod theme;
 /// Design tokens: spacing, typography, radii, shadows, motion, and more.
 pub mod tokens;
+/// Independent text-editing engine (buffer/selection/IME/undo)
+/// shared by Input/Textarea and custom headless editors.
+pub mod text_engine;

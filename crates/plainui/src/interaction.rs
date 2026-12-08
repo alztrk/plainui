@@ -1537,10 +1537,13 @@ impl OverlayTriggerBehavior {
 
 /// Editable behaviour configuration applied onto a
 /// [`TextInputState`](crate::components::TextInputState): the
-/// editing engine itself (buffer/caret/IME/undo) is owned by
-/// TextInput; this is the shared policy surface (value,
-/// read-only, disabled, password, validation state) custom
-/// editors compose with.
+/// shared policy surface (read-only, disabled, password,
+/// validation state) paired with the independent
+/// [`TextEditingEngine`](crate::text_engine::TextEditingEngine)
+/// (buffer/caret/selection/IME-marked/undo) that both
+/// TextInput/Textarea and custom headless editors compose.
+/// `TextInputState::editable_config` snapshots this policy
+/// from the entity's current fields.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EditableConfig {
     /// Read-only (no edits; selection/copy still work).

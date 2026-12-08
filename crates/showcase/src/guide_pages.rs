@@ -927,4 +927,269 @@ impl Showcase {
                     .child(note(theme, "Drag it, then read the shared handle value in code — no state mirroring needed.")),
             ))
     }
+
+    pub(crate) fn utilities_page(&self, cx: &mut Context<Self>) -> Div {
+        let theme = &self.theme;
+        let weak_observed = Self::weak(cx);
+        div()
+            .flex()
+            .flex_col()
+            .gap(theme.tokens.spacing(8.0))
+            .child(self.event_line())
+            .child(self.section(
+                "Lengths (rem / auto) & logical properties",
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme.tokens.spacing(3.0))
+                    .child(note(theme, "w_rem/h_rem sizes from the root font scale; ms/ps are logical inline-start margin/padding (left under LTR)."))
+                    .child(
+                        PlainBox::new()
+                            .style(
+                                Style::new()
+                                    .w_rem(10.0)
+                                    .h_rem(3.0)
+                                    .ms(16.0)
+                                    .ps(12.0)
+                                    .bg_semantic(SemanticColor::Muted)
+                                    .rounded(8.0),
+                            )
+                            .child(div().child("rem + logical box")),
+                    ),
+            ))
+            .child(self.section(
+                "Visibility: hidden (space kept) vs none",
+                div()
+                    .flex()
+                    .flex_row()
+                    .gap(theme.tokens.spacing(3.0))
+                    .child(
+                        PlainBox::new()
+                            .style(Style::new().visibility(plainui::style::StyleVisibility::Hidden).bg_semantic(SemanticColor::Primary).p(12.0).rounded(8.0))
+                            .child(div().child("hidden")),
+                    )
+                    .child(
+                        PlainBox::new()
+                            .style(Style::new().p(12.0).bg_semantic(SemanticColor::Muted).rounded(8.0))
+                            .child(div().child("visible")),
+                    ),
+            ))
+            .child(self.section(
+                "Positioning (relative parent, absolute badge)",
+                PlainBox::new()
+                    .style(Style::new().relative().w(180.0).h(72.0).bg_semantic(SemanticColor::Muted).rounded(8.0))
+                    .child(
+                        div()
+                            .absolute()
+                            .top(px(8.0))
+                            .right(px(8.0))
+                            .px(px(6.0))
+                            .rounded(px(999.0))
+                            .bg(theme.colors.get(SemanticColor::Primary))
+                            .text_theme(theme, SemanticColor::PrimaryForeground)
+                            .child("+1"),
+                    ),
+            ))
+            .child(self.section(
+                "Typography utilities (transform, clamp, nowrap)",
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme.tokens.spacing(3.0))
+                    .child(
+                        Label::new("uppercase utility label")
+                            .style(Style::new().text_transform(plainui::style::TextTransform::Uppercase)),
+                    )
+                    .child(
+                        PlainBox::new()
+                            .style(Style::new().w(200.0))
+                            .child(
+                                Label::new("A long label that clamps to a single line with an ellipsis instead of wrapping onto the next line")
+                                    .style(
+                                        Style::new()
+                                            .white_space(plainui::style::StyleWhiteSpace::NoWrap)
+                                            .line_clamp(1)
+                                            .text_overflow(plainui::style::StyleTextOverflow::Ellipsis),
+                                    ),
+                            ),
+                    ),
+            ))
+            .child(self.section(
+                "Grid named areas",
+                Grid::new()
+                    .areas(&["header header", "nav main"])
+                    .gap(8.0)
+                    .child_in_area(
+                        PlainBox::new().style(Style::new().bg_semantic(SemanticColor::Primary).p(12.0).rounded(8.0)).child(div().child("header")),
+                        "header",
+                    )
+                    .child_in_area(
+                        PlainBox::new().style(Style::new().bg_semantic(SemanticColor::Muted).p(12.0).rounded(8.0)).child(div().child("nav")),
+                        "nav",
+                    )
+                    .child_in_area(
+                        PlainBox::new().style(Style::new().bg_semantic(SemanticColor::Background).p(12.0).rounded(8.0)).child(div().child("main")),
+                        "main",
+                    ),
+            ))
+            .child(self.section(
+                "Flex child ordering",
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme.tokens.spacing(3.0))
+                    .child(note(theme, "child_ordered sorts layout order (stable): C (0), A (1), B (2)."))
+                    .child(
+                        Flex::new()
+                            .row()
+                            .gap(8.0)
+                            .child_ordered(2, Button::new("B").variant(ButtonVariant::Secondary))
+                            .child_ordered(1, Button::new("A").variant(ButtonVariant::Secondary))
+                            .child(Button::new("C").variant(ButtonVariant::Secondary)),
+                    ),
+            ))
+            .child(self.section(
+                "Group conditions (StyleScope hover)",
+                StyleScope::new("util-scope")
+                    .style(Style::new().bg_semantic(SemanticColor::Muted).rounded(8.0).p(12.0))
+                    .hover_style(Style::new().bg_semantic(SemanticColor::Primary))
+                    .child(div().child("Hover this scope")),
+            ))
+            .child(self.section(
+                "Observers (resize writes to the event line)",
+                Observed::new(
+                    PlainBox::new()
+                        .style(Style::new().bg_semantic(SemanticColor::Muted).p(12.0).rounded(8.0))
+                        .child(div().child("Resize the window")),
+                )
+                .id("util-observed")
+                .on_resize(move |entry, _window, app| {
+                    let _ = weak_observed.update(app, |this, cx| {
+                        this.last_event = format!(
+                            "Observed: {}×{} visible={}",
+                            f32::from(entry.size.width),
+                            f32::from(entry.size.height),
+                            entry.visible
+                        );
+                        cx.notify();
+                    });
+                }),
+            ))
+            .child(self.section(
+                "Scroll snapping + smooth scrolling",
+                ScrollArea::new("util-snap")
+                    .max_height(px(160.0))
+                    .scroll_snap(ScrollSnapConfig::new(px(120.0)))
+                    .smooth_scroll(true)
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .children(
+                                (0..8)
+                                    .map(|index| {
+                                        div()
+                                            .h(px(120.0))
+                                            .flex()
+                                            .items_center()
+                                            .child(format!("Snap item {index}"))
+                                            .into_any_element()
+                                    })
+                                    .collect::<Vec<_>>(),
+                            ),
+                    ),
+            ))
+    }
+
+    pub(crate) fn compositions_page(&self, cx: &mut Context<Self>) -> Div {
+        let theme = &self.theme;
+        let weak_save = Self::weak(cx);
+        let weak_reset = Self::weak(cx);
+        let weak_connect = Self::weak(cx);
+        let weak_cancel = Self::weak(cx);
+        div()
+            .flex()
+            .flex_col()
+            .gap(theme.tokens.spacing(8.0))
+            .child(self.event_line())
+            .child(self.section(
+                "Settings card (real components, uncontrolled handles)",
+                PlainBox::new()
+                    .style(Style::new().bg_semantic(SemanticColor::Muted).rounded(12.0).p(16.0).w(420.0))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(theme.tokens.spacing(3.0))
+                            .child(Label::new("Notifications").weight(Weight::SemiBold))
+                            .child(Checkbox::uncontrolled("comp-updates", self.updates_handle.clone()).label("Product updates"))
+                            .child(Switch::uncontrolled("comp-notify", self.switch_handle.clone()).label("Push notifications"))
+                            .child(Separator::new())
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .gap(theme.tokens.spacing(2.0))
+                                    .child(
+                                        Button::new("Vazgeç")
+                                            .variant(ButtonVariant::Secondary)
+                                            .on_click(move |_event, _window, app| {
+                                                let _ = weak_reset.update(app, |this, cx| {
+                                                    this.last_event = "Vazgeç".to_string();
+                                                    cx.notify();
+                                                });
+                                            }),
+                                    )
+                                    .child(
+                                        Button::new("Kaydet").on_click(move |_event, _window, app| {
+                                            let _ = weak_save.update(app, |this, cx| {
+                                                this.last_event = "Kaydet".to_string();
+                                                cx.notify();
+                                            });
+                                        }),
+                                    ),
+                            ),
+                    ),
+            ))
+            .child(self.section(
+                "Connect card (password + actions)",
+                PlainBox::new()
+                    .style(Style::new().bg_semantic(SemanticColor::Muted).rounded(12.0).p(16.0).w(420.0))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(theme.tokens.spacing(3.0))
+                            .child(Label::new("Connect").weight(Weight::SemiBold))
+                            .child(self.password_input.clone())
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .gap(theme.tokens.spacing(2.0))
+                                    .child(
+                                        Button::new("Vazgeç")
+                                            .variant(ButtonVariant::Secondary)
+                                            .on_click(move |_event, _window, app| {
+                                                let _ = weak_cancel.update(app, |this, cx| {
+                                                    this.password_input.update(cx, |state, _cx| {
+                                                        state.set_value("");
+                                                    });
+                                                    this.last_event = "Vazgeç".to_string();
+                                                    cx.notify();
+                                                });
+                                            }),
+                                    )
+                                    .child(
+                                        Button::new("Bağlan").on_click(move |_event, _window, app| {
+                                            let _ = weak_connect.update(app, |this, cx| {
+                                                this.last_event = "Bağlan".to_string();
+                                                cx.notify();
+                                            });
+                                        }),
+                                    ),
+                            ),
+                    ),
+            ))
+    }
 }

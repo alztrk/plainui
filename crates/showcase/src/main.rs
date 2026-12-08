@@ -39,6 +39,8 @@ pub enum Page {
     Responsive,
     Icons,
     Interaction,
+    Utilities,
+    Compositions,
     // Foundation
     Colors,
     SemanticColors,
@@ -81,7 +83,7 @@ pub enum Page {
 }
 
 impl Page {
-    pub const GUIDE: [Page; 7] = [
+    pub const GUIDE: [Page; 9] = [
         Page::GettingStarted,
         Page::Configuration,
         Page::Styling,
@@ -89,6 +91,8 @@ impl Page {
         Page::Responsive,
         Page::Icons,
         Page::Interaction,
+        Page::Utilities,
+        Page::Compositions,
     ];
 
     pub const FOUNDATION: [Page; 12] = [
@@ -144,6 +148,8 @@ impl Page {
             Page::Responsive => "Responsive",
             Page::Icons => "Icons",
             Page::Interaction => "Interaction",
+            Page::Utilities => "Utilities",
+            Page::Compositions => "Compositions",
             Page::Colors => "Colors",
             Page::SemanticColors => "Semantic Colors",
             Page::Typography => "Typography",
@@ -207,6 +213,12 @@ impl Page {
             }
             Page::Interaction => {
                 "Unified pointer, keyboard, and focus events with reusable handlers."
+            }
+            Page::Utilities => {
+                "Typed utility styles: rem/auto lengths, logical properties, visibility modes, insets, text transforms, named grid areas, group conditions, observers, and scroll snapping."
+            }
+            Page::Compositions => {
+                "Headless composition examples built from public primitives: settings card, connect card, and state-machine driven controls."
             }
             Page::Colors => {
                 "The original OKLCH palette: 15 families × steps 50–950, gamut-mapped to sRGB. Click a swatch to copy its hex value."
@@ -829,6 +841,8 @@ impl Showcase {
             Page::Responsive => self.responsive_page(),
             Page::Icons => self.icons_page(cx),
             Page::Interaction => self.interaction_page(cx),
+            Page::Utilities => self.utilities_page(cx),
+            Page::Compositions => self.compositions_page(cx),
             Page::Colors => self.colors_page(cx),
             Page::SemanticColors => self.semantic_page(),
             Page::Typography => self.typography_page(),

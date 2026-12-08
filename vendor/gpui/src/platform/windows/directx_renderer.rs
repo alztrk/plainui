@@ -36,9 +36,16 @@ pub(crate) struct FontInfo {
     pub grayscale_enhanced_contrast: f32,
 }
 
+/// PlainUI patch: fx capture/blur target nesting levels. Level 0
+/// serves top-level captures; level 1 serves captures nested
+/// inside a captured subtree (an outer capture keeps rendering
+/// into level 0 while the inner one uses level 1, then composites
+/// into it). Deeper nesting aliases level 1 (documented limit).
+const FX_TARGET_LEVELS: usize = 2;
+
 pub(crate) struct DirectXRenderer {
-    // PlainUI patch: true while drawing into the fx capture target.
-    capturing: bool,
+    // PlainUI patch: fx capture nesting depth (0 = main target).
+    capture_depth: u32,
     // PlainUI patch: incremented on every successful device-loss
     // recovery; PlainUI-side caches keyed by device generation
     // must not reuse handles across generations.
@@ -83,14 +90,16 @@ struct DirectXResources {
     render_target: ManuallyDrop<ID3D11Texture2D>,
     render_target_view: [Option<ID3D11RenderTargetView>; 1],
 
-    // PlainUI patch: fx capture texture (window-sized, RT + SRV).
-    fx_capture_texture: ID3D11Texture2D,
-    fx_capture_srv: [Option<ID3D11ShaderResourceView>; 1],
-    fx_capture_view: [Option<ID3D11RenderTargetView>; 1],
-    // PlainUI patch: fx blur ping-pong texture (separable high-quality blur).
-    fx_blur_texture: ID3D11Texture2D,
-    fx_blur_srv: [Option<ID3D11ShaderResourceView>; 1],
-    fx_blur_view: [Option<ID3D11RenderTargetView>; 1],
+    // PlainUI patch: fx capture textures (window-sized RT + SRV),
+    // one pair per nesting level in `FX_TARGET_LEVELS`.
+    fx_capture_texture: [ID3D11Texture2D; FX_TARGET_LEVELS],
+    fx_capture_srv: [[Option<ID3D11ShaderResourceView>; 1]; FX_TARGET_LEVELS],
+    fx_capture_view: [[Option<ID3D11RenderTargetView>; 1]; FX_TARGET_LEVELS],
+    // PlainUI patch: fx blur ping-pong textures (separable
+    // high-quality blur), one per nesting level.
+    fx_blur_texture: [ID3D11Texture2D; FX_TARGET_LEVELS],
+    fx_blur_srv: [[Option<ID3D11ShaderResourceView>; 1]; FX_TARGET_LEVELS],
+    fx_blur_view: [[Option<ID3D11RenderTargetView>; 1]; FX_TARGET_LEVELS],
 
     // Path intermediate textures (with MSAA)
     path_intermediate_texture: ID3D11Texture2D,
@@ -193,7 +202,7 @@ impl DirectXRenderer {
 
         Ok(DirectXRenderer {
             device_generation: 0,
-            capturing: false,
+            capture_depth: 0,
             custom_pipelines: std::collections::HashMap::new(),
             custom_textures: std::collections::HashMap::new(),
             custom_samplers: std::collections::HashMap::new(),
@@ -476,12 +485,40 @@ impl DirectXRenderer {
         Ok(())
     }
 
-    /// PlainUI patch: active render target view (main or capture).
+    /// PlainUI patch: active render target view (main or the
+    /// capture level for the current nesting depth).
     fn active_rt_view(&self) -> &[Option<ID3D11RenderTargetView>; 1] {
-        if self.capturing {
-            &self.resources.fx_capture_view
-        } else {
+        if self.capture_depth == 0 {
             &self.resources.render_target_view
+        } else {
+            &self.resources.fx_capture_view[self.fx_active_level()]
+        }
+    }
+
+    /// PlainUI patch: capture target level for a capture drawn at
+    /// the current nesting depth (clamped to the deepest level).
+    fn fx_level(&self) -> usize {
+        (self.capture_depth as usize).min(FX_TARGET_LEVELS - 1)
+    }
+
+    /// PlainUI patch: level of the capture currently being
+    /// rendered into (0 when at the top level).
+    fn fx_active_level(&self) -> usize {
+        (self.capture_depth.saturating_sub(1) as usize).min(FX_TARGET_LEVELS - 1)
+    }
+
+    /// PlainUI patch: unbind the sprite SRV slot (PS + VS 0) so a
+    /// texture can safely become a render target (D3D11 hazard:
+    /// a resource must not be bound as SRV and RT at once).
+    fn unbind_sprite_srv(&self) {
+        let unbound: [Option<ID3D11ShaderResourceView>; 1] = [None];
+        unsafe {
+            self.devices
+                .device_context
+                .PSSetShaderResources(0, Some(&unbound));
+            self.devices
+                .device_context
+                .VSSetShaderResources(0, Some(&unbound));
         }
     }
 
@@ -489,32 +526,38 @@ impl DirectXRenderer {
     /// capture texture, then composite it with its transform /
     /// blur / colour matrix.
     fn draw_fx_capture(&mut self, capture: &FxCapture) -> Result<()> {
+        // PlainUI patch: render into this depth's capture level so
+        // nested captures do not clear the outer capture's target.
+        let level = self.fx_level();
+        self.unbind_sprite_srv();
         unsafe {
             self.devices.device_context.ClearRenderTargetView(
-                self.resources.fx_capture_view[0].as_ref().unwrap(),
+                self.resources.fx_capture_view[level][0].as_ref().unwrap(),
                 &[0.0; 4],
             );
             self.devices
                 .device_context
-                .OMSetRenderTargets(Some(&self.resources.fx_capture_view), None);
+                .OMSetRenderTargets(Some(&self.resources.fx_capture_view[level]), None);
         }
-        self.capturing = true;
+        self.capture_depth += 1;
         let result = self.draw_batches(&capture.scene);
-        self.capturing = false;
+        self.capture_depth = self.capture_depth.saturating_sub(1);
+        self.unbind_sprite_srv();
         unsafe {
             self.devices
                 .device_context
-                .OMSetRenderTargets(Some(&self.resources.render_target_view), None);
+                .OMSetRenderTargets(Some(self.active_rt_view()), None);
         }
         result?;
         if capture.blur_quality >= 2 && capture.blur_radius > 0.5 {
-            self.blur_fx_capture(capture.blur_radius)?;
+            let region = fx_grown_bounds(&capture.dest, capture.blur_radius * 3.0);
+            self.blur_fx_capture(capture.blur_radius, level, &region)?;
         }
         // PlainUI patch: blend modes composite against the
         // already-painted backdrop: copy the dest region into
         // the blur texture (scratch, post-blur) as `t_blend`.
         if capture.blend_mode != 0 {
-            self.copy_region_to_blur_bounds(&capture.dest)?;
+            self.copy_region_to_blur_bounds(&capture.dest, level)?;
         }
         let width = self.resources.width as f32;
         let height = self.resources.height as f32;
@@ -545,18 +588,19 @@ impl DirectXRenderer {
             inner_color: capture.inner_color,
             inner_params: capture.inner_params,
         };
-        self.draw_fx_quad_instances(std::slice::from_ref(&quad))
+        self.draw_fx_quad_instances(std::slice::from_ref(&quad), level)
     }
 
     /// PlainUI patch: backdrop fx quads — copy each quad's source
     /// region from the render target built so far, then composite.
     fn draw_fx_quads(&mut self, fx_quads: &[FxQuad]) -> Result<()> {
+        let level = self.fx_active_level();
         for quad in fx_quads {
-            self.copy_region_to_fx_capture(quad)?;
+            self.copy_region_to_fx_capture(quad, level)?;
             if quad.blur_quality >= 2 && quad.blur_radius > 0.5 {
-                self.blur_fx_capture(quad.blur_radius)?;
+                self.blur_fx_capture(quad.blur_radius, level, &quad.source_bounds)?;
             }
-            self.draw_fx_quad_instances(std::slice::from_ref(quad))?;
+            self.draw_fx_quad_instances(std::slice::from_ref(quad), level)?;
         }
         Ok(())
     }
@@ -621,8 +665,9 @@ impl DirectXRenderer {
         sources: &std::collections::HashMap<u64, String>,
         textures: &std::collections::HashMap<u64, std::sync::Arc<crate::RenderImage>>,
     ) -> Result<()> {
+        let level = self.fx_active_level();
         for quad in custom_quads {
-            self.copy_region_to_capture_bounds(&quad.source_bounds)?;
+            self.copy_region_to_capture_bounds(&quad.source_bounds, level)?;
             let hash = ((quad.shader_hash_hi as u64) << 32) | quad.shader_hash_lo as u64;
             let source = sources.get(&hash).map(|text| text.as_str());
             let texture_hash = ((quad.pad1 as u64) << 32) | quad.pad0 as u64;
@@ -653,7 +698,7 @@ impl DirectXRenderer {
                     extra3_hash,
                 ),
             ];
-            self.draw_custom_quad_instance(quad, hash, source, texture_image, &extras)?;
+            self.draw_custom_quad_instance(quad, hash, source, texture_image, &extras, level)?;
         }
         Ok(())
     }
@@ -790,6 +835,7 @@ impl DirectXRenderer {
         source: Option<&str>,
         texture_image: Option<&crate::RenderImage>,
         extras: &[(Option<&crate::RenderImage>, u32, u64); 2],
+        level: usize,
     ) -> Result<()> {
         let Some(pixel) = self.custom_pixel_shader(hash, source) else {
             return Ok(());
@@ -840,10 +886,10 @@ impl DirectXRenderer {
                 .PSSetSamplers(0, Some(&self.globals.sampler));
             self.devices
                 .device_context
-                .VSSetShaderResources(0, Some(&self.resources.fx_capture_srv));
+                .VSSetShaderResources(0, Some(&self.resources.fx_capture_srv[level]));
             self.devices
                 .device_context
-                .PSSetShaderResources(0, Some(&self.resources.fx_capture_srv));
+                .PSSetShaderResources(0, Some(&self.resources.fx_capture_srv[level]));
             // PlainUI patch: user texture binds at PS slot 2
             // (`t_user : register(t2)` in the prelude). Slot 1
             // holds the `custom_quads` structured buffer set by
@@ -907,6 +953,15 @@ impl DirectXRenderer {
             self.devices
                 .device_context
                 .PSSetSamplers(1, Some(&unbound_sampler));
+            // PlainUI patch: unbind the captured-sprite slot too —
+            // the capture texture must be free to become a render
+            // target for the next capture (no SRV+RT hazard).
+            self.devices
+                .device_context
+                .PSSetShaderResources(0, Some(&unbound_srv));
+            self.devices
+                .device_context
+                .PSSetSamplers(0, Some(&unbound_sampler));
         }
         Ok(())
     }
@@ -915,22 +970,26 @@ impl DirectXRenderer {
     /// capture texture, then composite it through a user custom
     /// fragment shader.
     fn draw_custom_capture(&mut self, capture: &CustomCapture) -> Result<()> {
+        // PlainUI patch: per-depth capture level (see draw_fx_capture).
+        let level = self.fx_level();
+        self.unbind_sprite_srv();
         unsafe {
             self.devices.device_context.ClearRenderTargetView(
-                self.resources.fx_capture_view[0].as_ref().unwrap(),
+                self.resources.fx_capture_view[level][0].as_ref().unwrap(),
                 &[0.0; 4],
             );
             self.devices
                 .device_context
-                .OMSetRenderTargets(Some(&self.resources.fx_capture_view), None);
+                .OMSetRenderTargets(Some(&self.resources.fx_capture_view[level]), None);
         }
-        self.capturing = true;
+        self.capture_depth += 1;
         let result = self.draw_batches(&capture.scene);
-        self.capturing = false;
+        self.capture_depth = self.capture_depth.saturating_sub(1);
+        self.unbind_sprite_srv();
         unsafe {
             self.devices
                 .device_context
-                .OMSetRenderTargets(Some(&self.resources.render_target_view), None);
+                .OMSetRenderTargets(Some(self.active_rt_view()), None);
         }
         result?;
         let width = self.resources.width as f32;
@@ -992,14 +1051,40 @@ impl DirectXRenderer {
                     ((capture.texture3_hash_hi as u64) << 32) | capture.texture3_hash_lo as u64,
                 ),
             ],
+            level,
         )
     }
 
     /// PlainUI patch: separable two-pass blur of the fx capture
     /// texture (H capture->blur, V blur->capture) for high quality.
-    fn blur_fx_capture(&mut self, blur_radius: f32) -> Result<()> {
+    /// `region` (already grown by the caller to cover every tap)
+    /// clamps the rasterization viewport so a small element does
+    /// not pay a full-window blur; the textures stay window-sized.
+    fn blur_fx_capture(
+        &mut self,
+        blur_radius: f32,
+        level: usize,
+        region: &Bounds<ScaledPixels>,
+    ) -> Result<()> {
         let width = self.resources.width as f32;
         let height = self.resources.height as f32;
+        let left = region.origin.x.0.max(0.0);
+        let top = region.origin.y.0.max(0.0);
+        let right = (region.origin.x.0 + region.size.width.0).clamp(0.0, width);
+        let bottom = (region.origin.y.0 + region.size.height.0).clamp(0.0, height);
+        let (view_x, view_y, view_w, view_h) = if right > left && bottom > top {
+            (left, top, right - left, bottom - top)
+        } else {
+            (0.0, 0.0, width, height)
+        };
+        let viewport = [D3D11_VIEWPORT {
+            TopLeftX: view_x,
+            TopLeftY: view_y,
+            Width: view_w,
+            Height: view_h,
+            MinDepth: 0.0,
+            MaxDepth: 1.0,
+        }];
         let make_pass_quad = |pad: u32| FxQuad {
             order: 0,
             pad,
@@ -1033,13 +1118,14 @@ impl DirectXRenderer {
             inner_params: [0.0; 4],
         };
         // Horizontal: capture -> blur.
+        self.unbind_sprite_srv();
         unsafe {
             self.devices
                 .device_context
-                .ClearRenderTargetView(self.resources.fx_blur_view[0].as_ref().unwrap(), &[0.0; 4]);
+                .ClearRenderTargetView(self.resources.fx_blur_view[level][0].as_ref().unwrap(), &[0.0; 4]);
             self.devices
                 .device_context
-                .OMSetRenderTargets(Some(&self.resources.fx_blur_view), None);
+                .OMSetRenderTargets(Some(&self.resources.fx_blur_view[level]), None);
         }
         self.pipelines.fx_quad_pipeline.update_buffer(
             &self.devices.device,
@@ -1048,21 +1134,22 @@ impl DirectXRenderer {
         )?;
         self.pipelines.fx_quad_pipeline.draw_with_texture(
             &self.devices.device_context,
-            &self.resources.fx_capture_srv,
-            &self.resources.viewport,
+            &self.resources.fx_capture_srv[level],
+            &viewport,
             &self.globals.global_params_buffer,
             &self.globals.sampler,
             1,
         )?;
         // Vertical: blur -> capture.
+        self.unbind_sprite_srv();
         unsafe {
             self.devices.device_context.ClearRenderTargetView(
-                self.resources.fx_capture_view[0].as_ref().unwrap(),
+                self.resources.fx_capture_view[level][0].as_ref().unwrap(),
                 &[0.0; 4],
             );
             self.devices
                 .device_context
-                .OMSetRenderTargets(Some(&self.resources.fx_capture_view), None);
+                .OMSetRenderTargets(Some(&self.resources.fx_capture_view[level]), None);
         }
         self.pipelines.fx_quad_pipeline.update_buffer(
             &self.devices.device,
@@ -1071,8 +1158,8 @@ impl DirectXRenderer {
         )?;
         self.pipelines.fx_quad_pipeline.draw_with_texture(
             &self.devices.device_context,
-            &self.resources.fx_blur_srv,
-            &self.resources.viewport,
+            &self.resources.fx_blur_srv[level],
+            &viewport,
             &self.globals.global_params_buffer,
             &self.globals.sampler,
             1,
@@ -1104,15 +1191,17 @@ impl DirectXRenderer {
         )
     }
 
-    fn copy_region_to_fx_capture(&mut self, quad: &FxQuad) -> Result<()> {
-        self.copy_region_to_capture_bounds(&quad.source_bounds)
+    fn copy_region_to_fx_capture(&mut self, quad: &FxQuad, level: usize) -> Result<()> {
+        self.copy_region_to_capture_bounds(&quad.source_bounds, level)
     }
 
     /// PlainUI patch: copy a frame region into the fx capture
-    /// texture (shared by fx backdrop and custom-shader quads).
+    /// texture at `level` (shared by fx backdrop and custom-shader
+    /// quads).
     fn copy_region_to_capture_bounds(
         &mut self,
         source_bounds: &Bounds<ScaledPixels>,
+        level: usize,
     ) -> Result<()> {
         let src_box = D3D11_BOX {
             left: (source_bounds.origin.x.0).max(0.0) as u32,
@@ -1130,7 +1219,7 @@ impl DirectXRenderer {
         unsafe {
             self.devices.device_context.OMSetRenderTargets(None, None);
             self.devices.device_context.CopySubresourceRegion(
-                &self.resources.fx_capture_texture,
+                &self.resources.fx_capture_texture[level],
                 0,
                 src_box.left,
                 src_box.top,
@@ -1147,8 +1236,12 @@ impl DirectXRenderer {
     }
 
     /// PlainUI patch: copy a frame region into the fx blur
-    /// texture (used as the blend backdrop `t_blend`).
-    fn copy_region_to_blur_bounds(&mut self, source_bounds: &Bounds<ScaledPixels>) -> Result<()> {
+    /// texture at `level` (used as the blend backdrop `t_blend`).
+    fn copy_region_to_blur_bounds(
+        &mut self,
+        source_bounds: &Bounds<ScaledPixels>,
+        level: usize,
+    ) -> Result<()> {
         let src_box = D3D11_BOX {
             left: (source_bounds.origin.x.0).max(0.0) as u32,
             top: (source_bounds.origin.y.0).max(0.0) as u32,
@@ -1165,7 +1258,7 @@ impl DirectXRenderer {
         unsafe {
             self.devices.device_context.OMSetRenderTargets(None, None);
             self.devices.device_context.CopySubresourceRegion(
-                &self.resources.fx_blur_texture,
+                &self.resources.fx_blur_texture[level],
                 0,
                 src_box.left,
                 src_box.top,
@@ -1176,12 +1269,12 @@ impl DirectXRenderer {
             );
             self.devices
                 .device_context
-                .OMSetRenderTargets(Some(&self.resources.render_target_view), None);
+                .OMSetRenderTargets(Some(self.active_rt_view()), None);
         }
         Ok(())
     }
 
-    fn draw_fx_quad_instances(&mut self, quads: &[FxQuad]) -> Result<()> {
+    fn draw_fx_quad_instances(&mut self, quads: &[FxQuad], level: usize) -> Result<()> {
         if quads.is_empty() {
             return Ok(());
         }
@@ -1197,7 +1290,7 @@ impl DirectXRenderer {
             unsafe {
                 self.devices
                     .device_context
-                    .PSSetShaderResources(2, Some(&self.resources.fx_blur_srv));
+                    .PSSetShaderResources(2, Some(&self.resources.fx_blur_srv[level]));
                 self.devices
                     .device_context
                     .PSSetSamplers(2, Some(&self.globals.sampler));
@@ -1205,7 +1298,7 @@ impl DirectXRenderer {
         }
         let result = self.pipelines.fx_quad_pipeline.draw_with_texture(
             &self.devices.device_context,
-            &self.resources.fx_capture_srv,
+            &self.resources.fx_capture_srv[level],
             &self.resources.viewport,
             &self.globals.global_params_buffer,
             &self.globals.sampler,
@@ -1597,6 +1690,12 @@ impl DirectXResources {
             fx_blur_srv,
             fx_blur_view,
             viewport,
+            fx_capture_texture_1,
+            fx_capture_srv_1,
+            fx_capture_view_1,
+            fx_blur_texture_1,
+            fx_blur_srv_1,
+            fx_blur_view_1,
         ) = create_resources(devices, &swap_chain, width, height)?;
         set_rasterizer_state(&devices.device, &devices.device_context)?;
 
@@ -1604,12 +1703,12 @@ impl DirectXResources {
             swap_chain,
             render_target,
             render_target_view,
-            fx_capture_texture,
-            fx_capture_srv,
-            fx_capture_view,
-            fx_blur_texture,
-            fx_blur_srv,
-            fx_blur_view,
+            fx_capture_texture: [fx_capture_texture, fx_capture_texture_1],
+            fx_capture_srv: [fx_capture_srv, fx_capture_srv_1],
+            fx_capture_view: [fx_capture_view, fx_capture_view_1],
+            fx_blur_texture: [fx_blur_texture, fx_blur_texture_1],
+            fx_blur_srv: [fx_blur_srv, fx_blur_srv_1],
+            fx_blur_view: [fx_blur_view, fx_blur_view_1],
             path_intermediate_texture,
             path_intermediate_msaa_texture,
             path_intermediate_msaa_view,
@@ -1641,15 +1740,21 @@ impl DirectXResources {
             fx_blur_srv,
             fx_blur_view,
             viewport,
+            fx_capture_texture_1,
+            fx_capture_srv_1,
+            fx_capture_view_1,
+            fx_blur_texture_1,
+            fx_blur_srv_1,
+            fx_blur_view_1,
         ) = create_resources(devices, &self.swap_chain, width, height)?;
         self.render_target = render_target;
         self.render_target_view = render_target_view;
-        self.fx_capture_texture = fx_capture_texture;
-        self.fx_capture_srv = fx_capture_srv;
-        self.fx_capture_view = fx_capture_view;
-        self.fx_blur_texture = fx_blur_texture;
-        self.fx_blur_srv = fx_blur_srv;
-        self.fx_blur_view = fx_blur_view;
+        self.fx_capture_texture = [fx_capture_texture, fx_capture_texture_1];
+        self.fx_capture_srv = [fx_capture_srv, fx_capture_srv_1];
+        self.fx_capture_view = [fx_capture_view, fx_capture_view_1];
+        self.fx_blur_texture = [fx_blur_texture, fx_blur_texture_1];
+        self.fx_blur_srv = [fx_blur_srv, fx_blur_srv_1];
+        self.fx_blur_view = [fx_blur_view, fx_blur_view_1];
         self.path_intermediate_texture = path_intermediate_texture;
         self.path_intermediate_msaa_texture = path_intermediate_msaa_texture;
         self.path_intermediate_msaa_view = path_intermediate_msaa_view;
@@ -1657,6 +1762,21 @@ impl DirectXResources {
         self.viewport = viewport;
         Ok(())
     }
+}
+
+/// PlainUI patch: bounds grown by `grow` on every side (used to
+/// clamp the separable-blur viewport to the tapped region).
+fn fx_grown_bounds(bounds: &Bounds<ScaledPixels>, grow: f32) -> Bounds<ScaledPixels> {
+    Bounds::new(
+        Point::new(
+            ScaledPixels(bounds.origin.x.0 - grow),
+            ScaledPixels(bounds.origin.y.0 - grow),
+        ),
+        Size::new(
+            ScaledPixels(bounds.size.width.0 + grow * 2.0),
+            ScaledPixels(bounds.size.height.0 + grow * 2.0),
+        ),
+    )
 }
 
 /// PlainUI patch: minimum draw order in a batch (for ordered
@@ -2065,6 +2185,13 @@ fn create_resources(
     [Option<ID3D11ShaderResourceView>; 1],
     [Option<ID3D11RenderTargetView>; 1],
     [D3D11_VIEWPORT; 1],
+    // PlainUI patch: nesting level 1 capture/blur pairs.
+    ID3D11Texture2D,
+    [Option<ID3D11ShaderResourceView>; 1],
+    [Option<ID3D11RenderTargetView>; 1],
+    ID3D11Texture2D,
+    [Option<ID3D11ShaderResourceView>; 1],
+    [Option<ID3D11RenderTargetView>; 1],
 )> {
     let (render_target, render_target_view) =
         create_render_target_and_its_view(swap_chain, &devices.device)?;
@@ -2076,6 +2203,11 @@ fn create_resources(
     let (fx_capture_texture, fx_capture_srv, fx_capture_view) =
         create_fx_capture_texture(&devices.device, width, height)?;
     let (fx_blur_texture, fx_blur_srv, fx_blur_view) =
+        create_fx_capture_texture(&devices.device, width, height)?;
+    // PlainUI patch: nesting level 1 pairs (inner captures).
+    let (fx_capture_texture_1, fx_capture_srv_1, fx_capture_view_1) =
+        create_fx_capture_texture(&devices.device, width, height)?;
+    let (fx_blur_texture_1, fx_blur_srv_1, fx_blur_view_1) =
         create_fx_capture_texture(&devices.device, width, height)?;
     let viewport = set_viewport(&devices.device_context, width as f32, height as f32);
     Ok((
@@ -2092,6 +2224,12 @@ fn create_resources(
         fx_blur_srv,
         fx_blur_view,
         viewport,
+        fx_capture_texture_1,
+        fx_capture_srv_1,
+        fx_capture_view_1,
+        fx_blur_texture_1,
+        fx_blur_srv_1,
+        fx_blur_view_1,
     ))
 }
 

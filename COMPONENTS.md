@@ -63,6 +63,58 @@ Accordion::uncontrolled("faq", handle)
     .on_change(|open_indices, _w, _cx| { /* persist */ });
 ```
 
+## ListBox
+
+Keyboard-navigable option list on `SelectionBehavior`:
+
+```rust
+ListBox::uncontrolled("fruits", items, handle)
+    .multiple(false)          // default single
+    .required(false)
+    .wrap(true)
+    .focus_handle(focus)
+    .on_change(|selected_indices, _w, _cx| { /* persist */ })
+```
+
+- Single mode: arrows/Home/End move **and select** (selection
+  follows focus); Space/Enter re-selects the active row.
+- Multiple mode: arrows move the active row only, Space/Enter
+  toggles it. Active-row persistence across rebuilds comes from
+  the uncontrolled `ListBoxHandle` (controlled multi-mode
+  without a handle resets active to the first selected row).
+- Single-character typeahead jumps to the next matching label.
+- Per-row semantic actions (`Select`, `AddToSelection`,
+  `RemoveFromSelection`, `Invoke`) run
+  `SelectionBehavior::handle_select`; the container registers
+  `selection_required` / `can_select_multiple`.
+- TOML: `[components.listbox] disabled/multiple/required/wrap`.
+
+## NumberInput
+
+Entity component (`NumberInputState`, created with `cx.new`
+like `TextInputState`) wrapping a text field + chevron
+steppers, normalizing through `RangeBehavior`:
+
+```rust
+cx.new(|cx| NumberInputState::new(cx, 0.0, 100.0, 25.0)
+    .step(5.0)
+    .placeholder("0–100")
+    .format(|v| format!("{v:.0}"))
+    .on_change(|value, _w, _cx| { /* committed */ }));
+```
+
+- Typing commits only finite, in-range text (step-normalized);
+  invalid text is marked invalid (validation styling) and never
+  commits or fires `on_change`. Steppers clamp by step.
+- Up/Down arrows step (captured before the text field's own key
+  handling, propagation stopped).
+- Semantic `SetValue`/`Increment`/`Decrement` on the root range
+  node run the same normalization; `SetText` on the inner field
+  commits through the typed path.
+- `set_value(..)` is external sync (clamped/stepped, no
+  `on_change`); `value()` reads the committed value.
+- TOML: `[components.number_input] disabled/read_only/step`.
+
 ## Conventions shared by these components
 
 - Controlled vs uncontrolled is explicit; requested changes

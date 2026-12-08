@@ -2204,6 +2204,14 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
                 }
             });
         }
+        config.number_input.disabled = want_bool(&mut values, "components.number_input.disabled")?;
+        config.number_input.read_only =
+            want_bool(&mut values, "components.number_input.read_only")?;
+        config.number_input.step = want_positive(&mut values, "components.number_input.step")?;
+        config.listbox.disabled = want_bool(&mut values, "components.listbox.disabled")?;
+        config.listbox.multiple = want_bool(&mut values, "components.listbox.multiple")?;
+        config.listbox.required = want_bool(&mut values, "components.listbox.required")?;
+        config.listbox.wrap = want_bool(&mut values, "components.listbox.wrap")?;
         config.collapsible.disabled = want_bool(&mut values, "components.collapsible.disabled")?;
         config.accordion.disabled = want_bool(&mut values, "components.accordion.disabled")?;
         if let Some(raw) = want_str(&mut values, "components.accordion.mode")? {

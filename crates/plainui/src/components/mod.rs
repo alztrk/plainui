@@ -26,8 +26,12 @@ pub mod collapsible;
 pub mod focus_watcher;
 /// Form label.
 pub mod label;
+/// Option listbox (single/multiple selection).
+pub mod listbox;
 /// Dropdown/context menus on the shared overlay layer.
 pub mod menus;
+/// Numeric text field with steppers (entity).
+pub mod number_input;
 /// Shared anchored-overlay layer machinery (popover/dialog/menus).
 pub(crate) mod overlay_layer;
 /// Advanced overlay components: Popover, Dialog, AlertDialog,
@@ -78,7 +82,9 @@ pub use collapsible::{
 };
 pub use focus_watcher::FocusHandler;
 pub use label::{Label, LabelConfig};
+pub use listbox::{ListBox, ListBoxConfig, ListBoxHandle, ListBoxItem};
 pub use menus::{ContextMenu, DropdownMenu, MenuConfig, MenuItem};
+pub use number_input::{NumberHandler, NumberInputConfig, NumberInputState};
 pub use overlay_layer::{DragSpec, EdgeSide, ToastPosition, TriggerMode};
 pub use overlays::{
     AlertDialog, Dialog, DialogConfig, Drawer, DrawerConfig, HoverCard, HoverCardConfig, Popover,

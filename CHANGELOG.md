@@ -21,6 +21,14 @@ compile verification is reported per change in `ROADMAP.md`.
   `components.collapsible` / `components.accordion` defaults,
   metadata entries, Showcase Accordion page).
 - New `COMPONENTS.md` documentation.
+- New `ListBox` component (SelectionBehavior; single selection
+  follows focus, multiple toggles with Space, typeahead,
+  per-row semantic selection, `ListBoxHandle` uncontrolled state).
+- New `NumberInput` entity component (text field + steppers on
+  `RangeBehavior`: typed commits are range/step-normalized,
+  invalid text never commits, captured Up/Down stepping,
+  semantic SetValue/Increment/Decrement). `TextInputState`
+  gained `set_placeholder(..)`.
 
 ### Glass Engine
 

@@ -362,6 +362,10 @@ pub struct PlainUIConfig {
     pub collapsible: crate::components::collapsible::CollapsibleConfig,
     /// Accordion defaults.
     pub accordion: crate::components::collapsible::AccordionConfig,
+    /// ListBox defaults.
+    pub listbox: crate::components::listbox::ListBoxConfig,
+    /// Number input defaults.
+    pub number_input: crate::components::number_input::NumberInputConfig,
     /// Named typography presets.
     pub typographies: Vec<(String, TypographyPreset)>,
     /// Named shadow presets.
@@ -1701,6 +1705,8 @@ impl PlainUIConfig {
         self.input = merge_component_config(self.input, overrides.input);
         self.collapsible = merge_component_config(self.collapsible, overrides.collapsible);
         self.accordion = merge_component_config(self.accordion, overrides.accordion);
+        self.listbox = merge_component_config(self.listbox, overrides.listbox);
+        self.number_input = merge_component_config(self.number_input, overrides.number_input);
         self
     }
 }

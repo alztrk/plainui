@@ -885,6 +885,17 @@ impl TextInputState {
         self.engine.set_programmatic(value)
     }
 
+    /// Update the placeholder after creation. Returns whether
+    /// it changed.
+    pub fn set_placeholder(&mut self, placeholder: impl Into<String>) -> bool {
+        let placeholder = placeholder.into();
+        if self.placeholder == placeholder {
+            return false;
+        }
+        self.placeholder = placeholder;
+        true
+    }
+
     /// Focus this input.
     pub fn focus(&self, window: &mut Window, _cx: &mut App) {
         if !self.disabled {

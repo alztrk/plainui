@@ -196,16 +196,19 @@ tests, benchmarks or the showcase); **planned** = not started.
    `specular_dir`), contrast grading is fixed (not luminance-
    adaptive), OS window backdrops stay separate. See `GLASS.md`
    and `.dev/docs/GLASS_ROADMAP.md`.
-8. General-purpose Component Collection — 🚧 in progress.
-   Delivered so far: **vertical Slider** (orientation-aware
-   paint/pointer/keyboard, TOML `components.slider.orientation`),
-   **Collapsible** and **Accordion** (single/multiple, controlled
-   + uncontrolled handles, ExpandableBehavior + semantic
-   Expand/Collapse, metadata registered) — see `COMPONENTS.md`.
-   Remaining in this item: ListBox and NumberInput (next
-   package). Composition-first stands: specialized editors are
-   Recipes, not core components (`.dev/docs/COMPOSITION.md`,
-   `.dev/docs/RECIPES.md`).
+8. General-purpose Component Collection — ✅
+   implementation-complete (compile-verified): **vertical
+   Slider** (orientation-aware paint/pointer/keyboard, TOML
+   `components.slider.orientation`), **Collapsible** and
+   **Accordion** (single/multiple, controlled + uncontrolled
+   handles, ExpandableBehavior + semantic Expand/Collapse),
+   **ListBox** (SelectionBehavior, single/multiple, typeahead,
+   per-row semantic selection), and **NumberInput** (entity on
+   TextInputState + RangeBehavior, steppers, captured Up/Down,
+   invalid-text contract). All metadata-registered with
+   Showcase pages — see `COMPONENTS.md`. Composition-first
+   stands: specialized editors are Recipes, not core components
+   (`.dev/docs/COMPOSITION.md`, `.dev/docs/RECIPES.md`).
 9. Reactive State & Form Engine — planned.
 10. Command & Interaction Engine — planned (builds on the
     Semantic Action Engine).

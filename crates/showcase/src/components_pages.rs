@@ -894,6 +894,107 @@ impl Showcase {
             )
     }
 
+    pub(crate) fn listbox_page(&self, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme.clone();
+        let weak = Self::weak(cx);
+        let weak_multi = Self::weak(cx);
+        let fruit = [
+            ListBoxItem::new("lb-apple", "Apple"),
+            ListBoxItem::new("lb-banana", "Banana"),
+            ListBoxItem::new("lb-cherry", "Cherry").disabled(true),
+            ListBoxItem::new("lb-date", "Date"),
+            ListBoxItem::new("lb-elderberry", "Elderberry"),
+        ];
+        div()
+            .flex()
+            .flex_col()
+            .gap(theme.tokens.spacing(8.0))
+            .child(self.event_line())
+            .child(
+                self.section(
+                    "Single selection (focus + arrows; selection follows focus)",
+                    self.preview(
+                        div().w(px(280.0)).child(
+                            ListBox::uncontrolled(
+                                "listbox-single",
+                                fruit.to_vec(),
+                                self.listbox_handle.clone(),
+                            )
+                            .theme(theme.clone())
+                            .focus_handle(self.listbox_focus.clone())
+                            .on_change(move |indices, _w, app| {
+                                let _ = weak.update(app, |this, cx| {
+                                    this.last_event = format!("ListBox selected: {indices:?}");
+                                    cx.notify();
+                                });
+                            }),
+                        ),
+                    ),
+                ),
+            )
+            .child(
+                self.section(
+                    "Multiple selection (arrows move, Space toggles)",
+                    self.preview(
+                        div().w(px(280.0)).child(
+                            ListBox::uncontrolled(
+                                "listbox-multi",
+                                fruit.to_vec(),
+                                self.listbox_multi_handle.clone(),
+                            )
+                            .theme(theme.clone())
+                            .multiple(true)
+                            .on_change(move |indices, _w, app| {
+                                let _ = weak_multi.update(app, |this, cx| {
+                                    this.last_event =
+                                        format!("ListBox (multiple) selected: {indices:?}");
+                                    cx.notify();
+                                });
+                            }),
+                        ),
+                    ),
+                ),
+            )
+    }
+
+    pub(crate) fn number_input_page(&self, _cx: &mut Context<Self>) -> Div {
+        let theme = self.theme.clone();
+        div()
+            .flex()
+            .flex_col()
+            .gap(theme.tokens.spacing(8.0))
+            .child(self.event_line())
+            .child(
+                self.section(
+                    "Number input (step 5, range 0–100)",
+                    self.preview(
+                        col(&theme)
+                            .child(div().w(px(280.0)).child(self.number_input.clone()))
+                            .child(
+                                div()
+                                    .typography_token(
+                                        &theme.tokens,
+                                        TextSize::Sm,
+                                        Weight::Normal,
+                                        LineHeight::Snug,
+                                    )
+                                    .text_theme(&theme, SemanticColor::MutedForeground)
+                                    .child("Type a value and press arrows/steppers. Out-of-range or non-numeric text is marked invalid and never commits; steppers clamp by 5.".to_string()),
+                            ),
+                    ),
+                ),
+            )
+            .child(
+                self.section(
+                    "Code",
+                    super::guide_pages::snippet(
+                        &theme,
+                        "cx.new(|cx| NumberInputState::new(cx, 0.0, 100.0, 25.0)\n    .step(5.0)\n    .placeholder(\"0–100\")\n    .on_change(|value, _w, _cx| { /* committed */ }));",
+                    ),
+                ),
+            )
+    }
+
     pub(crate) fn select_page(&self, cx: &mut Context<Self>) -> Div {
         let theme = self.theme.clone();
         let weak = Self::weak(cx);

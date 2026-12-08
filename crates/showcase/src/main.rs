@@ -81,6 +81,8 @@ pub enum Page {
     Tooltip,
     ScrollArea,
     Accordion,
+    ListBox,
+    NumberInput,
     Accessibility,
     Overlays,
 }
@@ -117,7 +119,7 @@ impl Page {
 
     pub const OVERLAYS: [Page; 2] = [Page::Accessibility, Page::Overlays];
 
-    pub const COMPONENTS: [Page; 24] = [
+    pub const COMPONENTS: [Page; 26] = [
         Page::Button,
         Page::IconButton,
         Page::ButtonGroup,
@@ -142,6 +144,8 @@ impl Page {
         Page::Tooltip,
         Page::ScrollArea,
         Page::Accordion,
+        Page::ListBox,
+        Page::NumberInput,
     ];
 
     #[must_use]
@@ -194,6 +198,8 @@ impl Page {
             Page::Tooltip => "Tooltip",
             Page::ScrollArea => "Scroll Area & Scrollbar",
             Page::Accordion => "Accordion & Collapsible",
+            Page::ListBox => "ListBox",
+            Page::NumberInput => "Number Input",
             Page::Accessibility => "Accessibility",
             Page::Overlays => "Overlays",
         }
@@ -289,6 +295,12 @@ impl Page {
             Page::Accordion => {
                 "Expandable disclosure sections: single-open accordion and a standalone collapsible on the shared ExpandableBehavior."
             }
+            Page::ListBox => {
+                "Keyboard-navigable option list: single selection follows focus, multiple selection toggles with Space, typeahead by first letter."
+            }
+            Page::NumberInput => {
+                "Numeric text field with steppers: typed commits are range/step-normalized, invalid text is marked, Up/Down step."
+            }
             Page::Accessibility => {
                 "Semantic roles, live accessibility tree inspector, accessible names, focus-visible, high contrast, and reduced motion."
             }
@@ -348,6 +360,10 @@ pub struct Showcase {
     pub(crate) slider_handle: SliderHandle,
     pub(crate) accordion_handle: AccordionHandle,
     pub(crate) collapsible_handle: CollapsibleHandle,
+    pub(crate) listbox_handle: ListBoxHandle,
+    pub(crate) listbox_multi_handle: ListBoxHandle,
+    pub(crate) listbox_focus: FocusHandle,
+    pub(crate) number_input: Entity<NumberInputState>,
     pub(crate) motion_visible: bool,
     pub(crate) motion_handle: AnimationHandle,
     pub(crate) motion_focus: FocusHandle,
@@ -1034,6 +1050,18 @@ impl Showcase {
                 .initial_value("Multi-line text.\nPress Enter for a new line, drag to select, Ctrl/Cmd+Z to undo.")
                 .placeholder("Write something…")
         });
+        let number_weak = Self::weak(cx);
+        let number_input = cx.new(|cx| {
+            NumberInputState::new(cx, 0.0, 100.0, 25.0)
+                .step(5.0)
+                .placeholder("0–100")
+                .on_change(move |value, _window, app| {
+                    let _ = number_weak.update(app, |this, cx| {
+                        this.last_event = format!("NumberInput: {value}");
+                        cx.notify();
+                    });
+                })
+        });
         let slot_leading = cx.new(|_| IconGlyphView {
             icon: plainui::icons::IconKind::Search,
         });
@@ -1118,6 +1146,10 @@ impl Showcase {
             tooltip_focus: cx.focus_handle(),
             slider_handle: SliderHandle::new(35.0),
             accordion_handle: AccordionHandle::new(),
+            listbox_handle: ListBoxHandle::new(),
+            listbox_multi_handle: ListBoxHandle::new(),
+            listbox_focus: cx.focus_handle(),
+            number_input,
             collapsible_handle: CollapsibleHandle::new(false),
             motion_visible: true,
             motion_handle: AnimationHandle::new(),
@@ -1542,6 +1574,8 @@ impl Showcase {
             Page::Tooltip => self.tooltip_page(),
             Page::ScrollArea => self.scroll_area_page(),
             Page::Accordion => self.accordion_page(cx),
+            Page::ListBox => self.listbox_page(cx),
+            Page::NumberInput => self.number_input_page(cx),
             Page::Accessibility => self.accessibility_page(cx),
             Page::Overlays => self.overlays_page(cx),
         }

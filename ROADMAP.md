@@ -431,6 +431,52 @@ components, colour palette, animation engine, or responsive engine.
 features. The licence decision was subsequently made by the owner: **MIT**
 (`LICENSE` file and `license = "MIT"` metadata).
 
+### Phase 0 redo — source architecture reorganisation ✅ (post-v1.0)
+
+After v1.0, the whole repository and Rust source architecture was
+reorganised by responsibility (single crate, public API preserved
+via re-export shims; see `.dev/audits/FAZ0_REORG.md` for the full
+record):
+
+- Library top-level modules grouped under `core`, `headless`,
+  `layout_engine`, `text`, `graphics`, `state`, `app`, `platform`,
+  `data`, plus single-engine directories (`accessibility`, `motion`,
+  `icons`, `glass`, `config`, `styling`); every historical
+  `plainui::<leaf>` path still resolves.
+- Components grouped under `actions`, `forms`, `display`,
+  `navigation`, `overlay_components`, `data` (+ root
+  `focus_watcher`); flat `components::*` re-exports and leaf paths
+  preserved.
+- Oversized files split into logical submodules (effects, layout,
+  motion, responsive, interaction, accessibility, style, config,
+  config_schema helpers, icons, button, text_input, scrollbar,
+  overlays, overlay_layer, tooltip, select); `from_toml_str`
+  orchestrator kept intact in `config/schema/mod.rs`.
+- Duplicate `path_key` helpers (3 copies) consolidated into the
+  single canonical `crate::lifecycle::path_key`.
+- Showcase split: thin `main.rs` + `app.rs` + `custom_editor.rs` +
+  categorised `pages/` (64 page functions, dispatch unchanged).
+- Repo hygiene: restored verbatim heroicons/radix license texts and
+  hardened the icon generator to fail loudly on missing licenses;
+  `.gitignore` completed (generated Pages copies, Python/tooling
+  noise, temp/backup files, nested `target/`); dead internal-doc
+  links unwrapped in public docs; Pages generator no longer
+  overwrites the hand-maintained `docs/README.md`.
+
+**Verification (compile-only, Windows/rustc 1.95.0):**
+`cargo fmt --all --check` ✅, `cargo check --locked --all-targets`
+✅ (includes `plainui` lib test target compilation; tests
+themselves not executed — owner-run), `cargo build --release
+--locked -p plainui-showcase` ✅ (packaged exe refreshed at
+`dist/showcase/PlainUI Showcase.exe`), `python
+scripts/generate_pages.py --check` ✅ (exit 0, no drift — copies
+regenerated after doc edits). Two split regressions were caught
+by these checks and fixed before completion: icon pack module
+paths after nesting (`icons/packs.rs` re-exports the names the
+generated files reference via `super::`, cfg imports in
+`core.rs`/`lookup.rs`) and split test-module imports
+(`super::super::*` + explicit GPUI imports).
+
 **Open decisions carried into Phase 1 (blockers, not Phase 0 work):**
 
 1. **GPUI upgrade gate** — re-evaluate pinning GPUI `main` (or a newer

@@ -8,6 +8,22 @@ compile verification is reported per change in `ROADMAP.md`.
 
 ## Unreleased
 
+### Repository & source reorganisation (Faz 0 redo, post-1.0.0)
+
+- Library modules grouped by responsibility (`core`, `headless`,
+  `layout_engine`, `text`, `graphics`, `state`, `app`, `platform`,
+  `data`, single-engine directories) and components grouped
+  (`actions`, `forms`, `display`, `navigation`,
+  `overlay_components`, `data`); all historical public paths
+  preserved via re-export shims — no API break.
+- Oversized engine/component files split into logical submodules;
+  duplicate `path_key` consolidated; Showcase split into thin
+  `main.rs` + `app.rs` + categorised `pages/`.
+- Restored verbatim heroicons/radix license texts; icon generator
+  now fails loudly instead of writing empty licenses; completed
+  `.gitignore`; fixed stale paths/links in public docs and the
+  Pages generator. See `ROADMAP.md` (Phase 0 redo) for details.
+
 ## 1.0.0 — 2026-12-08
 
 First API-stabilized release. The complete roadmap (items 1–27)

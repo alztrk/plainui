@@ -59,6 +59,10 @@ pub use crate::focus::{
     Direction, FocusConfig, FocusTrapConfig, NavigationConfig, handle_directional_key,
     spatial_focus, spatial_next,
 };
+pub use crate::forms::{
+    FieldValidator, Form, FormField, FormFieldLike, min_length_validator, range_validator,
+    required_validator,
+};
 pub use crate::glass::{
     GlassCapabilities, GlassError, GlassExt, GlassMaterial, GlassMaterialKind, GlassQuality,
     glass_capabilities,
@@ -100,6 +104,7 @@ pub use crate::pointer_capture::{
     is_owner as is_pointer_capture_owner, owner_of as pointer_capture_owner,
     release as release_pointer_capture,
 };
+pub use crate::reactive::{Signal, Subscription, batch, setter_for};
 pub use crate::rendering::{
     RendererCapabilities, RenderingConfig, ResourceDiagnostics, Transform2D, resource_diagnostics,
 };

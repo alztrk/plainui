@@ -65,6 +65,8 @@ pub mod effects;
 /// Window-scoped focus management: scopes, history, trap cycling,
 /// and shared roving-navigation math.
 pub mod focus;
+/// Form engine: validated fields on reactive signals + aggregation.
+pub mod forms;
 /// Independent Glass Engine: real optical glass materials
 /// (backdrop blur, refraction, dispersion, fresnel/specular
 /// terms) on the fx/custom-shader paths, with capability truth.
@@ -92,6 +94,8 @@ pub mod overlay;
 pub mod pointer_capture;
 /// Ergonomic prelude: the commonly used builders in one import line.
 pub mod prelude;
+/// Reactive state: signals, derived signals, batching, view binding.
+pub mod reactive;
 /// Native Rendering Engine layer: renderer capabilities,
 /// affine transform math, bounded paint-resource caches, and
 /// gradient rasterization on GPUI's public paint API.

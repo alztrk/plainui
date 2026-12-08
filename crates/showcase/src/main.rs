@@ -41,6 +41,7 @@ pub enum Page {
     Interaction,
     Utilities,
     Compositions,
+    Reactive,
     // Foundation
     Colors,
     SemanticColors,
@@ -88,7 +89,7 @@ pub enum Page {
 }
 
 impl Page {
-    pub const GUIDE: [Page; 9] = [
+    pub const GUIDE: [Page; 10] = [
         Page::GettingStarted,
         Page::Configuration,
         Page::Styling,
@@ -98,6 +99,7 @@ impl Page {
         Page::Interaction,
         Page::Utilities,
         Page::Compositions,
+        Page::Reactive,
     ];
 
     pub const FOUNDATION: [Page; 14] = [
@@ -160,6 +162,7 @@ impl Page {
             Page::Interaction => "Interaction",
             Page::Utilities => "Utilities",
             Page::Compositions => "Compositions",
+            Page::Reactive => "Reactive State & Forms",
             Page::Colors => "Colors",
             Page::SemanticColors => "Semantic Colors",
             Page::Typography => "Typography",
@@ -234,6 +237,9 @@ impl Page {
             }
             Page::Compositions => {
                 "Headless composition examples built from public primitives: settings card, connect card, and state-machine driven controls."
+            }
+            Page::Reactive => {
+                "Signals, derived values, and batching drive this page; the form demo wires validated fields to text inputs with live errors and submit/reset."
             }
             Page::Colors => {
                 "The original OKLCH palette: 15 families × steps 50–950, gamut-mapped to sRGB. Click a swatch to copy its hex value."
@@ -364,6 +370,17 @@ pub struct Showcase {
     pub(crate) listbox_multi_handle: ListBoxHandle,
     pub(crate) listbox_focus: FocusHandle,
     pub(crate) number_input: Entity<NumberInputState>,
+    pub(crate) counter_signal: Signal<i32>,
+    pub(crate) doubled_signal: Signal<i32>,
+    pub(crate) form: Form,
+    pub(crate) form_name: FormField<String>,
+    pub(crate) form_age: FormField<f32>,
+    pub(crate) form_name_input: Entity<TextInputState>,
+    pub(crate) form_age_input: Entity<TextInputState>,
+    // Held for lifetime: dropping either subscription unbinds
+    // the field-to-text-input sync.
+    pub(crate) _form_name_binding: Option<Subscription>,
+    pub(crate) _form_age_binding: Option<Subscription>,
     pub(crate) motion_visible: bool,
     pub(crate) motion_handle: AnimationHandle,
     pub(crate) motion_focus: FocusHandle,
@@ -1062,6 +1079,25 @@ impl Showcase {
                     });
                 })
         });
+        let counter_signal = Signal::new(0i32);
+        let doubled_signal = counter_signal.derive(|n| *n * 2);
+        let form_name =
+            FormField::new("name", String::new()).validator("required", required_validator());
+        let form_age =
+            FormField::new("age", 0.0f32).validator("range", range_validator(0.0, 150.0));
+        let form = Form::new().add(form_name.clone()).add(form_age.clone());
+        let form_name_input = cx.new(|cx| {
+            TextInputState::new(cx)
+                .placeholder("Your name")
+                .on_change(form_name.text_on_change())
+        });
+        let form_age_input = cx.new(|cx| {
+            TextInputState::new(cx)
+                .placeholder("Age")
+                .on_change(form_age.text_on_change())
+        });
+        let form_name_binding = Some(form_name.bind_text_input(&form_name_input, cx));
+        let form_age_binding = Some(form_age.bind_text_input(&form_age_input, cx));
         let slot_leading = cx.new(|_| IconGlyphView {
             icon: plainui::icons::IconKind::Search,
         });
@@ -1150,6 +1186,15 @@ impl Showcase {
             listbox_multi_handle: ListBoxHandle::new(),
             listbox_focus: cx.focus_handle(),
             number_input,
+            counter_signal,
+            doubled_signal,
+            form,
+            form_name,
+            form_age,
+            form_name_input,
+            form_age_input,
+            _form_name_binding: form_name_binding,
+            _form_age_binding: form_age_binding,
             collapsible_handle: CollapsibleHandle::new(false),
             motion_visible: true,
             motion_handle: AnimationHandle::new(),
@@ -1536,6 +1581,7 @@ impl Showcase {
             Page::Interaction => self.interaction_page(cx),
             Page::Utilities => self.utilities_page(cx),
             Page::Compositions => self.compositions_page(cx),
+            Page::Reactive => self.reactive_page(cx),
             Page::GpuPlayground => self.gpu_playground_page(),
             Page::Glass => self.glass_page(),
             Page::Colors => self.colors_page(cx),

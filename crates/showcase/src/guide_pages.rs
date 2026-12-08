@@ -1881,6 +1881,138 @@ impl Showcase {
     /// shader materials, and capability/diagnostic reporting.
     /// Static demos schedule no frames; nothing here is a
     /// glass material demo.
+    pub(crate) fn reactive_page(&self, cx: &mut Context<Self>) -> Div {
+        let theme = &self.theme;
+        let weak_inc = Self::weak(cx);
+        let weak_dec = Self::weak(cx);
+        let weak_batch = Self::weak(cx);
+        let weak_submit = Self::weak(cx);
+        let weak_reset = Self::weak(cx);
+        let counter = self.counter_signal.clone();
+        let counter_inc = counter.clone();
+        let counter_dec = counter.clone();
+        let counter_batch = counter.clone();
+        let form = self.form.clone();
+        let form_submit = self.form.clone();
+        let form_reset = self.form.clone();
+        let form_name = self.form_name.clone();
+        let form_age = self.form_age.clone();
+        let errors = self.form.errors();
+        let mut error_lines = div().flex().flex_col().gap(theme.tokens.spacing(1.0));
+        if errors.is_empty() {
+            error_lines = error_lines.child(note(theme, "No errors."));
+        } else {
+            for (field, message) in &errors {
+                error_lines = error_lines.child(
+                    div()
+                        .text_color(theme.colors.get(SemanticColor::Destructive))
+                        .child(format!("{field}: {message}")),
+                );
+            }
+        }
+        div()
+            .flex()
+            .flex_col()
+            .gap(theme.tokens.spacing(8.0))
+            .child(self.event_line())
+            .child(
+                self.section(
+                    "Signal + derived signal",
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(theme.tokens.spacing(3.0))
+                        .child(note(theme, &format!("count = {} · doubled (derived) = {} — buttons set the signal; the derived value recomputes through its subscription.", self.counter_signal.get(), self.doubled_signal.get())))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .gap(theme.tokens.spacing(2.0))
+                                .child(
+                                    Button::new("Increment").on_click(move |_event, _window, app| {
+                                        counter_inc.set(counter_inc.get() + 1, app);
+                                        let _ = weak_inc.update(app, |this, cx| {
+                                            this.last_event = "Signal incremented".to_string();
+                                            cx.notify();
+                                        });
+                                    }),
+                                )
+                                .child(
+                                    Button::new("Decrement").on_click(move |_event, _window, app| {
+                                        counter_dec.set(counter_dec.get() - 1, app);
+                                        let _ = weak_dec.update(app, |this, cx| {
+                                            this.last_event = "Signal decremented".to_string();
+                                            cx.notify();
+                                        });
+                                    }),
+                                )
+                                .child(
+                                    Button::new("Batch +2").on_click(move |_event, _window, app| {
+                                        plainui::reactive::batch(app, |app| {
+                                            counter_batch.set(counter_batch.get() + 1, app);
+                                            counter_batch.set(counter_batch.get() + 1, app);
+                                        });
+                                        let _ = weak_batch.update(app, |this, cx| {
+                                            this.last_event = "Batch: +2 with one notification".to_string();
+                                            cx.notify();
+                                        });
+                                    }),
+                                ),
+                        ),
+                ),
+            )
+            .child(
+                self.section(
+                    "Form (validated fields bound to text inputs)",
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(theme.tokens.spacing(3.0))
+                        .child(note(theme, "Name is required; age must parse as a number in 0..=150. Type into the fields — errors update live; submit marks everything touched."))
+                        .child(div().w(px(300.0)).child(self.form_name_input.clone()))
+                        .child(div().w(px(300.0)).child(self.form_age_input.clone()))
+                        .child(error_lines)
+                        .child(note(theme, &format!("values: name={:?} age={} valid={}", form_name.value(), form_age.value(), form.is_valid())))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .gap(theme.tokens.spacing(2.0))
+                                .child(
+                                    Button::new("Submit form").on_click(move |_event, window, app| {
+                                        let ok = form_submit.submit(window, app, |_window, _cx| {});
+                                        let message = if ok {
+                                            format!(
+                                                "Submitted: name={:?} age={}",
+                                                form_name.value(),
+                                                form_age.value()
+                                            )
+                                        } else {
+                                            format!(
+                                                "Submit blocked: {} error(s)",
+                                                form_submit.errors().len()
+                                            )
+                                        };
+                                        let _ = weak_submit.update(app, |this, cx| {
+                                            this.last_event = message;
+                                            cx.notify();
+                                        });
+                                    }),
+                                )
+                                .child(
+                                    Button::new("Reset form").on_click(move |_event, _window, app| {
+                                        form_reset.reset(app);
+                                        let _ = weak_reset.update(app, |this, cx| {
+                                            this.last_event = "Form reset".to_string();
+                                            cx.notify();
+                                        });
+                                    }),
+                                ),
+                        ),
+                ),
+            )
+    }
+
     pub(crate) fn gpu_playground_page(&self) -> Div {
         let theme = &self.theme;
         let caps = plainui::rendering::RendererCapabilities::current();

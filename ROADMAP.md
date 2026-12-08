@@ -209,7 +209,16 @@ tests, benchmarks or the showcase); **planned** = not started.
    Showcase pages — see `COMPONENTS.md`. Composition-first
    stands: specialized editors are Recipes, not core components
    (`.dev/docs/COMPOSITION.md`, `.dev/docs/RECIPES.md`).
-9. Reactive State & Form Engine — planned.
+9. **Reactive State & Form Engine — ✅ implementation-complete
+   (compile-verified).** `reactive` module: `Signal<T>` with
+   bounded droppable subscriptions, push-derived signals with
+   lifetime-correct forwarding, `batch()` notification
+   coalescing, `bind_view`/`setter_for` GPUI adapters.
+   `forms` module: `FormField<T>` (signal-backed, touched,
+   named validators computed on demand, parse-error channel),
+   text-input two-way binding, `Form` aggregation with
+   validate-all/errors/reset/submit. Showcase Reactive page —
+   see `REACTIVE.md`.
 10. Command & Interaction Engine — planned (builds on the
     Semantic Action Engine).
 11. Application Shell & Native Platform — planned.

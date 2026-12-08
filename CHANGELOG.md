@@ -8,6 +8,23 @@ compile verification is reported per change in `ROADMAP.md`.
 
 ## Unreleased
 
+### Reactive State & Forms
+
+- New `reactive` module: `Signal<T>` (bounded droppable
+  subscriptions, `set`/`set_if_changed`), push-derived signals
+  with lifetime-correct forwarding subscriptions, `batch()`
+  notification coalescing, `bind_view` view binding and
+  `setter_for` handler adapter.
+- New `forms` module: `FormField<T>` (signal-backed value,
+  touched state, named validators computed on demand, parse
+  errors, reset), built-in validators
+  (`required_validator`, `min_length_validator`,
+  `range_validator`), text-input two-way binding
+  (`text_on_change` + `bind_text_input`), and `Form`
+  aggregation (`errors`/`is_valid`/`validate_all`/`reset`/
+  `submit`). Showcase Reactive State & Forms page; see
+  `REACTIVE.md`.
+
 ### Components (roadmap item 8, in progress)
 
 - Slider gained vertical orientation (`.orientation(..)`,

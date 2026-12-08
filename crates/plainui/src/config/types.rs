@@ -1,0 +1,472 @@
+//! types (split from `mod.rs`; see the parent module docs).
+
+use crate::components::scrollbar::{
+    OverscrollBehavior, ScrollSnapAlign, ScrollbarStyle, ScrollbarVisibility,
+};
+use crate::components::tooltip::TooltipConfig;
+use crate::overlay::OverlayPlacement;
+use crate::semantic::SemanticColor;
+use crate::style::Style;
+use crate::theme::{Theme, ThemeMode};
+use crate::tokens::{BorderWidth, Radius};
+use gpui::Hsla;
+use std::cell::RefCell;
+use std::path::PathBuf;
+use std::rc::Rc;
+
+use super::init::*;
+use super::merge::*;
+use super::name_parsing::*;
+use super::presets_core::*;
+use super::presets_misc::*;
+use super::presets_motion_effects::*;
+use super::presets_overlay::*;
+use super::scoped::*;
+use super::*;
+
+/// Configuration error with a human-readable, actionable message.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ConfigError {
+    /// File could not be read.
+    Io(String),
+    /// Explicitly requested file does not exist.
+    NotFound(PathBuf),
+    /// TOML syntax problem (with line context).
+    Parse(String),
+    /// Schema/validation problem.
+    Validation(String),
+    /// TOML support compiled out (`toml-config` feature disabled).
+    FeatureDisabled,
+}
+
+impl std::fmt::Display for ConfigError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ConfigError::Io(message) => write!(f, "config io error: {message}"),
+            ConfigError::NotFound(path) => {
+                write!(f, "config file not found: {}", path.display())
+            }
+            ConfigError::Parse(message) => write!(f, "config parse error: {message}"),
+            ConfigError::Validation(message) => {
+                write!(f, "config validation error: {message}")
+            }
+            ConfigError::FeatureDisabled => write!(
+                f,
+                "TOML configuration is disabled (build with the `toml-config` feature)"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for ConfigError {}
+
+/// Default-theme preference from config.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+pub enum ThemeDefault {
+    /// Follow the OS appearance (resolved per window by the app via
+    /// `Theme::system(window)`; plain config cannot apply it before
+    /// a window exists).
+    System,
+    /// Built-in light theme.
+    #[default]
+    Light,
+    /// Built-in dark theme.
+    Dark,
+}
+
+/// Tooltip behaviour defaults from config. `None` fields keep the
+/// component-construction defaults (see `TooltipConfig`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct TooltipDefaults {
+    /// Preferred placement (`None` in the config file means Auto).
+    pub placement: Option<OverlayPlacement>,
+    /// Gap in logical px.
+    pub gap: Option<f32>,
+    /// Viewport padding in logical px.
+    pub padding: Option<f32>,
+    /// Show delay in milliseconds.
+    pub hover_delay_ms: Option<u64>,
+    /// Hide delay in milliseconds.
+    pub hide_delay_ms: Option<u64>,
+    /// Side flipping.
+    pub auto_flip: Option<bool>,
+    /// Cross-axis viewport clamping.
+    pub auto_shift: Option<bool>,
+}
+
+/// Scrollbar behaviour defaults from config.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ScrollbarDefaults {
+    /// Scrollbar thickness in logical px.
+    pub width: Option<f32>,
+    /// Presentation style.
+    pub style: Option<ScrollbarStyle>,
+    /// Visibility behaviour.
+    pub visibility: Option<ScrollbarVisibility>,
+    /// Scroll-snap interval (logical px).
+    pub snap_interval: Option<f32>,
+    /// Scroll-snap anchor.
+    pub snap_align: Option<ScrollSnapAlign>,
+    /// Smooth programmatic scrolling.
+    pub smooth_scroll: Option<bool>,
+    /// Smooth-scroll duration (milliseconds).
+    pub scroll_duration_ms: Option<u64>,
+    /// Scrollport inset top (logical px).
+    pub scroll_padding_top: Option<f32>,
+    /// Scrollport inset right (logical px).
+    pub scroll_padding_right: Option<f32>,
+    /// Scrollport inset bottom (logical px).
+    pub scroll_padding_bottom: Option<f32>,
+    /// Scrollport inset left (logical px).
+    pub scroll_padding_left: Option<f32>,
+    /// Horizontal overscroll policy.
+    pub overscroll_x: Option<OverscrollBehavior>,
+    /// Vertical overscroll policy.
+    pub overscroll_y: Option<OverscrollBehavior>,
+}
+
+/// Button component defaults from config.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ButtonDefaults {
+    /// Variant name (built-in or a `[variants.button.*]` custom name).
+    pub variant: Option<String>,
+    /// Size name (`xs|sm|md|lg|xl`).
+    pub size: Option<String>,
+    /// Radius token name.
+    pub radius: Option<Radius>,
+    /// Named animation preset applied on mount
+    /// (`[animations.<name>]`; resolved at construction).
+    pub motion: Option<String>,
+    /// Named effect preset applied to the button surface
+    /// (`[effects.<name>]`; resolved at construction).
+    pub effect: Option<String>,
+}
+
+/// A named reusable style bundle: base style plus conditional
+/// sub-styles (from `[styles.<name>]` and its `.hover`/`.focus`/
+/// `.active`/`.disabled` subtables in TOML), plus typed
+/// scope conditions parsed from `[styles.<name>.conditions.*]`
+/// tables (peer/structural/state conditions applied through
+/// `StyleScope::preset`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct StylePreset {
+    /// Base style.
+    pub style: Style,
+    /// Hover style.
+    pub hover: Style,
+    /// Focus style.
+    pub focus: Style,
+    /// Active style.
+    pub active: Style,
+    /// Disabled style.
+    pub disabled: Style,
+    /// Typed conditional styles (later rules win per field
+    /// when applied through a `StyleScope`).
+    pub conditions: Vec<(crate::responsive::ScopeCondition, Style)>,
+}
+
+impl StylePreset {
+    /// New empty preset.
+    #[must_use]
+    pub fn new() -> StylePreset {
+        StylePreset {
+            style: Style::new(),
+            hover: Style::new(),
+            focus: Style::new(),
+            active: Style::new(),
+            disabled: Style::new(),
+            conditions: Vec::new(),
+        }
+    }
+
+    /// Append a typed conditional style.
+    #[must_use]
+    pub fn condition(
+        mut self,
+        condition: crate::responsive::ScopeCondition,
+        style: Style,
+    ) -> StylePreset {
+        self.conditions.push((condition, style));
+        self
+    }
+
+    /// Base style.
+    #[must_use]
+    pub const fn style(mut self, style: Style) -> StylePreset {
+        self.style = style;
+        self
+    }
+
+    /// Hover style.
+    #[must_use]
+    pub const fn hover(mut self, style: Style) -> StylePreset {
+        self.hover = style;
+        self
+    }
+
+    /// Focus style.
+    #[must_use]
+    pub const fn focus(mut self, style: Style) -> StylePreset {
+        self.focus = style;
+        self
+    }
+
+    /// Active style.
+    #[must_use]
+    pub const fn active(mut self, style: Style) -> StylePreset {
+        self.active = style;
+        self
+    }
+
+    /// Disabled style.
+    #[must_use]
+    pub const fn disabled(mut self, style: Style) -> StylePreset {
+        self.disabled = style;
+        self
+    }
+}
+
+/// Named typography preset (static data).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TypographyPreset {
+    /// Font family name.
+    pub font_family: Option<String>,
+    /// Font size (logical px).
+    pub font_size: Option<f32>,
+    /// Line-height multiplier (× font size).
+    pub line_height: Option<f32>,
+}
+
+/// Named shadow preset (static data).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ShadowPreset {
+    /// Shadow level.
+    pub level: Option<crate::tokens::ShadowLevel>,
+    /// Opacity multiplier for the shadow colour.
+    pub opacity: Option<f32>,
+}
+
+/// Named colour palette: semantic overrides per polarity.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PalettePreset {
+    /// Light-theme role overrides.
+    pub light: Vec<(SemanticColor, Hsla)>,
+    /// Dark-theme role overrides.
+    pub dark: Vec<(SemanticColor, Hsla)>,
+}
+
+/// Apply a [`PalettePreset`] to a theme (by the theme's polarity).
+pub fn apply_palette(theme: &mut Theme, preset: &PalettePreset) {
+    let overrides = match theme.mode {
+        ThemeMode::Light => &preset.light,
+        ThemeMode::Dark => &preset.dark,
+    };
+    for (role, color) in overrides {
+        theme.colors.set(*role, *color);
+    }
+}
+
+/// The whole PlainUI configuration. Zero-config: `PlainUIConfig::default()`
+/// is a fully working configuration; set only what you need.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PlainUIConfig {
+    /// Default theme preference.
+    pub theme_default: Option<ThemeDefault>,
+    /// Semantic colour overrides for light themes.
+    pub light_colors: Vec<(SemanticColor, Hsla)>,
+    /// Semantic colour overrides for dark themes.
+    pub dark_colors: Vec<(SemanticColor, Hsla)>,
+    /// Radius token overrides.
+    pub radius_overrides: Vec<(Radius, f32)>,
+    /// Border-width token overrides.
+    pub border_overrides: Vec<(BorderWidth, f32)>,
+    /// Spacing unit override (logical px per step).
+    pub spacing_unit: Option<f32>,
+    /// Font family override.
+    pub font_family: Option<String>,
+    /// Base font-size override (logical px).
+    pub font_size_base: Option<f32>,
+    /// Line-height multiplier override (× base font size).
+    pub line_height_multiplier: Option<f32>,
+    /// Default font weight for components built without an explicit
+    /// weight (currently applied by Label and text inputs at
+    /// construction time).
+    pub font_weight_default: Option<crate::tokens::Weight>,
+    /// Shadow opacity multiplier.
+    pub shadow_opacity: Option<f32>,
+    /// Tooltip defaults.
+    pub tooltip: TooltipDefaults,
+    /// Scrollbar defaults.
+    pub scrollbar: ScrollbarDefaults,
+    /// Button defaults.
+    pub button: ButtonDefaults,
+    /// Named style presets.
+    pub styles: Vec<(String, StylePreset)>,
+    /// Named headless behaviour presets.
+    pub behavior_presets: Vec<(String, crate::interaction::BehaviorPreset)>,
+    /// Named button structural variants.
+    pub button_structures: Vec<(String, crate::components::button::ButtonStructure)>,
+    /// Named button behavioral variants.
+    pub button_behaviors: Vec<(String, crate::components::button::ButtonBehavior)>,
+    /// Named tooltip definitions.
+    pub tooltips: Vec<(String, TooltipConfig)>,
+    /// Named custom themes.
+    pub themes: Vec<(String, Theme)>,
+    /// Named custom button variants (style payloads).
+    pub button_variants: Vec<(String, Style)>,
+    /// Breakpoint width overrides (logical px by name).
+    pub breakpoints: Vec<(String, f32)>,
+    /// Per-component defaults (applied at construction where the
+    /// component has no explicit constructor value for the field).
+    pub badge: crate::components::badge::BadgeConfig,
+    /// Card defaults.
+    pub card: crate::components::card::CardConfig,
+    /// Checkbox defaults.
+    pub checkbox: crate::components::checkbox::CheckboxConfig,
+    /// Switch defaults.
+    pub switch: crate::components::switch::SwitchConfig,
+    /// Slider defaults.
+    pub slider: crate::components::slider::SliderConfig,
+    /// Separator defaults.
+    pub separator: crate::components::separator::SeparatorConfig,
+    /// Progress bar defaults.
+    pub progress: crate::components::progress::ProgressBarConfig,
+    /// Label defaults.
+    pub label: crate::components::label::LabelConfig,
+    /// Avatar defaults.
+    pub avatar: crate::components::avatar::AvatarConfig,
+    /// Spinner defaults.
+    pub spinner: crate::components::spinner::SpinnerConfig,
+    /// Skeleton defaults.
+    pub skeleton: crate::components::skeleton::SkeletonConfig,
+    /// Tabs defaults.
+    pub tabs: crate::components::tabs::TabsConfig,
+    /// Select defaults.
+    pub select: crate::components::select::SelectConfig,
+    /// Radio defaults (button + group).
+    pub radio: crate::components::radio::RadioConfig,
+    /// Text input defaults.
+    pub input: crate::components::text_input::TextInputConfig,
+    /// Collapsible defaults.
+    pub collapsible: crate::components::collapsible::CollapsibleConfig,
+    /// Accordion defaults.
+    pub accordion: crate::components::collapsible::AccordionConfig,
+    /// ListBox defaults.
+    pub listbox: crate::components::listbox::ListBoxConfig,
+    /// Number input defaults.
+    pub number_input: crate::components::number_input::NumberInputConfig,
+    /// Named typography presets.
+    pub typographies: Vec<(String, TypographyPreset)>,
+    /// Named shadow presets.
+    pub shadows: Vec<(String, ShadowPreset)>,
+    /// Named colour palettes (light/dark semantic overrides).
+    pub palettes: Vec<(String, PalettePreset)>,
+    /// Named container-query conditions.
+    pub container_queries: Vec<(String, crate::responsive::ContainerCondition)>,
+    /// Named icon configurations.
+    pub icons: Vec<(String, crate::icons::IconConfig)>,
+    /// Named responsive conditions.
+    pub responsive_conditions: Vec<(String, crate::responsive::ResponsiveCondition)>,
+    /// Named custom badge variants.
+    pub badge_variants: Vec<(String, Style)>,
+    /// Named custom shaders.
+    pub shaders: Vec<(String, crate::shaders::ShaderConfig)>,
+    /// Named sampler presets.
+    pub samplers: Vec<(String, crate::shaders::SamplerConfig)>,
+    /// Named shader material presets.
+    pub materials: Vec<(String, crate::shaders::ShaderMaterial)>,
+    /// Named custom tabs variants.
+    pub tabs_variants: Vec<(String, Style)>,
+    /// Named layout presets ([layouts.<name>]).
+    pub layouts: Vec<(String, crate::layout::LayoutConfig)>,
+    /// Generic custom-variant styles by (component, name)
+    /// (`[variants.<component>.<name>]` for components without a
+    /// dedicated registry field).
+    pub component_variants: Vec<(String, String, Style)>,
+    /// Named grid presets ([grids.<name>]).
+    pub grids: Vec<(String, crate::layout::GridConfig)>,
+    /// Named popover presets ([popovers.<name>]).
+    pub popovers: Vec<(String, crate::components::overlays::PopoverConfig)>,
+    /// Named dialog presets ([dialogs.<name>]).
+    pub dialogs: Vec<(String, crate::components::overlays::DialogConfig)>,
+    /// Named drawer presets ([drawers.<name>]).
+    pub drawers: Vec<(String, crate::components::overlays::DrawerConfig)>,
+    /// Named hover-card presets ([hover_cards.<name>]).
+    pub hover_cards: Vec<(String, crate::components::overlays::HoverCardConfig)>,
+    /// Default popover preset name (`[components.popover] preset`).
+    pub popover_preset: Option<String>,
+    /// Default dialog preset name (`[components.dialog] preset`).
+    pub dialog_preset: Option<String>,
+    /// Default drawer preset name (`[components.drawer] preset`).
+    pub drawer_preset: Option<String>,
+    /// Default hover-card preset name (`[components.hover_card] preset`).
+    pub hover_card_preset: Option<String>,
+    /// Named menu presets ([menus.<name>]).
+    pub menus: Vec<(String, crate::components::menus::MenuConfig)>,
+    /// Default menu preset name (`[components.dropdown_menu] preset`).
+    pub menu_preset: Option<String>,
+    /// Named select presets ([selects.<name>]).
+    pub selects: Vec<(String, crate::components::select::SelectConfig)>,
+    /// Default select preset name (`[components.select] preset`).
+    pub select_preset: Option<String>,
+    /// Popover defaults ([components.popover]).
+    pub popover: crate::components::overlays::PopoverConfig,
+    /// Dialog defaults ([components.dialog]).
+    pub dialog: crate::components::overlays::DialogConfig,
+    /// Drawer defaults ([components.drawer]).
+    pub drawer: crate::components::overlays::DrawerConfig,
+    /// Dropdown-menu defaults ([components.dropdown_menu]).
+    pub menu: crate::components::menus::MenuConfig,
+    /// Hover-card defaults ([components.hover_card]).
+    pub hover_card: crate::components::overlays::HoverCardConfig,
+    /// Global default icon pack for semantic icons ([icons] pack).
+    pub icon_pack: Option<crate::icons::IconPack>,
+    /// Semantic icon overrides ([icons.semantic]).
+    pub icon_semantic: Vec<(crate::icons::SemanticIcon, crate::icons::IconSource)>,
+    /// Default icon size for semantic icons ([icons] size).
+    pub icon_default_size: Option<f32>,
+    /// Default stroke width for semantic icons ([icons] stroke).
+    pub icon_default_stroke: Option<f32>,
+    /// Global motion defaults ([motion]).
+    pub motion: crate::motion::MotionConfig,
+    /// Named easing curves ([easings.<name>]).
+    pub easings: Vec<(String, crate::motion::Easing)>,
+    /// Named transitions ([transitions.<name>]).
+    pub transitions: Vec<(String, crate::motion::Transition)>,
+    /// Named springs ([springs.<name>]).
+    pub springs: Vec<(String, crate::motion::SpringConfig)>,
+    /// Named animations ([animations.<name>]).
+    pub animations: Vec<(String, crate::motion::AnimationConfig)>,
+    /// Named stagger definitions ([stagger.<name>]).
+    pub staggers: Vec<(String, crate::motion::StaggerConfig)>,
+    /// Named gradients ([gradients.<name>]).
+    pub gradients: Vec<(String, crate::effects::GradientConfig)>,
+    /// Named effect stacks ([effects.<name>]).
+    pub effects: Vec<(String, crate::effects::EffectConfig)>,
+    /// Named transforms ([transforms.<name>]).
+    pub transforms: Vec<(String, crate::effects::TransformConfig)>,
+    /// Named colour filters ([filters.<name>]; stored data —
+    /// see `EffectCapabilities`, filters are not rendered).
+    pub filters: Vec<(String, crate::effects::ColorFilterConfig)>,
+    /// Named advanced gradients (programmatic presets; TOML uses
+    /// [gradients.*] for two-stop linear — advanced shapes are
+    /// code-first, see EFFECTS.md).
+    pub advanced_gradients: Vec<(String, crate::effects::AdvancedGradientConfig)>,
+    /// Named glass configurations (programmatic presets).
+    pub glasses: Vec<(String, crate::effects::GlassConfig)>,
+    /// Named glass-engine materials ([glass.<name>]).
+    pub glass_materials: Vec<(String, crate::glass::GlassMaterial)>,
+    /// Named command metadata overrides ([commands.<id>];
+    /// handlers stay in code — see `crate::command`).
+    pub commands: Vec<(String, crate::command::CommandOverride)>,
+    /// Rendering engine limits ([rendering]).
+    pub rendering: crate::rendering::RenderingConfig,
+    /// Accessibility defaults ([accessibility]).
+    pub accessibility: crate::accessibility::AccessibilityConfig,
+    /// Focus behaviour defaults ([focus]).
+    pub focus: crate::focus::FocusConfig,
+    /// Notification defaults ([notifications]).
+    pub notifications: crate::components::toast::NotificationDefaults,
+    /// Global overlay defaults ([overlays] / [overlays.defaults]).
+    pub overlay_defaults: crate::overlay::OverlayDefaults,
+}

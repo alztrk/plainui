@@ -1211,6 +1211,60 @@ struct FxQuad {
 
 StructuredBuffer<FxQuad> fx_quads: register(t1);
 
+// PlainUI patch: blend backdrop copy for fx.qpad2 blend modes.
+Texture2D<float4> t_blend : register(t2);
+SamplerState s_blend : register(s2);
+
+float fx_lum(float3 c) { return dot(c, float3(0.3, 0.59, 0.11)); }
+float fx_sat(float3 c) { return max(max(c.r, c.g), c.b) - min(min(c.r, c.g), c.b); }
+float3 fx_clip_color(float3 c) {
+    float l = fx_lum(c);
+    float n = min(min(c.r, c.g), c.b);
+    float x = max(max(c.r, c.g), c.b);
+    if (n < 0.0) { c = l + ((c - l) * l) / max(l - n, 0.0001); }
+    if (x > 1.0) { c = l + ((c - l) * (1.0 - l)) / max(x - l, 0.0001); }
+    return c;
+}
+float3 fx_set_lum(float3 c, float l) {
+    float d = l - fx_lum(c);
+    return fx_clip_color(c + d);
+}
+float3 fx_set_sat(float3 c, float s) {
+    float mn = min(min(c.r, c.g), c.b);
+    float mx = max(max(c.r, c.g), c.b);
+    if (mx > mn) {
+        return (c - mn) * (s / (mx - mn));
+    }
+    return float3(0.0, 0.0, 0.0);
+}
+float3 fx_blend_mode_color(uint mode, float3 cs, float3 cb) {
+    if (mode == 1u) { return cs * cb; }
+    if (mode == 2u) { return 1.0 - (1.0 - cs) * (1.0 - cb); }
+    if (mode == 3u) { return cb < 0.5 ? 2.0 * cs * cb : 1.0 - 2.0 * (1.0 - cs) * (1.0 - cb); }
+    if (mode == 4u) { return min(cs, cb); }
+    if (mode == 5u) { return max(cs, cb); }
+    if (mode == 6u) { return cs >= 1.0 ? float3(1.0, 1.0, 1.0) : min(cb / max(1.0 - cs, 0.0001), 1.0); }
+    if (mode == 7u) { return cs <= 0.0 ? float3(0.0, 0.0, 0.0) : max(1.0 - (1.0 - cb) / max(cs, 0.0001), 0.0); }
+    if (mode == 8u) { return cs < 0.5 ? 2.0 * cs * cb : 1.0 - 2.0 * (1.0 - cs) * (1.0 - cb); }
+    if (mode == 9u) {
+        // W3C soft-light.
+        float3 d = cb < 0.25
+            ? (((16.0 * cb - 12.0) * cb + 4.0) * cb)
+            : sqrt(max(cb, 0.0));
+        return cs <= 0.5
+            ? cb - (1.0 - 2.0 * cs) * cb * (1.0 - cb)
+            : cb + (2.0 * cs - 1.0) * (d - cb);
+    }
+    if (mode == 10u) { return abs(cb - cs); }
+    if (mode == 11u) { return cb + cs - 2.0 * cb * cs; }
+    if (mode == 12u) { float3 blended = fx_set_sat(cs, fx_sat(cb)); return fx_set_lum(blended, fx_lum(cb)); }
+    if (mode == 13u) { return fx_set_lum(fx_set_sat(cb, fx_sat(cs)), fx_lum(cb)); }
+    if (mode == 14u) { return fx_set_lum(cs, fx_lum(cb)); }
+    if (mode == 15u) { return fx_set_lum(cs, fx_lum(cb)); }
+    if (mode == 16u) { return saturate(cs + cb); }
+    return cs;
+}
+
 struct FxQuadVertexOutput {
     nointerpolation uint quad_id: TEXCOORD0;
     float4 position: SV_Position;
@@ -1333,6 +1387,19 @@ float4 fx_quad_fragment(FxQuadFragmentInput input): SV_Target {
     }
     float distance = quad_sdf(src, fx.bounds, fx.corner_radii);
     float alpha = mcol.a * fx.opacity * saturate(0.5 - distance);
+    if (fx.pad2 != 0u) {
+        // PlainUI patch: CSS blend against the backdrop copy.
+        float4 dst_premult = t_blend.Sample(s_blend, uv);
+        float3 cb = dst_premult.a > 0.0001 ? dst_premult.rgb / dst_premult.a : dst_premult.rgb;
+        float ab = dst_premult.a;
+        float as_ = alpha;
+        float3 blended = fx_blend_mode_color(fx.pad2, saturate(mcol.rgb), saturate(cb));
+        float3 co = as_ * (1.0 - ab) * saturate(mcol.rgb)
+            + as_ * ab * blended
+            + (1.0 - as_) * ab * saturate(cb);
+        float ao = as_ + ab * (1.0 - as_);
+        return float4(co, ao);
+    }
     return float4(mcol.rgb * alpha, alpha);
 }
 

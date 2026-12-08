@@ -3237,6 +3237,7 @@ impl Window {
         inner_kind: u32,
         inner_color: [f32; 4],
         inner_params: [f32; 4],
+        blend_mode: u32,
     ) {
         self.invalidator.debug_assert_paint();
         let captured = std::mem::take(&mut self.next_frame.scene);
@@ -3265,6 +3266,7 @@ impl Window {
                 inner_params[3],
             ],
             opacity: self.element_opacity() * opacity.clamp(0.0, 1.0),
+            blend_mode,
         });
     }
 

@@ -710,6 +710,9 @@ pub(crate) struct FxCapture {
     pub inner_color: [f32; 4],
     pub inner_params: [f32; 4],
     pub opacity: f32,
+    /// PlainUI patch: CSS blend mode code for the composite
+    /// pass (0 = normal). See `fx_quad_fragment` in shaders.hlsl.
+    pub blend_mode: u32,
 }
 
 /// PlainUI patch: procedural GPU gradient quad. Shape kinds:

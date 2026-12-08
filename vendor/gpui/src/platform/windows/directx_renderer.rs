@@ -510,6 +510,12 @@ impl DirectXRenderer {
         if capture.blur_quality >= 2 && capture.blur_radius > 0.5 {
             self.blur_fx_capture(capture.blur_radius)?;
         }
+        // PlainUI patch: blend modes composite against the
+        // already-painted backdrop: copy the dest region into
+        // the blur texture (scratch, post-blur) as `t_blend`.
+        if capture.blend_mode != 0 {
+            self.copy_region_to_blur_bounds(&capture.dest)?;
+        }
         let width = self.resources.width as f32;
         let height = self.resources.height as f32;
         let quad = FxQuad {
@@ -534,7 +540,7 @@ impl DirectXRenderer {
             color_matrix: capture.color_matrix,
             blur_quality: capture.blur_quality,
             inner_kind: capture.inner_kind,
-            pad2: 0,
+            pad2: capture.blend_mode,
             pad3: 0,
             inner_color: capture.inner_color,
             inner_params: capture.inner_params,
@@ -1142,6 +1148,45 @@ impl DirectXRenderer {
         Ok(())
     }
 
+    /// PlainUI patch: copy a frame region into the fx blur
+    /// texture (used as the blend backdrop `t_blend`).
+    fn copy_region_to_blur_bounds(
+        &mut self,
+        source_bounds: &Bounds<ScaledPixels>,
+    ) -> Result<()> {
+        let src_box = D3D11_BOX {
+            left: (source_bounds.origin.x.0).max(0.0) as u32,
+            top: (source_bounds.origin.y.0).max(0.0) as u32,
+            front: 0,
+            right: ((source_bounds.origin.x.0 + source_bounds.size.width.0)
+                .clamp(0.0, self.resources.width as f32)) as u32,
+            bottom: ((source_bounds.origin.y.0 + source_bounds.size.height.0)
+                .clamp(0.0, self.resources.height as f32)) as u32,
+            back: 1,
+        };
+        if src_box.right <= src_box.left || src_box.bottom <= src_box.top {
+            return Ok(());
+        }
+        unsafe {
+            self.devices.device_context.OMSetRenderTargets(None, None);
+            self.devices.device_context.CopySubresourceRegion(
+                &self.resources.fx_blur_texture,
+                0,
+                src_box.left,
+                src_box.top,
+                0,
+                &*self.resources.render_target,
+                0,
+                Some(&src_box),
+            );
+            self.devices.device_context.OMSetRenderTargets(
+                Some(&self.resources.render_target_view),
+                None,
+            );
+        }
+        Ok(())
+    }
+
     fn draw_fx_quad_instances(&mut self, quads: &[FxQuad]) -> Result<()> {
         if quads.is_empty() {
             return Ok(());
@@ -1151,14 +1196,40 @@ impl DirectXRenderer {
             &self.devices.device_context,
             quads,
         )?;
-        self.pipelines.fx_quad_pipeline.draw_with_texture(
+        // PlainUI patch: blend-mode quads additionally sample
+        // the backdrop copy at PS t2/s2 (unbound after draw).
+        let needs_blend = quads.iter().any(|quad| quad.pad2 != 0);
+        if needs_blend {
+            unsafe {
+                self.devices
+                    .device_context
+                    .PSSetShaderResources(2, Some(&self.resources.fx_blur_srv));
+                self.devices
+                    .device_context
+                    .PSSetSamplers(2, Some(&self.globals.sampler));
+            }
+        }
+        let result = self.pipelines.fx_quad_pipeline.draw_with_texture(
             &self.devices.device_context,
             &self.resources.fx_capture_srv,
             &self.resources.viewport,
             &self.globals.global_params_buffer,
             &self.globals.sampler,
             quads.len() as u32,
-        )
+        );
+        if needs_blend {
+            unsafe {
+                let unbound: [Option<ID3D11ShaderResourceView>; 1] = [None];
+                self.devices
+                    .device_context
+                    .PSSetShaderResources(2, Some(&unbound));
+                let unbound_sampler: [Option<ID3D11SamplerState>; 1] = [None];
+                self.devices
+                    .device_context
+                    .PSSetSamplers(2, Some(&unbound_sampler));
+            }
+        }
+        result
     }
 
     pub(crate) fn resize(&mut self, new_size: Size<DevicePixels>) -> Result<()> {

@@ -46,6 +46,7 @@ pub enum Page {
     Routing,
     Shell,
     Assets,
+    DevTools,
     // Foundation
     Colors,
     SemanticColors,
@@ -98,7 +99,7 @@ pub enum Page {
 }
 
 impl Page {
-    pub const GUIDE: [Page; 14] = [
+    pub const GUIDE: [Page; 15] = [
         Page::GettingStarted,
         Page::Configuration,
         Page::Styling,
@@ -113,6 +114,7 @@ impl Page {
         Page::Routing,
         Page::Shell,
         Page::Assets,
+        Page::DevTools,
     ];
 
     pub const FOUNDATION: [Page; 14] = [
@@ -185,6 +187,7 @@ impl Page {
             Page::Routing => "Routing & Persistence",
             Page::Shell => "Application Shell",
             Page::Assets => "Assets, Fonts & i18n",
+            Page::DevTools => "DevTools",
             Page::Colors => "Colors",
             Page::SemanticColors => "Semantic Colors",
             Page::Typography => "Typography",
@@ -279,6 +282,9 @@ impl Page {
             }
             Page::Assets => {
                 "Embedded/memory/directory asset sources, runtime font registration helpers, and locale string tables with fallback, plurals, and number grouping."
+            }
+            Page::DevTools => {
+                "Live diagnostics panel, bounded perf sampling, and the accessibility-tree inspector over the shared metadata/registry state."
             }
             Page::Colors => {
                 "The original OKLCH palette: 15 families × steps 50–950, gamut-mapped to sRGB. Click a swatch to copy its hex value."
@@ -438,6 +444,7 @@ pub struct Showcase {
     pub(crate) counter_signal: Signal<i32>,
     pub(crate) doubled_signal: Signal<i32>,
     pub(crate) translator: Translator,
+    pub(crate) window_id_cached: Option<gpui::WindowId>,
     pub(crate) router: Router,
     pub(crate) admin_allowed: std::rc::Rc<std::cell::Cell<bool>>,
     pub(crate) persist_store: std::rc::Rc<MemoryStore>,
@@ -1391,6 +1398,7 @@ impl Showcase {
             counter_signal,
             doubled_signal,
             translator,
+            window_id_cached: None,
             router,
             admin_allowed,
             persist_store,
@@ -1795,6 +1803,7 @@ impl Showcase {
             Page::Routing => self.routing_page(cx),
             Page::Shell => self.shell_page(cx),
             Page::Assets => self.assets_page(cx),
+            Page::DevTools => self.devtools_page(cx),
             Page::GpuPlayground => self.gpu_playground_page(),
             Page::Glass => self.glass_page(),
             Page::Colors => self.colors_page(cx),
@@ -1848,7 +1857,8 @@ impl Showcase {
 
 impl Render for Showcase {
     #[allow(clippy::too_many_lines)] // shell assembly in one pass
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.window_id_cached = Some(window.window_handle().window_id());
         let theme = self.theme.clone();
         // Keep the search/demos' themes in sync with the showcase theme
         // without recreating entities: inputs read their stored theme,

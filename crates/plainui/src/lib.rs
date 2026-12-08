@@ -70,6 +70,9 @@ pub mod connected;
 /// Typed context propagation: type-keyed scoped values resolved
 /// nearest-provider-first at conversion or layout time.
 pub mod context;
+/// Developer tools: diagnostics snapshots, bounded perf
+/// sampling, accessibility-tree inspection panels.
+pub mod devtools;
 /// Typed drag sources/drop targets on GPUI drag sessions +
 /// the Pointer Capture Engine (Drag & Drop Engine).
 pub mod dragdrop;

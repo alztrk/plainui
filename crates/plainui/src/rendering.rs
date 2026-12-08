@@ -582,7 +582,8 @@ pub fn resource_diagnostics(window: &gpui::Window) -> ResourceDiagnostics {
         gradient_cache_entries: gradient_cache_len(),
         gradient_cache_bytes: gradient_cache_bytes(),
         shader_textures: crate::shaders::registered_texture_stats(),
-        estimated_fx_bytes: per_target.saturating_mul(2),
+        // Two nesting levels × (capture + blur) window-sized targets.
+        estimated_fx_bytes: per_target.saturating_mul(4),
         texture_budget_mb: config.texture_budget_mb,
         render_target_budget_mb: config.render_target_budget_mb,
         shader_cache_budget_mb: config.shader_cache_budget_mb,

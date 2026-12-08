@@ -2360,6 +2360,80 @@ impl Showcase {
             )
     }
 
+    pub(crate) fn devtools_page(&self, cx: &mut Context<Self>) -> Div {
+        let theme = &self.theme;
+        let weak_measure = Self::weak(cx);
+        let mut diagnostics = DiagnosticsPanel::new().theme(theme.clone());
+        let mut tree_view = AccessibilityTreeView::new()
+            .theme(theme.clone())
+            .max_nodes(80);
+        if let Some(window_id) = self.window_id_cached {
+            diagnostics = diagnostics.window_id(window_id);
+            tree_view = tree_view.window_id(window_id);
+        }
+        div()
+            .flex()
+            .flex_col()
+            .gap(theme.tokens.spacing(8.0))
+            .child(self.event_line())
+            .child(
+                self.section(
+                    "Diagnostics (live registry + renderer facts)",
+                    self.preview(diagnostics),
+                ),
+            )
+            .child(
+                self.section(
+                    "Perf sampling (bounded ring, explicit measure)",
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(theme.tokens.spacing(3.0))
+                        .child(note(theme, "measure(name, || ...) records wall-clock durations into a 128-sample ring — per-call numbers on this machine, never FPS/memory claims."))
+                        .child(
+                            Button::with_id("measure-sort", "Measure sort of 10k values")
+                                .on_click(move |_event, _window, app| {
+                                    let mut data: Vec<u64> = (0..10_000u64)
+                                        .map(|i| i.wrapping_mul(2_654_435_761) % 10007)
+                                        .collect();
+                                    plainui::devtools::measure("showcase.sort10k", || {
+                                        data.sort_unstable();
+                                    });
+                                    let _ = weak_measure.update(app, |this, cx| {
+                                        this.last_event = "Measured showcase.sort10k (see Diagnostics)".to_string();
+                                        cx.notify();
+                                    });
+                                }),
+                        ),
+                ),
+            )
+            .child(
+                self.section(
+                    "Accessibility tree inspector (this window)",
+                    self.preview(
+                        div()
+                            .id("devtools-tree-scroll")
+                            .w(px(520.0))
+                            .h(px(260.0))
+                            .overflow_y_scroll()
+                            .child(tree_view),
+                    ),
+                ),
+            )
+            .child(
+                self.section(
+                    "Metadata registry",
+                    note(
+                        theme,
+                        &format!(
+                            "{} components registered (name/role/docs/headless) — see metadata_lines() for the full browser snapshot.",
+                            plainui::metadata::metadata_count()
+                        ),
+                    ),
+                ),
+            )
+    }
+
     pub(crate) fn gpu_playground_page(&self) -> Div {
         let theme = &self.theme;
         let caps = plainui::rendering::RendererCapabilities::current();

@@ -309,8 +309,16 @@ tests, benchmarks or the showcase); **planned** = not started.
     fallback chains, `StringTable` with `{placeholder}`
     interpolation and `_one`/`_other` plurals, reactive
     `Translator`, locale number grouping. See `ASSETS.md`.
-20. Developer Experience & DevTools — planned (component metadata
-    registry shared by Showcase/Pages/Studio).
+20. **Developer Experience & DevTools — ✅
+    implementation-complete (compile-verified).** `devtools`
+    module: `diagnostics_lines` snapshots (platform facts,
+    window-scoped renderer capabilities, estimated resources,
+    registry counts, recent samples), `measure`/`perf_samples`
+    bounded (128) wall-clock sampling, `tree_summary`/
+    `tree_node_count`, `metadata_lines` browser snapshot over
+    the shared metadata registry, plus `DiagnosticsPanel` and
+    `AccessibilityTreeView` inspector components. Showcase
+    DevTools page + `examples/devtools.rs`. See `DEVTOOLS.md`.
 21. Windows Functional Stabilization — planned.
 22. Linux & macOS GPUI Support — planned (after Windows functional
     completion; Linux/macOS bridges remain MetadataOnly meanwhile).

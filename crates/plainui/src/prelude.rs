@@ -55,6 +55,10 @@ pub use crate::config::{
 };
 pub use crate::connected::{ConnectedGeometry, GroupOrientation, GroupPosition, GroupSeparator};
 pub use crate::context::{ContextConsumer, ContextKey, ContextProvider, context, with_context};
+pub use crate::devtools::{
+    AccessibilityTreeView, DiagnosticsPanel, PerfSample, clear_perf_samples, diagnostics_lines,
+    measure, metadata_lines, perf_samples, tree_node_count, tree_summary,
+};
 pub use crate::dragdrop::{DragSession, DragSource, DropTarget, cancel_drag};
 pub use crate::effects::{
     AdvancedGradientConfig, BlendMode, BlurQuality, ColorFilterConfig, Effect, EffectCapabilities,

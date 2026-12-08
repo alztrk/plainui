@@ -8,6 +8,19 @@ compile verification is reported per change in `ROADMAP.md`.
 
 ## Unreleased
 
+### Developer Experience & DevTools
+
+- New `devtools` module: `diagnostics_lines` snapshots
+  (platform facts, window-scoped renderer capabilities,
+  estimated resource usage, registry counts), bounded
+  `measure`/`perf_samples` wall-clock sampling (128-sample
+  ring), `tree_summary`/`tree_node_count`,
+  `metadata_lines`, plus `DiagnosticsPanel` and
+  `AccessibilityTreeView` inspector components. Showcase
+  DevTools page and `examples/devtools.rs`. See `DEVTOOLS.md`.
+- `resource_diagnostics` fx byte estimate corrected to the
+  2-level × (capture+blur) target count (4 targets).
+
 ### Assets, Fonts & i18n
 
 - New `assets` module: `EmbeddedAssets`, `MemoryAssets`,

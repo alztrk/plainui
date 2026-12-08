@@ -1066,16 +1066,7 @@ pub(crate) fn sync_uia_snapshot(window: &mut Window) {
             let text_selection_utf16 = match (&text, info.selection_start, info.selection_end) {
                 (Some(text), Some(start), Some(end)) => {
                     let to_utf16 = |offset: usize| -> i32 {
-                        let clamped = offset.min(text.len());
-                        let boundary = if text.is_char_boundary(clamped) {
-                            clamped
-                        } else {
-                            text[..clamped]
-                                .char_indices()
-                                .next_back()
-                                .map_or(0, |(index, _)| index)
-                        };
-                        text[..boundary].encode_utf16().count() as i32
+                        crate::text_mapping::utf16_offset_for_byte(text, offset) as i32
                     };
                     Some((to_utf16(start), to_utf16(end)))
                 }

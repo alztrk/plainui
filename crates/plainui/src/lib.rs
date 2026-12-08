@@ -116,3 +116,6 @@ pub mod tokens;
 /// Independent text-editing engine (buffer/selection/IME/undo)
 /// shared by Input/Textarea and custom headless editors.
 pub mod text_engine;
+/// Source-to-rendered text index mapping (password display,
+/// shaped-line locals, UTF-16 for IME/UIA).
+pub mod text_mapping;

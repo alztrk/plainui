@@ -950,15 +950,11 @@ impl TextInputState {
             .line
             .closest_index_for_x(position.x - line.bounds.left());
         if self.password {
-            // `local` is a byte index into bullet display text (3 bytes
-            // per bullet); convert bullet count back to a content offset.
-            let bullets = local / '•'.len_utf8();
-            return self
-                .engine
-                .content
-                .char_indices()
-                .nth(bullets)
-                .map_or(self.engine.content.len(), |(index, _)| index);
+            // `local` is a byte index into this line's bullet
+            // display text; the shared source/rendered map
+            // converts line-local rendered -> global source.
+            let map = crate::text_mapping::TextIndexMap::password(&self.engine.content);
+            return map.rendered_to_source(map.source_to_rendered(line.range.start) + local);
         }
         (line.range.start + local).min(self.engine.content.len())
     }
@@ -1282,23 +1278,11 @@ impl TextInputState {
     }
 
     fn offset_from_utf16(&self, offset: usize) -> usize {
-        let mut utf8_offset = 0;
-        let mut utf16_count = 0;
-        for ch in self.engine.content.chars() {
-            if utf16_count >= offset {
-                break;
-            }
-            utf16_count += ch.len_utf16();
-            utf8_offset += ch.len_utf8();
-        }
-        utf8_offset.min(self.engine.content.len())
+        crate::text_mapping::byte_offset_for_utf16(&self.engine.content, offset)
     }
 
     fn offset_to_utf16(&self, offset: usize) -> usize {
-        self.engine.content[..offset.min(self.engine.content.len())]
-            .chars()
-            .map(char::len_utf16)
-            .sum()
+        crate::text_mapping::utf16_offset_for_byte(&self.engine.content, offset)
     }
 
     fn range_to_utf16(&self, range: &Range<usize>) -> Range<usize> {
@@ -1309,15 +1293,26 @@ impl TextInputState {
         self.offset_from_utf16(range.start)..self.offset_from_utf16(range.end)
     }
 
-    fn display_offset(&self, byte_offset: usize) -> usize {
-        // Byte offset into the *displayed* text (password bullets differ).
-        if !self.password {
-            return byte_offset.min(self.engine.content.len());
+    /// Source->rendered index map for the current display
+    /// mode (identity, or password bullets).
+    fn index_map(&self) -> crate::text_mapping::TextIndexMap {
+        if self.password {
+            crate::text_mapping::TextIndexMap::password(&self.engine.content)
+        } else {
+            crate::text_mapping::TextIndexMap::identity(&self.engine.content)
         }
-        self.engine.content[..byte_offset.min(self.engine.content.len())]
-            .chars()
-            .count()
-            * '•'.len_utf8()
+    }
+
+    fn display_offset(&self, byte_offset: usize) -> usize {
+        // Byte offset into the *displayed* text (password
+        // bullets differ); same values as
+        // `index_map().source_to_rendered(..)`, computed
+        // allocation-free for the per-frame paint path.
+        let end = crate::text_mapping::floor_char_boundary(&self.engine.content, byte_offset);
+        if !self.password {
+            return end;
+        }
+        self.engine.content[..end].chars().count() * '•'.len_utf8()
     }
 }
 
@@ -1430,12 +1425,14 @@ impl EntityInputHandler for TextInputState {
             .last_lines
             .iter()
             .find(|line| range.start >= line.range.start && range.start <= line.range.end)?;
-        let local_start = self
-            .display_offset(range.start)
-            .saturating_sub(self.display_offset(line.range.start));
-        let local_end = self
-            .display_offset(range.end.min(line.range.end))
-            .saturating_sub(self.display_offset(line.range.start))
+        let map = self.index_map();
+        let line_rendered_start = map.source_to_rendered(line.range.start);
+        let local_start = map
+            .source_to_rendered(range.start)
+            .saturating_sub(line_rendered_start);
+        let local_end = map
+            .source_to_rendered(range.end.min(line.range.end))
+            .saturating_sub(line_rendered_start)
             .max(local_start);
         let local = Bounds::from_corners(
             point(
@@ -1473,7 +1470,12 @@ impl EntityInputHandler for TextInputState {
             .iter()
             .find(|line| point.y >= line.bounds.top() && point.y <= line.bounds.bottom())?;
         let local = line.line.index_for_x(point.x - line.bounds.left())?;
-        Some(self.offset_to_utf16(line.range.start + local))
+        // `local` is a rendered (display) byte index within
+        // the line; map rendered -> source -> UTF-16 through
+        // the shared index map (password bullets included).
+        let map = self.index_map();
+        let source = map.rendered_to_source(map.source_to_rendered(line.range.start) + local);
+        Some(map.source_to_utf16(source))
     }
 }
 

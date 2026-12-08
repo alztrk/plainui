@@ -600,32 +600,32 @@ impl IntoElement for Switch {
             .leading_slot
             .take()
             .map(|slot| div().flex().items_center().child(slot).into_any_element());
-        let label_before_el: Option<gpui::AnyElement> =
-            if self.label_position == crate::components::checkbox::LabelPosition::Leading
-                && let Some(label) = &self.label
-            {
-                Some(
-                    div()
-                        .typography_token(
-                            tokens,
-                            TextSize::Base,
-                            Weight::Normal,
-                            crate::tokens::LineHeight::Snug,
-                        )
-                        .text_theme(
-                            &theme,
-                            if self.disabled {
-                                SemanticColor::DisabledForeground
-                            } else {
-                                SemanticColor::Foreground
-                            },
-                        )
-                        .child(label.clone())
-                        .into_any_element(),
-                )
-            } else {
-                None
-            };
+        let label_before_el: Option<gpui::AnyElement> = if self.label_position
+            == crate::components::checkbox::LabelPosition::Leading
+            && let Some(label) = &self.label
+        {
+            Some(
+                div()
+                    .typography_token(
+                        tokens,
+                        TextSize::Base,
+                        Weight::Normal,
+                        crate::tokens::LineHeight::Snug,
+                    )
+                    .text_theme(
+                        &theme,
+                        if self.disabled {
+                            SemanticColor::DisabledForeground
+                        } else {
+                            SemanticColor::Foreground
+                        },
+                    )
+                    .child(label.clone())
+                    .into_any_element(),
+            )
+        } else {
+            None
+        };
         let mut element = div()
             .id(self.id.clone())
             .flex()

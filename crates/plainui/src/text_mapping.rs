@@ -156,7 +156,6 @@ impl TextIndexMap {
         index
     }
 
-
     /// Source byte offset -> rendered byte offset.
     #[must_use]
     pub fn source_to_rendered(&self, source_byte: usize) -> usize {

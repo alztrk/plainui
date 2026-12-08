@@ -1017,9 +1017,8 @@ where
         // OverlayTriggerBehavior the layer's controlled open
         // uses (the layer remains the live open-state owner;
         // no second open state is introduced).
-        let menu_trigger = crate::interaction::OverlayTriggerBehavior::controlled(
-            self.open.unwrap_or(false),
-        );
+        let menu_trigger =
+            crate::interaction::OverlayTriggerBehavior::controlled(self.open.unwrap_or(false));
         let menu_open_change = self.on_open_change.clone();
         let menu_handler: crate::semantic_actions::SemanticActionHandler =
             std::rc::Rc::new(move |action, _bounds, window, cx| {
@@ -1028,7 +1027,12 @@ where
                 };
                 let mut behavior = menu_trigger;
                 let next = behavior.handle_action(action)?;
-                handler(next, crate::overlay::DismissReason::Programmatic, window, cx);
+                handler(
+                    next,
+                    crate::overlay::DismissReason::Programmatic,
+                    window,
+                    cx,
+                );
                 Ok(())
             });
         crate::accessibility::wrap_accessible_with_actions(

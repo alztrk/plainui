@@ -1347,8 +1347,7 @@ impl TextInputState {
         if self.password {
             crate::text_mapping::TextIndexMap::password(&self.engine.content)
         } else if let Some(transform) = self.styles.style.text_transform {
-            crate::text_mapping::TextIndexMap::case_transformed(&self.engine.content, transform)
-                .1
+            crate::text_mapping::TextIndexMap::case_transformed(&self.engine.content, transform).1
         } else {
             crate::text_mapping::TextIndexMap::identity(&self.engine.content)
         }

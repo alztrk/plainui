@@ -544,7 +544,11 @@ impl IntoElement for Tabs {
                     } else {
                         background
                     });
-                    let tab = if vertical { tab.border_r_2() } else { tab.border_b_2() };
+                    let tab = if vertical {
+                        tab.border_r_2()
+                    } else {
+                        tab.border_b_2()
+                    };
                     tab.border_color(if is_selected && !self.disabled {
                         colors.primary
                     } else {

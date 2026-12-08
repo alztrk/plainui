@@ -585,8 +585,7 @@ impl Checkbox {
             }
             if let Some(checked) = preset.checked {
                 self.checked = checked.is_checked();
-                self.indeterminate =
-                    matches!(checked, crate::interaction::TriState::Indeterminate);
+                self.indeterminate = matches!(checked, crate::interaction::TriState::Indeterminate);
             }
         }
         self
@@ -746,32 +745,32 @@ impl IntoElement for Checkbox {
             .leading_slot
             .take()
             .map(|slot| div().flex().items_center().child(slot).into_any_element());
-        let label_before_box: Option<gpui::AnyElement> =
-            if self.label_position == LabelPosition::Leading
-                && let Some(label) = &self.label
-            {
-                Some(
-                    div()
-                        .typography_token(
-                            tokens,
-                            TextSize::Base,
-                            Weight::Normal,
-                            crate::tokens::LineHeight::Snug,
-                        )
-                        .text_theme(
-                            &theme,
-                            if self.disabled {
-                                SemanticColor::DisabledForeground
-                            } else {
-                                SemanticColor::Foreground
-                            },
-                        )
-                        .child(label.clone())
-                        .into_any_element(),
-                )
-            } else {
-                None
-            };
+        let label_before_box: Option<gpui::AnyElement> = if self.label_position
+            == LabelPosition::Leading
+            && let Some(label) = &self.label
+        {
+            Some(
+                div()
+                    .typography_token(
+                        tokens,
+                        TextSize::Base,
+                        Weight::Normal,
+                        crate::tokens::LineHeight::Snug,
+                    )
+                    .text_theme(
+                        &theme,
+                        if self.disabled {
+                            SemanticColor::DisabledForeground
+                        } else {
+                            SemanticColor::Foreground
+                        },
+                    )
+                    .child(label.clone())
+                    .into_any_element(),
+            )
+        } else {
+            None
+        };
         let mut element = div()
             .id(self.id.clone())
             .flex()

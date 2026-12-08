@@ -467,8 +467,8 @@ impl gpui::Element for SelectablePaintElement {
                 point(bounds.left(), top),
                 size(bounds.size.width, line_height_px),
             );
-            let display_selection = display_map
-                .source_range_to_rendered(&state.engine.selected_range);
+            let display_selection =
+                display_map.source_range_to_rendered(&state.engine.selected_range);
             let sel_start = display_selection.start.max(range.start);
             let sel_end = display_selection.end.min(range.end);
             if sel_start < sel_end {

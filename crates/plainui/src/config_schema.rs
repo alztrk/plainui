@@ -3701,9 +3701,7 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
                 })?;
             has_structure = true;
         }
-        if let Some(raw) =
-            want_str(&mut values, &format!("{prefix}structure.content_alignment"))?
-        {
+        if let Some(raw) = want_str(&mut values, &format!("{prefix}structure.content_alignment"))? {
             structure.content_alignment =
                 crate::components::button::ContentAlignment::from_name(&raw).ok_or_else(|| {
                     validation(format!(
@@ -3717,9 +3715,10 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
         }
         let mut behavior = crate::components::button::ButtonBehavior::new();
         let mut has_behavior = false;
-        if let Some(blocks) =
-            want_bool(&mut values, &format!("{prefix}behavior.loading_blocks_activation"))?
-        {
+        if let Some(blocks) = want_bool(
+            &mut values,
+            &format!("{prefix}behavior.loading_blocks_activation"),
+        )? {
             behavior.loading_blocks_activation = blocks;
             has_behavior = true;
         }

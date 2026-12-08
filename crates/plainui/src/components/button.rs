@@ -2127,8 +2127,12 @@ impl IntoElement for Button {
                 style_override.foreground = Some(theme.colors.get(foreground_role(role)));
             }
         }
-        let semantic_handler =
-            button_semantic_handler(self.on_click.clone(), self.disabled, self.loading, self.behavior.loading_blocks_activation);
+        let semantic_handler = button_semantic_handler(
+            self.on_click.clone(),
+            self.disabled,
+            self.loading,
+            self.behavior.loading_blocks_activation,
+        );
         let core = render_button_core(CoreParams {
             id: self.id.clone(),
             theme: resolve_theme(self.theme.clone()),
@@ -2648,8 +2652,12 @@ impl IntoElement for IconButton {
         }
         a11y_info.disabled = self.disabled;
         let a11y_focus = self.focus_handle.clone();
-        let semantic_handler =
-            button_semantic_handler(self.on_click.clone(), self.disabled, self.loading, self.behavior.loading_blocks_activation);
+        let semantic_handler = button_semantic_handler(
+            self.on_click.clone(),
+            self.disabled,
+            self.loading,
+            self.behavior.loading_blocks_activation,
+        );
         let params = CoreParams {
             id: self.id.clone(),
             theme: resolve_theme(self.theme.clone()),

@@ -356,7 +356,6 @@ pub struct IconGlyphView {
     icon: plainui::icons::IconKind,
 }
 
-
 /// Custom editable composition proof (Compositions page):
 /// a showcase-local editor entity built **only** on public
 /// PlainUI API — `TextEditingEngine` owns buffer/caret/
@@ -393,7 +392,12 @@ impl CustomEditor {
         cx.notify();
     }
 
-    fn act_backspace(&mut self, _a: &plainui::components::text_input::Backspace, _w: &mut Window, cx: &mut Context<Self>) {
+    fn act_backspace(
+        &mut self,
+        _a: &plainui::components::text_input::Backspace,
+        _w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let cursor = self.engine.cursor_offset();
         let range = if self.engine.selected_range().is_empty() {
             self.engine.previous_boundary(cursor)..cursor
@@ -403,7 +407,12 @@ impl CustomEditor {
         self.replace(range, "", cx);
     }
 
-    fn act_delete(&mut self, _a: &plainui::components::text_input::Delete, _w: &mut Window, cx: &mut Context<Self>) {
+    fn act_delete(
+        &mut self,
+        _a: &plainui::components::text_input::Delete,
+        _w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let cursor = self.engine.cursor_offset();
         let range = if self.engine.selected_range().is_empty() {
             cursor..self.engine.next_boundary(cursor)
@@ -413,7 +422,12 @@ impl CustomEditor {
         self.replace(range, "", cx);
     }
 
-    fn act_left(&mut self, _a: &plainui::components::text_input::Left, _w: &mut Window, cx: &mut Context<Self>) {
+    fn act_left(
+        &mut self,
+        _a: &plainui::components::text_input::Left,
+        _w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let target = if self.engine.selected_range().is_empty() {
             self.engine.previous_boundary(self.engine.cursor_offset())
         } else {
@@ -423,7 +437,12 @@ impl CustomEditor {
         cx.notify();
     }
 
-    fn act_right(&mut self, _a: &plainui::components::text_input::Right, _w: &mut Window, cx: &mut Context<Self>) {
+    fn act_right(
+        &mut self,
+        _a: &plainui::components::text_input::Right,
+        _w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let target = if self.engine.selected_range().is_empty() {
             self.engine.next_boundary(self.engine.cursor_offset())
         } else {
@@ -433,36 +452,66 @@ impl CustomEditor {
         cx.notify();
     }
 
-    fn act_home(&mut self, _a: &plainui::components::text_input::Home, _w: &mut Window, cx: &mut Context<Self>) {
+    fn act_home(
+        &mut self,
+        _a: &plainui::components::text_input::Home,
+        _w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.engine.move_to(0);
         cx.notify();
     }
 
-    fn act_end(&mut self, _a: &plainui::components::text_input::End, _w: &mut Window, cx: &mut Context<Self>) {
+    fn act_end(
+        &mut self,
+        _a: &plainui::components::text_input::End,
+        _w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.engine.move_to(self.engine.content().len());
         cx.notify();
     }
 
-    fn act_select_all(&mut self, _a: &plainui::components::text_input::SelectAll, _w: &mut Window, cx: &mut Context<Self>) {
+    fn act_select_all(
+        &mut self,
+        _a: &plainui::components::text_input::SelectAll,
+        _w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.engine.select_all();
         cx.notify();
     }
 
-    fn act_undo(&mut self, _a: &plainui::components::text_input::Undo, _w: &mut Window, cx: &mut Context<Self>) {
+    fn act_undo(
+        &mut self,
+        _a: &plainui::components::text_input::Undo,
+        _w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.editable() {
             self.engine.undo();
             cx.notify();
         }
     }
 
-    fn act_redo(&mut self, _a: &plainui::components::text_input::Redo, _w: &mut Window, cx: &mut Context<Self>) {
+    fn act_redo(
+        &mut self,
+        _a: &plainui::components::text_input::Redo,
+        _w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.editable() {
             self.engine.redo();
             cx.notify();
         }
     }
 
-    fn act_copy(&mut self, _a: &plainui::components::text_input::Copy, _w: &mut Window, cx: &mut Context<Self>) {
+    fn act_copy(
+        &mut self,
+        _a: &plainui::components::text_input::Copy,
+        _w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if !self.engine.selected_range().is_empty() {
             cx.write_to_clipboard(plainui::gpui::ClipboardItem::new_string(
                 self.engine.selected_text().to_string(),
@@ -470,20 +519,35 @@ impl CustomEditor {
         }
     }
 
-    fn act_cut(&mut self, _a: &plainui::components::text_input::Cut, _w: &mut Window, cx: &mut Context<Self>) {
+    fn act_cut(
+        &mut self,
+        _a: &plainui::components::text_input::Cut,
+        _w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.act_copy(&plainui::components::text_input::Copy, _w, cx);
         let range = self.engine.selected_range();
         self.replace(range, "", cx);
     }
 
-    fn act_paste(&mut self, _a: &plainui::components::text_input::Paste, _w: &mut Window, cx: &mut Context<Self>) {
+    fn act_paste(
+        &mut self,
+        _a: &plainui::components::text_input::Paste,
+        _w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
             let range = self.engine.selected_range();
             self.replace(range, &text, cx);
         }
     }
 
-    fn act_enter(&mut self, _a: &plainui::components::text_input::Enter, _w: &mut Window, cx: &mut Context<Self>) {
+    fn act_enter(
+        &mut self,
+        _a: &plainui::components::text_input::Enter,
+        _w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let range = self.engine.selected_range();
         self.replace(range, "\n", cx);
     }
@@ -491,7 +555,9 @@ impl CustomEditor {
     fn index_for_point(&self, position: plainui::gpui::Point<plainui::gpui::Pixels>) -> usize {
         for line in &self.lines {
             if position.y <= line.bounds.bottom() {
-                let local = line.line.closest_index_for_x(position.x - line.bounds.left());
+                let local = line
+                    .line
+                    .closest_index_for_x(position.x - line.bounds.left());
                 return (line.range.start + local).min(self.engine.content().len());
             }
         }
@@ -608,8 +674,13 @@ impl plainui::gpui::EntityInputHandler for CustomEditor {
             Some(start..start + new_text.len())
         });
         if let Some(selected) = new_selected_range_utf16 {
-            let s = start + plainui::text_mapping::byte_offset_for_utf16(self.engine.content(), selected.start);
-            let e = start + plainui::text_mapping::byte_offset_for_utf16(self.engine.content(), selected.end);
+            let s = start
+                + plainui::text_mapping::byte_offset_for_utf16(
+                    self.engine.content(),
+                    selected.start,
+                );
+            let e = start
+                + plainui::text_mapping::byte_offset_for_utf16(self.engine.content(), selected.end);
             self.engine.set_selection(s..e.max(s), false);
         }
         let _ = window;
@@ -629,7 +700,9 @@ impl plainui::gpui::EntityInputHandler for CustomEditor {
             .find(|line| range.start >= line.range.start && range.start <= line.range.end)?;
         let x0 = line.bounds.left() + line.line.x_for_index(range.start - line.range.start);
         let x1 = line.bounds.left()
-            + line.line.x_for_index(range.end.min(line.range.end) - line.range.start);
+            + line
+                .line
+                .x_for_index(range.end.min(line.range.end) - line.range.start);
         Some(Bounds::from_corners(
             plainui::gpui::point(x0, line.bounds.top()),
             plainui::gpui::point(x1, line.bounds.bottom()),
@@ -770,7 +843,8 @@ impl plainui::gpui::Element for CustomEditorElement {
                     window.paint_quad(plainui::gpui::fill(
                         Bounds::from_corners(
                             plainui::gpui::point(
-                                line.bounds.left() + line.line.x_for_index(start - line.range.start),
+                                line.bounds.left()
+                                    + line.line.x_for_index(start - line.range.start),
                                 line.bounds.top(),
                             ),
                             plainui::gpui::point(
@@ -778,7 +852,9 @@ impl plainui::gpui::Element for CustomEditorElement {
                                 line.bounds.bottom(),
                             ),
                         ),
-                        plainui::theme::Theme::light().colors.get(plainui::semantic::SemanticColor::Selection),
+                        plainui::theme::Theme::light()
+                            .colors
+                            .get(plainui::semantic::SemanticColor::Selection),
                     ));
                 }
             }
@@ -810,8 +886,14 @@ impl Render for CustomEditor {
             .p(px(8.0))
             .rounded(px(8.0))
             .border_1()
-            .border_color(plainui::theme::Theme::light().colors.get(plainui::semantic::SemanticColor::Border))
-            .bg(plainui::theme::Theme::light().colors.get(plainui::semantic::SemanticColor::Background))
+            .border_color(
+                plainui::theme::Theme::light()
+                    .colors
+                    .get(plainui::semantic::SemanticColor::Border),
+            )
+            .bg(plainui::theme::Theme::light()
+                .colors
+                .get(plainui::semantic::SemanticColor::Background))
             .on_action(cx.listener(Self::act_backspace))
             .on_action(cx.listener(Self::act_delete))
             .on_action(cx.listener(Self::act_left))
@@ -825,8 +907,13 @@ impl Render for CustomEditor {
             .on_action(cx.listener(Self::act_cut))
             .on_action(cx.listener(Self::act_paste))
             .on_action(cx.listener(Self::act_enter))
-            .on_mouse_down(plainui::gpui::MouseButton::Left, cx.listener(Self::on_mouse_down))
-            .child(CustomEditorElement { editor: editor.clone() });
+            .on_mouse_down(
+                plainui::gpui::MouseButton::Left,
+                cx.listener(Self::on_mouse_down),
+            )
+            .child(CustomEditorElement {
+                editor: editor.clone(),
+            });
         let mut info = plainui::accessibility::AccessibilityInfo::for_role(
             plainui::accessibility::SemanticRole::TextInput,
         );
@@ -874,12 +961,24 @@ impl Showcase {
                 SelectAll, SelectLeft, SelectRight, Undo,
             };
             cx.bind_keys([
-                plainui::gpui::KeyBinding::new("backspace", Backspace, Some("ShowcaseCustomEditor")),
+                plainui::gpui::KeyBinding::new(
+                    "backspace",
+                    Backspace,
+                    Some("ShowcaseCustomEditor"),
+                ),
                 plainui::gpui::KeyBinding::new("delete", Delete, Some("ShowcaseCustomEditor")),
                 plainui::gpui::KeyBinding::new("left", Left, Some("ShowcaseCustomEditor")),
                 plainui::gpui::KeyBinding::new("right", Right, Some("ShowcaseCustomEditor")),
-                plainui::gpui::KeyBinding::new("shift-left", SelectLeft, Some("ShowcaseCustomEditor")),
-                plainui::gpui::KeyBinding::new("shift-right", SelectRight, Some("ShowcaseCustomEditor")),
+                plainui::gpui::KeyBinding::new(
+                    "shift-left",
+                    SelectLeft,
+                    Some("ShowcaseCustomEditor"),
+                ),
+                plainui::gpui::KeyBinding::new(
+                    "shift-right",
+                    SelectRight,
+                    Some("ShowcaseCustomEditor"),
+                ),
                 plainui::gpui::KeyBinding::new("ctrl-a", SelectAll, Some("ShowcaseCustomEditor")),
                 plainui::gpui::KeyBinding::new("home", Home, Some("ShowcaseCustomEditor")),
                 plainui::gpui::KeyBinding::new("end", End, Some("ShowcaseCustomEditor")),

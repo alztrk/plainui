@@ -854,8 +854,7 @@ impl IntoElement for Slider {
                                 if bounds.size.width <= px(0.0) {
                                     return false;
                                 }
-                                let thumb_cx = bounds.left()
-                                    + bounds.size.width * thumb_fraction;
+                                let thumb_cx = bounds.left() + bounds.size.width * thumb_fraction;
                                 (event.position.x - thumb_cx).abs() <= px(12.0)
                             });
                             if !in_thumb {

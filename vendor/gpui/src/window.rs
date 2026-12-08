@@ -3342,6 +3342,18 @@ impl Window {
             }
             None => 0,
         };
+        let mut extra_hashes = [0u64; 2];
+        let mut extra_samplers = [0u32; 2];
+        for (slot, extra) in input.extra_textures.iter().enumerate() {
+            if let Some((image, packed)) = extra {
+                let hash = custom_texture_hash(image);
+                self.next_frame
+                    .scene
+                    .register_custom_shader_texture(hash, image.clone());
+                extra_hashes[slot] = hash;
+                extra_samplers[slot] = *packed;
+            }
+        }
         let scale_factor = self.scale_factor();
         let content_mask = self.content_mask();
         let opacity = self.element_opacity() * input.opacity.clamp(0.0, 1.0);
@@ -3370,6 +3382,12 @@ impl Window {
             pad3: 0,
             pad4: 0,
             pad5: 0,
+            texture2_hash_lo: extra_hashes[0] as u32,
+            texture2_hash_hi: (extra_hashes[0] >> 32) as u32,
+            sampler2_packed: extra_samplers[0],
+            texture3_hash_lo: extra_hashes[1] as u32,
+            texture3_hash_hi: (extra_hashes[1] >> 32) as u32,
+            sampler3_packed: extra_samplers[1],
             uniforms,
         });
     }
@@ -3395,6 +3413,7 @@ impl Window {
         opacity: f32,
         texture: Option<std::sync::Arc<RenderImage>>,
         sampler_packed: u32,
+        extra_textures: [Option<(std::sync::Arc<RenderImage>, u32)>; 2],
     ) {
         self.invalidator.debug_assert_paint();
         let captured = std::mem::take(&mut self.next_frame.scene);
@@ -3416,6 +3435,18 @@ impl Window {
             }
             None => 0,
         };
+        let mut extra_hashes = [0u64; 2];
+        let mut extra_samplers = [0u32; 2];
+        for (slot, extra) in extra_textures.iter().enumerate() {
+            if let Some((image, packed)) = extra {
+                let hash = custom_texture_hash(image);
+                self.next_frame
+                    .scene
+                    .register_custom_shader_texture(hash, image.clone());
+                extra_hashes[slot] = hash;
+                extra_samplers[slot] = *packed;
+            }
+        }
         let scale_factor = self.scale_factor();
         let transform_inv = Self::fx_invert_transform(&transform);
         self.next_frame.scene.push_custom_capture(CustomCapture {
@@ -3434,6 +3465,14 @@ impl Window {
             texture_hash_hi: (texture_hash >> 32) as u32,
             sampler_packed: if texture.is_some() { sampler_packed } else { 0 },
             texture,
+            texture2_hash_lo: extra_hashes[0] as u32,
+            texture2_hash_hi: (extra_hashes[0] >> 32) as u32,
+            sampler2_packed: extra_samplers[0],
+            texture2: extra_textures[0].as_ref().map(|(image, _)| image.clone()),
+            texture3_hash_lo: extra_hashes[1] as u32,
+            texture3_hash_hi: (extra_hashes[1] >> 32) as u32,
+            sampler3_packed: extra_samplers[1],
+            texture3: extra_textures[1].as_ref().map(|(image, _)| image.clone()),
         });
     }
 
@@ -5871,6 +5910,10 @@ pub struct CustomQuadInput {
     /// PlainUI patch: packed sampler state (bits 0-1 filter,
     /// 2-3 mip filter, 4-5 address mode; see PlainUI shaders).
     pub sampler_packed: u32,
+    /// PlainUI patch: extra user textures bound at `t3`/`s2`
+    /// and `t4`/`s3` ((image, packed sampler) each; `None` =
+    /// unbound). Hash 0 in the quad struct when unbound.
+    pub extra_textures: [Option<(std::sync::Arc<RenderImage>, u32)>; 2],
 }
 
 /// PlainUI patch: cache key for a user texture (image id is

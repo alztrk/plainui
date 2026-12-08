@@ -1220,6 +1220,9 @@ pub struct EffectConfig {
     /// shader (requires `custom_shader`; validated by
     /// [`Self::validate_shader_resources`]).
     pub shader_texture: Option<crate::shaders::ShaderTextureBinding>,
+    /// Extra shader textures at `t3`/`s2` and `t4`/`s3`
+    /// (requires `custom_shader`; per-slot later-wins merge).
+    pub shader_textures_extra: [Option<crate::shaders::ShaderTextureBinding>; 2],
     /// Opacity multiplier (0..1, clamped at resolve).
     pub opacity: Option<f32>,
     /// Uniform corner radius (logical px).
@@ -1256,7 +1259,7 @@ impl EffectConfig {
             inner_glow: None,
             custom_shader: None,
             shader_texture: None,
-            opacity: None,
+            shader_textures_extra: [None, None],
             radius: None,
             border_color: None,
             border_width: None,
@@ -1346,10 +1349,21 @@ impl EffectConfig {
     /// Validate the custom-shader resources of this config:
     /// static shader checks + texture budget checks against a
     /// window (compile diagnostics included).
+    /// Bind extra shader textures (`t3`/`s2`, `t4`/`s3`).
+    #[must_use]
+    pub const fn custom_shader_textures_extra(
+        mut self,
+        extra: [Option<crate::shaders::ShaderTextureBinding>; 2],
+    ) -> EffectConfig {
+        self.shader_textures_extra = extra;
+        self
+    }
+
     pub fn validate_shader_resources(
         &self,
         window: &gpui::Window,
     ) -> Result<(), crate::shaders::ShaderError> {
+        let has_extra = self.shader_textures_extra.iter().any(Option::is_some);
         match (&self.custom_shader, &self.shader_texture) {
             (None, Some(_)) => Err(crate::shaders::ShaderError::TextureWithoutShader),
             (Some(shader), Some(texture)) => {
@@ -1357,7 +1371,13 @@ impl EffectConfig {
                 texture.validate()
             }
             (Some(shader), None) => shader.validate_with(window),
-            (None, None) => Ok(()),
+            (None, None) => {
+                if has_extra {
+                    Err(crate::shaders::ShaderError::TextureWithoutShader)
+                } else {
+                    Ok(())
+                }
+            }
         }
     }
 
@@ -1531,6 +1551,11 @@ impl EffectConfig {
         if other.shader_texture.is_some() {
             out.shader_texture = other.shader_texture.clone();
         }
+        for (slot, extra) in other.shader_textures_extra.iter().enumerate() {
+            if let Some(binding) = extra {
+                out.shader_textures_extra[slot] = Some(*binding);
+            }
+        }
         if other.gradient.is_some() {
             out.gradient = other.gradient;
         }
@@ -1573,6 +1598,7 @@ impl EffectConfig {
             && self.inner_glow.is_none()
             && self.custom_shader.is_none()
             && self.shader_texture.is_none()
+            && self.shader_textures_extra.iter().all(Option::is_none)
             && self.gradient.is_none()
             && self.background.is_none()
             && self.shadows.iter().all(Option::is_none)
@@ -2032,6 +2058,13 @@ impl Element for EffectView {
                             .shader_texture
                             .as_ref()
                             .map_or(0, |binding| binding.sampler.packed()),
+                        extra_textures: std::array::from_fn(|slot| {
+                            shader.extra_textures[slot]
+                                .or(self.config.shader_textures_extra[slot])
+                                .and_then(|binding| {
+                                    binding.resolve().map(|image| (image, binding.sampler.packed()))
+                                })
+                        }),
                     });
                     self.paint_child_with_offset(window, cx);
                     return;
@@ -2097,6 +2130,13 @@ impl Element for EffectView {
                         .shader_texture
                         .as_ref()
                         .map_or(0, |binding| binding.sampler.packed()),
+                    std::array::from_fn(|slot| {
+                        shader.extra_textures[slot]
+                            .or(self.config.shader_textures_extra[slot])
+                            .and_then(|binding| {
+                                binding.resolve().map(|image| (image, binding.sampler.packed()))
+                            })
+                    }),
                 );
                 return;
             }
@@ -2503,6 +2543,11 @@ pub fn interpolate_effect(
         from.shader_texture
     } else {
         to.shader_texture
+    };
+    out.shader_textures_extra = if transition_progress(transition, Property::Opacity, elapsed) < 0.5 {
+        from.shader_textures_extra
+    } else {
+        to.shader_textures_extra
     };
     let inner_lerp = |a: &InnerShadowConfig, b: &InnerShadowConfig, t: f32| InnerShadowConfig {
         color: a.color.interpolate(b.color, t),

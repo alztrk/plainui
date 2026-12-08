@@ -625,7 +625,29 @@ impl DirectXRenderer {
             } else {
                 None
             };
-            self.draw_custom_quad_instance(quad, hash, source, texture_image)?;
+            let extra2_hash = ((quad.texture2_hash_hi as u64) << 32) | quad.texture2_hash_lo as u64;
+            let extra3_hash = ((quad.texture3_hash_hi as u64) << 32) | quad.texture3_hash_lo as u64;
+            let extras = [
+                (
+                    if extra2_hash != 0 {
+                        textures.get(&extra2_hash).map(|arc| arc.as_ref())
+                    } else {
+                        None
+                    },
+                    quad.sampler2_packed,
+                    extra2_hash,
+                ),
+                (
+                    if extra3_hash != 0 {
+                        textures.get(&extra3_hash).map(|arc| arc.as_ref())
+                    } else {
+                        None
+                    },
+                    quad.sampler3_packed,
+                    extra3_hash,
+                ),
+            ];
+            self.draw_custom_quad_instance(quad, hash, source, texture_image, &extras)?;
         }
         Ok(())
     }
@@ -761,6 +783,7 @@ impl DirectXRenderer {
         hash: u64,
         source: Option<&str>,
         texture_image: Option<&crate::RenderImage>,
+        extras: &[(Option<&crate::RenderImage>, u32, u64); 2],
     ) -> Result<()> {
         let Some(pixel) = self.custom_pixel_shader(hash, source) else {
             return Ok(());
@@ -836,7 +859,40 @@ impl DirectXRenderer {
                     .device_context
                     .PSSetShaderResources(2, Some(&unbound));
             }
+            // PlainUI patch: extra user textures at t3/s2 and
+            // t4/s3 (slots 3/4 SRV, 2/3 samplers), unbound after.
+            for (slot, (extra_image, packed, extra_hash)) in extras.iter().enumerate() {
+                let srv_slot = 3 + slot as u32;
+                let sampler_slot = 2 + slot as u32;
+                let extra_srv = if *extra_hash != 0 {
+                    extra_image.and_then(|image| self.custom_texture_srv(*extra_hash, image))
+                } else {
+                    None
+                };
+                if let Some(srv) = &extra_srv {
+                    let views = [Some(srv.clone())];
+                    self.devices
+                        .device_context
+                        .PSSetShaderResources(srv_slot, Some(&views));
+                    if let Some(sampler) = self.custom_sampler(*packed) {
+                        let samplers = [Some(sampler)];
+                        self.devices
+                            .device_context
+                            .PSSetSamplers(sampler_slot, Some(&samplers));
+                    }
+                }
+            }
             self.devices.device_context.DrawInstanced(4, 1, 0, 0);
+            for slot in 0..2u32 {
+                let unbound: [Option<ID3D11ShaderResourceView>; 1] = [None];
+                self.devices
+                    .device_context
+                    .PSSetShaderResources(3 + slot, Some(&unbound));
+                let unbound_sampler: [Option<ID3D11SamplerState>; 1] = [None];
+                self.devices
+                    .device_context
+                    .PSSetSamplers(2 + slot, Some(&unbound_sampler));
+            }
             let unbound_srv: [Option<ID3D11ShaderResourceView>; 1] = [None];
             self.devices
                 .device_context
@@ -904,6 +960,12 @@ impl DirectXRenderer {
             pad3: 0,
             pad4: 0,
             pad5: 0,
+            texture2_hash_lo: capture.texture2_hash_lo,
+            texture2_hash_hi: capture.texture2_hash_hi,
+            sampler2_packed: capture.sampler2_packed,
+            texture3_hash_lo: capture.texture3_hash_lo,
+            texture3_hash_hi: capture.texture3_hash_hi,
+            sampler3_packed: capture.sampler3_packed,
             uniforms,
         };
         let hash = ((quad.shader_hash_hi as u64) << 32) | quad.shader_hash_lo as u64;
@@ -912,6 +974,20 @@ impl DirectXRenderer {
             hash,
             Some(&capture.source),
             capture.texture.as_deref(),
+            &[
+                (
+                    capture.texture2.as_deref(),
+                    capture.sampler2_packed,
+                    ((capture.texture2_hash_hi as u64) << 32)
+                        | capture.texture2_hash_lo as u64,
+                ),
+                (
+                    capture.texture3.as_deref(),
+                    capture.sampler3_packed,
+                    ((capture.texture3_hash_hi as u64) << 32)
+                        | capture.texture3_hash_lo as u64,
+                ),
+            ],
         )
     }
 

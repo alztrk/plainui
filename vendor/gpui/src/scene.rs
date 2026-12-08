@@ -769,6 +769,14 @@ pub(crate) struct CustomQuad {
     pub pad3: u32,
     pub pad4: u32,
     pub pad5: u32,
+    // PlainUI patch: extra user-texture bindings (t3/s2, t4/s3);
+    // hash 0 = unbound. Mirrored in the HLSL prelude struct.
+    pub texture2_hash_lo: u32,
+    pub texture2_hash_hi: u32,
+    pub sampler2_packed: u32,
+    pub texture3_hash_lo: u32,
+    pub texture3_hash_hi: u32,
+    pub sampler3_packed: u32,
     pub uniforms: [[f32; 4]; 8],
 }
 
@@ -797,6 +805,15 @@ pub(crate) struct CustomCapture {
     pub texture_hash_hi: u32,
     pub sampler_packed: u32,
     pub texture: Option<std::sync::Arc<crate::RenderImage>>,
+    // PlainUI patch: extra user-texture bindings (t3/s2, t4/s3).
+    pub texture2_hash_lo: u32,
+    pub texture2_hash_hi: u32,
+    pub sampler2_packed: u32,
+    pub texture2: Option<std::sync::Arc<crate::RenderImage>>,
+    pub texture3_hash_lo: u32,
+    pub texture3_hash_hi: u32,
+    pub sampler3_packed: u32,
+    pub texture3: Option<std::sync::Arc<crate::RenderImage>>,
 }
 
 #[derive(Debug, Clone)]

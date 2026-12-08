@@ -39,6 +39,10 @@ Texture2D<float4> t_sprite : register(t0);
 SamplerState s_sprite : register(s0);
 Texture2D<float4> t_user : register(t2);
 SamplerState s_user : register(s1);
+Texture2D<float4> t_user2 : register(t3);
+SamplerState s_user2 : register(s2);
+Texture2D<float4> t_user3 : register(t4);
+SamplerState s_user3 : register(s3);
 struct Bounds { float2 origin; float2 size; };
 struct Corners { float top_left; float top_right; float bottom_right; float bottom_left; };
 struct TransformationMatrix { float2x2 rotation_scale; float2 translation; };
@@ -57,6 +61,8 @@ struct CustomQuad {
     TransformationMatrix transform_inv;
     float opacity;
     uint pad3; uint pad4; uint pad5;
+    uint texture2_hash_lo; uint texture2_hash_hi; uint sampler2_packed;
+    uint texture3_hash_lo; uint texture3_hash_hi; uint sampler3_packed;
     float4 uniforms[8];
 };
 StructuredBuffer<CustomQuad> custom_quads : register(t1);
@@ -333,6 +339,10 @@ pub struct ShaderConfig {
     pub source: &'static str,
     /// Uniform slots 0..8 (`None` = unset; contiguous from 0).
     pub uniforms: [Option<[f32; 4]>; 8],
+    /// Extra user textures bound at `t3`/`s2` and `t4`/`s3`
+    /// (slot 0/1). The primary texture remains `t_user`/`s_user`
+    /// via `EffectConfig::shader_texture` (back-compat).
+    pub extra_textures: [Option<ShaderTextureBinding>; 2],
 }
 
 impl ShaderConfig {
@@ -342,6 +352,7 @@ impl ShaderConfig {
         ShaderConfig {
             source,
             uniforms: [None; 8],
+            extra_textures: [None, None],
         }
     }
 
@@ -369,6 +380,34 @@ impl ShaderConfig {
         Ok(self)
     }
 
+    /// Bind an extra texture at slot 0 (`t3`/`s2`) or 1
+    /// (`t4`/`s3`); out-of-range slots are reported.
+    pub fn try_extra_texture(
+        mut self,
+        slot: usize,
+        binding: ShaderTextureBinding,
+    ) -> Result<ShaderConfig, ShaderError> {
+        let Some(target) = self.extra_textures.get_mut(slot) else {
+            return Err(ShaderError::UniformOutOfRange { index: slot });
+        };
+        *target = Some(binding);
+        Ok(self)
+    }
+
+    /// Extra texture at `t3`/`s2`.
+    #[must_use]
+    pub const fn texture2(mut self, binding: ShaderTextureBinding) -> ShaderConfig {
+        self.extra_textures[0] = Some(binding);
+        self
+    }
+
+    /// Extra texture at `t4`/`s3`.
+    #[must_use]
+    pub const fn texture3(mut self, binding: ShaderTextureBinding) -> ShaderConfig {
+        self.extra_textures[1] = Some(binding);
+        self
+    }
+
     /// Static validation (no GPU): non-empty source with the
     /// entry point present, contiguous uniform slots from 0.
     pub fn validate(&self) -> Result<(), ShaderError> {
@@ -377,6 +416,9 @@ impl ShaderConfig {
         }
         if !self.source.contains("custom_fragment") {
             return Err(ShaderError::MissingEntryPoint);
+        }
+        for extra in self.extra_textures.iter().flatten() {
+            extra.validate()?;
         }
         let gap = self.uniforms.iter().position(|slot| slot.is_none());
         if let Some(gap_at) = gap {

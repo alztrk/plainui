@@ -188,6 +188,7 @@ pub struct Switch {
         crate::motion::AnimationTrigger,
     )>,
     effect: Option<crate::effects::EffectConfig>,
+    peer_id: Option<String>,
     accessibility: crate::accessibility::AccessibilityInfo,
 }
 
@@ -227,6 +228,7 @@ impl Switch {
             on_mouse_leave: None,
             motion: None,
             effect: None,
+            peer_id: None,
         };
         let defaults = crate::config::current().switch;
         if let Some(v) = defaults.checked {
@@ -346,6 +348,14 @@ impl Switch {
     #[must_use]
     pub fn on_mouse_leave(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Switch {
         self.on_mouse_leave = Some(std::rc::Rc::new(handler));
+        self
+    }
+
+    /// Automatic peer-state publishing id (checked/hover/focus/
+    /// disabled published from the shared toggle behaviour).
+    #[must_use]
+    pub fn peer_id(mut self, id: impl Into<String>) -> Switch {
+        self.peer_id = Some(id.into());
         self
     }
 
@@ -489,32 +499,53 @@ impl IntoElement for Switch {
         };
         let on_change = self.on_change.clone();
         let handle = self.handle.clone();
+        // Shared toggle behaviour is the authoritative transition
+        // (synced from props/handle each build).
+        let behavior = {
+            let tri = if checked {
+                crate::interaction::TriState::Checked
+            } else {
+                crate::interaction::TriState::Unchecked
+            };
+            crate::interaction::ToggleBehavior::new(crate::interaction::ToggleBehaviorConfig {
+                checked: if self.handle.is_none() { Some(tri) } else { None },
+                default_checked: Some(tri),
+                disabled: self.disabled,
+                read_only: false,
+                allow_indeterminate: false,
+            })
+        };
+        let peer_id = self.peer_id.clone();
         let semantic_handler: crate::semantic_actions::SemanticActionHandler = {
             let handler = on_change.clone();
             let semantic_handle = handle.clone();
             let disabled = self.disabled;
+            let peer_id = peer_id.clone();
             std::rc::Rc::new(move |action, _bounds, window, cx| {
-                use crate::semantic_actions::{ActionError, SemanticAction};
                 if disabled {
-                    return Err(ActionError::Disabled);
+                    return Err(crate::semantic_actions::ActionError::Disabled);
                 }
                 match action {
-                    SemanticAction::Invoke | SemanticAction::Toggle => {
+                    crate::semantic_actions::SemanticAction::Invoke
+                    | crate::semantic_actions::SemanticAction::Toggle => {
                         let Some(handler) = &handler else {
-                            return Err(ActionError::Unsupported);
+                            return Err(crate::semantic_actions::ActionError::Unsupported);
                         };
-                        let next = match &semantic_handle {
-                            Some(handle) => {
-                                let next = !handle.get();
-                                handle.set(next);
-                                next
-                            }
-                            None => !checked,
-                        };
-                        handler(next, window, cx);
+                        let mut behavior = behavior;
+                        let next = behavior.handle_action(action)?;
+                        if let Some(handle) = &semantic_handle {
+                            handle.set(next.is_checked());
+                        }
+                        if let Some(peer) = &peer_id {
+                            crate::responsive::update_peer_state(window, peer, |peer| {
+                                peer.checked = next.is_checked();
+                                peer.disabled = disabled;
+                            });
+                        }
+                        handler(next.is_checked(), window, cx);
                         Ok(())
                     }
-                    _ => Err(ActionError::Unsupported),
+                    _ => Err(crate::semantic_actions::ActionError::Unsupported),
                 }
             })
         };
@@ -579,25 +610,41 @@ impl IntoElement for Switch {
                 element = element.focus(move |style| style.border_color(ring));
             }
             if let Some(handler) = on_change {
+                let click_peer = peer_id.clone();
+                let click_disabled = self.disabled;
                 element = element.on_click(move |_event: &ClickEvent, window, cx| {
-                    let next = match &handle {
-                        Some(handle) => {
-                            let next = !handle.get();
-                            handle.set(next);
-                            next
+                    let mut behavior = behavior;
+                    if let Some(next) = behavior.toggle() {
+                        if let Some(handle) = &handle {
+                            handle.set(next.is_checked());
                         }
-                        None => !checked,
-                    };
-                    handler(next, window, cx);
+                        if let Some(peer) = &click_peer {
+                            crate::responsive::update_peer_state(window, peer, |peer| {
+                                peer.checked = next.is_checked();
+                                peer.disabled = click_disabled;
+                            });
+                        }
+                        handler(next.is_checked(), window, cx);
+                    }
                 });
             }
         }
         let element = self.styles.apply_all(element, &theme, self.disabled);
         let mut element = self.styles.apply_active(element, &theme, self.disabled);
-        if (self.on_mouse_enter.is_some() || self.on_mouse_leave.is_some()) && !self.disabled {
+        if (self.on_mouse_enter.is_some()
+            || self.on_mouse_leave.is_some()
+            || self.peer_id.is_some())
+            && !self.disabled
+        {
             let enter_handler = self.on_mouse_enter.clone();
             let leave_handler = self.on_mouse_leave.clone();
+            let hover_peer = self.peer_id.clone();
             element = element.on_hover(move |hovered, window, cx| {
+                if let Some(peer) = &hover_peer {
+                    crate::responsive::update_peer_state(window, peer, |peer| {
+                        peer.hovered = *hovered;
+                    });
+                }
                 if *hovered {
                     if let Some(handler) = &enter_handler {
                         handler(window, cx);
@@ -608,13 +655,63 @@ impl IntoElement for Switch {
             });
         }
         if let Some(handle) = &self.focus_handle {
-            if self.on_focus.is_some() || self.on_blur.is_some() {
+            if self.on_focus.is_some() || self.on_blur.is_some() || self.peer_id.is_some() {
+                let focus_peer = self.peer_id.clone();
+                let on_focus = match (&self.on_focus, &focus_peer) {
+                    (Some(handler), Some(peer)) => {
+                        let handler = handler.clone();
+                        let peer = peer.clone();
+                        Some(std::rc::Rc::new(move |window: &mut Window, cx: &mut App| {
+                            crate::responsive::update_peer_state(window, &peer, |peer| {
+                                peer.focused = true;
+                                peer.focus_visible = true;
+                            });
+                            handler(window, cx);
+                        }) as crate::components::focus_watcher::FocusHandler)
+                    }
+                    (Some(handler), None) => Some(handler.clone()),
+                    (None, Some(peer)) => {
+                        let peer = peer.clone();
+                        Some(std::rc::Rc::new(move |window: &mut Window, _cx: &mut App| {
+                            crate::responsive::update_peer_state(window, &peer, |peer| {
+                                peer.focused = true;
+                                peer.focus_visible = true;
+                            });
+                        }) as crate::components::focus_watcher::FocusHandler)
+                    }
+                    (None, None) => None,
+                };
+                let focus_peer_blur = self.peer_id.clone();
+                let on_blur = match (&self.on_blur, &focus_peer_blur) {
+                    (Some(handler), Some(peer)) => {
+                        let handler = handler.clone();
+                        let peer = peer.clone();
+                        Some(std::rc::Rc::new(move |window: &mut Window, cx: &mut App| {
+                            crate::responsive::update_peer_state(window, &peer, |peer| {
+                                peer.focused = false;
+                                peer.focus_visible = false;
+                            });
+                            handler(window, cx);
+                        }) as crate::components::focus_watcher::FocusHandler)
+                    }
+                    (Some(handler), None) => Some(handler.clone()),
+                    (None, Some(peer)) => {
+                        let peer = peer.clone();
+                        Some(std::rc::Rc::new(move |window: &mut Window, _cx: &mut App| {
+                            crate::responsive::update_peer_state(window, &peer, |peer| {
+                                peer.focused = false;
+                                peer.focus_visible = false;
+                            });
+                        }) as crate::components::focus_watcher::FocusHandler)
+                    }
+                    (None, None) => None,
+                };
                 element = crate::components::focus_watcher::wrap_focus(
                     element.into_any_element(),
                     (self.id.clone(), "focus").into(),
                     handle.clone(),
-                    self.on_focus.clone(),
-                    self.on_blur.clone(),
+                    on_focus,
+                    on_blur,
                 );
             }
         }

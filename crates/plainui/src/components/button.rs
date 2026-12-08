@@ -284,6 +284,7 @@ struct CoreParams {
     on_key_down: Option<KeyDownHandler>,
     on_key_up: Option<KeyUpHandler>,
     on_mouse_move: Option<MouseMoveHandler>,
+    peer_id: Option<String>,
     plain_style: Style,
     radius_override: Option<crate::tokens::Radius>,
     hover_plain_style: Style,
@@ -534,11 +535,22 @@ fn render_button_core(params: CoreParams) -> Stateful<Div> {
         if params.on_hover.is_some()
             || params.on_mouse_enter.is_some()
             || params.on_mouse_leave.is_some()
+            || params.peer_id.is_some()
         {
             let hover_handler = params.on_hover.clone();
             let enter_handler = params.on_mouse_enter.clone();
             let leave_handler = params.on_mouse_leave.clone();
+            let hover_peer = params.peer_id.clone();
+            let hover_disabled = params.disabled;
+            let hover_loading = params.loading;
             element = element.on_hover(move |hovered, window, cx| {
+                if let Some(peer) = &hover_peer {
+                    crate::responsive::update_peer_state(window, peer, |peer| {
+                        peer.hovered = *hovered;
+                        peer.disabled = hover_disabled;
+                        peer.loading = hover_loading;
+                    });
+                }
                 if *hovered {
                     if let Some(handler) = &enter_handler {
                         handler(window, cx);
@@ -562,27 +574,102 @@ fn render_button_core(params: CoreParams) -> Stateful<Div> {
                 handler(event, window, cx);
             });
         }
-        if let (Some(single), Some(double)) = (&params.on_click, &params.on_double_click) {
-            let single = single.clone();
-            let double = double.clone();
-            element = element.on_click(move |event, window, cx| match event {
-                ClickEvent::Mouse(mouse) if mouse.up.click_count >= 2 => double(event, window, cx),
-                _ => single(event, window, cx),
-            });
-        } else if let Some(single) = &params.on_click {
-            let single = single.clone();
-            element = element.on_click(move |event, window, cx| single(event, window, cx));
+        {
+            // Shared pressable gate: disabled/loading block every
+            // activation path through one decision.
+            let mut pressable = crate::interaction::PressableBehavior::new();
+            pressable.set_disabled(params.disabled);
+            pressable.set_loading(params.loading);
+            if let (Some(single), Some(double)) = (&params.on_click, &params.on_double_click) {
+                let single = single.clone();
+                let double = double.clone();
+                element = element.on_click(move |event, window, cx| {
+                    let mut behavior = pressable;
+                    if behavior
+                        .handle_action(crate::semantic_actions::SemanticAction::Invoke)
+                        .is_ok()
+                    {
+                        match event {
+                            ClickEvent::Mouse(mouse) if mouse.up.click_count >= 2 => {
+                                double(event, window, cx)
+                            }
+                            _ => single(event, window, cx),
+                        }
+                    }
+                });
+            } else if let Some(single) = &params.on_click {
+                let single = single.clone();
+                element = element.on_click(move |event, window, cx| {
+                    let mut behavior = pressable;
+                    if behavior
+                        .handle_action(crate::semantic_actions::SemanticAction::Invoke)
+                        .is_ok()
+                    {
+                        single(event, window, cx);
+                    }
+                });
+            }
         }
     }
 
     if let Some(handle) = &params.focus_handle {
-        if params.on_focus.is_some() || params.on_blur.is_some() {
+        if params.on_focus.is_some() || params.on_blur.is_some() || params.peer_id.is_some() {
+            let focus_peer = params.peer_id.clone();
+            let on_focus = match (&params.on_focus, &focus_peer) {
+                (Some(handler), Some(peer)) => {
+                    let handler = handler.clone();
+                    let peer = peer.clone();
+                    Some(std::rc::Rc::new(move |window: &mut Window, cx: &mut App| {
+                        crate::responsive::update_peer_state(window, &peer, |peer| {
+                            peer.focused = true;
+                            peer.focus_visible = true;
+                        });
+                        handler(window, cx);
+                    }) as crate::components::focus_watcher::FocusHandler)
+                }
+                (Some(handler), None) => Some(handler.clone()),
+                (None, Some(peer)) => {
+                    let peer = peer.clone();
+                    Some(std::rc::Rc::new(move |window: &mut Window, _cx: &mut App| {
+                        crate::responsive::update_peer_state(window, &peer, |peer| {
+                            peer.focused = true;
+                            peer.focus_visible = true;
+                        });
+                    }) as crate::components::focus_watcher::FocusHandler)
+                }
+                (None, None) => None,
+            };
+            let blur_peer = params.peer_id.clone();
+            let on_blur = match (&params.on_blur, &blur_peer) {
+                (Some(handler), Some(peer)) => {
+                    let handler = handler.clone();
+                    let peer = peer.clone();
+                    Some(std::rc::Rc::new(move |window: &mut Window, cx: &mut App| {
+                        crate::responsive::update_peer_state(window, &peer, |peer| {
+                            peer.focused = false;
+                            peer.focus_visible = false;
+                        });
+                        handler(window, cx);
+                    }) as crate::components::focus_watcher::FocusHandler)
+                }
+                (Some(handler), None) => Some(handler.clone()),
+                (None, Some(peer)) => {
+                    let peer = peer.clone();
+                    Some(std::rc::Rc::new(move |window: &mut Window, _cx: &mut App| {
+                        crate::responsive::update_peer_state(window, &peer, |peer| {
+                            peer.focused = false;
+                            peer.focus_visible = false;
+                        });
+                    }) as crate::components::focus_watcher::FocusHandler)
+                }
+                (None, None) => None,
+            };
             let watcher = crate::components::focus_watcher::FocusWatcher::new(
                 element.into_any_element(),
                 handle.clone(),
                 Some((params.id.clone(), "focus").into()),
-                params.on_focus.clone(),
-                params.on_blur.clone(),
+                on_focus,
+                on_blur,
             );
             let focus_root_id: ElementId = (params.id.clone(), "focus-root").into();
             element = <Div as gpui::InteractiveElement>::id(div(), focus_root_id).child(watcher);
@@ -1126,6 +1213,7 @@ pub struct Button {
     loading_indicator: Option<AnyElement>,
     motion: Option<(AnimationConfig, AnimationTrigger)>,
     effect: Option<EffectConfig>,
+    peer_id: Option<String>,
     accessibility: crate::accessibility::AccessibilityInfo,
 }
 
@@ -1181,6 +1269,7 @@ impl Button {
             color_role: None,
             tooltip: None,
             styles: StyleProps::default(),
+            peer_id: None,
             accessibility: crate::accessibility::AccessibilityInfo::for_role(
                 crate::accessibility::SemanticRole::Button,
             ),
@@ -1462,6 +1551,14 @@ impl Button {
         self
     }
 
+    /// Automatic peer-state publishing id (hover/focus/loading/
+    /// disabled published from the shared behaviour).
+    #[must_use]
+    pub fn peer_id(mut self, id: impl Into<String>) -> Button {
+        self.peer_id = Some(id.into());
+        self
+    }
+
     /// Mouse-leave handler (pointer left the component bounds;
     /// suppressed while disabled).
     #[must_use]
@@ -1708,6 +1805,7 @@ impl Button {
 fn button_semantic_handler(
     on_click: Option<ClickHandler>,
     disabled: bool,
+    loading: bool,
 ) -> crate::semantic_actions::SemanticActionHandler {
     std::rc::Rc::new(move |action, bounds, window, cx| {
         use crate::semantic_actions::{ActionError, SemanticAction};
@@ -1715,7 +1813,14 @@ fn button_semantic_handler(
             return Err(ActionError::Disabled);
         }
         match action {
-            SemanticAction::Invoke => match &on_click {
+            SemanticAction::Invoke => {
+                // Shared pressable gate (loading blocks like
+                // disabled, on every activation path).
+                let mut pressable = crate::interaction::PressableBehavior::new();
+                pressable.set_disabled(disabled);
+                pressable.set_loading(loading);
+                pressable.handle_action(action)?;
+                match &on_click {
                 Some(handler) => {
                     handler(
                         &gpui::ClickEvent::Keyboard(gpui::KeyboardClickEvent {
@@ -1727,8 +1832,9 @@ fn button_semantic_handler(
                     );
                     Ok(())
                 }
-                None => Err(ActionError::Unsupported),
-            },
+                    None => Err(ActionError::Unsupported),
+                }
+            }
             _ => Err(ActionError::Unsupported),
         }
     })
@@ -1769,7 +1875,7 @@ impl IntoElement for Button {
                 style_override.foreground = Some(theme.colors.get(foreground_role(role)));
             }
         }
-        let semantic_handler = button_semantic_handler(self.on_click.clone(), self.disabled);
+        let semantic_handler = button_semantic_handler(self.on_click.clone(), self.disabled, self.loading);
         let core = render_button_core(CoreParams {
             id: self.id.clone(),
             theme: resolve_theme(self.theme.clone()),
@@ -1802,6 +1908,7 @@ impl IntoElement for Button {
             on_key_down: self.on_key_down.clone(),
             on_key_up: self.on_key_up.clone(),
             on_mouse_move: self.on_mouse_move.clone(),
+            peer_id: self.peer_id.clone(),
             plain_style: self
                 .custom_variant_style
                 .unwrap_or_default()
@@ -1880,6 +1987,7 @@ pub struct IconButton {
     on_key_down: Option<KeyDownHandler>,
     on_key_up: Option<KeyUpHandler>,
     on_mouse_move: Option<MouseMoveHandler>,
+    peer_id: Option<String>,
     accessibility: crate::accessibility::AccessibilityInfo,
 }
 
@@ -1913,6 +2021,7 @@ impl IconButton {
             on_click: None,
             tooltip: None,
             styles: StyleProps::default(),
+            peer_id: None,
             accessibility: crate::accessibility::AccessibilityInfo::for_role(
                 crate::accessibility::SemanticRole::Button,
             ),
@@ -2022,6 +2131,14 @@ impl IconButton {
         handler: impl Fn(&mut Window, &mut App) + 'static,
     ) -> IconButton {
         self.on_mouse_enter = Some(std::rc::Rc::new(handler));
+        self
+    }
+
+    /// Automatic peer-state publishing id (hover/focus/loading/
+    /// disabled published from the shared behaviour).
+    #[must_use]
+    pub fn peer_id(mut self, id: impl Into<String>) -> IconButton {
+        self.peer_id = Some(id.into());
         self
     }
 
@@ -2196,7 +2313,7 @@ impl IntoElement for IconButton {
         }
         a11y_info.disabled = self.disabled;
         let a11y_focus = self.focus_handle.clone();
-        let semantic_handler = button_semantic_handler(self.on_click.clone(), self.disabled);
+        let semantic_handler = button_semantic_handler(self.on_click.clone(), self.disabled, self.loading);
         let params = CoreParams {
             id: self.id.clone(),
             theme: resolve_theme(self.theme.clone()),
@@ -2222,6 +2339,7 @@ impl IntoElement for IconButton {
             on_mouse_down: None,
             on_mouse_up: None,
             on_hover: None,
+            peer_id: self.peer_id.clone(),
             plain_style: self.styles.effective(self.disabled),
             radius_override: None,
             on_focus: self.on_focus.clone(),
@@ -2368,6 +2486,7 @@ pub struct ToggleButton {
     on_key_up: Option<KeyUpHandler>,
     on_mouse_move: Option<MouseMoveHandler>,
     handle: Option<ToggleHandle>,
+    peer_id: Option<String>,
 }
 
 impl std::fmt::Debug for ToggleButton {
@@ -2403,6 +2522,7 @@ impl ToggleButton {
             handle: None,
             tooltip: None,
             styles: StyleProps::default(),
+            peer_id: None,
             loading_indicator: None,
             on_focus: None,
             on_blur: None,
@@ -2522,6 +2642,14 @@ impl ToggleButton {
         handler: impl Fn(&mut Window, &mut App) + 'static,
     ) -> ToggleButton {
         self.on_mouse_enter = Some(std::rc::Rc::new(handler));
+        self
+    }
+
+    /// Automatic peer-state publishing id (hover/focus/loading/
+    /// disabled published from the shared behaviour).
+    #[must_use]
+    pub fn peer_id(mut self, id: impl Into<String>) -> ToggleButton {
+        self.peer_id = Some(id.into());
         self
     }
 
@@ -2657,6 +2785,21 @@ impl IntoElement for ToggleButton {
         let on_change = self.on_change.clone();
         let on_click = self.on_click.clone();
         let tooltip_focus_handle = self.focus_handle.clone();
+        let behavior = {
+            let tri = if selected {
+                crate::interaction::TriState::Checked
+            } else {
+                crate::interaction::TriState::Unchecked
+            };
+            crate::interaction::ToggleBehavior::new(crate::interaction::ToggleBehaviorConfig {
+                checked: if self.handle.is_none() { Some(tri) } else { None },
+                default_checked: Some(tri),
+                disabled: self.disabled,
+                read_only: false,
+                allow_indeterminate: false,
+            })
+        };
+        let toggle_peer = self.peer_id.clone();
         let wrapped: Option<ClickHandler> = if self.disabled {
             None
         } else {
@@ -2665,16 +2808,20 @@ impl IntoElement for ToggleButton {
                     if let Some(handler) = &on_click {
                         handler(event, window, cx);
                     }
-                    let next = match &handle {
-                        Some(handle) => {
-                            let next = !handle.get();
-                            handle.set(next);
-                            next
+                    let mut behavior = behavior;
+                    if let Some(next) = behavior.toggle() {
+                        if let Some(handle) = &handle {
+                            handle.set(next.is_checked());
                         }
-                        None => !selected,
-                    };
-                    if let Some(handler) = &on_change {
-                        handler(next, window, cx);
+                        if let Some(peer) = &toggle_peer {
+                            crate::responsive::update_peer_state(window, peer, |peer| {
+                                peer.checked = next.is_checked();
+                                peer.selected = next.is_checked();
+                            });
+                        }
+                        if let Some(handler) = &on_change {
+                            handler(next.is_checked(), window, cx);
+                        }
                     }
                 },
             ))
@@ -2735,6 +2882,7 @@ impl IntoElement for ToggleButton {
             on_mouse_down: None,
             on_mouse_up: None,
             on_hover: None,
+            peer_id: self.peer_id.clone(),
             plain_style: self.styles.effective(self.disabled),
             radius_override: None,
             on_focus: self.on_focus.clone(),

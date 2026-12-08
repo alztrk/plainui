@@ -36,8 +36,8 @@ use crate::semantic::SemanticColor;
 use crate::theme::Theme;
 use crate::tokens::{ShadowLevel, Weight};
 use gpui::{
-    AbsoluteLength, CursorStyle, DefiniteLength, Display, Hsla, Overflow, Pixels, StyleRefinement,
-    Styled, TextAlign, px,
+    AbsoluteLength, CursorStyle, DefiniteLength, Display, Hsla, Overflow, Pixels, Rems,
+    StyleRefinement, Styled, TextAlign, px,
 };
 
 /// A palette colour reference: one of the original PlainUI OKLCH
@@ -596,9 +596,13 @@ impl From<Hsla> for StyleColor {
 pub enum StyleLength {
     /// Logical pixels.
     Px(Pixels),
+    /// Root-relative rems (GPUI resolves against the root font size).
+    Rems(Rems),
     /// Fraction of the parent size (0.0–1.0+).
     Percent(f32),
-    /// Automatic (the refinement field is left unset).
+    /// Automatic/contextual sizing. Explicit `Auto` clears an
+    /// inherited definite size at apply time; leave the field
+    /// unset (`None`) to inherit instead.
     Auto,
 }
 
@@ -608,9 +612,54 @@ impl StyleLength {
     pub const fn resolve(self) -> Option<DefiniteLength> {
         match self {
             StyleLength::Px(value) => Some(DefiniteLength::Absolute(AbsoluteLength::Pixels(value))),
+            StyleLength::Rems(value) => Some(DefiniteLength::Absolute(AbsoluteLength::Rems(value))),
             StyleLength::Percent(fraction) => Some(DefiniteLength::Fraction(fraction)),
             StyleLength::Auto => None,
         }
+    }
+
+    /// Resolve to a GPUI `Length`, preserving explicit `Auto`.
+    #[must_use]
+    pub const fn to_gpui_length(self) -> gpui::Length {
+        match self {
+            StyleLength::Auto => gpui::Length::Auto,
+            _ => match self.resolve() {
+                Some(definite) => gpui::Length::Definite(definite),
+                None => gpui::Length::Auto,
+            },
+        }
+    }
+
+    /// Parse `"auto"`, `"<n>%"`, `"<n>rem"`, `"<n>px"`, or a bare
+    /// pixel number. Returns `None` for invalid input.
+    #[must_use]
+    pub fn parse(value: &str) -> Option<StyleLength> {
+        let value = value.trim();
+        if value.eq_ignore_ascii_case("auto") {
+            return Some(StyleLength::Auto);
+        }
+        if let Some(percent) = value.strip_suffix('%') {
+            return percent
+                .trim()
+                .parse::<f32>()
+                .ok()
+                .filter(|value| value.is_finite() && *value >= 0.0)
+                .map(|value| StyleLength::Percent(value / 100.0));
+        }
+        if let Some(rem) = value.strip_suffix("rem") {
+            return rem
+                .trim()
+                .parse::<f32>()
+                .ok()
+                .filter(|value| value.is_finite() && *value >= 0.0)
+                .map(|value| StyleLength::Rems(Rems(value)));
+        }
+        let digits = value.strip_suffix("px").unwrap_or(value).trim();
+        digits
+            .parse::<f32>()
+            .ok()
+            .filter(|value| value.is_finite() && *value >= 0.0)
+            .map(|value| StyleLength::Px(px(value)))
     }
 }
 
@@ -1591,6 +1640,88 @@ impl Style {
         self.w_percent(1.0).h_percent(1.0)
     }
 
+    /// Width from any [`StyleLength`] (px/rem/percent/auto).
+    #[must_use]
+    pub const fn w_length(mut self, value: StyleLength) -> Style {
+        self.width = Some(value);
+        self
+    }
+
+    /// Height from any [`StyleLength`].
+    #[must_use]
+    pub const fn h_length(mut self, value: StyleLength) -> Style {
+        self.height = Some(value);
+        self
+    }
+
+    /// Width and height from [`StyleLength`]s.
+    #[must_use]
+    pub const fn size_length(self, width: StyleLength, height: StyleLength) -> Style {
+        self.w_length(width).h_length(height)
+    }
+
+    /// Width in rems.
+    #[must_use]
+    pub const fn w_rem(mut self, value: f32) -> Style {
+        self.width = Some(StyleLength::Rems(Rems(value)));
+        self
+    }
+
+    /// Height in rems.
+    #[must_use]
+    pub const fn h_rem(mut self, value: f32) -> Style {
+        self.height = Some(StyleLength::Rems(Rems(value)));
+        self
+    }
+
+    /// Automatic width (clears an inherited definite width).
+    #[must_use]
+    pub const fn w_auto(mut self) -> Style {
+        self.width = Some(StyleLength::Auto);
+        self
+    }
+
+    /// Automatic height (clears an inherited definite height).
+    #[must_use]
+    pub const fn h_auto(mut self) -> Style {
+        self.height = Some(StyleLength::Auto);
+        self
+    }
+
+    /// Automatic size on both axes.
+    #[must_use]
+    pub const fn size_auto(self) -> Style {
+        self.w_auto().h_auto()
+    }
+
+    /// Minimum width from any [`StyleLength`].
+    #[must_use]
+    pub const fn min_w_length(mut self, value: StyleLength) -> Style {
+        self.min_width = Some(value);
+        self
+    }
+
+    /// Minimum height from any [`StyleLength`].
+    #[must_use]
+    pub const fn min_h_length(mut self, value: StyleLength) -> Style {
+        self.min_height = Some(value);
+        self
+    }
+
+    /// Maximum width from any [`StyleLength`].
+    #[must_use]
+    pub const fn max_w_length(mut self, value: StyleLength) -> Style {
+        self.max_width = Some(value);
+        self
+    }
+
+    /// Maximum height from any [`StyleLength`].
+    #[must_use]
+    pub const fn max_h_length(mut self, value: StyleLength) -> Style {
+        self.max_height = Some(value);
+        self
+    }
+
     /// Minimum width (logical px).
     #[must_use]
     pub const fn min_w(mut self, value: f32) -> Style {
@@ -2076,16 +2207,10 @@ impl Style {
             || self.inset_left.is_some()
         {
             style.inset = gpui::EdgesRefinement {
-                top: self.inset_top.and_then(StyleLength::resolve).map(Into::into),
-                right: self
-                    .inset_right
-                    .and_then(StyleLength::resolve)
-                    .map(Into::into),
-                bottom: self
-                    .inset_bottom
-                    .and_then(StyleLength::resolve)
-                    .map(Into::into),
-                left: self.inset_left.and_then(StyleLength::resolve).map(Into::into),
+                top: self.inset_top.map(StyleLength::to_gpui_length),
+                right: self.inset_right.map(StyleLength::to_gpui_length),
+                bottom: self.inset_bottom.map(StyleLength::to_gpui_length),
+                left: self.inset_left.map(StyleLength::to_gpui_length),
             };
         }
         if self.gap.is_some() || self.row_gap.is_some() || self.column_gap.is_some() {
@@ -2100,23 +2225,23 @@ impl Style {
                     .map(|value| DefiniteLength::Absolute(AbsoluteLength::Pixels(value))),
             };
         }
-        if let Some(width) = self.width.and_then(StyleLength::resolve) {
-            style.size.width = Some(width.into());
+        if let Some(width) = self.width {
+            style.size.width = Some(width.to_gpui_length());
         }
-        if let Some(height) = self.height.and_then(StyleLength::resolve) {
-            style.size.height = Some(height.into());
+        if let Some(height) = self.height {
+            style.size.height = Some(height.to_gpui_length());
         }
-        if let Some(min_width) = self.min_width.and_then(StyleLength::resolve) {
-            style.min_size.width = Some(min_width.into());
+        if let Some(min_width) = self.min_width {
+            style.min_size.width = Some(min_width.to_gpui_length());
         }
-        if let Some(min_height) = self.min_height.and_then(StyleLength::resolve) {
-            style.min_size.height = Some(min_height.into());
+        if let Some(min_height) = self.min_height {
+            style.min_size.height = Some(min_height.to_gpui_length());
         }
-        if let Some(max_width) = self.max_width.and_then(StyleLength::resolve) {
-            style.max_size.width = Some(max_width.into());
+        if let Some(max_width) = self.max_width {
+            style.max_size.width = Some(max_width.to_gpui_length());
         }
-        if let Some(max_height) = self.max_height.and_then(StyleLength::resolve) {
-            style.max_size.height = Some(max_height.into());
+        if let Some(max_height) = self.max_height {
+            style.max_size.height = Some(max_height.to_gpui_length());
         }
         if let Some(ratio) = self.aspect_ratio {
             style.aspect_ratio = Some(ratio);

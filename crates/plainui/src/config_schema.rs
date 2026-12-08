@@ -182,37 +182,19 @@ fn style_from_keys(values: &mut HashMap<String, TomlValue>, prefix: &str) -> Res
             "gap" => style = style.gap(num(&value, &path)?),
             "row_gap" => style = style.row_gap(num(&value, &path)?),
             "column_gap" => style = style.column_gap(num(&value, &path)?),
-            "width" => match style_length_from_value(&value, &path)? {
-                crate::style::StyleLength::Percent(f) => style = style.w_percent(f),
-                _ => style = style.w(num(&value, &path)?),
-            },
-            "height" => match style_length_from_value(&value, &path)? {
-                crate::style::StyleLength::Percent(f) => style = style.h_percent(f),
-                _ => style = style.h(num(&value, &path)?),
-            },
-            "min_width" => match style_length_from_value(&value, &path)? {
-                crate::style::StyleLength::Percent(f) => {
-                    style.min_width = Some(crate::style::StyleLength::Percent(f));
-                }
-                _ => style = style.min_w(num(&value, &path)?),
-            },
-            "min_height" => match style_length_from_value(&value, &path)? {
-                crate::style::StyleLength::Percent(f) => {
-                    style.min_height = Some(crate::style::StyleLength::Percent(f));
-                }
-                _ => style = style.min_h(num(&value, &path)?),
-            },
-            "max_width" => match style_length_from_value(&value, &path)? {
-                crate::style::StyleLength::Percent(f) => {
-                    style.max_width = Some(crate::style::StyleLength::Percent(f));
-                }
-                _ => style = style.max_w(num(&value, &path)?),
-            },
-            "max_height" => match style_length_from_value(&value, &path)? {
-                crate::style::StyleLength::Percent(f) => {
-                    style.max_height = Some(crate::style::StyleLength::Percent(f));
-                }
-                _ => style = style.max_h(num(&value, &path)?),
+            "width" => style = style.w_length(style_length_from_value(&value, &path)?),
+            "height" => style = style.h_length(style_length_from_value(&value, &path)?),
+            "min_width" => {
+                style = style.min_w_length(style_length_from_value(&value, &path)?);
+            }
+            "min_height" => {
+                style = style.min_h_length(style_length_from_value(&value, &path)?);
+            }
+            "max_width" => {
+                style = style.max_w_length(style_length_from_value(&value, &path)?);
+            }
+            "max_height" => {
+                style = style.max_h_length(style_length_from_value(&value, &path)?);
             },
             "opacity" => {
                 let v = num(&value, &path)?;
@@ -410,26 +392,18 @@ fn num(value: &TomlValue, path: &str) -> Result<f32> {
     Ok(v)
 }
 
-/// Length from a TOML number (px) or percent string (`"50%"`).
+/// Length from a TOML number (px) or string (`"50%"`, `"2rem"`,
+/// `"120px"`, or `"auto"`).
 fn style_length_from_value(
     value: &TomlValue,
     path: &str,
 ) -> Result<crate::style::StyleLength> {
     if let TomlValue::String(s) = value {
-        if let Some(percent) = s.trim().strip_suffix('%') {
-            let parsed: f32 = percent.trim().parse().map_err(|_| {
-                validation(format!("{path}: invalid percentage {s:?}"))
-            })?;
-            if !parsed.is_finite() || parsed < 0.0 {
-                return Err(validation(format!(
-                    "{path}: percentage must be finite and >= 0"
-                )));
-            }
-            return Ok(crate::style::StyleLength::Percent(parsed / 100.0));
-        }
-        return Err(validation(format!(
-            "{path}: expected a number or percentage string"
-        )));
+        return crate::style::StyleLength::parse(s).ok_or_else(|| {
+            validation(format!(
+                "{path}: expected a number, percentage, rem/px length, or \"auto\""
+            ))
+        });
     }
     Ok(crate::style::StyleLength::Px(gpui::px(num(value, path)?)))
 }

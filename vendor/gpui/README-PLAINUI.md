@@ -65,6 +65,19 @@ Patch inventory (each its own `gpui-patch:` commit; grep
 - Grid: `Style::justify_items`/`justify_self`, `grid_rtl`
   (column-track reversal in conversion — explicit/named/auto
   placements mirror through Taffy itself).
+- Multi-texture custom shaders: `CustomQuad` gains
+  `texture2/3_hash + sampler2/3_packed` (mirrored in the HLSL
+  prelude); renderer binds `t3/s2`, `t4/s3`, unbinds after;
+  primary user texture moved to its documented `t2` slot
+  (was overwriting the `t1` structured buffer).
+- Device-loss hardening: recovery clears PlainUI custom
+  pipeline/texture/sampler caches + instance buffer and bumps
+  a device-generation counter; `Window::fx_device_generation`
+  / `fx_feature_level` / `fx_adapter_name` expose capability
+  facts captured at device creation.
+- CSS blend modes: `FxCapture.blend_mode` + `FxQuad.pad2`;
+  backdrop region copied to the blur texture as `t_blend`,
+  W3C formulas in `fx_quad_fragment` (DirectX only).
 - Negative z-index paint phase: `Style::paint_split` +
   `Interactivity::paint_split` (callback runs pre-background
   and for content); `Div::paint` paints negative-z children

@@ -145,8 +145,24 @@ tests, benchmarks or the showcase); **planned** = not started.
    Specialized designs remain
    Recipes built from these primitives (`COMPOSITION.md` /
    `RECIPES.md`), not core components.
-6. Advanced GPU Graphics — planned (shader texture/sampler
-   binding delivered in step 2's closure; canvas/vector next).
+6. **Advanced GPU Graphics — ✅ implementation-complete
+   (compile-verified).** Multi-texture/multi-sampler custom
+   shaders (`t2..t4`/`s1..s3`, back-compat), typed uniforms +
+   reusable `ShaderMaterial`/instances with named parameter
+   blocks, CSS blend modes + isolation groups on the fx
+   capture path, alpha/gradient/image masks via a built-in
+   mask shader, gradient interpolation modes + hue policies
+   and bounded mesh-gradient foundation, device-loss cache
+   hardening with generation/feature-level/adapter capability
+   APIs, `[graphics]`/`[samplers.*]`/`[materials.*]` TOML
+   presets with memory budgets, resource diagnostics
+   (estimates), and a Showcase GPU Playground. Remaining by
+   design: blend modes are content-capture-path only,
+   gradient interpolation modes apply to the CPU rasterizer
+   (GPU gradient shader stays OKLCH), no dirty-region
+   rendering (GPUI full-frame present), DirectX-only shader/
+   blend paths (capability-gated elsewhere). See
+   `GPU_ARCHITECTURE.md`.
 7. **Independent Glass Engine** — planned as its own package
    (`GLASS_ROADMAP.md`); builds on Effects + GPU renderer, never
    a blur+opacity fake.

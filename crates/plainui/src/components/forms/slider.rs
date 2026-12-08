@@ -8,8 +8,8 @@
 //! Down/Left decrease). Controlled `value` in `[min, max]` with
 //! optional step snapping.
 
-use super::separator::Orientation;
-use super::tooltip::{IntoTooltipSpec, TooltipSpec};
+use crate::components::separator::Orientation;
+use crate::components::tooltip::{IntoTooltipSpec, TooltipSpec};
 use crate::semantic::SemanticColor;
 use crate::style::{Style as PlainStyle, StyleProps};
 use crate::theme::{Theme, resolve_theme};

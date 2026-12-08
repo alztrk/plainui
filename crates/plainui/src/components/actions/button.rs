@@ -16,8 +16,8 @@
 //! Focus-visible (keyboard-only ring) is GPUI-`main`-only; on the pinned
 //! GPUI the ring follows GPUI focus styling — see `.dev/docs/GPUI_CAPABILITIES.md`.
 
-use super::spinner::Spinner;
-use super::tooltip::{IntoTooltipSpec, TooltipSpec};
+use crate::components::spinner::Spinner;
+use crate::components::tooltip::{IntoTooltipSpec, TooltipSpec};
 use crate::connected::{ConnectedGeometry, GroupOrientation, GroupPosition};
 use crate::effects::{EffectConfig, EffectView};
 use crate::motion::{AnimatedView, AnimationConfig, AnimationTrigger};

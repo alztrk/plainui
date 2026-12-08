@@ -1,6 +1,6 @@
 //! Switch (controlled on/off toggle).
 
-use super::tooltip::{IntoTooltipSpec, TooltipSpec};
+use crate::components::tooltip::{IntoTooltipSpec, TooltipSpec};
 use crate::semantic::SemanticColor;
 use crate::style::{Style, StyleProps};
 use crate::styling::TokenStyleExt;

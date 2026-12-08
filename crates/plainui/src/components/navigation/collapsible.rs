@@ -431,18 +431,20 @@ impl IntoElement for Collapsible {
         };
         let header = {
             let apply_click = apply;
-            let mut button =
-                super::button::Button::with_id((comp_id.clone(), "header"), self.label.clone())
-                    .variant(super::button::ButtonVariant::Ghost)
-                    .disabled(self.disabled)
-                    .icon(Icon::new(if open {
-                        IconKind::ChevronDown
-                    } else {
-                        IconKind::ChevronRight
-                    }))
-                    .on_click(move |_event, window, cx| {
-                        apply_click(!open, window, cx);
-                    });
+            let mut button = crate::components::button::Button::with_id(
+                (comp_id.clone(), "header"),
+                self.label.clone(),
+            )
+            .variant(crate::components::button::ButtonVariant::Ghost)
+            .disabled(self.disabled)
+            .icon(Icon::new(if open {
+                IconKind::ChevronDown
+            } else {
+                IconKind::ChevronRight
+            }))
+            .on_click(move |_event, window, cx| {
+                apply_click(!open, window, cx);
+            });
             if let Some(theme) = &self.theme {
                 button = button.theme(theme.clone());
             }

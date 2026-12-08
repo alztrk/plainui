@@ -6,7 +6,7 @@
 //! with a focus handle, ArrowUp/Down move the highlight, Enter
 //! selects, Escape closes.
 
-use super::tooltip::{IntoTooltipSpec, TooltipSpec};
+use crate::components::tooltip::{IntoTooltipSpec, TooltipSpec};
 use crate::semantic::SemanticColor;
 use crate::style::{Style, StyleProps};
 use crate::styling::TokenStyleExt;

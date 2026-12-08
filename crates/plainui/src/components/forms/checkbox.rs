@@ -1,6 +1,6 @@
 //! Checkbox (controlled, with an uncontrolled state helper).
 
-use super::tooltip::{IntoTooltipSpec, TooltipSpec};
+use crate::components::tooltip::{IntoTooltipSpec, TooltipSpec};
 use crate::semantic::SemanticColor;
 use crate::style::{Style, StyleProps};
 use crate::styling::TokenStyleExt;

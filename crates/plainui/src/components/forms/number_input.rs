@@ -403,7 +403,7 @@ impl Render for NumberInputState {
                 Box::new(gpui::ElementId::View(entity_id)),
                 SharedString::from("increase"),
             );
-            super::button::IconButton::new(id, Icon::new(IconKind::ChevronUp))
+            crate::components::button::IconButton::new(id, Icon::new(IconKind::ChevronUp))
                 .disabled(disabled || read_only)
                 .on_click(move |_event, window, app| {
                     core.step_by(&input, 1.0, window, app);
@@ -416,7 +416,7 @@ impl Render for NumberInputState {
                 Box::new(gpui::ElementId::View(entity_id)),
                 SharedString::from("decrease"),
             );
-            super::button::IconButton::new(id, Icon::new(IconKind::ChevronDown))
+            crate::components::button::IconButton::new(id, Icon::new(IconKind::ChevronDown))
                 .disabled(disabled || read_only)
                 .on_click(move |_event, window, app| {
                     core.step_by(&input, -1.0, window, app);

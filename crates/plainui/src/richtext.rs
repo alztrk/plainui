@@ -1,0 +1,844 @@
+//! Advanced Text & Content: styled-span rich text, text
+//! measurement, links, code blocks and callouts on GPUI's
+//! own text system.
+//!
+//! [`RichText`] builds one paragraph from [`TextSpan`]s via
+//! `gpui::StyledText::with_default_highlights` — GPUI's run
+//! engine does shaping/wrapping; PlainUI adds theme-resolved
+//! span styles (color/weight/italic/background/underline/
+//! strikethrough). Highlights cannot change font size or
+//! family (GPUI contract) — use size/weight at the paragraph
+//! level or separate `RichText` blocks. [`measure_text`]
+//! exposes single-line measurement for custom layouts.
+
+use crate::icons::{Icon, IconKind};
+use crate::semantic::SemanticColor;
+use crate::style::{Style, StyleColor, StyleProps};
+use crate::theme::{Theme, resolve_theme};
+use crate::tokens::{LineHeight, TextSize, Weight};
+use gpui::{
+    AnyElement, App, ElementId, FontStyle, FontWeight, Hsla, InteractiveElement, IntoElement,
+    KeyDownEvent, ParentElement, Pixels, SharedString, StatefulInteractiveElement,
+    StrikethroughStyle, Styled, StyledText, TextStyle, UnderlineStyle, Window, div, px,
+};
+use std::rc::Rc;
+
+/// Per-span highlight style (theme-resolved at render).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SpanStyle {
+    /// Text color.
+    pub color: Option<StyleColor>,
+    /// Font weight.
+    pub weight: Option<Weight>,
+    /// Italic.
+    pub italic: bool,
+    /// Background color (e.g. inline code chips).
+    pub background: Option<StyleColor>,
+    /// Underline decoration.
+    pub underline: bool,
+    /// Strikethrough decoration.
+    pub strikethrough: bool,
+}
+
+impl SpanStyle {
+    /// Plain style (inherits the paragraph base).
+    #[must_use]
+    pub const fn new() -> SpanStyle {
+        SpanStyle {
+            color: None,
+            weight: None,
+            italic: false,
+            background: None,
+            underline: false,
+            strikethrough: false,
+        }
+    }
+
+    /// Bold.
+    #[must_use]
+    pub const fn strong(mut self) -> SpanStyle {
+        self.weight = Some(Weight::Bold);
+        self
+    }
+
+    /// Italic.
+    #[must_use]
+    pub const fn emphasis(mut self) -> SpanStyle {
+        self.italic = true;
+        self
+    }
+
+    /// Inline-code look (muted background; font family is a
+    /// paragraph-level property in GPUI highlights).
+    #[must_use]
+    pub const fn code(mut self) -> SpanStyle {
+        self.background = Some(StyleColor::Semantic(SemanticColor::Muted));
+        self
+    }
+
+    /// Text color.
+    #[must_use]
+    pub const fn color(mut self, color: StyleColor) -> SpanStyle {
+        self.color = Some(color);
+        self
+    }
+
+    /// Font weight.
+    #[must_use]
+    pub const fn weight(mut self, weight: Weight) -> SpanStyle {
+        self.weight = Some(weight);
+        self
+    }
+
+    /// Italic toggle.
+    #[must_use]
+    pub const fn italic(mut self, italic: bool) -> SpanStyle {
+        self.italic = italic;
+        self
+    }
+
+    /// Background color.
+    #[must_use]
+    pub const fn background(mut self, color: StyleColor) -> SpanStyle {
+        self.background = Some(color);
+        self
+    }
+
+    /// Underline toggle.
+    #[must_use]
+    pub const fn underline(mut self, underline: bool) -> SpanStyle {
+        self.underline = underline;
+        self
+    }
+
+    /// Strikethrough toggle.
+    #[must_use]
+    pub const fn strikethrough(mut self, strikethrough: bool) -> SpanStyle {
+        self.strikethrough = strikethrough;
+        self
+    }
+
+    fn is_default(&self) -> bool {
+        self.color.is_none()
+            && self.weight.is_none()
+            && !self.italic
+            && self.background.is_none()
+            && !self.underline
+            && !self.strikethrough
+    }
+
+    fn to_highlight(&self, theme: &Theme) -> gpui::HighlightStyle {
+        gpui::HighlightStyle {
+            color: self.color.map(|color| color.resolve(theme)),
+            font_weight: self.weight.map(font_weight),
+            font_style: self.italic.then_some(FontStyle::Italic),
+            background_color: self.background.map(|color| color.resolve(theme)),
+            underline: self.underline.then_some(UnderlineStyle {
+                thickness: px(1.0),
+                ..Default::default()
+            }),
+            strikethrough: self.strikethrough.then_some(StrikethroughStyle {
+                thickness: px(1.0),
+                color: None,
+            }),
+            fade_out: None,
+        }
+    }
+}
+
+fn font_weight(weight: Weight) -> FontWeight {
+    match weight {
+        Weight::Thin => FontWeight::THIN,
+        Weight::ExtraLight => FontWeight::EXTRA_LIGHT,
+        Weight::Light => FontWeight::LIGHT,
+        Weight::Normal => FontWeight::NORMAL,
+        Weight::Medium => FontWeight::MEDIUM,
+        Weight::SemiBold => FontWeight::SEMIBOLD,
+        Weight::Bold => FontWeight::BOLD,
+        Weight::ExtraBold => FontWeight::EXTRA_BOLD,
+        Weight::Black => FontWeight::BLACK,
+    }
+}
+
+/// One styled run of text.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TextSpan {
+    /// Span text.
+    pub text: String,
+    /// Span style.
+    pub style: SpanStyle,
+}
+
+impl TextSpan {
+    /// Plain span.
+    #[must_use]
+    pub fn new(text: impl Into<String>) -> TextSpan {
+        TextSpan {
+            text: text.into(),
+            style: SpanStyle::new(),
+        }
+    }
+
+    /// Styled span.
+    #[must_use]
+    pub fn styled(text: impl Into<String>, style: SpanStyle) -> TextSpan {
+        TextSpan {
+            text: text.into(),
+            style,
+        }
+    }
+
+    /// Bold span.
+    #[must_use]
+    pub fn strong(text: impl Into<String>) -> TextSpan {
+        TextSpan::styled(text, SpanStyle::new().strong())
+    }
+
+    /// Italic span.
+    #[must_use]
+    pub fn emphasis(text: impl Into<String>) -> TextSpan {
+        TextSpan::styled(text, SpanStyle::new().emphasis())
+    }
+}
+
+/// Base text style for a paragraph from theme tokens.
+fn base_text_style(
+    theme: &Theme,
+    size: TextSize,
+    weight: Weight,
+    line_height: LineHeight,
+    color: Hsla,
+) -> TextStyle {
+    let tokens = &theme.tokens.typography;
+    let size_px = theme.tokens.font_size(size);
+    let line_px = theme.tokens.line_height(line_height, size);
+    let mut style = TextStyle::default();
+    style.color = color;
+    if let Some(family) = &tokens.font_family {
+        style.font_family = family.clone();
+    }
+    style.font_size = gpui::AbsoluteLength::Pixels(size_px);
+    style.line_height = gpui::DefiniteLength::Absolute(gpui::AbsoluteLength::Pixels(line_px));
+    style.font_weight = font_weight(weight);
+    style
+}
+
+/// One paragraph of styled spans.
+pub struct RichText {
+    spans: Vec<TextSpan>,
+    size: TextSize,
+    weight: Weight,
+    line_height: LineHeight,
+    color: Option<StyleColor>,
+    theme: Option<Theme>,
+    styles: StyleProps,
+    accessibility: crate::accessibility::AccessibilityInfo,
+}
+
+impl std::fmt::Debug for RichText {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RichText")
+            .field("spans", &self.spans.len())
+            .finish_non_exhaustive()
+    }
+}
+
+impl Default for RichText {
+    fn default() -> RichText {
+        RichText::new()
+    }
+}
+
+impl RichText {
+    /// New empty paragraph (add spans with `span`/`push`).
+    #[must_use]
+    pub fn new() -> RichText {
+        RichText {
+            spans: Vec::new(),
+            size: TextSize::Base,
+            weight: Weight::Normal,
+            line_height: LineHeight::Normal,
+            color: None,
+            theme: None,
+            styles: StyleProps::default(),
+            accessibility: crate::accessibility::AccessibilityInfo::for_role(
+                crate::accessibility::SemanticRole::StaticText,
+            ),
+        }
+    }
+
+    /// Append a plain span.
+    #[must_use]
+    pub fn span(mut self, text: impl Into<String>) -> RichText {
+        self.spans.push(TextSpan::new(text));
+        self
+    }
+
+    /// Append a styled span.
+    #[must_use]
+    pub fn span_styled(mut self, text: impl Into<String>, style: SpanStyle) -> RichText {
+        self.spans.push(TextSpan::styled(text, style));
+        self
+    }
+
+    /// Append a span struct.
+    #[must_use]
+    pub fn push(mut self, span: TextSpan) -> RichText {
+        self.spans.push(span);
+        self
+    }
+
+    /// Replace all spans.
+    #[must_use]
+    pub fn spans(mut self, spans: Vec<TextSpan>) -> RichText {
+        self.spans = spans;
+        self
+    }
+
+    /// Base font size token.
+    #[must_use]
+    pub fn size(mut self, size: TextSize) -> RichText {
+        self.size = size;
+        self
+    }
+
+    /// Base font weight.
+    #[must_use]
+    pub fn weight(mut self, weight: Weight) -> RichText {
+        self.weight = weight;
+        self
+    }
+
+    /// Base line-height token.
+    #[must_use]
+    pub fn line_height(mut self, line_height: LineHeight) -> RichText {
+        self.line_height = line_height;
+        self
+    }
+
+    /// Base text color (default: theme foreground).
+    #[must_use]
+    pub fn color(mut self, color: StyleColor) -> RichText {
+        self.color = Some(color);
+        self
+    }
+
+    /// Theme.
+    #[must_use]
+    pub fn theme(mut self, theme: Theme) -> RichText {
+        self.theme = Some(theme);
+        self
+    }
+
+    /// Reusable style overrides for the paragraph container.
+    #[must_use]
+    pub fn style(mut self, style: Style) -> RichText {
+        self.styles.style = self.styles.style.merge(style);
+        self
+    }
+
+    /// Accessible name (defaults to the paragraph text).
+    #[must_use]
+    pub fn accessible_label(mut self, label: impl Into<gpui::SharedString>) -> RichText {
+        self.accessibility.name = Some(label.into());
+        self
+    }
+}
+
+impl IntoElement for RichText {
+    type Element = AnyElement;
+
+    fn into_element(self) -> AnyElement {
+        let theme = resolve_theme(self.theme.clone());
+        let base_color = self
+            .color
+            .map(|color| color.resolve(&theme))
+            .unwrap_or_else(|| theme.colors.get(SemanticColor::Foreground));
+        let base = base_text_style(&theme, self.size, self.weight, self.line_height, base_color);
+        let mut full = String::new();
+        let mut highlights: Vec<(std::ops::Range<usize>, gpui::HighlightStyle)> = Vec::new();
+        for span in &self.spans {
+            let start = full.len();
+            full.push_str(&span.text);
+            if !span.text.is_empty() && !span.style.is_default() {
+                highlights.push((start..full.len(), span.style.to_highlight(&theme)));
+            }
+        }
+        let mut info = self.accessibility.clone();
+        if info.name.is_none() {
+            info.name = Some(full.clone().into());
+        }
+        if full.is_empty() {
+            return crate::accessibility::wrap_accessible(div().into_any_element(), info, None);
+        }
+        let styled = StyledText::new(full).with_default_highlights(&base, highlights);
+        let element = div().child(styled).into_any_element();
+        let element = self.styles.apply_all(div().child(element), &theme, false);
+        crate::accessibility::wrap_accessible(element.into_any_element(), info, None)
+    }
+}
+
+/// Measure a single line of text at paint-time style (no wrap).
+/// Returns the shaped width and ascent+descent height.
+#[must_use]
+pub fn measure_text(window: &mut Window, text: &str, style: &TextStyle) -> gpui::Size<Pixels> {
+    if text.is_empty() {
+        return gpui::size(px(0.0), px(0.0));
+    }
+    let run = style.clone().to_run(text.len());
+    let font_size_px = match style.font_size {
+        gpui::AbsoluteLength::Pixels(pixels) => pixels,
+        gpui::AbsoluteLength::Rems(rems) => rems.to_pixels(window.rem_size()),
+    };
+    let line = window
+        .text_system()
+        .layout_line(text, font_size_px, &[run], None);
+    gpui::size(line.width, line.ascent + line.descent)
+}
+
+/// Inline link: primary-colored underlined text with click +
+/// keyboard activation and Link semantics.
+pub struct TextLink {
+    id: ElementId,
+    label: String,
+    on_click: Option<Rc<dyn Fn(&mut Window, &mut App) + 'static>>,
+    focus_handle: Option<gpui::FocusHandle>,
+    theme: Option<Theme>,
+}
+
+impl std::fmt::Debug for TextLink {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TextLink")
+            .field("label", &self.label)
+            .finish_non_exhaustive()
+    }
+}
+
+impl TextLink {
+    /// New link with `id` and `label`.
+    #[must_use]
+    pub fn new(id: impl Into<ElementId>, label: impl Into<String>) -> TextLink {
+        TextLink {
+            id: id.into(),
+            label: label.into(),
+            on_click: None,
+            focus_handle: None,
+            theme: None,
+        }
+    }
+
+    /// Click/Enter/Space handler.
+    #[must_use]
+    pub fn on_click(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> TextLink {
+        self.on_click = Some(Rc::new(handler));
+        self
+    }
+
+    /// Focus handle (keyboard activation + tab stop).
+    #[must_use]
+    pub fn focus_handle(mut self, handle: gpui::FocusHandle) -> TextLink {
+        self.focus_handle = Some(handle);
+        self
+    }
+
+    /// Theme.
+    #[must_use]
+    pub fn theme(mut self, theme: Theme) -> TextLink {
+        self.theme = Some(theme);
+        self
+    }
+}
+
+impl IntoElement for TextLink {
+    type Element = AnyElement;
+
+    fn into_element(self) -> AnyElement {
+        let theme = resolve_theme(self.theme.clone());
+        let handler = self.on_click.clone();
+        let mut element = div()
+            .id(self.id.clone())
+            .cursor(gpui::CursorStyle::PointingHand);
+        if let Some(focus) = &self.focus_handle {
+            element = element.track_focus(focus).tab_stop(true);
+            let ring = theme.colors.focus_ring;
+            element = element.focus(move |style| style.border_color(ring));
+            let key_handler = handler.clone();
+            element = element.on_key_down(move |event: &KeyDownEvent, window, cx| {
+                if matches!(event.keystroke.key.as_str(), "enter" | "space") {
+                    if let Some(handler) = &key_handler {
+                        handler(window, cx);
+                    }
+                    cx.stop_propagation();
+                }
+            });
+        }
+        if let Some(click_handler) = &handler {
+            let click_handler = click_handler.clone();
+            element = element.on_click(move |_event, window, cx| {
+                click_handler(window, cx);
+            });
+        }
+        let _ = handler;
+        let text = RichText::new()
+            .theme(theme.clone())
+            .color(StyleColor::Semantic(SemanticColor::Primary))
+            .span_styled(self.label.clone(), SpanStyle::new().underline(true));
+        let element = element.child(text);
+        let mut info = crate::accessibility::AccessibilityInfo::for_role(
+            crate::accessibility::SemanticRole::Link,
+        );
+        info.name = Some(self.label.clone().into());
+        let semantic_handler: crate::semantic_actions::SemanticActionHandler = {
+            let handler = self.on_click.clone();
+            Rc::new(move |action, _bounds, window, cx| {
+                use crate::semantic_actions::SemanticAction;
+                match action {
+                    SemanticAction::Invoke => match &handler {
+                        Some(handler) => {
+                            handler(window, cx);
+                            Ok(())
+                        }
+                        None => Err(crate::semantic_actions::ActionError::Unsupported),
+                    },
+                    _ => Err(crate::semantic_actions::ActionError::Unsupported),
+                }
+            })
+        };
+        crate::accessibility::wrap_accessible_with_actions(
+            element.into_any_element(),
+            info,
+            self.focus_handle.clone(),
+            semantic_handler,
+        )
+    }
+}
+
+/// Code block with optional language label, line numbers and
+/// copy button.
+pub struct CodeBlock {
+    id: ElementId,
+    code: String,
+    language: Option<String>,
+    show_line_numbers: bool,
+    show_copy: bool,
+    font_family: SharedString,
+    on_copy: Option<Rc<dyn Fn(&mut Window, &mut App) + 'static>>,
+    theme: Option<Theme>,
+    styles: StyleProps,
+}
+
+impl std::fmt::Debug for CodeBlock {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CodeBlock")
+            .field("language", &self.language)
+            .field("lines", &self.code.lines().count())
+            .finish_non_exhaustive()
+    }
+}
+
+impl CodeBlock {
+    /// New code block with `code` text.
+    #[must_use]
+    pub fn new(id: impl Into<ElementId>, code: impl Into<String>) -> CodeBlock {
+        CodeBlock {
+            id: id.into(),
+            code: code.into(),
+            language: None,
+            show_line_numbers: false,
+            show_copy: true,
+            font_family: "Consolas".into(),
+            on_copy: None,
+            theme: None,
+            styles: StyleProps::default(),
+        }
+    }
+
+    /// Language label shown in the header.
+    #[must_use]
+    pub fn language(mut self, language: impl Into<String>) -> CodeBlock {
+        self.language = Some(language.into());
+        self
+    }
+
+    /// Line numbers gutter.
+    #[must_use]
+    pub const fn show_line_numbers(mut self, show: bool) -> CodeBlock {
+        self.show_line_numbers = show;
+        self
+    }
+
+    /// Copy button in the header.
+    #[must_use]
+    pub const fn show_copy(mut self, show: bool) -> CodeBlock {
+        self.show_copy = show;
+        self
+    }
+
+    /// Monospace font family (default `"Consolas"`; GPUI falls
+    /// back per platform when missing).
+    #[must_use]
+    pub fn font_family(mut self, family: impl Into<SharedString>) -> CodeBlock {
+        self.font_family = family.into();
+        self
+    }
+
+    /// Handler fired after a successful copy (e.g. toast/log).
+    #[must_use]
+    pub fn on_copy(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> CodeBlock {
+        self.on_copy = Some(Rc::new(handler));
+        self
+    }
+
+    /// Theme.
+    #[must_use]
+    pub fn theme(mut self, theme: Theme) -> CodeBlock {
+        self.theme = Some(theme);
+        self
+    }
+
+    /// Reusable style overrides for the container.
+    #[must_use]
+    pub fn style(mut self, style: Style) -> CodeBlock {
+        self.styles.style = self.styles.style.merge(style);
+        self
+    }
+}
+
+impl IntoElement for CodeBlock {
+    type Element = AnyElement;
+
+    fn into_element(self) -> AnyElement {
+        let theme = resolve_theme(self.theme.clone());
+        let tokens = theme.tokens.clone();
+        let mut column = div()
+            .id(self.id.clone())
+            .flex()
+            .flex_col()
+            .gap(tokens.spacing(2.0))
+            .p(tokens.spacing(3.0))
+            .rounded(px(8.0))
+            .bg(theme.colors.get(SemanticColor::Muted))
+            .overflow_x_scroll();
+        if self.language.is_some() || self.show_copy {
+            let mut header = div().flex().flex_row().items_center().justify_between();
+            if let Some(language) = &self.language {
+                header = header.child(
+                    div()
+                        .text_color(theme.colors.get(SemanticColor::MutedForeground))
+                        .child(language.clone()),
+                );
+            }
+            if self.show_copy {
+                let code = self.code.clone();
+                let on_copy = self.on_copy.clone();
+                header = header.child(
+                    crate::components::button::Button::with_id((self.id.clone(), "copy"), "Copy")
+                        .variant(crate::components::button::ButtonVariant::Ghost)
+                        .size(crate::components::button::ButtonSize::Sm)
+                        .on_click(move |_event, window, cx| {
+                            cx.write_to_clipboard(gpui::ClipboardItem::new_string(code.clone()));
+                            if let Some(handler) = &on_copy {
+                                handler(window, cx);
+                            }
+                        }),
+                );
+            }
+            column = column.child(header);
+        }
+        let lines: Vec<&str> = self.code.lines().collect();
+        let mut body = div().flex().flex_row().gap(tokens.spacing(3.0));
+        if self.show_line_numbers {
+            let mut gutter = div().flex().flex_col().gap(px(0.0)).flex_none();
+            for number in 1..=lines.len().max(1) {
+                gutter = gutter.child(
+                    div()
+                        .flex()
+                        .justify_end()
+                        .w(px(32.0))
+                        .text_color(theme.colors.get(SemanticColor::MutedForeground))
+                        .child(number.to_string()),
+                );
+            }
+            body = body.child(gutter);
+        }
+        body = body.child(
+            div()
+                .flex_1()
+                .min_w(px(0.0))
+                .font_family(self.font_family.clone())
+                .child(self.code.clone()),
+        );
+        column = column.child(body);
+        let element = self.styles.apply_all(column, &theme, false);
+        let mut info = crate::accessibility::AccessibilityInfo::for_role(
+            crate::accessibility::SemanticRole::StaticText,
+        );
+        info.name = Some("code block".into());
+        crate::accessibility::wrap_accessible(element.into_any_element(), info, None)
+    }
+}
+
+/// Callout variant (accent color + default icon).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum CalloutVariant {
+    /// Informational (default).
+    #[default]
+    Info,
+    /// Success confirmation.
+    Success,
+    /// Warning.
+    Warning,
+    /// Destructive/error.
+    Destructive,
+    /// Neutral notice.
+    Neutral,
+}
+
+impl CalloutVariant {
+    fn color(self, theme: &Theme) -> Hsla {
+        match self {
+            CalloutVariant::Info => theme.colors.get(SemanticColor::Info),
+            CalloutVariant::Success => theme.colors.get(SemanticColor::Success),
+            CalloutVariant::Warning => theme.colors.get(SemanticColor::Warning),
+            CalloutVariant::Destructive => theme.colors.get(SemanticColor::Destructive),
+            CalloutVariant::Neutral => theme.colors.get(SemanticColor::MutedForeground),
+        }
+    }
+
+    fn default_icon(self) -> IconKind {
+        match self {
+            CalloutVariant::Info => IconKind::Info,
+            CalloutVariant::Success => IconKind::Check,
+            CalloutVariant::Warning => IconKind::AlertTriangle,
+            CalloutVariant::Destructive => IconKind::X,
+            CalloutVariant::Neutral => IconKind::Bell,
+        }
+    }
+}
+
+/// Tinted notice panel with accent bar, icon and title.
+pub struct Callout {
+    variant: CalloutVariant,
+    title: Option<String>,
+    content: Option<AnyElement>,
+    icon: Option<IconKind>,
+    theme: Option<Theme>,
+    styles: StyleProps,
+}
+
+impl std::fmt::Debug for Callout {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Callout")
+            .field("variant", &self.variant)
+            .field("title", &self.title)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Callout {
+    /// New callout of `variant`.
+    #[must_use]
+    pub fn new(variant: CalloutVariant) -> Callout {
+        Callout {
+            variant,
+            title: None,
+            content: None,
+            icon: None,
+            theme: None,
+            styles: StyleProps::default(),
+        }
+    }
+
+    /// Title line.
+    #[must_use]
+    pub fn title(mut self, title: impl Into<String>) -> Callout {
+        self.title = Some(title.into());
+        self
+    }
+
+    /// Override the variant icon.
+    #[must_use]
+    pub fn icon(mut self, icon: IconKind) -> Callout {
+        self.icon = Some(icon);
+        self
+    }
+
+    /// Body content.
+    #[must_use]
+    pub fn child(mut self, content: impl IntoElement) -> Callout {
+        self.content = Some(content.into_any_element());
+        self
+    }
+
+    /// Theme.
+    #[must_use]
+    pub fn theme(mut self, theme: Theme) -> Callout {
+        self.theme = Some(theme);
+        self
+    }
+
+    /// Reusable style overrides for the container.
+    #[must_use]
+    pub fn style(mut self, style: Style) -> Callout {
+        self.styles.style = self.styles.style.merge(style);
+        self
+    }
+}
+
+impl IntoElement for Callout {
+    type Element = AnyElement;
+
+    fn into_element(self) -> AnyElement {
+        let theme = resolve_theme(self.theme.clone());
+        let tokens = theme.tokens.clone();
+        let accent = self.variant.color(&theme);
+        let mut bg = accent;
+        bg.a *= 0.10;
+        let mut row = div()
+            .flex()
+            .flex_row()
+            .gap(tokens.spacing(3.0))
+            .p(tokens.spacing(3.0))
+            .rounded(px(8.0))
+            .bg(bg);
+        row = row.child(div().w(px(3.0)).flex_none().rounded(px(2.0)).bg(accent));
+        let mut body = div().flex().flex_col().gap(tokens.spacing(1.0)).flex_1();
+        {
+            let icon = self.icon.unwrap_or_else(|| self.variant.default_icon());
+            let mut title_row = div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(tokens.spacing(2.0));
+            title_row = title_row.child(Icon::new(icon).size(16.0));
+            if let Some(title) = &self.title {
+                title_row = title_row.child(div().font_weight_title().child(title.clone()));
+            }
+            body = body.child(title_row);
+        }
+        if let Some(content) = self.content {
+            body = body.child(content);
+        }
+        row = row.child(body);
+        let element = self.styles.apply_all(row, &theme, false);
+        let mut info = crate::accessibility::AccessibilityInfo::for_role(
+            crate::accessibility::SemanticRole::Status,
+        );
+        if let Some(title) = &self.title {
+            info.name = Some(title.clone().into());
+        }
+        crate::accessibility::wrap_accessible(element.into_any_element(), info, None)
+    }
+}
+
+/// `font-weight` helper for callout titles (keeps the call
+/// site readable without a direct Styled dependency).
+trait FontWeightTitle {
+    fn font_weight_title(self) -> Self;
+}
+
+impl FontWeightTitle for gpui::Div {
+    fn font_weight_title(self) -> Self {
+        self.font_weight(FontWeight::SEMIBOLD)
+    }
+}

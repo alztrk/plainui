@@ -8,6 +8,15 @@ compile verification is reported per change in `ROADMAP.md`.
 
 ## Unreleased
 
+### Advanced Text & Content
+
+- New `richtext` module: `RichText` styled-span paragraphs
+  (GPUI `StyledText` highlights with theme-resolved span
+  styles), `measure_text` single-line measurement helper,
+  `TextLink` (click/keyboard/semantic activation),
+  `CodeBlock` (language label, line numbers, copy button),
+  and `Callout` variants. See `RICHTEXT.md`.
+
 ### Charts & Visualization
 
 - New `charts` module: bar/line/area/pie `Chart` painted on

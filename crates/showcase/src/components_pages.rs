@@ -1319,6 +1319,116 @@ impl Showcase {
             )
     }
 
+    pub(crate) fn textcontent_page(&self, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme.clone();
+        let weak_link = Self::weak(cx);
+        let weak_copy = Self::weak(cx);
+        div()
+            .flex()
+            .flex_col()
+            .gap(theme.tokens.spacing(8.0))
+            .child(self.event_line())
+            .child(
+                self.section(
+                    "Rich text (styled spans in one paragraph)",
+                    self.preview(
+                        div().w(px(520.0)).child(
+                            RichText::new()
+                                .theme(theme.clone())
+                                .span("Plain text with ")
+                                .push(TextSpan::strong("strong"))
+                                .span(", ")
+                                .push(TextSpan::emphasis("emphasis"))
+                                .span(", ")
+                                .push(TextSpan::styled("code", SpanStyle::new().code()))
+                                .span(", a ")
+                                .span_styled(
+                                    "colored link look",
+                                    SpanStyle::new()
+                                        .color(StyleColor::Semantic(SemanticColor::Primary))
+                                        .underline(true),
+                                )
+                                .span(" and a strikethrough ")
+                                .span_styled("gone", SpanStyle::new().strikethrough(true))
+                                .span("."),
+                        ),
+                    ),
+                ),
+            )
+            .child(
+                self.section(
+                    "Text link (click or semantic Invoke)",
+                    self.preview(
+                        TextLink::new("demo-link", "Activate the demo link")
+                            .theme(theme.clone())
+                            .on_click(move |_window, app| {
+                                let _ = weak_link.update(app, |this, cx| {
+                                    this.last_event = "TextLink activated".to_string();
+                                    cx.notify();
+                                });
+                            }),
+                    ),
+                ),
+            )
+            .child(
+                self.section(
+                    "Code block (line numbers, copy button)",
+                    self.preview(
+                        div().w(px(520.0)).child(
+                            CodeBlock::new(
+                                "demo-code",
+                                "fn greet(name: &str) -> String {\n    format!(\"Hello, {name}!\")\n}",
+                            )
+                            .theme(theme.clone())
+                            .language("rust")
+                            .show_line_numbers(true)
+                            .on_copy(move |_window, app| {
+                                let _ = weak_copy.update(app, |this, cx| {
+                                    this.last_event = "Code copied to clipboard".to_string();
+                                    cx.notify();
+                                });
+                            }),
+                        ),
+                    ),
+                ),
+            )
+            .child(
+                self.section(
+                    "Callouts",
+                    self.preview(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(theme.tokens.spacing(3.0))
+                            .child(
+                                Callout::new(CalloutVariant::Info)
+                                    .theme(theme.clone())
+                                    .title("Did you know?")
+                                    .child(div().child("RichText spans share one paragraph layout — wrapping is GPUI's text engine, not manual line breaks.".to_string())),
+                            )
+                            .child(
+                                Callout::new(CalloutVariant::Success)
+                                    .theme(theme.clone())
+                                    .title("Saved")
+                                    .child(div().child("Changes were written to the store.".to_string())),
+                            )
+                            .child(
+                                Callout::new(CalloutVariant::Warning)
+                                    .theme(theme.clone())
+                                    .title("Check the range")
+                                    .child(div().child("Values outside 0–100 are clamped by the range behaviour.".to_string())),
+                            )
+                            .child(
+                                Callout::new(CalloutVariant::Destructive)
+                                    .theme(theme.clone())
+                                    .title("Delete failed")
+                                    .child(div().child("The item is locked by another window.".to_string())),
+                            ),
+                    ),
+                ),
+            )
+    }
+
     pub(crate) fn select_page(&self, cx: &mut Context<Self>) -> Div {
         let theme = self.theme.clone();
         let weak = Self::weak(cx);

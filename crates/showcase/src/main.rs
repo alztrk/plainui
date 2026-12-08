@@ -90,6 +90,7 @@ pub enum Page {
     DragDrop,
     Virtualization,
     Charts,
+    TextContent,
     Accessibility,
     Overlays,
 }
@@ -130,7 +131,7 @@ impl Page {
 
     pub const OVERLAYS: [Page; 2] = [Page::Accessibility, Page::Overlays];
 
-    pub const COMPONENTS: [Page; 29] = [
+    pub const COMPONENTS: [Page; 30] = [
         Page::Button,
         Page::IconButton,
         Page::ButtonGroup,
@@ -160,6 +161,7 @@ impl Page {
         Page::DragDrop,
         Page::Virtualization,
         Page::Charts,
+        Page::TextContent,
     ];
 
     #[must_use]
@@ -221,6 +223,7 @@ impl Page {
             Page::DragDrop => "Drag & Drop",
             Page::Virtualization => "Virtualization & Data",
             Page::Charts => "Charts",
+            Page::TextContent => "Advanced Text",
             Page::Accessibility => "Accessibility",
             Page::Overlays => "Overlays",
         }
@@ -342,6 +345,9 @@ impl Page {
             }
             Page::Charts => {
                 "Bar, line, area and pie charts painted on GPUI canvas with nice ticks, legends, and accessible data summaries."
+            }
+            Page::TextContent => {
+                "Rich text spans, inline links, code blocks with copy, and callouts — composed on GPUI's text system and theme tokens."
             }
             Page::Accessibility => {
                 "Semantic roles, live accessibility tree inspector, accessible names, focus-visible, high contrast, and reduced motion."
@@ -1786,6 +1792,7 @@ impl Showcase {
             Page::DragDrop => self.dragdrop_page(cx),
             Page::Virtualization => self.virtualization_page(cx),
             Page::Charts => self.charts_page(cx),
+            Page::TextContent => self.textcontent_page(cx),
             Page::Accessibility => self.accessibility_page(cx),
             Page::Overlays => self.overlays_page(cx),
         }

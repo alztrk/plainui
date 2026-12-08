@@ -113,6 +113,9 @@ pub mod reactive;
 pub mod rendering;
 /// Responsive engine: viewport conditions and container queries.
 pub mod responsive;
+/// Advanced text & content: rich text spans, measurement,
+/// links, code blocks, callouts.
+pub mod richtext;
 /// Routing: path patterns + history router on a signal.
 pub mod routing;
 /// Semantic colour roles separated from the raw palette.

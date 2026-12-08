@@ -124,6 +124,9 @@ pub use crate::responsive::{
     ScopeCondition, ScopeSnapshot, StyleScope, VisibilityObserver, clear_peer_state,
     publish_peer_state,
 };
+pub use crate::richtext::{
+    Callout, CalloutVariant, CodeBlock, RichText, SpanStyle, TextLink, TextSpan, measure_text,
+};
 pub use crate::routing::{RouteError, RouteMatch, Router, match_route};
 pub use crate::semantic::SemanticColor;
 pub use crate::semantic_actions::{

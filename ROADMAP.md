@@ -281,7 +281,16 @@ tests, benchmarks or the showcase); **planned** = not started.
     `LinearScale`/`nice_ticks` scale math. Hover/keyboard chart
     interaction is documented future work (not faked). See
     `CHARTS.md`.
-17. Advanced Text & Content Engine — planned.
+17. **Advanced Text & Content Engine — ✅
+    implementation-complete (compile-verified).** `richtext`
+    module: `RichText` styled-span paragraphs on GPUI
+    `StyledText` highlights (color/weight/italic/background/
+    decorations; size is paragraph-level per GPUI contract),
+    `measure_text` single-line measurement, `TextLink`
+    (click/keyboard/semantic activation), `CodeBlock`
+    (language label, line numbers, copy-to-clipboard), and
+    `Callout` variants. No markdown parsing (policy) — spans
+    are built in Rust. See `RICHTEXT.md`.
 18. Native Canvas & Vector Graphics — planned.
 19. Assets, Fonts & Internationalization — planned.
 20. Developer Experience & DevTools — planned (component metadata

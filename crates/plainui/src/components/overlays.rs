@@ -33,23 +33,17 @@ fn overlay_semantic_handler(
     open: Option<bool>,
 ) -> crate::semantic_actions::SemanticActionHandler {
     std::rc::Rc::new(move |action, _bounds, window, cx| {
-        use crate::semantic_actions::{ActionError, SemanticAction};
         let Some(handler) = &on_open_change else {
-            return Err(ActionError::Unsupported);
+            return Err(crate::semantic_actions::ActionError::Unsupported);
         };
-        let target = match action {
-            SemanticAction::Expand => Some(true),
-            SemanticAction::Collapse | SemanticAction::Dismiss => Some(false),
-            SemanticAction::Invoke => Some(!open.unwrap_or(false)),
-            _ => None,
-        };
-        match target {
-            Some(open) => {
-                handler(open, DismissReason::Programmatic, window, cx);
-                Ok(())
-            }
-            None => Err(ActionError::Unsupported),
-        }
+        // Shared expandable behaviour owns the open-state
+        // contract (controlled `open`, uncontrolled starts
+        // closed); Expand/Collapse/Dismiss/Invoke map onto it.
+        let mut behavior = crate::interaction::ExpandableBehavior::new();
+        behavior.set_controlled(open);
+        let next = behavior.handle_action(action)?;
+        handler(next, DismissReason::Programmatic, window, cx);
+        Ok(())
     })
 }
 

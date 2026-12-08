@@ -1240,6 +1240,22 @@ impl SelectionBehavior {
         }
     }
 
+    /// Controlled sync: replace selection with `selected`
+    /// (cleared when `None` or disabled/out of range); active
+    /// follows the selected item. Used by controlled standard
+    /// components (tabs/radio/select) whose value lives with
+    /// the owner -- the behaviour then owns normalization
+    /// (single/required/disabled) for every input path.
+    pub fn sync_selected(&mut self, selected: Option<usize>) {
+        self.selected.iter_mut().for_each(|on| *on = false);
+        if let Some(index) = selected {
+            if index < self.count && !self.disabled[index] {
+                self.selected[index] = true;
+                self.active = Some(index);
+            }
+        }
+    }
+
     /// Set active (roving) index without selecting.
     pub fn set_active(&mut self, index: usize) -> bool {
         if index < self.count && !self.disabled[index] {

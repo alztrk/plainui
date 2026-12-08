@@ -380,27 +380,31 @@ where
         let dot_px = ring_px * 0.5;
         let value = self.value.clone();
         let on_select = self.on_select.clone();
+        // Single-item shared selection behaviour (required):
+        // every activation path (click + semantic) selects
+        // through it; disabled blocks before the handler.
+        let mut selection = crate::interaction::SelectionBehavior::new(1).required(true);
+        selection.sync_selected(Some(0));
+        if self.disabled {
+            selection.set_disabled(0, true);
+        }
         let semantic_handler: crate::semantic_actions::SemanticActionHandler = {
             let handler = on_select.clone();
             let semantic_value = value.clone();
-            let disabled = self.disabled;
+            let selection = selection.clone();
             std::rc::Rc::new(move |action, _bounds, window, cx| {
-                use crate::semantic_actions::{ActionError, SemanticAction};
-                if disabled {
-                    return Err(ActionError::Disabled);
-                }
-                match action {
-                    SemanticAction::Invoke
-                    | SemanticAction::Select
-                    | SemanticAction::AddToSelection => {
-                        let Some(handler) = &handler else {
-                            return Err(ActionError::Unsupported);
-                        };
-                        handler(semantic_value.clone(), window, cx);
-                        Ok(())
-                    }
-                    _ => Err(ActionError::Unsupported),
-                }
+                use crate::semantic_actions::SemanticAction;
+                let action = match action {
+                    SemanticAction::AddToSelection => SemanticAction::Select,
+                    other => other,
+                };
+                let mut selection = selection.clone();
+                selection.handle_select(0, action)?;
+                let Some(handler) = &handler else {
+                    return Err(crate::semantic_actions::ActionError::Unsupported);
+                };
+                handler(semantic_value.clone(), window, cx);
+                Ok(())
             })
         };
 
@@ -460,7 +464,10 @@ where
             }
             if let Some(handler) = on_select {
                 let value = value.clone();
+                let selection = selection.clone();
                 element = element.on_click(move |_event: &ClickEvent, window, cx| {
+                    let mut selection = selection.clone();
+                    let _ = selection.select(0);
                     handler(value.clone(), window, cx);
                 });
             }
@@ -718,17 +725,39 @@ where
         let effect_cfg = self.effect;
         let comp_theme = self.theme.clone();
         let theme = resolve_theme(self.theme.clone());
+        // Shared selection behaviour over the group options:
+        // the controlled value is synced in; clicks and
+        // semantic selects go through required single-select.
+        let selected_index = self
+            .options
+            .iter()
+            .position(|(_id, value, _label)| value == &self.selected);
+        let mut selection =
+            crate::interaction::SelectionBehavior::new(self.options.len()).required(true);
+        selection.sync_selected(selected_index);
+        if self.disabled {
+            for index in 0..self.options.len() {
+                selection.set_disabled(index, true);
+            }
+        }
         let mut column = div().flex().flex_col().gap(theme.tokens.spacing(2.0));
-        for (id, value, label) in self.options {
-            let selected = value == self.selected;
-            let mut radio = RadioButton::new(id, value, selected)
+        for (index, (id, value, label)) in self.options.into_iter().enumerate() {
+            let selected = selection.is_selected(index);
+            let mut radio = RadioButton::new(id, value.clone(), selected)
                 .theme(resolve_theme(self.theme.clone()))
                 .label(label)
                 .disabled(self.disabled);
             if let Some(handler) = &self.on_change {
                 let handler = handler.clone();
+                let option_selection = selection.clone();
                 radio = radio.on_select(move |value, window, cx| {
-                    handler(value, window, cx);
+                    let mut option_selection = option_selection.clone();
+                    if option_selection
+                        .handle_select(index, crate::semantic_actions::SemanticAction::Select)
+                        .is_ok()
+                    {
+                        handler(value, window, cx);
+                    }
                 });
             }
             column = column.child(radio);

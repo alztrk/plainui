@@ -311,17 +311,28 @@ impl ProgressBar {
     }
 }
 
+impl ProgressBar {
+    /// Read-only shared range behaviour over `0.0..=1.0`:
+    /// normalizes the fraction and rejects value writes.
+    fn behavior(&self) -> crate::interaction::RangeBehavior {
+        crate::interaction::RangeBehavior::controlled(0.0, 1.0, self.fraction)
+            .read_only(true)
+    }
+}
+
 impl IntoElement for ProgressBar {
     type Element = AnyElement;
 
     fn into_element(self) -> AnyElement {
+        let behavior = self.behavior();
+        let fraction = behavior.normalized();
         let comp_id = self.id.clone();
         let mut a11y_info = self.accessibility.clone();
         if !self.indeterminate {
             a11y_info.value_min = Some(0.0);
             a11y_info.value_max = Some(1.0);
-            a11y_info.value_now = Some(f64::from(self.fraction));
-            a11y_info.value_text = Some(format!("{:.0}%", self.fraction * 100.0).into());
+            a11y_info.value_now = Some(f64::from(fraction));
+            a11y_info.value_text = Some(format!("{:.0}%", fraction * 100.0).into());
         }
         let a11y_focus = None;
         let comp_theme = self.theme.clone();
@@ -351,7 +362,7 @@ impl IntoElement for ProgressBar {
                 )
                 .into_any_element()
         } else {
-            fill.w(relative(self.fraction)).into_any_element()
+            fill.w(relative(fraction)).into_any_element()
         };
         let mut row = div()
             .flex()
@@ -367,7 +378,7 @@ impl IntoElement for ProgressBar {
                 .child(fill),
         );
         if self.show_label && !self.indeterminate {
-            let percent = (self.fraction * 100.0).round();
+            let percent = (fraction * 100.0).round();
             row = row.child(
                 div()
                     .typography_token(tokens, TextSize::Sm, Weight::Medium, LineHeight::Snug)
@@ -379,17 +390,15 @@ impl IntoElement for ProgressBar {
         let indeterminate = self.indeterminate;
         let progress_handler: crate::semantic_actions::SemanticActionHandler =
             std::rc::Rc::new(move |action, _bounds, _window, _cx| {
-                use crate::semantic_actions::{ActionError, SemanticAction};
-                match action {
-                    SemanticAction::SetValue(_) => {
-                        if indeterminate {
-                            Err(ActionError::Unsupported)
-                        } else {
-                            Err(ActionError::ReadOnly)
-                        }
-                    }
-                    _ => Err(ActionError::Unsupported),
+                if indeterminate {
+                    return Err(crate::semantic_actions::ActionError::Unsupported);
                 }
+                // Read-only range behaviour: SetValue is rejected
+                // with ReadOnly, everything else Unsupported.
+                let mut behavior = behavior;
+                behavior
+                    .handle_action(action)
+                    .map(|_| ())
             });
         crate::accessibility::wrap_accessible_with_actions(
             crate::motion::wrap_config_motion_effect(

@@ -398,6 +398,19 @@ impl IntoElement for Tabs {
         let colors = &theme.colors;
         let count = self.entries.len();
         let selected = self.selected.min(count.saturating_sub(1));
+        // Shared selection behaviour (required, wrapping):
+        // rendering, clicks, semantic selects, and keyboard
+        // navigation all read/decide through it.
+        let mut selection =
+            crate::interaction::SelectionBehavior::new(count).required(true);
+        if count > 0 {
+            selection.sync_selected(Some(selected));
+        }
+        if self.disabled {
+            for index in 0..count {
+                selection.set_disabled(index, true);
+            }
+        }
         let mut header = div().flex().flex_row();
         if self.variant == TabsVariant::Underline {
             header = header
@@ -412,7 +425,7 @@ impl IntoElement for Tabs {
                 .bg(colors.get(SemanticColor::Muted));
         }
         for (index, (id, label)) in self.entries.iter().enumerate() {
-            let is_selected = index == selected && count > 0;
+            let is_selected = selection.is_selected(index);
             let (background, foreground): (Hsla, Hsla) =
                 match (self.variant, is_selected, self.disabled) {
                     (_, _, true) => (
@@ -474,8 +487,15 @@ impl IntoElement for Tabs {
                 && let Some(handler) = &self.on_change
             {
                 let handler = handler.clone();
+                let click_selection = selection.clone();
                 tab = tab.on_click(move |_event: &ClickEvent, window, cx| {
-                    handler(index, window, cx);
+                    let mut click_selection = click_selection.clone();
+                    if click_selection
+                        .handle_select(index, crate::semantic_actions::SemanticAction::Select)
+                        .is_ok()
+                    {
+                        handler(index, window, cx);
+                    }
                 });
             }
             let mut tab_info = crate::accessibility::AccessibilityInfo::for_role(
@@ -486,24 +506,22 @@ impl IntoElement for Tabs {
             tab_info.disabled = self.disabled;
             let tab_handler: crate::semantic_actions::SemanticActionHandler = {
                 let handler = self.on_change.clone();
-                let disabled = self.disabled;
+                let tab_selection = selection.clone();
                 std::rc::Rc::new(move |action, _bounds, window, cx| {
-                    use crate::semantic_actions::{ActionError, SemanticAction};
-                    if disabled {
-                        return Err(ActionError::Disabled);
-                    }
-                    match action {
-                        SemanticAction::Invoke
-                        | SemanticAction::Select
-                        | SemanticAction::AddToSelection => {
-                            let Some(handler) = &handler else {
-                                return Err(ActionError::Unsupported);
-                            };
-                            handler(index, window, cx);
-                            Ok(())
+                    use crate::semantic_actions::SemanticAction;
+                    let action = match action {
+                        SemanticAction::Invoke | SemanticAction::AddToSelection => {
+                            SemanticAction::Select
                         }
-                        _ => Err(ActionError::Unsupported),
-                    }
+                        other => other,
+                    };
+                    let mut tab_selection = tab_selection.clone();
+                    tab_selection.handle_select(index, action)?;
+                    let Some(handler) = &handler else {
+                        return Err(crate::semantic_actions::ActionError::Unsupported);
+                    };
+                    handler(index, window, cx);
+                    Ok(())
                 })
             };
             header = header.child(crate::accessibility::wrap_accessible_with_actions(
@@ -518,17 +536,18 @@ impl IntoElement for Tabs {
         {
             header = header.track_focus(handle).tab_stop(true);
             let handler = self.on_change.clone();
-            let current = selected;
+            let key_selection = selection.clone();
             header = header.on_key_down(move |event: &KeyDownEvent, window, cx| {
                 let Some(handler) = &handler else { return };
                 if count == 0 {
                     return;
                 }
+                let mut key_selection = key_selection.clone();
                 let next = match event.keystroke.key.as_str() {
-                    "right" => Some((current + 1) % count),
-                    "left" => Some(current.checked_sub(1).unwrap_or(count - 1)),
-                    "home" => Some(0),
-                    "end" => Some(count - 1),
+                    "right" => key_selection.move_next(),
+                    "left" => key_selection.move_previous(),
+                    "home" => key_selection.move_first(),
+                    "end" => key_selection.move_last(),
                     _ => None,
                 };
                 if let Some(next) = next {

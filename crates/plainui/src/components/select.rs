@@ -642,6 +642,26 @@ where
             hi_idx = first_enabled;
         }
 
+        // Shared selection behaviour: controlled value +
+        // disabled options synced in; keyboard roving,
+        // typeahead, option clicks and semantic selects all
+        // decide through it (no parallel index state).
+        let selected_position = self
+            .options
+            .iter()
+            .position(|(value, _label)| Some(value) == self.value.as_ref());
+        let mut selection =
+            crate::interaction::SelectionBehavior::new(self.options.len());
+        for (index, (value, _label)) in self.options.iter().enumerate() {
+            if self.disabled_values.contains(value) {
+                selection.set_disabled(index, true);
+            }
+        }
+        selection.sync_selected(selected_position);
+        if !self.options.is_empty() {
+            selection.set_active(hi_idx);
+        }
+
         let background: Hsla = if self.disabled {
             colors.get(SemanticColor::Disabled)
         } else {
@@ -718,6 +738,8 @@ where
                     .collect();
                 let disabled_snapshot: Vec<V> = self.disabled_values.clone();
                 let highlight_key = hi_idx;
+                let key_disabled = self.disabled;
+                let selection_key = selection.clone();
                 let on_highlight_key = self.on_highlight_change.clone();
                 let on_change_key = self.on_change.clone();
                 let on_open_key = self.on_open_change.clone();
@@ -737,7 +759,13 @@ where
                     } else {
                         enabled[0]
                     };
-                    let pos = enabled.iter().position(|&i| i == current).unwrap_or(0);
+                    let mut selection = selection_key.clone();
+                    selection.set_active(current);
+                    let label_refs: Vec<&str> =
+                        labels_snapshot.iter().map(String::as_str).collect();
+                    let trigger_behavior =
+                        crate::interaction::OverlayTriggerBehavior::controlled(open)
+                            .disabled(key_disabled);
                     let highlight = |next: usize, window: &mut Window, cx: &mut App| {
                         if let Some(handler) = &on_highlight_key {
                             handler(next, window, cx);
@@ -748,56 +776,69 @@ where
                     };
                     match event.keystroke.key.as_str() {
                         "down" => {
-                            highlight(enabled[(pos + 1) % enabled.len()], window, cx);
+                            if let Some(next) = selection.move_next() {
+                                highlight(next, window, cx);
+                            }
                         }
                         "up" => {
-                            highlight(
-                                enabled[(pos + enabled.len() - 1) % enabled.len()],
-                                window,
-                                cx,
-                            );
+                            if let Some(next) = selection.move_previous() {
+                                highlight(next, window, cx);
+                            }
                         }
-                        "home" => highlight(enabled[0], window, cx),
-                        "end" => highlight(*enabled.last().unwrap(), window, cx),
+                        "home" => {
+                            if let Some(next) = selection.move_first() {
+                                highlight(next, window, cx);
+                            }
+                        }
+                        "end" => {
+                            if let Some(next) = selection.move_last() {
+                                highlight(next, window, cx);
+                            }
+                        }
                         "enter" if open => {
+                            let _ = selection.select(current);
                             if let Some(handler) = &on_change_key {
                                 handler(options_snapshot[current].clone(), window, cx);
                             }
                             if let Some(handler) = &on_open_key {
-                                handler(false, window, cx);
+                                let mut behavior = trigger_behavior;
+                                if let Some(next) = behavior.close() {
+                                    handler(next, window, cx);
+                                }
                             }
                         }
                         "space" => {
                             if open {
+                                let _ = selection.select(current);
                                 if let Some(handler) = &on_change_key {
                                     handler(options_snapshot[current].clone(), window, cx);
                                 }
                                 if let Some(handler) = &on_open_key {
-                                    handler(false, window, cx);
+                                    let mut behavior = trigger_behavior;
+                                    if let Some(next) = behavior.close() {
+                                        handler(next, window, cx);
+                                    }
                                 }
                             } else if let Some(handler) = &on_open_key {
-                                handler(true, window, cx);
+                                let mut behavior = trigger_behavior;
+                                if let Some(next) = behavior.open() {
+                                    handler(next, window, cx);
+                                }
                             }
                         }
                         "escape" => {
                             if let Some(handler) = &on_open_key {
-                                handler(false, window, cx);
+                                let mut behavior = trigger_behavior;
+                                if let Some(next) = behavior.close() {
+                                    handler(next, window, cx);
+                                }
                             }
                         }
                         key if key.chars().count() == 1 => {
-                            let ch = key
-                                .chars()
-                                .next()
-                                .unwrap()
-                                .to_lowercase()
-                                .next()
-                                .unwrap_or(key.chars().next().unwrap());
-                            for offset in 1..=enabled.len() {
-                                let idx = enabled[(pos + offset) % enabled.len()];
-                                if labels_snapshot[idx].starts_with(ch) {
-                                    highlight(idx, window, cx);
-                                    break;
-                                }
+                            if let Some(idx) =
+                                selection.typeahead(&label_refs, &key.to_string())
+                            {
+                                highlight(idx, window, cx);
                             }
                         }
                         _ => {}
@@ -813,6 +854,7 @@ where
         let highlight_now = hi_idx;
         let select_id = self.id.clone();
         let on_change_row = self.on_change.clone();
+        let selection_rows = selection.clone();
         let builder: crate::components::overlay_layer::OverlayContentBuilder = std::rc::Rc::new(
             move |ctx: &crate::components::overlay_layer::LayerContext| {
                 let theme = &ctx.theme;
@@ -872,8 +914,18 @@ where
                             let option_value = value.clone();
                             let handler = handler.clone();
                             let actions = ctx.actions.clone();
-                            row = row.on_click(move |_event, window, cx| {
-                                handler(option_value.clone(), window, cx);
+                            let row_selection = selection_rows.clone();
+                                row = row.on_click(move |_event, window, cx| {
+                                let mut row_selection = row_selection.clone();
+                                if row_selection
+                                    .handle_select(
+                                        index,
+                                        crate::semantic_actions::SemanticAction::Select,
+                                    )
+                                    .is_ok()
+                                {
+                                    handler(option_value.clone(), window, cx);
+                                }
                                 actions.close(
                                     window,
                                     cx,
@@ -893,26 +945,25 @@ where
                         let handler = on_change_row.clone();
                         let semantic_value = value.clone();
                         let actions = ctx.actions.clone();
+                        let option_selection = selection_rows.clone();
                         std::rc::Rc::new(move |action, _bounds, window, cx| {
-                            use crate::semantic_actions::{ActionError, SemanticAction};
-                            if is_disabled {
-                                return Err(ActionError::Disabled);
-                            }
-                            match action {
-                                SemanticAction::Invoke | SemanticAction::Select => {
-                                    let Some(handler) = &handler else {
-                                        return Err(ActionError::Unsupported);
-                                    };
-                                    handler(semantic_value.clone(), window, cx);
-                                    actions.close(
-                                        window,
-                                        cx,
-                                        crate::overlay::DismissReason::ActionSelected,
-                                    );
-                                    Ok(())
-                                }
-                                _ => Err(ActionError::Unsupported),
-                            }
+                            use crate::semantic_actions::SemanticAction;
+                            let action = match action {
+                                SemanticAction::Invoke => SemanticAction::Select,
+                                other => other,
+                            };
+                            let mut option_selection = option_selection.clone();
+                            option_selection.handle_select(index, action)?;
+                            let Some(handler) = &handler else {
+                                return Err(crate::semantic_actions::ActionError::Unsupported);
+                            };
+                            handler(semantic_value.clone(), window, cx);
+                            actions.close(
+                                window,
+                                cx,
+                                crate::overlay::DismissReason::ActionSelected,
+                            );
+                            Ok(())
                         })
                     };
                     panel = panel.child(crate::accessibility::wrap_accessible_with_actions(
@@ -993,29 +1044,17 @@ where
         };
         let semantic_handler: crate::semantic_actions::SemanticActionHandler = {
             let handler = self.on_open_change.clone();
-            let open_now = self.open;
-            let disabled = self.disabled;
+            let trigger_behavior =
+                crate::interaction::OverlayTriggerBehavior::controlled(self.open)
+                    .disabled(self.disabled);
             std::rc::Rc::new(move |action, _bounds, window, cx| {
-                use crate::semantic_actions::{ActionError, SemanticAction};
-                if disabled {
-                    return Err(ActionError::Disabled);
-                }
                 let Some(handler) = &handler else {
-                    return Err(ActionError::Unsupported);
+                    return Err(crate::semantic_actions::ActionError::Unsupported);
                 };
-                let target = match action {
-                    SemanticAction::Expand => Some(true),
-                    SemanticAction::Collapse | SemanticAction::Dismiss => Some(false),
-                    SemanticAction::Invoke => Some(!open_now),
-                    _ => None,
-                };
-                match target {
-                    Some(open) => {
-                        handler(open, window, cx);
-                        Ok(())
-                    }
-                    None => Err(ActionError::Unsupported),
-                }
+                let mut behavior = trigger_behavior;
+                let next = behavior.handle_action(action)?;
+                handler(next, window, cx);
+                Ok(())
             })
         };
         crate::accessibility::wrap_accessible_with_actions(

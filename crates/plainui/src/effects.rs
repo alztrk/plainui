@@ -1260,6 +1260,7 @@ impl EffectConfig {
             custom_shader: None,
             shader_texture: None,
             shader_textures_extra: [None, None],
+            opacity: None,
             radius: None,
             border_color: None,
             border_width: None,

@@ -219,8 +219,15 @@ tests, benchmarks or the showcase); **planned** = not started.
    text-input two-way binding, `Form` aggregation with
    validate-all/errors/reset/submit. Showcase Reactive page —
    see `REACTIVE.md`.
-10. Command & Interaction Engine — planned (builds on the
-    Semantic Action Engine).
+10. **Command & Interaction Engine — ✅ implementation-complete
+    (compile-verified).** `command` module: scoped/global
+    `CommandRegistry` (upsert registration, typed
+    `CommandError`s, runtime enablement), one GPUI payload
+    action (`InvokePlainUiCommand`) for all dynamic
+    keybindings with validated `bind_keys`, global action
+    listener, `command_button` with semantic Invoke dispatch,
+    fuzzy palette `query()`, TOML `[commands.<id>]` overrides
+    (dotted ids supported). See `COMMAND.md`.
 11. Application Shell & Native Platform — planned.
 12. Routing & Persistence — planned.
 13. Drag & Drop Engine — planned (builds on Pointer Capture).

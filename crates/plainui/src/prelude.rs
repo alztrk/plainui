@@ -20,6 +20,10 @@ pub use crate::accessibility::{
     ComponentAccessibilityConfig, ContrastLevel, HighContrastPreference, SemanticRole,
     accessibility_tree, contrast_ratio, meets_contrast, path_automation_id, system_high_contrast,
 };
+pub use crate::command::{
+    Command, CommandError, CommandOverride, CommandRegistry, InvokePlainUiCommand, command_button,
+    dispatch_command, global_registry, install_global_listener, register_command,
+};
 pub use crate::components::{
     Accordion, AccordionConfig, AccordionHandle, AccordionItem, AccordionMode, AlertDialog, Avatar,
     AvatarConfig, AvatarSize, Badge, BadgeConfig, BadgeSize, BadgeVariant, Button, ButtonBehavior,

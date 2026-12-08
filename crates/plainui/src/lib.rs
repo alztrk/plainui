@@ -45,6 +45,9 @@ pub use gpui;
 pub mod accessibility;
 /// Original OKLCH-based colour system (see module documentation).
 pub mod colors;
+/// Command & Interaction Engine: named command registry on
+/// GPUI actions/keybindings + semantic invocation.
+pub mod command;
 /// UI components built on the design system (see module documentation).
 pub mod components;
 /// Configuration engine: zero-config defaults, optional

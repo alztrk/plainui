@@ -8,6 +8,18 @@ compile verification is reported per change in `ROADMAP.md`.
 
 ## Unreleased
 
+### Command Engine
+
+- New `command` module: `CommandRegistry` (scoped + global
+  instances, upsert registration, typed dispatch errors,
+  runtime enablement), single GPUI payload action
+  `InvokePlainUiCommand` for dynamic keybindings with
+  validated `bind_keys` (invalid specs are skipped, not
+  panics), `install_global_listener`, `command_button` with
+  semantic-action dispatch, fuzzy palette `query()`, and TOML
+  `[commands.<id>]` metadata overrides (dotted ids supported).
+  See `COMMAND.md`.
+
 ### Reactive State & Forms
 
 - New `reactive` module: `Signal<T>` (bounded droppable

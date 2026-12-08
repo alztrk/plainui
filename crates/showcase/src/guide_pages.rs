@@ -2013,6 +2013,65 @@ impl Showcase {
             )
     }
 
+    pub(crate) fn command_page(&self, cx: &mut Context<Self>) -> Div {
+        let theme = &self.theme;
+        let registry = global_registry();
+        let query_text = self.command_search_input.read(cx).value().to_string();
+        let mut results = div().flex().flex_col().gap(theme.tokens.spacing(2.0));
+        let matches = registry.query(&query_text);
+        if matches.is_empty() {
+            results = results.child(note(theme, "No commands match."));
+        } else {
+            for command in &matches {
+                let element_id = plainui::gpui::ElementId::NamedChild(
+                    Box::new(plainui::gpui::ElementId::Name("palette".into())),
+                    command.id.into(),
+                );
+                results = results.child(command_button(&registry, command.id, element_id));
+            }
+        }
+        div()
+            .flex()
+            .flex_col()
+            .gap(theme.tokens.spacing(8.0))
+            .child(self.event_line())
+            .child(
+                self.section(
+                    "Command buttons (click, semantic Invoke, or keys Ctrl+I / Ctrl+D / Ctrl+0)",
+                    div()
+                        .flex()
+                        .flex_row()
+                        .flex_wrap()
+                        .gap(theme.tokens.spacing(2.0))
+                        .child(command_button(&registry, "demo.increment", "cmd-inc"))
+                        .child(command_button(&registry, "demo.decrement", "cmd-dec"))
+                        .child(command_button(&registry, "demo.reset", "cmd-reset"))
+                        .child(command_button(&registry, "demo.disabled", "cmd-disabled")),
+                ),
+            )
+            .child(
+                self.section(
+                    "Fuzzy palette (registry.query over title/id/category)",
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(theme.tokens.spacing(3.0))
+                        .child(div().w(px(320.0)).child(self.command_search_input.clone()))
+                        .child(note(theme, &format!("{} command(s) registered · counter = {}", registry.len(), self.counter_signal.get())))
+                        .child(results),
+                ),
+            )
+            .child(
+                self.section(
+                    "Code",
+                    snippet(
+                        theme,
+                        "register_command(\n    Command::new(\"demo.increment\", \"Increment counter\")\n        .category(\"Demo\")\n        .keybinding(\"ctrl-i\"),\n    |_window, _cx| { /* ... */ },\n);\ninstall_global_listener(cx);\nglobal_registry().bind_keys(cx);",
+                    ),
+                ),
+            )
+    }
+
     pub(crate) fn gpu_playground_page(&self) -> Div {
         let theme = &self.theme;
         let caps = plainui::rendering::RendererCapabilities::current();

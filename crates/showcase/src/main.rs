@@ -42,6 +42,7 @@ pub enum Page {
     Utilities,
     Compositions,
     Reactive,
+    Command,
     // Foundation
     Colors,
     SemanticColors,
@@ -89,7 +90,7 @@ pub enum Page {
 }
 
 impl Page {
-    pub const GUIDE: [Page; 10] = [
+    pub const GUIDE: [Page; 11] = [
         Page::GettingStarted,
         Page::Configuration,
         Page::Styling,
@@ -100,6 +101,7 @@ impl Page {
         Page::Utilities,
         Page::Compositions,
         Page::Reactive,
+        Page::Command,
     ];
 
     pub const FOUNDATION: [Page; 14] = [
@@ -163,6 +165,7 @@ impl Page {
             Page::Utilities => "Utilities",
             Page::Compositions => "Compositions",
             Page::Reactive => "Reactive State & Forms",
+            Page::Command => "Command Engine",
             Page::Colors => "Colors",
             Page::SemanticColors => "Semantic Colors",
             Page::Typography => "Typography",
@@ -240,6 +243,9 @@ impl Page {
             }
             Page::Reactive => {
                 "Signals, derived values, and batching drive this page; the form demo wires validated fields to text inputs with live errors and submit/reset."
+            }
+            Page::Command => {
+                "Named commands with keybindings (Ctrl+I / Ctrl+D / Ctrl+0), command buttons, and a fuzzy palette over the shared registry."
             }
             Page::Colors => {
                 "The original OKLCH palette: 15 families × steps 50–950, gamut-mapped to sRGB. Click a swatch to copy its hex value."
@@ -379,6 +385,7 @@ pub struct Showcase {
     pub(crate) form_age_input: Entity<TextInputState>,
     // Held for lifetime: dropping either subscription unbinds
     // the field-to-text-input sync.
+    pub(crate) command_search_input: Entity<TextInputState>,
     pub(crate) _form_name_binding: Option<Subscription>,
     pub(crate) _form_age_binding: Option<Subscription>,
     pub(crate) motion_visible: bool,
@@ -1098,6 +1105,60 @@ impl Showcase {
         });
         let form_name_binding = Some(form_name.bind_text_input(&form_name_input, cx));
         let form_age_binding = Some(form_age.bind_text_input(&form_age_input, cx));
+        let command_search_input =
+            cx.new(|cx| TextInputState::new(cx).placeholder("Filter commands…"));
+        {
+            let cmd_weak = Self::weak(cx);
+            let cmd_counter = counter_signal.clone();
+            register_command(
+                Command::new("demo.increment", "Increment counter")
+                    .category("Demo")
+                    .keybinding("ctrl-i"),
+                move |_window, app| {
+                    cmd_counter.set(cmd_counter.get() + 1, app);
+                    let _ = cmd_weak.update(app, |this, cx| {
+                        this.last_event = "Command demo.increment".to_string();
+                        cx.notify();
+                    });
+                },
+            );
+            let cmd_weak = Self::weak(cx);
+            let cmd_counter = counter_signal.clone();
+            register_command(
+                Command::new("demo.decrement", "Decrement counter")
+                    .category("Demo")
+                    .keybinding("ctrl-d"),
+                move |_window, app| {
+                    cmd_counter.set(cmd_counter.get() - 1, app);
+                    let _ = cmd_weak.update(app, |this, cx| {
+                        this.last_event = "Command demo.decrement".to_string();
+                        cx.notify();
+                    });
+                },
+            );
+            let cmd_weak = Self::weak(cx);
+            let cmd_counter = counter_signal.clone();
+            register_command(
+                Command::new("demo.reset", "Reset counter")
+                    .category("Demo")
+                    .keybinding("ctrl-0"),
+                move |_window, app| {
+                    cmd_counter.set(0, app);
+                    let _ = cmd_weak.update(app, |this, cx| {
+                        this.last_event = "Command demo.reset".to_string();
+                        cx.notify();
+                    });
+                },
+            );
+            register_command(
+                Command::new("demo.disabled", "Always disabled")
+                    .category("Demo")
+                    .enabled(false),
+                |_window, _cx| {},
+            );
+            install_global_listener(cx);
+            let _skipped = global_registry().bind_keys(cx);
+        }
         let slot_leading = cx.new(|_| IconGlyphView {
             icon: plainui::icons::IconKind::Search,
         });
@@ -1193,6 +1254,7 @@ impl Showcase {
             form_age,
             form_name_input,
             form_age_input,
+            command_search_input,
             _form_name_binding: form_name_binding,
             _form_age_binding: form_age_binding,
             collapsible_handle: CollapsibleHandle::new(false),
@@ -1582,6 +1644,7 @@ impl Showcase {
             Page::Utilities => self.utilities_page(cx),
             Page::Compositions => self.compositions_page(cx),
             Page::Reactive => self.reactive_page(cx),
+            Page::Command => self.command_page(cx),
             Page::GpuPlayground => self.gpu_playground_page(),
             Page::Glass => self.glass_page(),
             Page::Colors => self.colors_page(cx),

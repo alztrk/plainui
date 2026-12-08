@@ -467,6 +467,9 @@ pub struct PlainUIConfig {
     pub glasses: Vec<(String, crate::effects::GlassConfig)>,
     /// Named glass-engine materials ([glass.<name>]).
     pub glass_materials: Vec<(String, crate::glass::GlassMaterial)>,
+    /// Named command metadata overrides ([commands.<id>];
+    /// handlers stay in code — see `crate::command`).
+    pub commands: Vec<(String, crate::command::CommandOverride)>,
     /// Rendering engine limits ([rendering]).
     pub rendering: crate::rendering::RenderingConfig,
     /// Accessibility defaults ([accessibility]).
@@ -1302,6 +1305,26 @@ impl PlainUIConfig {
         self
     }
 
+    /// Register/replace a named command override.
+    #[must_use]
+    pub fn command_preset(
+        mut self,
+        name: impl Into<String>,
+        command: crate::command::CommandOverride,
+    ) -> PlainUIConfig {
+        upsert(&mut self.commands, name.into(), command);
+        self
+    }
+
+    /// Look up a named command override by command id.
+    #[must_use]
+    pub fn command_named(&self, id: &str) -> Option<crate::command::CommandOverride> {
+        self.commands
+            .iter()
+            .find(|(n, _)| n == id)
+            .map(|(_, v)| v.clone())
+    }
+
     /// Look up a named glass-engine material.
     #[must_use]
     pub fn glass_material_named(&self, name: &str) -> Option<crate::glass::GlassMaterial> {
@@ -1565,6 +1588,7 @@ impl PlainUIConfig {
         merge_vec(&mut self.advanced_gradients, overrides.advanced_gradients);
         merge_vec(&mut self.glasses, overrides.glasses);
         merge_vec(&mut self.glass_materials, overrides.glass_materials);
+        merge_vec(&mut self.commands, overrides.commands);
         if overrides.rendering != crate::rendering::RenderingConfig::default() {
             self.rendering = overrides.rendering;
         }

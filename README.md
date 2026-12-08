@@ -137,7 +137,7 @@ Implemented today (Phase 0 foundation + Phase 1):
   [`FOCUS.md`](FOCUS.md), [`COMPONENT_IDENTITY.md`](COMPONENT_IDENTITY.md),
   [`CUSTOM_VARIANTS.md`](CUSTOM_VARIANTS.md), [`SLOTS.md`](SLOTS.md),
   [`SHADERS.md`](SHADERS.md), [`GLASS.md`](GLASS.md), [`.dev/docs/PLATFORM_SUPPORT.md`](.dev/docs/PLATFORM_SUPPORT.md),
-  [`ICONS.md`](ICONS.md), [`COMPONENTS.md`](COMPONENTS.md), [`REACTIVE.md`](REACTIVE.md), [`SEMANTIC_ACTIONS.md`](SEMANTIC_ACTIONS.md),
+  [`ICONS.md`](ICONS.md), [`COMPONENTS.md`](COMPONENTS.md), [`REACTIVE.md`](REACTIVE.md), [`COMMAND.md`](COMMAND.md), [`SEMANTIC_ACTIONS.md`](SEMANTIC_ACTIONS.md),
   [`POINTER_CAPTURE.md`](POINTER_CAPTURE.md),
   [`.dev/docs/PERFORMANCE_POLICY.md`](.dev/docs/PERFORMANCE_POLICY.md),
   [`.dev/docs/DEPENDENCY_POLICY.md`](.dev/docs/DEPENDENCY_POLICY.md),

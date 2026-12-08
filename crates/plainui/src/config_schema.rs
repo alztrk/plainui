@@ -25,6 +25,7 @@
 //! [selects.<name>]                 placement/gap/dismiss_on_escape/dismiss_on_outside_click
 //! [icons]                          pack/size/stroke + [icons.semantic] role = "pack:icon[:style]" | "core:Kind"
 //! [glass.<name>]                   kind/tint/blur_radius/saturation/contrast/opacity/radius/border_color/border_width/refraction_px/thickness_px/chromatic_px/noise/fresnel/specular/sheen/edge_width_px/specular_dir_x/specular_dir_y/quality/reduced_transparency
+//! [commands.<id>]                  title/enabled/keybinding (id may contain dots, e.g. "demo.increment")
 //! [effects.<name>]                 background/opacity/radius/border_*/translate_*/blur/backdrop_blur/...
 //! ```
 //!
@@ -3551,6 +3552,44 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
                 material.reduced_transparency = v;
             }
             config = config.glass_material_preset(name, material);
+        }
+
+        // Named command overrides ([commands.<id>]): ids may
+        // contain dots ("demo.increment"), so names are derived
+        // by stripping the known scalar field suffixes instead
+        // of splitting on the first dot like other registries.
+        {
+            const COMMAND_FIELDS: [&str; 3] = ["title", "enabled", "keybinding"];
+            let mut command_ids: Vec<String> = Vec::new();
+            for key in values.keys() {
+                let Some(rest) = key.strip_prefix("commands.") else {
+                    continue;
+                };
+                let Some((id, field)) = rest.rsplit_once('.') else {
+                    continue;
+                };
+                if COMMAND_FIELDS.contains(&field)
+                    && !id.is_empty()
+                    && !command_ids.iter().any(|existing| existing == id)
+                {
+                    command_ids.push(id.to_string());
+                }
+            }
+            command_ids.sort();
+            for id in command_ids {
+                let prefix = format!("commands.{id}.");
+                let mut command_override = crate::command::CommandOverride::default();
+                if let Some(v) = want_str(&mut values, &format!("{prefix}title"))? {
+                    command_override.title = Some(v);
+                }
+                if let Some(v) = want_bool(&mut values, &format!("{prefix}enabled"))? {
+                    command_override.enabled = Some(v);
+                }
+                if let Some(v) = want_str(&mut values, &format!("{prefix}keybinding"))? {
+                    command_override.keybinding = Some(v);
+                }
+                config = config.command_preset(id, command_override);
+            }
         }
 
         // Named effect stacks (gradient/shadow-level are name

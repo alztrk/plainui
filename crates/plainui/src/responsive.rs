@@ -1561,6 +1561,20 @@ impl StyleScope {
         self
     }
 
+    /// Apply a named style preset: its base style becomes the
+    /// scope base (merged), and every typed condition rule
+    /// (from `[styles.<name>.conditions.*]` TOML or
+    /// programmatic `StylePreset::condition`) is appended in
+    /// preset order.
+    #[must_use]
+    pub fn preset(mut self, preset: &crate::config::StylePreset) -> StyleScope {
+        self.base = self.base.merge(preset.style);
+        for (condition, style) in &preset.conditions {
+            self.rules.push((condition.clone(), *style));
+        }
+        self
+    }
+
     /// Add a conditional style (later rules win per field).
     #[must_use]
     pub fn when(mut self, condition: ScopeCondition, style: Style) -> StyleScope {

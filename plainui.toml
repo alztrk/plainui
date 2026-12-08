@@ -136,6 +136,41 @@ padding_y = 8
 [styles.primary_button.hover]
 background = "#1D4ED8"
 
+# Typed conditional styles (peer/structural/state), applied via
+# StyleScope::preset(config.style_preset_named("primary_button")).
+# Each label table carries `type` (+ params) and a style payload;
+# labels apply in sorted order. Types: peer (id/state), hover,
+# focus, focus-within, checked, selected, open, disabled,
+# invalid, loading, always, first_child, last_child, only_child,
+# odd_child, even_child, nth_child (n), nth_child_anb (a/b),
+# and/or (values = [labels]), not (value = label).
+# [styles.primary_button.conditions.when_toggle_checked]
+# type = "peer"
+# id = "agree"
+# state = "checked"
+# background = "#16A34A"
+#
+# [styles.primary_button.conditions.first_and_hover]
+# type = "and"
+# values = ["when_toggle_checked", "hover_label"]
+#
+# [styles.primary_button.conditions.hover_label]
+# type = "hover"
+# background = "#1D4ED8"
+
+# Named headless behaviour presets (see BehaviorPreset in Rust):
+# [behaviors.agree_toggle]
+# kind = "toggle"
+# checked = "unchecked"
+# allow_indeterminate = true
+#
+# [behaviors.volume]
+# kind = "range"
+# min = 0
+# max = 100
+# value = 40
+# step = 5
+
 # Reusable tooltip definitions (see TooltipConfig in Rust code).
 [tooltips.save]
 text = "Save your changes"

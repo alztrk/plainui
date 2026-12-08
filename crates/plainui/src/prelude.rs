@@ -61,7 +61,8 @@ pub use crate::icons::{
     pack_lookup, supports_stroke,
 };
 pub use crate::interaction::{
-    EditableConfig, ExpandableBehavior, InteractionExt, InteractionHandlers,
+    BehaviorPreset, EditableConfig, ExpandableBehavior, InteractionExt, InteractionHandlers,
+    tri_state_from_name,
     OverlayTriggerBehavior, PressableBehavior, PressableState, RangeBehavior, SelectableState,
     SelectionBehavior, ToggleBehavior, ToggleBehaviorConfig, ToggleableState, TriState,
 };

@@ -155,8 +155,11 @@ pub struct ButtonDefaults {
 
 /// A named reusable style bundle: base style plus conditional
 /// sub-styles (from `[styles.<name>]` and its `.hover`/`.focus`/
-/// `.active`/`.disabled` subtables in TOML).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+/// `.active`/`.disabled` subtables in TOML), plus typed
+/// scope conditions parsed from `[styles.<name>.conditions.*]`
+/// tables (peer/structural/state conditions applied through
+/// `StyleScope::preset`).
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct StylePreset {
     /// Base style.
     pub style: Style,
@@ -168,18 +171,34 @@ pub struct StylePreset {
     pub active: Style,
     /// Disabled style.
     pub disabled: Style,
+    /// Typed conditional styles (later rules win per field
+    /// when applied through a `StyleScope`).
+    pub conditions: Vec<(crate::responsive::ScopeCondition, Style)>,
 }
 
 impl StylePreset {
     /// New empty preset.
-    pub const fn new() -> StylePreset {
+    #[must_use]
+    pub fn new() -> StylePreset {
         StylePreset {
             style: Style::new(),
             hover: Style::new(),
             focus: Style::new(),
             active: Style::new(),
             disabled: Style::new(),
+            conditions: Vec::new(),
         }
+    }
+
+    /// Append a typed conditional style.
+    #[must_use]
+    pub fn condition(
+        mut self,
+        condition: crate::responsive::ScopeCondition,
+        style: Style,
+    ) -> StylePreset {
+        self.conditions.push((condition, style));
+        self
     }
 
     /// Base style.
@@ -294,6 +313,8 @@ pub struct PlainUIConfig {
     pub button: ButtonDefaults,
     /// Named style presets.
     pub styles: Vec<(String, StylePreset)>,
+    /// Named headless behaviour presets.
+    pub behavior_presets: Vec<(String, crate::interaction::BehaviorPreset)>,
     /// Named tooltip definitions.
     pub tooltips: Vec<(String, TooltipConfig)>,
     /// Named custom themes.
@@ -568,7 +589,30 @@ impl PlainUIConfig {
     /// Look up a named style preset.
     #[must_use]
     pub fn style_preset_named(&self, name: &str) -> Option<StylePreset> {
-        self.styles.iter().find(|(n, _)| n == name).map(|(_, v)| *v)
+        self.styles
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| v.clone())
+    }
+
+    /// Register/replace a named headless behaviour preset.
+    #[must_use]
+    pub fn behavior_preset(
+        mut self,
+        name: impl Into<String>,
+        preset: crate::interaction::BehaviorPreset,
+    ) -> PlainUIConfig {
+        upsert(&mut self.behavior_presets, name.into(), preset);
+        self
+    }
+
+    /// Look up a named headless behaviour preset.
+    #[must_use]
+    pub fn behavior_preset_named(&self, name: &str) -> Option<crate::interaction::BehaviorPreset> {
+        self.behavior_presets
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| *v)
     }
 
     /// Look up a named tooltip definition.
@@ -1306,6 +1350,7 @@ impl PlainUIConfig {
         merge_vec(&mut self.radius_overrides, overrides.radius_overrides);
         merge_vec(&mut self.border_overrides, overrides.border_overrides);
         merge_vec(&mut self.styles, overrides.styles);
+        merge_vec(&mut self.behavior_presets, overrides.behavior_presets);
         merge_vec(&mut self.tooltips, overrides.tooltips);
         merge_vec(&mut self.themes, overrides.themes);
         merge_vec(&mut self.button_variants, overrides.button_variants);

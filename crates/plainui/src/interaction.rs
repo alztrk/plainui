@@ -1608,6 +1608,161 @@ impl EditableConfig {
     }
 }
 
+/// Parse a tri-state name (`unchecked`/`checked`/
+/// `indeterminate`, case-insensitive).
+#[must_use]
+pub fn tri_state_from_name(name: &str) -> Option<TriState> {
+    match name.trim().to_lowercase().as_str() {
+        "unchecked" | "uncheck" | "false" | "off" => Some(TriState::Unchecked),
+        "checked" | "check" | "true" | "on" => Some(TriState::Checked),
+        "indeterminate" => Some(TriState::Indeterminate),
+        _ => None,
+    }
+}
+
+/// Named headless behaviour preset (static data only;
+/// registered from `[behaviors.<name>]` TOML tables or built
+/// programmatically). Each field is optional and feeds the
+/// matching `*_behavior()` constructor below; `kind` names
+/// the intended behaviour (`toggle`, `range`, `selection`,
+/// `expandable`, `overlay`, `editable`, `pressable`) for
+/// validation/documentation -- constructors read the fields
+/// they need regardless.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct BehaviorPreset {
+    /// Intended behaviour kind name.
+    pub kind: Option<&'static str>,
+    /// Toggle initial/controlled state.
+    pub checked: Option<TriState>,
+    /// Toggle cycle includes indeterminate.
+    pub allow_indeterminate: Option<bool>,
+    /// Disabled flag (toggle/range/expandable/overlay/editable/pressable).
+    pub disabled: Option<bool>,
+    /// Read-only flag (toggle/range/editable).
+    pub read_only: Option<bool>,
+    /// Selection requires a selection.
+    pub required: Option<bool>,
+    /// Selection allows multiple items.
+    pub multiple: Option<bool>,
+    /// Selection navigation wraps at the ends.
+    pub wrap: Option<bool>,
+    /// Range minimum.
+    pub min: Option<f32>,
+    /// Range maximum.
+    pub max: Option<f32>,
+    /// Range initial value.
+    pub value: Option<f32>,
+    /// Range step.
+    pub step: Option<f32>,
+    /// Open state (expandable/overlay).
+    pub open: Option<bool>,
+    /// Pressable loading flag.
+    pub loading: Option<bool>,
+    /// Editable password masking.
+    pub password: Option<bool>,
+    /// Editable invalid state.
+    pub invalid: Option<bool>,
+}
+
+impl BehaviorPreset {
+    /// Empty preset (all constructors fall back to defaults).
+    #[must_use]
+    pub const fn new() -> BehaviorPreset {
+        BehaviorPreset {
+            kind: None,
+            checked: None,
+            allow_indeterminate: None,
+            disabled: None,
+            read_only: None,
+            required: None,
+            multiple: None,
+            wrap: None,
+            min: None,
+            max: None,
+            value: None,
+            step: None,
+            open: None,
+            loading: None,
+            password: None,
+            invalid: None,
+        }
+    }
+
+    /// Toggle behaviour from this preset.
+    #[must_use]
+    pub fn toggle_behavior(&self) -> ToggleBehavior {
+        ToggleBehavior::new(ToggleBehaviorConfig {
+            checked: self.checked,
+            default_checked: self.checked,
+            disabled: self.disabled.unwrap_or(false),
+            read_only: self.read_only.unwrap_or(false),
+            allow_indeterminate: self.allow_indeterminate.unwrap_or(false),
+        })
+    }
+
+    /// Range behaviour from this preset (`0..=100` defaults).
+    #[must_use]
+    pub fn range_behavior(&self) -> RangeBehavior {
+        let min = self.min.unwrap_or(0.0);
+        let max = self.max.unwrap_or(100.0);
+        let mut behavior = RangeBehavior::new(min, max, self.value.unwrap_or(min));
+        if let Some(step) = self.step {
+            behavior = behavior.with_step(step);
+        }
+        behavior
+            .disabled(self.disabled.unwrap_or(false))
+            .read_only(self.read_only.unwrap_or(false))
+    }
+
+    /// Selection behaviour over `count` items from this preset.
+    #[must_use]
+    pub fn selection_behavior(&self, count: usize) -> SelectionBehavior {
+        SelectionBehavior::new(count)
+            .required(self.required.unwrap_or(false))
+            .multiple(self.multiple.unwrap_or(false))
+            .wrap(self.wrap.unwrap_or(true))
+    }
+
+    /// Expandable behaviour from this preset.
+    #[must_use]
+    pub fn expandable_behavior(&self) -> ExpandableBehavior {
+        let mut behavior = match self.open {
+            Some(open) => ExpandableBehavior::controlled(open),
+            None => ExpandableBehavior::new(),
+        };
+        behavior.set_disabled(self.disabled.unwrap_or(false));
+        behavior
+    }
+
+    /// Overlay-trigger behaviour from this preset.
+    #[must_use]
+    pub fn overlay_trigger_behavior(&self) -> OverlayTriggerBehavior {
+        OverlayTriggerBehavior::controlled(self.open.unwrap_or(false))
+            .disabled(self.disabled.unwrap_or(false))
+    }
+
+    /// Editable policy config from this preset.
+    #[must_use]
+    pub fn editable_config(&self) -> EditableConfig {
+        EditableConfig {
+            read_only: self.read_only.unwrap_or(false),
+            disabled: self.disabled.unwrap_or(false),
+            password: self.password.unwrap_or(false),
+            invalid: self.invalid.unwrap_or(false),
+            required: self.required.unwrap_or(false),
+        }
+    }
+
+    /// Pressable behaviour from this preset.
+    #[must_use]
+    pub fn pressable_behavior(&self) -> PressableBehavior {
+        let mut behavior = PressableBehavior::new();
+        behavior.set_disabled(self.disabled.unwrap_or(false));
+        behavior.set_loading(self.loading.unwrap_or(false));
+        behavior
+    }
+}
+
 /// Apply an [`InteractionHandlers`] to any element.
 pub trait InteractionExt: Sized {
     /// Wrap this element in a plain div carrying the configured

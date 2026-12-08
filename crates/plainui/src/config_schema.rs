@@ -1061,6 +1061,204 @@ fn signed_num(value: &TomlValue, path: &str) -> Result<f32> {
     Ok(v)
 }
 
+/// Parse a peer-state name for TOML conditions.
+fn peer_state_from_name(name: &str) -> Option<crate::responsive::PeerState> {
+    use crate::responsive::PeerState;
+    Some(match name.trim().to_lowercase().as_str() {
+        "hover" => PeerState::Hover,
+        "focus" => PeerState::Focus,
+        "focus-visible" | "focus_visible" => PeerState::FocusVisible,
+        "checked" => PeerState::Checked,
+        "selected" => PeerState::Selected,
+        "open" => PeerState::Open,
+        "disabled" => PeerState::Disabled,
+        "invalid" => PeerState::Invalid,
+        "loading" => PeerState::Loading,
+        "indeterminate" => PeerState::Indeterminate,
+        _ => return None,
+    })
+}
+
+/// Parse `[styles.<name>.conditions.<label>]` tables into
+/// typed `(ScopeCondition, Style)` rules (label-sorted, so
+/// later labels win per field when applied). Each label
+/// table carries a `type` key (`peer`, `hover`, `focus`,
+/// `focus-within`, `checked`, `selected`, `open`,
+/// `disabled`, `invalid`, `loading`, `always`,
+/// `first_child`, `last_child`, `only_child`, `odd_child`,
+/// `even_child`, `nth_child`, `nth_child_anb`, `and`, `or`,
+/// `not`) plus its parameters (`id`/`state` for peer, `n`
+/// for nth-child, `a`/`b` for An+B, `values` label list for
+/// and/or, `value` label for not); remaining keys are the
+/// style payload.
+fn style_conditions_from(
+    values: &mut HashMap<String, TomlValue>,
+    preset_name: &str,
+) -> Result<Vec<(crate::responsive::ScopeCondition, Style)>> {
+    use crate::responsive::ScopeCondition;
+    let prefix = format!("styles.{preset_name}.conditions.");
+    let mut labels: Vec<String> = Vec::new();
+    for key in values.keys() {
+        if let Some(rest) = key.strip_prefix(&prefix) {
+            let label = rest.split('.').next().unwrap_or(rest).to_string();
+            if !labels.contains(&label) {
+                labels.push(label);
+            }
+        }
+    }
+    labels.sort();
+    let mut resolved: HashMap<String, (ScopeCondition, Style)> = HashMap::new();
+    let mut visiting: Vec<String> = Vec::new();
+    fn resolve(
+        values: &mut HashMap<String, TomlValue>,
+        prefix: &str,
+        label: &str,
+        labels: &[String],
+        resolved: &mut HashMap<String, (ScopeCondition, Style)>,
+        visiting: &mut Vec<String>,
+    ) -> Result<ScopeCondition> {
+        if let Some((condition, _)) = resolved.get(label) {
+            return Ok(condition.clone());
+        }
+        if visiting.iter().any(|v| v == label) {
+            return Err(validation(format!(
+                "{prefix}{label}: cyclic condition reference ({})",
+                visiting.join(" -> ")
+            )));
+        }
+        if !labels.iter().any(|l| l == label) {
+            return Err(validation(format!(
+                "{prefix}{label}: unknown condition label {label:?}"
+            )));
+        }
+        let base = format!("{prefix}{label}");
+        let ty = want_str(values, &format!("{base}.type"))?.ok_or_else(|| {
+            validation(format!("{base}.type: missing condition type"))
+        })?;
+        visiting.push(label.to_string());
+        let result = (|| -> Result<ScopeCondition> {
+            Ok(match ty.trim().to_lowercase().as_str() {
+                "peer" => {
+                    let id = want_str(values, &format!("{base}.id"))?.ok_or_else(|| {
+                        validation(format!("{base}.id: peer condition needs an id"))
+                    })?;
+                    let state_name = want_str(values, &format!("{base}.state"))?.ok_or_else(|| {
+                        validation(format!("{base}.state: peer condition needs a state"))
+                    })?;
+                    let state = peer_state_from_name(&state_name).ok_or_else(|| {
+                        validation(format!(
+                            "{base}.state: unknown peer state {state_name:?} (expected hover, focus, focus-visible, checked, selected, open, disabled, invalid, loading, or indeterminate)"
+                        ))
+                    })?;
+                    ScopeCondition::Peer {
+                        id: Box::leak(id.into_boxed_str()),
+                        state,
+                    }
+                }
+                "hover" => ScopeCondition::Hover,
+                "focus" => ScopeCondition::Focus,
+                "focus-within" | "focus_within" => ScopeCondition::FocusWithin,
+                "checked" => ScopeCondition::Checked,
+                "selected" => ScopeCondition::Selected,
+                "open" => ScopeCondition::Open,
+                "disabled" => ScopeCondition::Disabled,
+                "invalid" => ScopeCondition::Invalid,
+                "loading" => ScopeCondition::Loading,
+                "always" => ScopeCondition::Always,
+                "first_child" | "first-child" => ScopeCondition::FirstChild,
+                "last_child" | "last-child" => ScopeCondition::LastChild,
+                "only_child" | "only-child" => ScopeCondition::OnlyChild,
+                "odd_child" | "odd-child" => ScopeCondition::OddChild,
+                "even_child" | "even-child" => ScopeCondition::EvenChild,
+                "nth_child" | "nth-child" => {
+                    let n_raw = take(values, &format!("{base}.n")).ok_or_else(|| {
+                        validation(format!("{base}.n: nth-child needs a position"))
+                    })?;
+                    let n = n_raw.as_integer().ok_or_else(|| {
+                        validation(format!("{base}.n: expected an integer"))
+                    })?;
+                    if n < 1 {
+                        return Err(validation(format!(
+                            "{base}.n: position must be >= 1, got {n}"
+                        )));
+                    }
+                    ScopeCondition::NthChild(n as usize)
+                }
+                "nth_child_anb" | "nth-child-anb" => {
+                    let get_int = |values: &mut HashMap<String, TomlValue>, key: &str| -> Result<i32> {
+                        match take(values, &format!("{base}.{key}")) {
+                            Some(v) => v.as_integer().map(|n| n as i32).ok_or_else(|| {
+                                validation(format!("{base}.{key}: expected an integer"))
+                            }),
+                            None => Ok(0),
+                        }
+                    };
+                    let a = get_int(values, "a")?;
+                    let b = get_int(values, "b")?;
+                    ScopeCondition::NthChildAnB { a, b }
+                }
+                "and" | "or" => {
+                    let raw = take(values, &format!("{base}.values")).ok_or_else(|| {
+                        validation(format!(
+                            "{base}.values: combinator needs a label list"
+                        ))
+                    })?;
+                    let TomlValue::Array(entries) = raw else {
+                        return Err(validation(format!(
+                            "{base}.values: expected an array of condition labels"
+                        )));
+                    };
+                    if entries.is_empty() {
+                        return Err(validation(format!(
+                            "{base}.values: combinator needs at least one label"
+                        )));
+                    }
+                    let mut combined: Option<ScopeCondition> = None;
+                    for entry in &entries {
+                        let TomlValue::String(ref_name) = entry else {
+                            return Err(validation(format!(
+                                "{base}.values: expected condition label strings"
+                            )));
+                        };
+                        let next = resolve(values, prefix, ref_name, labels, resolved, visiting)?;
+                        combined = Some(match (combined, ty.trim().to_lowercase().as_str()) {
+                            (None, _) => next,
+                            (Some(prev), "and") => ScopeCondition::And(Box::new(prev), Box::new(next)),
+                            (Some(prev), _) => ScopeCondition::Or(Box::new(prev), Box::new(next)),
+                        });
+                    }
+                    combined.expect("non-empty checked above")
+                }
+                "not" => {
+                    let raw = want_str(values, &format!("{base}.value"))?.ok_or_else(|| {
+                        validation(format!("{base}.value: not needs a condition label"))
+                    })?;
+                    let inner = resolve(values, prefix, &raw, labels, resolved, visiting)?;
+                    ScopeCondition::Not(Box::new(inner))
+                }
+                other => {
+                    return Err(validation(format!(
+                        "{base}.type: unknown condition type {other:?}"
+                    )));
+                }
+            })
+        })();
+        visiting.pop();
+        let condition = result?;
+        let style = style_from_keys(values, &format!("{base}."))?;
+        resolved.insert(label.to_string(), (condition.clone(), style));
+        Ok(condition)
+    }
+    let mut out = Vec::new();
+    for label in &labels {
+        resolve(values, &prefix, label, &labels, &mut resolved, &mut visiting)?;
+        if let Some((condition, style)) = resolved.get(label) {
+            out.push((condition.clone(), *style));
+        }
+    }
+    Ok(out)
+}
+
 fn preset_from(
     values: &mut HashMap<String, TomlValue>,
     name: &str,
@@ -1071,7 +1269,7 @@ fn preset_from(
     // the memo keeps the base intact when it is itself resolved
     // as a top-level preset afterwards.
     if let Some(cached) = memo.get(name) {
-        return Ok(*cached);
+        return Ok(cached.clone());
     }
     if visiting.iter().any(|n| n == name) {
         let chain = visiting.join(" -> ");
@@ -1099,7 +1297,13 @@ fn preset_from(
         None => StylePreset::new(),
     };
     let _ = values.remove(&format!("{prefix}.extends"));
+    let own_conditions = style_conditions_from(values, name)?;
     let resolved = StylePreset {
+        conditions: {
+            let mut conditions = base.conditions.clone();
+            conditions.extend(own_conditions);
+            conditions
+        },
         style: base
             .style
             .merge(style_from_keys(values, &format!("{prefix}."))?),
@@ -1116,7 +1320,7 @@ fn preset_from(
             .disabled
             .merge(style_from_keys(values, &format!("{prefix}.disabled."))?),
     };
-    memo.insert(name.to_string(), resolved);
+    memo.insert(name.to_string(), resolved.clone());
     Ok(resolved)
 }
 
@@ -3288,6 +3492,76 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
     for name in &style_names {
         let preset = preset_from(&mut values, name, &mut Vec::new(), &mut style_memo)?;
         config = config.style_preset(name.clone(), preset);
+    }
+
+    // Named headless behaviour presets ([behaviors.<name>]).
+    let mut behavior_names: Vec<String> = Vec::new();
+    for table in &doc.tables {
+        if let Some(rest) = table.strip_prefix("behaviors.") {
+            let name = rest.split('.').next().unwrap_or(rest).to_string();
+            if !behavior_names.contains(&name) {
+                behavior_names.push(name);
+            }
+        }
+    }
+    behavior_names.sort();
+    for name in &behavior_names {
+        let prefix = format!("behaviors.{name}.");
+        let mut preset = crate::interaction::BehaviorPreset::new();
+        if let Some(kind) = want_str(&mut values, &format!("{prefix}kind"))? {
+            const KINDS: [&str; 7] = [
+                "toggle",
+                "range",
+                "selection",
+                "expandable",
+                "overlay",
+                "editable",
+                "pressable",
+            ];
+            if !KINDS.contains(&kind.trim().to_lowercase().as_str()) {
+                return Err(validation(format!(
+                    "{prefix}kind: unknown behaviour kind {kind:?} (expected {})",
+                    KINDS.join(", ")
+                )));
+            }
+            preset.kind = Some(Box::leak(kind.trim().to_lowercase().into_boxed_str()));
+        }
+        if let Some(raw) = want_str(&mut values, &format!("{prefix}checked"))? {
+            preset.checked = Some(crate::interaction::tri_state_from_name(&raw).ok_or_else(|| {
+                validation(format!(
+                    "{prefix}checked: unknown tri-state {raw:?} (expected unchecked, checked, or indeterminate)"
+                ))
+            })?);
+        }
+        preset.allow_indeterminate = want_bool(&mut values, &format!("{prefix}allow_indeterminate"))?;
+        preset.disabled = want_bool(&mut values, &format!("{prefix}disabled"))?;
+        preset.read_only = want_bool(&mut values, &format!("{prefix}read_only"))?;
+        preset.required = want_bool(&mut values, &format!("{prefix}required"))?;
+        preset.multiple = want_bool(&mut values, &format!("{prefix}multiple"))?;
+        preset.wrap = want_bool(&mut values, &format!("{prefix}wrap"))?;
+        preset.open = want_bool(&mut values, &format!("{prefix}open"))?;
+        preset.loading = want_bool(&mut values, &format!("{prefix}loading"))?;
+        preset.password = want_bool(&mut values, &format!("{prefix}password"))?;
+        preset.invalid = want_bool(&mut values, &format!("{prefix}invalid"))?;
+        preset.min = want_f32(&mut values, &format!("{prefix}min"))?;
+        preset.max = want_f32(&mut values, &format!("{prefix}max"))?;
+        preset.value = want_f32(&mut values, &format!("{prefix}value"))?;
+        preset.step = want_f32(&mut values, &format!("{prefix}step"))?;
+        if let (Some(min), Some(max)) = (preset.min, preset.max) {
+            if min > max {
+                return Err(validation(format!(
+                    "{prefix}min: minimum {min} exceeds maximum {max}"
+                )));
+            }
+        }
+        if let Some(step) = preset.step {
+            if step <= 0.0 || !step.is_finite() {
+                return Err(validation(format!(
+                    "{prefix}step: must be a finite number > 0, got {step}"
+                )));
+            }
+        }
+        config = config.behavior_preset(name.clone(), preset);
     }
 
     // Named tooltips.

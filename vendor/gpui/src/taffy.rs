@@ -1,6 +1,6 @@
 use crate::{
-    AbsoluteLength, App, Bounds, DefiniteLength, Edges, Length, Pixels, Point, Size, Style, Window,
-    point, size,
+    AbsoluteLength, App, Bounds, DefiniteLength, Edges, ElementId, Length, Pixels, Point, Size,
+    Style, Window, point, size,
 };
 use collections::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
@@ -106,6 +106,9 @@ pub struct TaffyLayoutEngine {
     computed_layouts: FxHashSet<LayoutId>,
     /// PlainUI patch: stacking level per layout node.
     z_indices: FxHashMap<LayoutId, i32>,
+    /// PlainUI patch: element-id path -> layout node (for
+    /// parent-bounds queries during prepaint).
+    element_layouts: FxHashMap<Vec<ElementId>, LayoutId>,
 }
 
 const EXPECT_MESSAGE: &str = "we should avoid taffy layout errors by construction if possible";
@@ -119,6 +122,7 @@ impl TaffyLayoutEngine {
             absolute_layout_bounds: FxHashMap::default(),
             computed_layouts: FxHashSet::default(),
             z_indices: FxHashMap::default(),
+            element_layouts: FxHashMap::default(),
         }
     }
 
@@ -127,6 +131,17 @@ impl TaffyLayoutEngine {
         self.absolute_layout_bounds.clear();
         self.computed_layouts.clear();
         self.z_indices.clear();
+        self.element_layouts.clear();
+    }
+
+    /// PlainUI patch: record the layout node for an element path.
+    pub fn record_element_layout(&mut self, path: Vec<ElementId>, layout_id: LayoutId) {
+        self.element_layouts.insert(path, layout_id);
+    }
+
+    /// PlainUI patch: layout node for an element path, if any.
+    pub fn element_layout(&self, path: &[ElementId]) -> Option<LayoutId> {
+        self.element_layouts.get(path).copied()
     }
 
     /// PlainUI patch: stacking level recorded for a layout node

@@ -392,6 +392,13 @@ impl<E: Element> Drawable<E> {
                     cx,
                 );
 
+                // PlainUI patch: record path -> layout node so
+                // prepaint-time queries (e.g. parent bounds for
+                // sticky positioning) can resolve ancestors.
+                if let Some(global_id) = global_id.as_ref() {
+                    window.record_element_layout(global_id.0.to_vec(), layout_id);
+                }
+
                 if global_id.is_some() {
                     window.element_id_stack.pop();
                 }

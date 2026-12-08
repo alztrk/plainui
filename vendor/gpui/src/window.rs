@@ -2553,6 +2553,36 @@ impl Window {
         }
     }
 
+    /// PlainUI patch: record an element path's layout node
+    /// (called by the element draw machinery during
+    /// `request_layout`).
+    pub(crate) fn record_element_layout(
+        &mut self,
+        path: Vec<crate::ElementId>,
+        layout_id: LayoutId,
+    ) {
+        if let Some(engine) = self.layout_engine.as_mut() {
+            engine.record_element_layout(path, layout_id);
+        }
+    }
+
+    /// PlainUI patch: paint bounds of the current element's
+    /// parent (including ancestor element offsets such as scroll
+    /// offsets), for prepaint-time queries like sticky
+    /// containing-block constraints. Only valid during prepaint.
+    pub fn parent_layout_bounds(&mut self) -> Option<Bounds<Pixels>> {
+        if self.element_id_stack.len() < 2 {
+            return None;
+        }
+        let parent_path: Vec<crate::ElementId> =
+            self.element_id_stack[..self.element_id_stack.len() - 1].to_vec();
+        let layout_id = self
+            .layout_engine
+            .as_ref()
+            .and_then(|engine| engine.element_layout(&parent_path))?;
+        Some(self.layout_bounds(layout_id))
+    }
+
     /// Updates the global element offset relative to the current offset. This is used to implement
     /// scrolling. This method should only be called during the prepaint phase of element drawing.
     pub fn with_element_offset<R>(

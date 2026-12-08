@@ -2105,61 +2105,61 @@ macro_rules! svg {
 #[cfg(feature = "lucide")]
 pub mod lucide {
     #![allow(non_upper_case_globals, missing_docs)]
-    include!("icon_packs/lucide.rs");
+    include!("../icon_packs/lucide.rs");
 }
 
 /// Tabler Icons pack (MIT).
 #[cfg(feature = "tabler")]
 pub mod tabler {
     #![allow(non_upper_case_globals, missing_docs)]
-    include!("icon_packs/tabler.rs");
+    include!("../icon_packs/tabler.rs");
 }
 
 /// Phosphor Icons pack (MIT).
 #[cfg(feature = "phosphor")]
 pub mod phosphor {
     #![allow(non_upper_case_globals, missing_docs)]
-    include!("icon_packs/phosphor.rs");
+    include!("../icon_packs/phosphor.rs");
 }
 
 /// Microsoft Fluent UI System Icons pack (MIT).
 #[cfg(feature = "fluent")]
 pub mod fluent {
     #![allow(non_upper_case_globals, missing_docs)]
-    include!("icon_packs/fluent.rs");
+    include!("../icon_packs/fluent.rs");
 }
 
 /// Heroicons pack (MIT).
 #[cfg(feature = "heroicons")]
 pub mod heroicons {
     #![allow(non_upper_case_globals, missing_docs)]
-    include!("icon_packs/heroicons.rs");
+    include!("../icon_packs/heroicons.rs");
 }
 
 /// Google Material Symbols pack (Apache-2.0).
 #[cfg(feature = "material")]
 pub mod material {
     #![allow(non_upper_case_globals, missing_docs)]
-    include!("icon_packs/material.rs");
+    include!("../icon_packs/material.rs");
 }
 
 /// Iconoir pack (MIT).
 #[cfg(feature = "iconoir")]
 pub mod iconoir {
     #![allow(non_upper_case_globals, missing_docs)]
-    include!("icon_packs/iconoir.rs");
+    include!("../icon_packs/iconoir.rs");
 }
 
 /// Bootstrap Icons pack (MIT).
 #[cfg(feature = "bootstrap")]
 pub mod bootstrap {
     #![allow(non_upper_case_globals, missing_docs)]
-    include!("icon_packs/bootstrap.rs");
+    include!("../icon_packs/bootstrap.rs");
 }
 
 /// Radix Icons pack (MIT).
 #[cfg(feature = "radix")]
 pub mod radix {
     #![allow(non_upper_case_globals, missing_docs)]
-    include!("icon_packs/radix.rs");
+    include!("../icon_packs/radix.rs");
 }

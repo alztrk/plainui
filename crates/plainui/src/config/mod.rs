@@ -21,6 +21,8 @@
 //! programmatic overrides → scoped config → scoped/explicit theme
 //! and per-component builders.
 
+#[cfg(feature = "toml-config")]
+pub(crate) mod schema;
 use crate::components::scrollbar::{
     OverscrollBehavior, ScrollSnapAlign, ScrollbarStyle, ScrollbarVisibility,
 };

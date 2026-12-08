@@ -34,6 +34,9 @@
 //!     .p(theme.tokens.spacing(4.0));
 //! ```
 
+/// Unified reusable styling: const-friendly `Style` bags
+/// shared by every component (see submodule docs).
+pub mod style;
 use crate::semantic::SemanticColor;
 use crate::theme::Theme;
 use crate::tokens::{BorderWidth, LineHeight, Radius, TextSize, Tokens, Weight};

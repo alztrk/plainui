@@ -417,6 +417,67 @@ pub enum WhiteSpace {
     Normal,
     /// No line wrapping, text will overflow the width of the element
     Nowrap,
+    /// PlainUI patch: whitespace preserved, no wrapping (explicit
+    /// newlines only).
+    Pre,
+    /// PlainUI patch: whitespace preserved, soft wrapping allowed.
+    PreWrap,
+    /// PlainUI patch: horizontal whitespace collapsed, newlines
+    /// preserved, soft wrapping allowed.
+    PreLine,
+    /// PlainUI patch: like PreWrap, but soft breaks are also
+    /// allowed inside whitespace runs.
+    BreakSpaces,
+}
+
+/// PlainUI patch: word-breaking behaviour for line wrapping.
+#[derive(
+    Copy, Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema,
+)]
+pub enum WordBreak {
+    /// Break at normal UAX #14 opportunities; overlong words break.
+    #[default]
+    Normal,
+    /// Break anywhere (even mid-word) when the line overflows.
+    BreakAll,
+    /// Do not break inside words (only at whitespace); words
+    /// longer than the line still break as a last resort.
+    KeepAll,
+    /// Like Normal, but overlong words break (overflow-wrap: break-word).
+    BreakWord,
+}
+
+/// PlainUI patch: line style for text decorations.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+pub enum DecorationLineStyle {
+    /// Single solid line.
+    #[default]
+    Solid,
+    /// Double line.
+    Double,
+    /// Dotted line.
+    Dotted,
+    /// Dashed line.
+    Dashed,
+    /// Wavy line.
+    Wavy,
+}
+
+/// PlainUI patch: offset text shadow.
+#[derive(
+    Refineable, Copy, Clone, Default, Debug, PartialEq, Eq, Hash, Serialize, Deserialize,
+    JsonSchema,
+)]
+pub struct TextShadowStyle {
+    /// Shadow colour (`None` = text colour).
+    pub color: Option<Hsla>,
+    /// Horizontal offset in pixels (logical).
+    pub offset_x: Pixels,
+    /// Vertical offset in pixels (logical).
+    pub offset_y: Pixels,
+    /// Blur radius in pixels (0 = crisp offset shadow; > 0 uses a
+    /// bounded multi-tap softening in the text painter).
+    pub blur_radius: Pixels,
 }
 
 /// How to truncate text that overflows the width of the element
@@ -489,6 +550,24 @@ pub struct TextStyle {
 
     /// The number of lines to display before truncating the text
     pub line_clamp: Option<usize>,
+
+    /// PlainUI patch: extra advance after each glyph cluster
+    /// (logical px, may be negative). Applied during shaping so
+    /// measurement, wrapping, caret, and hit-testing all agree.
+    pub letter_spacing: Pixels,
+
+    /// PlainUI patch: extra advance after each space character
+    /// (logical px, may be negative).
+    pub word_spacing: Pixels,
+
+    /// PlainUI patch: overline decoration.
+    pub overline: Option<UnderlineStyle>,
+
+    /// PlainUI patch: offset text shadow.
+    pub text_shadow: Option<TextShadowStyle>,
+
+    /// PlainUI patch: word-breaking behaviour.
+    pub word_break: WordBreak,
 }
 
 impl Default for TextStyle {
@@ -510,6 +589,11 @@ impl Default for TextStyle {
             text_overflow: None,
             text_align: TextAlign::default(),
             line_clamp: None,
+            letter_spacing: Pixels(0.0),
+            word_spacing: Pixels(0.0),
+            overline: None,
+            text_shadow: None,
+            word_break: WordBreak::Normal,
         }
     }
 }
@@ -579,6 +663,10 @@ impl TextStyle {
             background_color: self.background_color,
             underline: self.underline,
             strikethrough: self.strikethrough,
+            letter_spacing: self.letter_spacing,
+            word_spacing: self.word_spacing,
+            overline: self.overline,
+            text_shadow: self.text_shadow,
         }
     }
 }
@@ -897,6 +985,10 @@ pub struct UnderlineStyle {
 
     /// Whether the underline should be wavy, like in a spell checker.
     pub wavy: bool,
+
+    /// PlainUI patch: decoration line style (Solid by default;
+    /// `Wavy` here is equivalent to `wavy: true`).
+    pub line_style: DecorationLineStyle,
 }
 
 /// The properties that can be applied to a strikethrough.

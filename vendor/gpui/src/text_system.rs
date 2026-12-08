@@ -336,6 +336,78 @@ pub struct WindowTextSystem {
     text_system: Arc<TextSystem>,
 }
 
+/// PlainUI patch: collapse horizontal whitespace runs to a single
+/// space (and, when `keep_newlines` is false, newlines too),
+/// trimming the ends. Run attribution is preserved: a collapsed
+/// space takes the style of the first space in its run, and
+/// adjacent output with equal run styles merges into one run.
+fn collapse_whitespace_runs(
+    text: &str,
+    runs: &[TextRun],
+    keep_newlines: bool,
+) -> (SharedString, Vec<TextRun>) {
+    // Byte-index -> run index attribution.
+    let run_index_for = |byte: usize| -> usize {
+        let mut acc = 0usize;
+        for (ix, run) in runs.iter().enumerate() {
+            if byte < acc + run.len {
+                return ix;
+            }
+            acc += run.len;
+        }
+        runs.len().saturating_sub(1)
+    };
+    let mut out: Vec<(char, usize)> = Vec::with_capacity(text.len());
+    let mut pending_space: Option<usize> = None;
+    let mut at_start = true;
+    for (byte, ch) in text.char_indices() {
+        let run_ix = run_index_for(byte);
+        let is_newline = ch == '\n';
+        let collapsible = ch == ' ' || ch == '\t' || (is_newline && !keep_newlines);
+        if is_newline && keep_newlines {
+            // Spaces before a hard newline are dropped.
+            pending_space = None;
+            out.push((ch, run_ix));
+            at_start = false;
+        } else if collapsible {
+            if !at_start && pending_space.is_none() {
+                pending_space = Some(run_ix);
+            }
+        } else {
+            if let Some(space_run) = pending_space.take() {
+                out.push((' ', space_run));
+            }
+            out.push((ch, run_ix));
+            at_start = false;
+        }
+    }
+    // Trailing pending space is trimmed (never flushed).
+    let collapsed_text: String = out.iter().map(|(ch, _)| *ch).collect();
+    let mut collapsed_runs: Vec<TextRun> = Vec::new();
+    for (ch, run_ix) in &out {
+        let base = &runs[*run_ix];
+        let merge = collapsed_runs.last().is_some_and(|last| {
+            last.font == base.font
+                && last.color == base.color
+                && last.background_color == base.background_color
+                && last.underline == base.underline
+                && last.strikethrough == base.strikethrough
+                && last.letter_spacing == base.letter_spacing
+                && last.word_spacing == base.word_spacing
+                && last.overline == base.overline
+                && last.text_shadow == base.text_shadow
+        });
+        if merge {
+            collapsed_runs.last_mut().unwrap().len += ch.len_utf8();
+        } else {
+            let mut run = base.clone();
+            run.len = ch.len_utf8();
+            collapsed_runs.push(run);
+        }
+    }
+    (collapsed_text.into(), collapsed_runs)
+}
+
 impl WindowTextSystem {
     pub(crate) fn new(text_system: Arc<TextSystem>) -> Self {
         Self {
@@ -380,6 +452,8 @@ impl WindowTextSystem {
                 && last_run.color == run.color
                 && last_run.underline == run.underline
                 && last_run.strikethrough == run.strikethrough
+                && last_run.overline == run.overline
+                && last_run.text_shadow == run.text_shadow
                 && last_run.background_color == run.background_color
             {
                 last_run.len += run.len as u32;
@@ -391,6 +465,8 @@ impl WindowTextSystem {
                 background_color: run.background_color,
                 underline: run.underline,
                 strikethrough: run.strikethrough,
+                overline: run.overline,
+                text_shadow: run.text_shadow,
             });
         }
 
@@ -413,7 +489,33 @@ impl WindowTextSystem {
         runs: &[TextRun],
         wrap_width: Option<Pixels>,
         line_clamp: Option<usize>,
+        white_space: crate::WhiteSpace,
+        word_break: crate::WordBreak,
     ) -> Result<SmallVec<[WrappedLine; 1]>> {
+        // PlainUI patch: whitespace collapsing for Normal/PreLine
+        // happens here, before shaping, with run attribution
+        // preserved (a collapsed space run takes the style of its
+        // first space). Glyph indices then refer to the collapsed
+        // text for GPUI Text elements; editable PlainUI text uses
+        // `layout_line` directly and is unaffected.
+        let collapsed: Option<(SharedString, Vec<TextRun>)> =
+            if matches!(white_space, crate::WhiteSpace::Normal | crate::WhiteSpace::PreLine) {
+                Some(collapse_whitespace_runs(
+                    &text,
+                    runs,
+                    white_space == crate::WhiteSpace::PreLine,
+                ))
+            } else {
+                None
+            };
+        let (text, runs): (SharedString, &[TextRun]) = match &collapsed {
+            Some((collapsed_text, collapsed_runs)) => (collapsed_text.clone(), collapsed_runs),
+            None => (text, runs),
+        };
+        let effective_wrap_width = match white_space {
+            crate::WhiteSpace::Pre | crate::WhiteSpace::Nowrap => None,
+            _ => wrap_width,
+        };
         let mut runs = runs.iter().filter(|run| run.len > 0).cloned().peekable();
         let mut font_runs = self.font_runs_pool.lock().pop().unwrap_or_default();
 
@@ -439,6 +541,8 @@ impl WindowTextSystem {
                     && last_run.color == run.color
                     && last_run.underline == run.underline
                     && last_run.strikethrough == run.strikethrough
+                    && last_run.overline == run.overline
+                    && last_run.text_shadow == run.text_shadow
                     && last_run.background_color == run.background_color
                 {
                     last_run.len += run_len_within_line as u32;
@@ -450,6 +554,8 @@ impl WindowTextSystem {
                         background_color: run.background_color,
                         underline: run.underline,
                         strikethrough: run.strikethrough,
+                        overline: run.overline,
+                        text_shadow: run.text_shadow,
                     });
                     true
                 };
@@ -457,11 +563,15 @@ impl WindowTextSystem {
                 let font_id = self.resolve_font(&run.font);
                 if let Some(font_run) = font_runs.last_mut()
                     && font_id == font_run.font_id
+                    && font_run.letter_spacing == run.letter_spacing
+                    && font_run.word_spacing == run.word_spacing
                     && !decoration_changed
                 {
                     font_run.len += run_len_within_line;
                 } else {
                     font_runs.push(FontRun {
+                        letter_spacing: run.letter_spacing,
+                        word_spacing: run.word_spacing,
                         len: run_len_within_line,
                         font_id,
                     });
@@ -480,8 +590,10 @@ impl WindowTextSystem {
                 &line_text,
                 font_size,
                 &font_runs,
-                wrap_width,
+                effective_wrap_width,
                 Some(max_wrap_lines - wrapped_lines),
+                white_space == crate::WhiteSpace::BreakSpaces,
+                word_break,
             );
             wrapped_lines += layout.wrap_boundaries.len();
 
@@ -549,6 +661,8 @@ impl WindowTextSystem {
                 && last_run.color == run.color
                 && last_run.underline == run.underline
                 && last_run.strikethrough == run.strikethrough
+                && last_run.overline == run.overline
+                && last_run.text_shadow == run.text_shadow
             // we do not consider differing background color relevant, as it does not affect glyphs
             // && last_run.background_color == run.background_color
             {
@@ -560,6 +674,8 @@ impl WindowTextSystem {
 
             if let Some(font_run) = font_runs.last_mut()
                 && Some(font_run.font_id) == last_font
+                && font_run.letter_spacing == run.letter_spacing
+                && font_run.word_spacing == run.word_spacing
                 && !decoration_changed
             {
                 font_run.len += run.len;
@@ -567,6 +683,8 @@ impl WindowTextSystem {
                 let font_id = self.resolve_font(&run.font);
                 last_font = Some(font_id);
                 font_runs.push(FontRun {
+                    letter_spacing: run.letter_spacing,
+                    word_spacing: run.word_spacing,
                     len: run.len,
                     font_id,
                 });
@@ -743,6 +861,15 @@ pub struct TextRun {
     pub underline: Option<UnderlineStyle>,
     /// The strikethrough style (if any)
     pub strikethrough: Option<StrikethroughStyle>,
+    /// PlainUI patch: extra advance after each glyph cluster
+    /// (logical px, may be negative).
+    pub letter_spacing: Pixels,
+    /// PlainUI patch: extra advance after each space character.
+    pub word_spacing: Pixels,
+    /// PlainUI patch: overline decoration (if any).
+    pub overline: Option<UnderlineStyle>,
+    /// PlainUI patch: offset text shadow (if any).
+    pub text_shadow: Option<crate::TextShadowStyle>,
 }
 
 #[cfg(all(target_os = "macos", test))]

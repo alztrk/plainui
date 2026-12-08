@@ -130,6 +130,8 @@ impl LineLayout {
         text: &str,
         wrap_width: Pixels,
         max_lines: Option<usize>,
+        break_spaces: bool,
+        word_break: crate::WordBreak,
     ) -> SmallVec<[WrapBoundary; 1]> {
         let mut boundaries = SmallVec::new();
         let mut first_non_whitespace_ix = None;
@@ -162,6 +164,15 @@ impl LineLayout {
                 continue;
             }
 
+            // PlainUI patch: break-all / break-spaces candidates.
+            if word_break == crate::WordBreak::BreakAll {
+                last_candidate_ix = Some(boundary);
+                last_candidate_x = x;
+            } else if break_spaces && ch == ' ' {
+                last_candidate_ix = Some(boundary);
+                last_candidate_x = x;
+            }
+
             // Here is very similar to `LineWrapper::wrap_line` to determine text wrapping,
             // but there are some differences, so we have to duplicate the code here.
             if LineWrapper::is_word_char(ch) {
@@ -191,14 +202,22 @@ impl LineLayout {
                     break;
                 }
 
-                if let Some(last_candidate_ix) = last_candidate_ix.take() {
-                    last_boundary = last_candidate_ix;
-                    last_boundary_x = last_candidate_x;
+                // PlainUI patch: keep-all never breaks mid-word;
+                // the line overflows until a real opportunity (the
+                // fallback below still breaks a single glyph wider
+                // than the line so progress is guaranteed).
+                let chosen = if let Some(candidate) = last_candidate_ix.take() {
+                    Some((candidate, last_candidate_x))
+                } else if word_break == crate::WordBreak::KeepAll && boundary > last_boundary {
+                    None
                 } else {
-                    last_boundary = boundary;
-                    last_boundary_x = x;
+                    Some((boundary, x))
+                };
+                if let Some((chosen_boundary, chosen_x)) = chosen {
+                    last_boundary = chosen_boundary;
+                    last_boundary_x = chosen_x;
+                    boundaries.push(last_boundary);
                 }
-                boundaries.push(last_boundary);
             }
             prev_ch = ch;
         }
@@ -409,6 +428,50 @@ pub(crate) struct LineLayoutIndex {
     wrapped_lines_index: usize,
 }
 
+/// PlainUI patch: apply per-run letter/word spacing to a shaped
+/// line. Glyphs sharing an `index` form one cluster (ligatures,
+/// combining sequences) and receive spacing once, after the
+/// cluster; word spacing adds after space clusters only.
+fn apply_text_spacing(layout: &mut LineLayout, text: &str, runs: &[FontRun]) {
+    let spacing_for = |index: usize| -> (Pixels, Pixels) {
+        let mut acc = 0usize;
+        for run in runs {
+            if index < acc + run.len {
+                return (run.letter_spacing, run.word_spacing);
+            }
+            acc += run.len;
+        }
+        runs.last()
+            .map(|run| (run.letter_spacing, run.word_spacing))
+            .unwrap_or((px(0.), px(0.)))
+    };
+    let mut shift = px(0.);
+    let mut prev_index: Option<usize> = None;
+    for run in layout.runs.iter_mut() {
+        for glyph in run.glyphs.iter_mut() {
+            if prev_index != Some(glyph.index) {
+                if let Some(prev) = prev_index {
+                    let (letter, word) = spacing_for(prev);
+                    shift = shift + letter;
+                    if text[prev..].starts_with(' ') {
+                        shift = shift + word;
+                    }
+                }
+                prev_index = Some(glyph.index);
+            }
+            glyph.position.x = glyph.position.x + shift;
+        }
+    }
+    if let Some(prev) = prev_index {
+        let (letter, word) = spacing_for(prev);
+        shift = shift + letter;
+        if text[prev..].starts_with(' ') {
+            shift = shift + word;
+        }
+        layout.width = layout.width + shift;
+    }
+}
+
 impl LineLayoutCache {
     pub fn new(platform_text_system: Arc<dyn PlatformTextSystem>) -> Self {
         Self {
@@ -472,6 +535,8 @@ impl LineLayoutCache {
         runs: &[FontRun],
         wrap_width: Option<Pixels>,
         max_lines: Option<usize>,
+        break_spaces: bool,
+        word_break: crate::WordBreak,
     ) -> Arc<WrappedLineLayout>
     where
         Text: AsRef<str>,
@@ -483,6 +548,8 @@ impl LineLayoutCache {
             runs,
             wrap_width,
             force_width: None,
+            break_spaces,
+            word_break,
         } as &dyn AsCacheKeyRef;
 
         let current_frame = self.current_frame.upgradable_read();
@@ -503,7 +570,13 @@ impl LineLayoutCache {
             let text = SharedString::from(text);
             let unwrapped_layout = self.layout_line::<&SharedString>(&text, font_size, runs, None);
             let wrap_boundaries = if let Some(wrap_width) = wrap_width {
-                unwrapped_layout.compute_wrap_boundaries(text.as_ref(), wrap_width, max_lines)
+                unwrapped_layout.compute_wrap_boundaries(
+                    text.as_ref(),
+                    wrap_width,
+                    max_lines,
+                    break_spaces,
+                    word_break,
+                )
             } else {
                 SmallVec::new()
             };
@@ -518,6 +591,8 @@ impl LineLayoutCache {
                 runs: SmallVec::from(runs),
                 wrap_width,
                 force_width: None,
+                break_spaces,
+                word_break,
             });
 
             let mut current_frame = self.current_frame.write();
@@ -547,6 +622,8 @@ impl LineLayoutCache {
             runs,
             wrap_width: None,
             force_width,
+            break_spaces: false,
+            word_break: crate::WordBreak::Normal,
         } as &dyn AsCacheKeyRef;
 
         let current_frame = self.current_frame.upgradable_read();
@@ -564,6 +641,17 @@ impl LineLayoutCache {
             let mut layout = self
                 .platform_text_system
                 .layout_line(&text, font_size, runs);
+
+            // PlainUI patch: letter/word spacing applied to shaped
+            // glyph positions (cluster-wise, using the runs'
+            // spacing), so measurement, wrapping, caret, and
+            // hit-testing all observe the same adjusted layout.
+            if runs
+                .iter()
+                .any(|run| run.letter_spacing != px(0.) || run.word_spacing != px(0.))
+            {
+                apply_text_spacing(&mut layout, text.as_ref(), runs);
+            }
 
             if let Some(force_width) = force_width {
                 let mut glyph_pos = 0;
@@ -583,6 +671,8 @@ impl LineLayoutCache {
                 runs: SmallVec::from(runs),
                 wrap_width: None,
                 force_width,
+                break_spaces: false,
+                word_break: crate::WordBreak::Normal,
             });
             let layout = Arc::new(layout);
             current_frame.lines.insert(key.clone(), layout.clone());
@@ -597,6 +687,11 @@ impl LineLayoutCache {
 pub struct FontRun {
     pub(crate) len: usize,
     pub(crate) font_id: FontId,
+    /// PlainUI patch: letter spacing for this run (part of the
+    /// cache key, so differently-spaced text never collides).
+    pub(crate) letter_spacing: Pixels,
+    /// PlainUI patch: word spacing for this run.
+    pub(crate) word_spacing: Pixels,
 }
 
 trait AsCacheKeyRef {
@@ -610,6 +705,10 @@ struct CacheKey {
     runs: SmallVec<[FontRun; 1]>,
     wrap_width: Option<Pixels>,
     force_width: Option<Pixels>,
+    /// PlainUI patch: wrap-mode inputs (wrapped-lines cache only;
+    /// always `false`/`Normal` for plain line layouts).
+    break_spaces: bool,
+    word_break: crate::WordBreak,
 }
 
 #[derive(Copy, Clone, PartialEq, Eq, Hash)]
@@ -619,6 +718,8 @@ struct CacheKeyRef<'a> {
     runs: &'a [FontRun],
     wrap_width: Option<Pixels>,
     force_width: Option<Pixels>,
+    break_spaces: bool,
+    word_break: crate::WordBreak,
 }
 
 impl PartialEq for dyn AsCacheKeyRef + '_ {
@@ -643,6 +744,8 @@ impl AsCacheKeyRef for CacheKey {
             runs: self.runs.as_slice(),
             wrap_width: self.wrap_width,
             force_width: self.force_width,
+            break_spaces: self.break_spaces,
+            word_break: self.word_break,
         }
     }
 }

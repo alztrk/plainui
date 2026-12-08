@@ -1723,6 +1723,10 @@ impl gpui::Element for TextPaintElement {
                     background_color: None,
                     underline: None,
                     strikethrough: None,
+                    letter_spacing: px(0.0),
+                    word_spacing: px(0.0),
+                    overline: None,
+                    text_shadow: None,
                 };
                 match &marked {
                     Some(marked_range) if !is_placeholder => {
@@ -1746,6 +1750,7 @@ impl gpui::Element for TextPaintElement {
                                 color: Some(text_colour),
                                 thickness: px(1.0),
                                 wavy: false,
+                                line_style: Default::default(),
                             }),
                             ..base.clone()
                         });

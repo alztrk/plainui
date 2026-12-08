@@ -24,6 +24,12 @@ pub struct DecorationRun {
 
     /// The strikethrough style for this run
     pub strikethrough: Option<StrikethroughStyle>,
+
+    /// PlainUI patch: overline style for this run.
+    pub overline: Option<crate::UnderlineStyle>,
+
+    /// PlainUI patch: text shadow for this run.
+    pub text_shadow: Option<crate::TextShadowStyle>,
 }
 
 /// A line of text that has been shaped and decorated.
@@ -185,6 +191,59 @@ impl WrappedLine {
     }
 }
 
+fn paint_decoration_line(
+    window: &mut Window,
+    origin: Point<Pixels>,
+    width: Pixels,
+    style: &UnderlineStyle,
+) {
+    let kind = if style.wavy {
+        crate::DecorationLineStyle::Wavy
+    } else {
+        style.line_style
+    };
+    match kind {
+        crate::DecorationLineStyle::Solid | crate::DecorationLineStyle::Wavy => {
+            window.paint_underline(origin, width, style);
+        }
+        crate::DecorationLineStyle::Double => {
+            window.paint_underline(origin, width, style);
+            let mut second = origin;
+            second.y = second.y + style.thickness * 2.0;
+            window.paint_underline(second, width, style);
+        }
+        crate::DecorationLineStyle::Dotted => {
+            let color = style.color.unwrap_or_default();
+            let step = (style.thickness * 2.5).max(px(2.0));
+            let mut x = origin.x;
+            let end = origin.x + width;
+            while x < end {
+                let w = style.thickness.min(step);
+                window.paint_quad(fill(
+                    Bounds::new(point(x, origin.y), size(w, style.thickness)),
+                    color,
+                ));
+                x = x + step;
+            }
+        }
+        crate::DecorationLineStyle::Dashed => {
+            let color = style.color.unwrap_or_default();
+            let dash = (style.thickness * 3.0).max(px(6.0));
+            let gap = dash * 0.5;
+            let mut x = origin.x;
+            let end = origin.x + width;
+            while x < end {
+                let w = dash.min(end - x);
+                window.paint_quad(fill(
+                    Bounds::new(point(x, origin.y), size(w, style.thickness)),
+                    color,
+                ));
+                x = x + dash + gap;
+            }
+        }
+    }
+}
+
 fn paint_line(
     origin: Point<Pixels>,
     layout: &LineLayout,
@@ -212,6 +271,8 @@ fn paint_line(
         let mut color = black();
         let mut current_underline: Option<(Point<Pixels>, UnderlineStyle)> = None;
         let mut current_strikethrough: Option<(Point<Pixels>, StrikethroughStyle)> = None;
+        let mut current_overline: Option<(Point<Pixels>, UnderlineStyle)> = None;
+        let mut current_shadow: Option<crate::TextShadowStyle> = None;
         let text_system = cx.text_system().clone();
         let mut glyph_origin = point(
             aligned_origin_x(
@@ -242,7 +303,7 @@ fn paint_line(
                         if glyph_origin.x == underline_origin.x {
                             underline_origin.x -= max_glyph_size.width.half();
                         };
-                        window.paint_underline(
+                        paint_decoration_line(window, 
                             *underline_origin,
                             glyph_origin.x - underline_origin.x,
                             underline_style,
@@ -264,6 +325,19 @@ fn paint_line(
                         strikethrough_origin.x = origin.x;
                         strikethrough_origin.y += line_height;
                     }
+                    if let Some((overline_origin, overline_style)) = current_overline.as_mut() {
+                        if glyph_origin.x == overline_origin.x {
+                            overline_origin.x -= max_glyph_size.width.half();
+                        };
+                        paint_decoration_line(
+                            window,
+                            *overline_origin,
+                            glyph_origin.x - overline_origin.x,
+                            overline_style,
+                        );
+                        overline_origin.x = origin.x;
+                        overline_origin.y += line_height;
+                    }
 
                     glyph_origin.x = aligned_origin_x(
                         origin,
@@ -279,6 +353,7 @@ fn paint_line(
 
                 let mut finished_underline: Option<(Point<Pixels>, UnderlineStyle)> = None;
                 let mut finished_strikethrough: Option<(Point<Pixels>, StrikethroughStyle)> = None;
+                let mut finished_overline: Option<(Point<Pixels>, UnderlineStyle)> = None;
                 if glyph.index >= run_end {
                     let mut style_run = decoration_runs.next();
 
@@ -307,6 +382,7 @@ fn paint_line(
                                     color: Some(run_underline.color.unwrap_or(style_run.color)),
                                     thickness: run_underline.thickness,
                                     wavy: run_underline.wavy,
+                                    line_style: run_underline.line_style,
                                 },
                             ));
                         }
@@ -329,6 +405,27 @@ fn paint_line(
                             ));
                         }
 
+                        if let Some((_, overline_style)) = &mut current_overline
+                            && style_run.overline.as_ref() != Some(overline_style)
+                        {
+                            finished_overline = current_overline.take();
+                        }
+                        if let Some(run_overline) = style_run.overline.as_ref() {
+                            current_overline.get_or_insert((
+                                point(
+                                    glyph_origin.x,
+                                    glyph_origin.y + baseline_offset.y - layout.ascent,
+                                ),
+                                UnderlineStyle {
+                                    color: Some(run_overline.color.unwrap_or(style_run.color)),
+                                    thickness: run_overline.thickness,
+                                    wavy: run_overline.wavy,
+                                    line_style: run_overline.line_style,
+                                },
+                            ));
+                        }
+                        current_shadow = style_run.text_shadow;
+
                         run_end += style_run.len as usize;
                         color = style_run.color;
                     } else {
@@ -342,7 +439,7 @@ fn paint_line(
                     if underline_origin.x == glyph_origin.x {
                         underline_origin.x -= max_glyph_size.width.half();
                     };
-                    window.paint_underline(
+                    paint_decoration_line(window, 
                         underline_origin,
                         glyph_origin.x - underline_origin.x,
                         &underline_style,
@@ -362,6 +459,18 @@ fn paint_line(
                     );
                 }
 
+                if let Some((mut overline_origin, overline_style)) = finished_overline {
+                    if overline_origin.x == glyph_origin.x {
+                        overline_origin.x -= max_glyph_size.width.half();
+                    };
+                    paint_decoration_line(
+                        window,
+                        overline_origin,
+                        glyph_origin.x - overline_origin.x,
+                        &overline_style,
+                    );
+                }
+
                 let max_glyph_bounds = Bounds {
                     origin: glyph_origin,
                     size: max_glyph_size,
@@ -369,6 +478,52 @@ fn paint_line(
 
                 let content_mask = window.content_mask();
                 if max_glyph_bounds.intersects(&content_mask.bounds) {
+                    if let Some(shadow) = current_shadow {
+                        let shadow_color = shadow.color.unwrap_or(color);
+                        let blur = shadow.blur_radius;
+                        let taps: [(Pixels, Pixels, f32); 9] = if blur > px(0.0) {
+                            let r = blur * 0.5;
+                            let d = r * 0.7;
+                            [
+                                (px(0.0), px(0.0), 0.35),
+                                (r, px(0.0), 0.35),
+                                (-r, px(0.0), 0.35),
+                                (px(0.0), r, 0.35),
+                                (px(0.0), -r, 0.35),
+                                (d, d, 0.35),
+                                (-d, d, 0.35),
+                                (d, -d, 0.35),
+                                (-d, -d, 0.35),
+                            ]
+                        } else {
+                            [(px(0.0), px(0.0), 1.0); 9]
+                        };
+                        for (dx, dy, alpha) in taps {
+                            if alpha == 0.0 {
+                                continue;
+                            }
+                            let shadow_origin = glyph_origin
+                                + baseline_offset
+                                + point(shadow.offset_x + dx, shadow.offset_y + dy);
+                            let tap_color = shadow_color.opacity(alpha);
+                            if glyph.is_emoji {
+                                window.paint_emoji(
+                                    shadow_origin,
+                                    run.font_id,
+                                    glyph.id,
+                                    layout.font_size,
+                                )?;
+                            } else {
+                                window.paint_glyph(
+                                    shadow_origin,
+                                    run.font_id,
+                                    glyph.id,
+                                    layout.font_size,
+                                    tap_color,
+                                )?;
+                            }
+                        }
+                    }
                     if glyph.is_emoji {
                         window.paint_emoji(
                             glyph_origin + baseline_offset,
@@ -400,7 +555,7 @@ fn paint_line(
             if last_line_end_x == underline_start.x {
                 underline_start.x -= max_glyph_size.width.half()
             };
-            window.paint_underline(
+            paint_decoration_line(window, 
                 underline_start,
                 last_line_end_x - underline_start.x,
                 &underline_style,
@@ -415,6 +570,18 @@ fn paint_line(
                 strikethrough_start,
                 last_line_end_x - strikethrough_start.x,
                 &strikethrough_style,
+            );
+        }
+
+        if let Some((mut overline_start, overline_style)) = current_overline.take() {
+            if last_line_end_x == overline_start.x {
+                overline_start.x -= max_glyph_size.width.half()
+            };
+            paint_decoration_line(
+                window,
+                overline_start,
+                last_line_end_x - overline_start.x,
+                &overline_style,
             );
         }
 

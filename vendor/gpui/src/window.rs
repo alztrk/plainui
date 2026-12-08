@@ -3499,7 +3499,11 @@ impl Window {
             content_mask: content_mask.scale(scale_factor),
             color: style.color.unwrap_or_default().opacity(element_opacity),
             thickness: style.thickness.scale(scale_factor),
-            wavy: if style.wavy { 1 } else { 0 },
+            wavy: if style.wavy || style.line_style == crate::DecorationLineStyle::Wavy {
+                1
+            } else {
+                0
+            },
         });
     }
 

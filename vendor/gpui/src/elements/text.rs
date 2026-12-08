@@ -344,7 +344,13 @@ impl TextLayout {
             let element_state = self.clone();
 
             move |known_dimensions, available_space, window, cx| {
-                let wrap_width = if text_style.white_space == WhiteSpace::Normal {
+                let wrap_width = if matches!(
+                    text_style.white_space,
+                    WhiteSpace::Normal
+                        | WhiteSpace::PreWrap
+                        | WhiteSpace::PreLine
+                        | WhiteSpace::BreakSpaces
+                ) {
                     known_dimensions.width.or(match available_space.width {
                         crate::AvailableSpace::Definite(x) => Some(x),
                         _ => None,
@@ -398,6 +404,8 @@ impl TextLayout {
                         &runs,
                         wrap_width,            // Wrap if we know the width.
                         text_style.line_clamp, // Limit the number of lines if line_clamp is set.
+                        text_style.white_space,
+                        text_style.word_break,
                     )
                     .log_err()
                 else {

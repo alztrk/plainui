@@ -2002,6 +2002,8 @@ impl Interactivity {
                         &[window.text_style().to_run(str_len)],
                         None,
                         None,
+                        crate::WhiteSpace::Normal,
+                        crate::WordBreak::Normal,
                     )
                     .ok()
                     .and_then(|mut text| text.pop())

@@ -216,6 +216,8 @@ impl LineWrapper {
                 buffer,
                 self.font_size,
                 &[FontRun {
+                        letter_spacing: Default::default(),
+                        word_spacing: Default::default(),
                     len: buffer.len(),
                     font_id: self.font_id,
                 }],
@@ -344,6 +346,10 @@ mod tests {
                 background_color: None,
                 underline: None,
                 strikethrough: None,
+                letter_spacing: px(0.0),
+                word_spacing: px(0.0),
+                overline: None,
+                text_shadow: None,
             })
             .collect()
     }
@@ -693,6 +699,10 @@ mod tests {
                 color: Default::default(),
                 underline: Default::default(),
                 strikethrough: None,
+                letter_spacing: px(0.0),
+                word_spacing: px(0.0),
+                overline: None,
+                text_shadow: None,
                 background_color: None,
             };
             let bold = TextRun {
@@ -701,6 +711,10 @@ mod tests {
                 color: Default::default(),
                 underline: Default::default(),
                 strikethrough: None,
+                letter_spacing: px(0.0),
+                word_spacing: px(0.0),
+                overline: None,
+                text_shadow: None,
                 background_color: None,
             };
 
@@ -718,6 +732,8 @@ mod tests {
                     ],
                     Some(px(72.)),
                     None,
+                    crate::WhiteSpace::Normal,
+                    crate::WordBreak::Normal,
                 )
                 .unwrap();
 

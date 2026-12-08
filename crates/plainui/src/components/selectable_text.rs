@@ -423,6 +423,10 @@ impl gpui::Element for SelectablePaintElement {
                     background_color: None,
                     underline: None,
                     strikethrough: None,
+                    letter_spacing: Default::default(),
+                    word_spacing: Default::default(),
+                    overline: None,
+                    text_shadow: None,
                 }]
             },
         );

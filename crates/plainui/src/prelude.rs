@@ -62,9 +62,10 @@ pub use crate::interaction::{
     InteractionExt, InteractionHandlers, PressableState, SelectableState, ToggleableState,
 };
 pub use crate::layout::{
-    Box as PlainBox, Center, Container, Flex, Grid, GridConfig, GridFlow, GridRepeat, GridRule,
-    GridTemplatePart, GridTrackSize, HStack, LayoutAlignContent, LayoutAlignItems, LayoutConfig,
-    LayoutDirection, LayoutJustify, Spacer, Split, Stack, VStack, Wrap,
+    Box as PlainBox, Center, Container, Fixed, Flex, Grid, GridAreaPlacement, GridConfig,
+    GridFlow, GridRepeat, GridRule, GridTemplatePart, GridTrackSize, HStack, Intrinsic,
+    LayoutAlignContent, LayoutAlignItems, LayoutConfig, LayoutDirection, LayoutJustify, Spacer,
+    Split, Stack, Sticky, VStack, Wrap,
 };
 pub use crate::metadata::{ComponentMetadata, component_metadata, metadata_count, metadata_for};
 pub use crate::motion::{
@@ -101,6 +102,9 @@ pub use crate::shaders::{
     ShaderTextureBinding, register_shader_texture,
 };
 pub use crate::slots::Slot;
-pub use crate::style::{Color, PlainStyleExt, Style, StyleColor, StyleLength};
+pub use crate::style::{
+    Color, PlainStyleExt, StackingLayer, Style, StyleAlignSelf, StyleColor, StyleDirection,
+    StyleLength, StylePosition, StyleVisibility, TextTransform,
+};
 pub use crate::theme::{DesignSystem, Theme, ThemeMode};
 pub use crate::tokens::{ControlSize, IconSize, Radius, TextSize, Weight};

@@ -265,31 +265,166 @@ fn style_from_keys(values: &mut HashMap<String, TomlValue>, prefix: &str) -> Res
                 style = match s.trim().to_lowercase().as_str() {
                     "relative" => style.relative(),
                     "absolute" => style.absolute(),
+                    "fixed" => style.fixed(),
+                    "sticky" => style.sticky(),
+                    "static" => style.position_static(),
                     other => {
                         return Err(validation(format!(
-                            "{path}: unknown position {other:?} (expected relative or absolute)"
+                            "{path}: unknown position {other:?} (expected relative, absolute, fixed, sticky, or static)"
                         )));
                     }
                 };
             }
-            "inset" => style = style.inset(num_signed(&value, &path)?),
-            "inset_x" => style = style.inset_x(num_signed(&value, &path)?),
-            "inset_y" => style = style.inset_y(num_signed(&value, &path)?),
-            "top" => style = style.top(num_signed(&value, &path)?),
-            "right" => style = style.right(num_signed(&value, &path)?),
-            "bottom" => style = style.bottom(num_signed(&value, &path)?),
-            "left" => style = style.left(num_signed(&value, &path)?),
+            "inset" => {
+                let len = style_length_signed_from_value(&value, &path)?;
+                style.inset_top = Some(len);
+                style.inset_right = Some(len);
+                style.inset_bottom = Some(len);
+                style.inset_left = Some(len);
+            }
+            "inset_x" => {
+                let len = style_length_signed_from_value(&value, &path)?;
+                style.inset_left = Some(len);
+                style.inset_right = Some(len);
+            }
+            "inset_y" => {
+                let len = style_length_signed_from_value(&value, &path)?;
+                style.inset_top = Some(len);
+                style.inset_bottom = Some(len);
+            }
+            "top" => style.inset_top = Some(style_length_signed_from_value(&value, &path)?),
+            "right" => {
+                style.inset_right = Some(style_length_signed_from_value(&value, &path)?);
+            }
+            "bottom" => {
+                style.inset_bottom = Some(style_length_signed_from_value(&value, &path)?);
+            }
+            "left" => style.inset_left = Some(style_length_signed_from_value(&value, &path)?),
+            "inset_inline_start" => {
+                style.inset_inline_start =
+                    Some(style_length_signed_from_value(&value, &path)?);
+            }
+            "inset_inline_end" => {
+                style.inset_inline_end = Some(style_length_signed_from_value(&value, &path)?);
+            }
+            "inset_block_start" => {
+                style.inset_block_start = Some(style_length_signed_from_value(&value, &path)?);
+            }
+            "inset_block_end" => {
+                style.inset_block_end = Some(style_length_signed_from_value(&value, &path)?);
+            }
             "margin_inline_start" | "ms" => {
                 style = style.ms(num_signed(&value, &path)?);
             }
             "margin_inline_end" | "me" => {
                 style = style.me(num_signed(&value, &path)?);
             }
+            "margin_block_start" => {
+                style = style.mtb(num_signed(&value, &path)?);
+            }
+            "margin_block_end" => {
+                style = style.mbb(num_signed(&value, &path)?);
+            }
+            "margin_block" => style = style.margin_block(num_signed(&value, &path)?),
+            "margin_inline" => style = style.margin_inline(num_signed(&value, &path)?),
             "padding_inline_start" | "ps" => {
                 style = style.ps(num(&value, &path)?);
             }
             "padding_inline_end" | "pe" => {
                 style = style.pe(num(&value, &path)?);
+            }
+            "padding_block_start" => style = style.ptb(num(&value, &path)?),
+            "padding_block_end" => style = style.pbk(num(&value, &path)?),
+            "padding_block" => style = style.padding_block(num(&value, &path)?),
+            "padding_inline" => style = style.padding_inline(num(&value, &path)?),
+            "border_inline_start" => style = style.border_inline_start(num(&value, &path)?),
+            "border_inline_end" => style = style.border_inline_end(num(&value, &path)?),
+            "border_block_start" => style = style.border_block_start(num(&value, &path)?),
+            "border_block_end" => style = style.border_block_end(num(&value, &path)?),
+            "radius_ss" | "radius_start_start" => style = style.radius_ss(num(&value, &path)?),
+            "radius_se" | "radius_start_end" => style = style.radius_se(num(&value, &path)?),
+            "radius_es" | "radius_end_start" => style = style.radius_es(num(&value, &path)?),
+            "radius_ee" | "radius_end_end" => style = style.radius_ee(num(&value, &path)?),
+            "margin_left_auto" | "ml_auto" => {
+                let TomlValue::Boolean(b) = value else {
+                    return Err(validation(format!("{path}: expected a boolean")));
+                };
+                if b {
+                    style = style.ml_auto();
+                }
+            }
+            "margin_right_auto" | "mr_auto" => {
+                let TomlValue::Boolean(b) = value else {
+                    return Err(validation(format!("{path}: expected a boolean")));
+                };
+                if b {
+                    style = style.mr_auto();
+                }
+            }
+            "margin_top_auto" | "mt_auto" => {
+                let TomlValue::Boolean(b) = value else {
+                    return Err(validation(format!("{path}: expected a boolean")));
+                };
+                if b {
+                    style = style.mt_auto();
+                }
+            }
+            "margin_bottom_auto" | "mb_auto" => {
+                let TomlValue::Boolean(b) = value else {
+                    return Err(validation(format!("{path}: expected a boolean")));
+                };
+                if b {
+                    style = style.mb_auto();
+                }
+            }
+            "align_self" => {
+                let TomlValue::String(s) = &value else {
+                    return Err(validation(format!("{path}: expected a string")));
+                };
+                style = style.align_self(match s.trim().to_lowercase().as_str() {
+                    "auto" => crate::style::StyleAlignSelf::Auto,
+                    "start" => crate::style::StyleAlignSelf::Start,
+                    "end" => crate::style::StyleAlignSelf::End,
+                    "center" => crate::style::StyleAlignSelf::Center,
+                    "stretch" => crate::style::StyleAlignSelf::Stretch,
+                    "baseline" => crate::style::StyleAlignSelf::Baseline,
+                    other => {
+                        return Err(validation(format!(
+                            "{path}: unknown align_self {other:?}"
+                        )))
+                    }
+                });
+            }
+            "z_index" => {
+                let Some(z) = value.as_integer() else {
+                    return Err(validation(format!("{path}: expected an integer")));
+                };
+                let z = i32::try_from(z)
+                    .map_err(|_| validation(format!("{path}: value out of range")))?;
+                style = style.z_index(z);
+            }
+            "layer" => {
+                let TomlValue::String(s) = &value else {
+                    return Err(validation(format!("{path}: expected a string")));
+                };
+                let layer = crate::style::StackingLayer::from_name(s).ok_or_else(|| {
+                    validation(format!("{path}: unknown stacking layer {s:?}"))
+                })?;
+                style = style.layer(layer);
+            }
+            "direction" => {
+                let TomlValue::String(s) = &value else {
+                    return Err(validation(format!("{path}: expected a string")));
+                };
+                style = style.direction(match s.trim().to_lowercase().as_str() {
+                    "ltr" => crate::style::StyleDirection::Ltr,
+                    "rtl" => crate::style::StyleDirection::Rtl,
+                    other => {
+                        return Err(validation(format!(
+                            "{path}: unknown direction {other:?} (expected ltr or rtl)"
+                        )))
+                    }
+                });
             }
             "white_space" => {
                 let TomlValue::String(s) = &value else {
@@ -388,6 +523,50 @@ fn num(value: &TomlValue, path: &str) -> Result<f32> {
         )));
     }
     Ok(v)
+}
+
+fn negate_style_length(len: crate::style::StyleLength) -> Option<crate::style::StyleLength> {
+    use crate::style::StyleLength;
+    Some(match len {
+        StyleLength::Px(p) => StyleLength::Px(-p),
+        StyleLength::Rems(r) => StyleLength::Rems(-r),
+        StyleLength::Percent(f) => StyleLength::Percent(-f),
+        StyleLength::ViewportWidth(f) => StyleLength::ViewportWidth(-f),
+        StyleLength::ViewportHeight(f) => StyleLength::ViewportHeight(-f),
+        StyleLength::ViewportMin(f) => StyleLength::ViewportMin(-f),
+        StyleLength::ViewportMax(f) => StyleLength::ViewportMax(-f),
+        StyleLength::ContainerWidth(f) => StyleLength::ContainerWidth(-f),
+        StyleLength::ContainerHeight(f) => StyleLength::ContainerHeight(-f),
+        StyleLength::ContainerMin(f) => StyleLength::ContainerMin(-f),
+        StyleLength::ContainerMax(f) => StyleLength::ContainerMax(-f),
+        StyleLength::Auto | StyleLength::MinContent | StyleLength::MaxContent => return None,
+        StyleLength::FitContent(_) => return None,
+    })
+}
+
+/// Signed length (insets may be negative): a TOML number (px) or a
+/// length string with an optional leading `-`.
+fn style_length_signed_from_value(
+    value: &TomlValue,
+    path: &str,
+) -> Result<crate::style::StyleLength> {
+    if let TomlValue::String(s) = value {
+        let trimmed = s.trim();
+        if let Some(rest) = trimmed.strip_prefix('-') {
+            let parsed = crate::style::StyleLength::parse(rest.trim()).ok_or_else(|| {
+                validation(format!("{path}: expected a signed length"))
+            })?;
+            return negate_style_length(parsed).ok_or_else(|| {
+                validation(format!("{path}: negative length not allowed here"))
+            });
+        }
+        return crate::style::StyleLength::parse(trimmed).ok_or_else(|| {
+            validation(format!("{path}: expected a signed length"))
+        });
+    }
+    Ok(crate::style::StyleLength::Px(gpui::px(num_signed(
+        value, path,
+    )?)))
 }
 
 /// Length from a TOML number (px) or string (`"50%"`, `"2rem"`,

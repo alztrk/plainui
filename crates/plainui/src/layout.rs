@@ -30,6 +30,7 @@ use gpui::{
     IntoElement, JustifyContent, LayoutId, ParentElement, Pixels, Refineable, Style as GpuiStyle,
     StyleRefinement, Styled, Window, div, px,
 };
+use std::cell::RefCell;
 use std::rc::Rc;
 
 /// Flex direction.
@@ -1460,6 +1461,107 @@ impl GridFlow {
     }
 }
 
+/// Resolved placement for one named grid area (1-based lines).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct GridAreaPlacement {
+    /// First row line (1-based).
+    pub row: u16,
+    /// First column line (1-based).
+    pub column: u16,
+    /// Number of rows spanned.
+    pub row_span: u16,
+    /// Number of columns spanned.
+    pub column_span: u16,
+}
+
+fn is_valid_grid_area_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    match chars.next() {
+        Some(first) if first == '_' || first.is_alphabetic() => {}
+        _ => return false,
+    }
+    chars.all(|ch| ch == '_' || ch == '-' || ch.is_alphanumeric())
+}
+
+/// Validate named grid areas: at least one row, uniform non-zero
+/// column counts, valid names (`.` is an empty cell), and every
+/// name occupying a complete rectangle.
+pub fn validate_grid_areas(rows: &[Vec<String>]) -> Result<(), String> {
+    if rows.is_empty() {
+        return Err("grid areas must contain at least one row".to_string());
+    }
+    let columns = rows[0].len();
+    if columns == 0 {
+        return Err("grid area rows must not be empty".to_string());
+    }
+    for (row_index, row) in rows.iter().enumerate() {
+        if row.len() != columns {
+            return Err(format!(
+                "grid area row {} has {} cells; expected {columns}",
+                row_index + 1,
+                row.len()
+            ));
+        }
+        for cell in row {
+            if cell != "." && !is_valid_grid_area_name(cell) {
+                return Err(format!("invalid grid area name {cell:?}"));
+            }
+        }
+    }
+    let mut names: Vec<&str> = Vec::new();
+    for row in rows {
+        for cell in row {
+            if cell != "." && !names.contains(&cell.as_str()) {
+                names.push(cell.as_str());
+            }
+        }
+    }
+    for name in names {
+        grid_area_bounds(rows, name).ok_or_else(|| {
+            format!("grid area {name:?} must form a complete rectangle")
+        })?;
+    }
+    Ok(())
+}
+
+/// Resolve a named area to 1-based grid lines.
+#[must_use]
+pub fn grid_area_bounds(rows: &[Vec<String>], name: &str) -> Option<GridAreaPlacement> {
+    if name == "." || !is_valid_grid_area_name(name) {
+        return None;
+    }
+    let mut min_row = usize::MAX;
+    let mut max_row = 0usize;
+    let mut min_column = usize::MAX;
+    let mut max_column = 0usize;
+    let mut count = 0usize;
+    for (row_index, row) in rows.iter().enumerate() {
+        for (column_index, cell) in row.iter().enumerate() {
+            if cell == name {
+                min_row = min_row.min(row_index);
+                max_row = max_row.max(row_index);
+                min_column = min_column.min(column_index);
+                max_column = max_column.max(column_index);
+                count += 1;
+            }
+        }
+    }
+    if count == 0 {
+        return None;
+    }
+    let row_span = max_row - min_row + 1;
+    let column_span = max_column - min_column + 1;
+    if count != row_span * column_span {
+        return None;
+    }
+    Some(GridAreaPlacement {
+        row: u16::try_from(min_row + 1).ok()?,
+        column: u16::try_from(min_column + 1).ok()?,
+        row_span: u16::try_from(row_span).ok()?,
+        column_span: u16::try_from(column_span).ok()?,
+    })
+}
+
 /// Reusable grid definition (counts, track templates, implicit
 /// tracks, auto-flow, gaps). Unset/empty fields inherit when
 /// merged (see [`GridConfig::merge`]); templates also load from
@@ -1481,6 +1583,11 @@ pub struct GridConfig {
     pub auto_rows: Vec<GridTrackSize>,
     /// Auto-placement flow.
     pub auto_flow: Option<GridFlow>,
+    /// Named template areas (`. ` marks an empty cell). PlainUI
+    /// translates each valid rectangular name into explicit GPUI
+    /// grid lines; `child_in_area` resolves against the effective
+    /// (possibly responsive) config at layout time.
+    pub areas: Vec<Vec<String>>,
     /// Gap between tracks (logical px).
     pub gap: Option<f32>,
     /// Row gap (logical px).
@@ -1539,6 +1646,37 @@ impl GridConfig {
     pub fn row_template(mut self, parts: impl IntoIterator<Item = GridTemplatePart>) -> GridConfig {
         self.row_template = parts.into_iter().collect();
         self
+    }
+
+    /// Named template areas from token rows (`.` = empty cell).
+    /// Use [`GridConfig::areas_valid`] to validate the definition.
+    #[must_use]
+    pub fn areas(mut self, rows: impl IntoIterator<Item = Vec<String>>) -> GridConfig {
+        self.areas = rows.into_iter().collect();
+        self
+    }
+
+    /// Named template areas from whitespace-separated row strings,
+    /// e.g. `["header header", "nav main"]`.
+    #[must_use]
+    pub fn areas_from_rows(mut self, rows: &[&str]) -> GridConfig {
+        self.areas = rows
+            .iter()
+            .map(|row| row.split_whitespace().map(ToString::to_string).collect())
+            .collect();
+        self
+    }
+
+    /// Whether the configured areas are a valid rectangle map.
+    #[must_use]
+    pub fn areas_valid(&self) -> bool {
+        self.areas.is_empty() || validate_grid_areas(&self.areas).is_ok()
+    }
+
+    /// Resolved 1-based placement for `name`, if present and valid.
+    #[must_use]
+    pub fn area_bounds(&self, name: &str) -> Option<GridAreaPlacement> {
+        grid_area_bounds(&self.areas, name)
     }
 
     /// `repeat(auto-fit, minmax(<min_px>, 1fr))` columns.
@@ -1636,6 +1774,11 @@ impl GridConfig {
                 other.auto_rows
             },
             auto_flow: other.auto_flow.or(self.auto_flow),
+            areas: if other.areas.is_empty() {
+                self.areas
+            } else {
+                other.areas
+            },
             gap: other.gap.or(self.gap),
             row_gap: other.row_gap.or(self.row_gap),
             column_gap: other.column_gap.or(self.column_gap),
@@ -1651,6 +1794,18 @@ impl GridConfig {
         }
         if let Some(rows) = self.rows {
             style.grid_rows = Some(rows);
+        }
+        if self.areas_valid() && !self.areas.is_empty() {
+            if self.rows.is_none() && self.row_template.is_empty() {
+                if let Ok(rows) = u16::try_from(self.areas.len()) {
+                    style.grid_rows = Some(rows.max(1));
+                }
+            }
+            if self.cols.is_none() && self.column_template.is_empty() {
+                if let Ok(columns) = u16::try_from(self.areas.first().map_or(0, Vec::len)) {
+                    style.grid_cols = Some(columns.max(1));
+                }
+            }
         }
         if !self.column_template.is_empty() {
             style.grid_template_columns = Some(
@@ -1721,6 +1876,9 @@ pub struct Grid {
     style: Style,
     theme: Option<Theme>,
     scoped_config: Option<Rc<PlainUIConfig>>,
+    /// Effective areas shared with `GridAreaChild` wrappers so
+    /// responsive area overrides resolve at layout time.
+    areas: Rc<RefCell<Vec<Vec<String>>>>,
     children: Vec<gpui::AnyElement>,
 }
 
@@ -1734,6 +1892,7 @@ impl Grid {
             style: Style::new(),
             theme: None,
             scoped_config: None,
+            areas: Rc::new(RefCell::new(Vec::new())),
             children: Vec::new(),
         }
     }
@@ -1844,6 +2003,23 @@ impl Grid {
     #[must_use]
     pub fn config(mut self, config: GridConfig) -> Grid {
         self.config = self.config.merge(config);
+        *self.areas.borrow_mut() = self.config.areas.clone();
+        self
+    }
+
+    /// Named template areas from whitespace-separated rows.
+    #[must_use]
+    pub fn areas(mut self, rows: &[&str]) -> Grid {
+        self.config = self.config.areas_from_rows(rows);
+        *self.areas.borrow_mut() = self.config.areas.clone();
+        self
+    }
+
+    /// Named template areas from token rows.
+    #[must_use]
+    pub fn areas_from_tokens(mut self, rows: impl IntoIterator<Item = Vec<String>>) -> Grid {
+        self.config = self.config.areas(rows);
+        *self.areas.borrow_mut() = self.config.areas.clone();
         self
     }
 
@@ -1948,6 +2124,30 @@ impl Grid {
         self
     }
 
+    /// Append a child inside the named template area. The area is
+    /// resolved against the effective config at layout time, so
+    /// the call may precede `.areas(..)` and responsive area
+    /// overrides apply. An unresolved or invalid name auto-places.
+    #[must_use]
+    pub fn child_in_area(
+        mut self,
+        child: impl IntoElement,
+        name: impl Into<String>,
+    ) -> Grid {
+        let theme = self.theme.clone();
+        let config = self.scoped_config.clone();
+        let converted = child_scoped(&theme, &config, || child.into_any_element());
+        self.children.push(
+            GridAreaChild {
+                name: name.into(),
+                child: converted,
+                areas: Rc::clone(&self.areas),
+            }
+            .into_any_element(),
+        );
+        self
+    }
+
     /// Append a child at the next automatic grid position.
     #[must_use]
     pub fn child_auto(mut self, child: impl IntoElement) -> Grid {
@@ -1997,6 +2197,81 @@ impl IntoElement for Grid {
     }
 }
 
+/// Grid item wrapper resolving its named area at layout time.
+struct GridAreaChild {
+    name: String,
+    child: gpui::AnyElement,
+    areas: Rc<RefCell<Vec<Vec<String>>>>,
+}
+
+impl Element for GridAreaChild {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        let child_layout = self.child.request_layout(window, cx);
+        let mut style = GpuiStyle::default();
+        style.display = Display::Flex;
+        if let Some(bounds) = grid_area_bounds(&self.areas.borrow(), &self.name) {
+            style.grid_location = Some(gpui::GridLocation {
+                row: gpui::GridPlacement::Line(i16::try_from(bounds.row).unwrap_or(i16::MAX))
+                    ..gpui::GridPlacement::Span(bounds.row_span.max(1)),
+                column: gpui::GridPlacement::Line(
+                    i16::try_from(bounds.column).unwrap_or(i16::MAX),
+                )..gpui::GridPlacement::Span(bounds.column_span.max(1)),
+            });
+        }
+        (window.request_layout(style, [child_layout], cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        _bounds: Bounds<Pixels>,
+        _request_layout: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.child.prepaint(window, cx);
+    }
+
+    fn paint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        _bounds: Bounds<Pixels>,
+        _request_layout: &mut (),
+        _prepaint: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.child.paint(window, cx);
+    }
+}
+
+impl IntoElement for GridAreaChild {
+    type Element = GridAreaChild;
+
+    fn into_element(self) -> GridAreaChild {
+        self
+    }
+}
+
 /// Custom element used when a [`Grid`] has responsive rules:
 /// track templates are computed in `request_layout` from the
 /// live viewport / container measurements.
@@ -2025,6 +2300,7 @@ impl crate::gpui::Element for GridElement {
     ) -> (LayoutId, ()) {
         let own_path: Vec<ElementId> = id.map_or_else(Vec::new, |gid| gid.to_vec());
         let config = self.grid.effective_config(window, &own_path);
+        *self.grid.areas.borrow_mut() = config.areas.clone();
         let theme = resolve_theme(self.grid.theme.clone());
         let child_layouts: Vec<LayoutId> = self
             .grid

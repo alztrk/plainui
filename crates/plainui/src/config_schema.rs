@@ -1196,6 +1196,29 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
             grid.row_template = parse_track_parts(&mut values, &format!("{prefix}row_template"))?;
             grid.auto_columns = parse_track_sizes(&mut values, &format!("{prefix}auto_columns"))?;
             grid.auto_rows = parse_track_sizes(&mut values, &format!("{prefix}auto_rows"))?;
+            if let Some(raw) = values.remove(&format!("{prefix}areas")) {
+                let TomlValue::Array(rows) = raw else {
+                    return Err(validation(format!(
+                        "{prefix}areas: expected an array of row strings"
+                    )));
+                };
+                let mut parsed: Vec<Vec<String>> = Vec::new();
+                for row in rows {
+                    let TomlValue::String(row) = row else {
+                        return Err(validation(format!(
+                            "{prefix}areas: every row must be a string"
+                        )));
+                    };
+                    parsed.push(
+                        row.split_whitespace()
+                            .map(ToString::to_string)
+                            .collect(),
+                    );
+                }
+                crate::layout::validate_grid_areas(&parsed)
+                    .map_err(|message| validation(format!("{prefix}areas: {message}")))?;
+                grid.areas = parsed;
+            }
             config = config.grid_preset(name.clone(), grid);
         }
     }

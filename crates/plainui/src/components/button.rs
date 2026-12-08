@@ -625,7 +625,8 @@ fn render_button_core(params: CoreParams) -> Stateful<Div> {
                             peer.focus_visible = true;
                         });
                         handler(window, cx);
-                    }) as crate::components::focus_watcher::FocusHandler)
+                    })
+                        as crate::components::focus_watcher::FocusHandler)
                 }
                 (Some(handler), None) => Some(handler.clone()),
                 (None, Some(peer)) => {
@@ -635,7 +636,8 @@ fn render_button_core(params: CoreParams) -> Stateful<Div> {
                             peer.focused = true;
                             peer.focus_visible = true;
                         });
-                    }) as crate::components::focus_watcher::FocusHandler)
+                    })
+                        as crate::components::focus_watcher::FocusHandler)
                 }
                 (None, None) => None,
             };
@@ -650,7 +652,8 @@ fn render_button_core(params: CoreParams) -> Stateful<Div> {
                             peer.focus_visible = false;
                         });
                         handler(window, cx);
-                    }) as crate::components::focus_watcher::FocusHandler)
+                    })
+                        as crate::components::focus_watcher::FocusHandler)
                 }
                 (Some(handler), None) => Some(handler.clone()),
                 (None, Some(peer)) => {
@@ -660,7 +663,8 @@ fn render_button_core(params: CoreParams) -> Stateful<Div> {
                             peer.focused = false;
                             peer.focus_visible = false;
                         });
-                    }) as crate::components::focus_watcher::FocusHandler)
+                    })
+                        as crate::components::focus_watcher::FocusHandler)
                 }
                 (None, None) => None,
             };
@@ -1821,17 +1825,17 @@ fn button_semantic_handler(
                 pressable.set_loading(loading);
                 pressable.handle_action(action)?;
                 match &on_click {
-                Some(handler) => {
-                    handler(
-                        &gpui::ClickEvent::Keyboard(gpui::KeyboardClickEvent {
-                            button: gpui::KeyboardButton::Enter,
-                            bounds,
-                        }),
-                        window,
-                        cx,
-                    );
-                    Ok(())
-                }
+                    Some(handler) => {
+                        handler(
+                            &gpui::ClickEvent::Keyboard(gpui::KeyboardClickEvent {
+                                button: gpui::KeyboardButton::Enter,
+                                bounds,
+                            }),
+                            window,
+                            cx,
+                        );
+                        Ok(())
+                    }
                     None => Err(ActionError::Unsupported),
                 }
             }
@@ -1875,7 +1879,8 @@ impl IntoElement for Button {
                 style_override.foreground = Some(theme.colors.get(foreground_role(role)));
             }
         }
-        let semantic_handler = button_semantic_handler(self.on_click.clone(), self.disabled, self.loading);
+        let semantic_handler =
+            button_semantic_handler(self.on_click.clone(), self.disabled, self.loading);
         let core = render_button_core(CoreParams {
             id: self.id.clone(),
             theme: resolve_theme(self.theme.clone()),
@@ -2313,7 +2318,8 @@ impl IntoElement for IconButton {
         }
         a11y_info.disabled = self.disabled;
         let a11y_focus = self.focus_handle.clone();
-        let semantic_handler = button_semantic_handler(self.on_click.clone(), self.disabled, self.loading);
+        let semantic_handler =
+            button_semantic_handler(self.on_click.clone(), self.disabled, self.loading);
         let params = CoreParams {
             id: self.id.clone(),
             theme: resolve_theme(self.theme.clone()),
@@ -2792,7 +2798,11 @@ impl IntoElement for ToggleButton {
                 crate::interaction::TriState::Unchecked
             };
             crate::interaction::ToggleBehavior::new(crate::interaction::ToggleBehaviorConfig {
-                checked: if self.handle.is_none() { Some(tri) } else { None },
+                checked: if self.handle.is_none() {
+                    Some(tri)
+                } else {
+                    None
+                },
                 default_checked: Some(tri),
                 disabled: self.disabled,
                 read_only: false,
@@ -3121,9 +3131,8 @@ impl IntoElement for SplitButton {
         {
             // Shared overlay-trigger behaviour owns the
             // chevron toggle contract (controlled `open`).
-            let trigger =
-                crate::interaction::OverlayTriggerBehavior::controlled(open)
-                    .disabled(split_disabled);
+            let trigger = crate::interaction::OverlayTriggerBehavior::controlled(open)
+                .disabled(split_disabled);
             let peer = self.peer_id.clone();
             if let Some(handler) = on_open_change {
                 chevron = chevron.on_click(move |_event, window, cx| {

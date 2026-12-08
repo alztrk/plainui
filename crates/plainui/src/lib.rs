@@ -109,13 +109,13 @@ pub mod slots;
 pub mod style;
 /// Styling bridge from PlainUI tokens/themes onto GPUI `Styled` elements.
 pub mod styling;
-/// Theme engine: light/dark/system/custom themes, overrides, density.
-pub mod theme;
-/// Design tokens: spacing, typography, radii, shadows, motion, and more.
-pub mod tokens;
 /// Independent text-editing engine (buffer/selection/IME/undo)
 /// shared by Input/Textarea and custom headless editors.
 pub mod text_engine;
 /// Source-to-rendered text index mapping (password display,
 /// shaped-line locals, UTF-16 for IME/UIA).
 pub mod text_mapping;
+/// Theme engine: light/dark/system/custom themes, overrides, density.
+pub mod theme;
+/// Design tokens: spacing, typography, radii, shadows, motion, and more.
+pub mod tokens;

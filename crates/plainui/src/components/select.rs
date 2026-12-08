@@ -661,8 +661,7 @@ where
             .options
             .iter()
             .position(|(value, _label)| Some(value) == self.value.as_ref());
-        let mut selection =
-            crate::interaction::SelectionBehavior::new(self.options.len());
+        let mut selection = crate::interaction::SelectionBehavior::new(self.options.len());
         for (index, (value, _label)) in self.options.iter().enumerate() {
             if self.disabled_values.contains(value) {
                 selection.set_disabled(index, true);
@@ -865,9 +864,7 @@ where
                             }
                         }
                         key if key.chars().count() == 1 => {
-                            if let Some(idx) =
-                                selection.typeahead(&label_refs, &key.to_string())
-                            {
+                            if let Some(idx) = selection.typeahead(&label_refs, &key.to_string()) {
                                 highlight(idx, window, cx);
                             }
                         }
@@ -947,7 +944,7 @@ where
                             let handler = handler.clone();
                             let actions = ctx.actions.clone();
                             let row_selection = selection_rows.clone();
-                                row = row.on_click(move |_event, window, cx| {
+                            row = row.on_click(move |_event, window, cx| {
                                 let mut row_selection = row_selection.clone();
                                 if row_selection
                                     .handle_select(

@@ -625,7 +625,11 @@ impl IntoElement for Checkbox {
                 crate::interaction::TriState::Unchecked
             };
             crate::interaction::ToggleBehavior::new(crate::interaction::ToggleBehaviorConfig {
-                checked: if self.handle.is_none() { Some(tri) } else { None },
+                checked: if self.handle.is_none() {
+                    Some(tri)
+                } else {
+                    None
+                },
                 default_checked: Some(tri),
                 disabled: self.disabled,
                 read_only: false,
@@ -799,7 +803,8 @@ impl IntoElement for Checkbox {
                                 peer.focus_visible = true;
                             });
                             handler(window, cx);
-                        }) as crate::components::focus_watcher::FocusHandler)
+                        })
+                            as crate::components::focus_watcher::FocusHandler)
                     }
                     (Some(handler), None) => Some(handler.clone()),
                     (None, Some(peer)) => {
@@ -809,7 +814,8 @@ impl IntoElement for Checkbox {
                                 peer.focused = true;
                                 peer.focus_visible = true;
                             });
-                        }) as crate::components::focus_watcher::FocusHandler)
+                        })
+                            as crate::components::focus_watcher::FocusHandler)
                     }
                     (None, None) => None,
                 };
@@ -824,7 +830,8 @@ impl IntoElement for Checkbox {
                                 peer.focus_visible = false;
                             });
                             handler(window, cx);
-                        }) as crate::components::focus_watcher::FocusHandler)
+                        })
+                            as crate::components::focus_watcher::FocusHandler)
                     }
                     (Some(handler), None) => Some(handler.clone()),
                     (None, Some(peer)) => {
@@ -834,7 +841,8 @@ impl IntoElement for Checkbox {
                                 peer.focused = false;
                                 peer.focus_visible = false;
                             });
-                        }) as crate::components::focus_watcher::FocusHandler)
+                        })
+                            as crate::components::focus_watcher::FocusHandler)
                     }
                     (None, None) => None,
                 };

@@ -1388,11 +1388,7 @@ pub fn peer_state(window: &Window, id: &str) -> Option<PeerSnapshot> {
 /// Mutate a peer's published snapshot in place (creating it when
 /// absent), preserving sibling fields — the automatic-publishing
 /// entry point for standard components.
-pub fn update_peer_state(
-    window: &Window,
-    id: &str,
-    update: impl FnOnce(&mut PeerSnapshot),
-) {
+pub fn update_peer_state(window: &Window, id: &str, update: impl FnOnce(&mut PeerSnapshot)) {
     let key = format!("{:?}:{id}", window.window_handle().window_id());
     let generation = crate::lifecycle::current_generation();
     let changed = PEER_REGISTRY.with(|registry| {

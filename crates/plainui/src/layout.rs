@@ -2607,9 +2607,8 @@ pub struct Inline {
     items: Rc<std::cell::RefCell<Vec<InlineItem>>>,
     computed: Rc<std::cell::RefCell<Option<ComputedInline>>>,
     element_sizes: Rc<std::cell::RefCell<std::collections::HashMap<(usize, u64), Size<Pixels>>>>,
-    shaped_cache: Rc<
-        std::cell::RefCell<std::collections::HashMap<u64, (String, gpui::ShapedLine)>>,
-    >,
+    shaped_cache:
+        Rc<std::cell::RefCell<std::collections::HashMap<u64, (String, gpui::ShapedLine)>>>,
     theme: Option<Theme>,
     padding_top: f32,
     padding_right: f32,
@@ -2734,7 +2733,17 @@ fn inline_shape_key(
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     token.hash(&mut hasher);
     font.family.hash(&mut hasher);
-    format!("{:?}|{:?}|{:.4}|{:?}|{}|{}|{}", font.weight, font.style, f32::from(font_size), color, f32::from(letter_spacing).to_bits(), f32::from(word_spacing).to_bits(), token.len()).hash(&mut hasher);
+    format!(
+        "{:?}|{:?}|{:.4}|{:?}|{}|{}|{}",
+        font.weight,
+        font.style,
+        f32::from(font_size),
+        color,
+        f32::from(letter_spacing).to_bits(),
+        f32::from(word_spacing).to_bits(),
+        token.len()
+    )
+    .hash(&mut hasher);
     hasher.finish()
 }
 
@@ -2863,7 +2872,9 @@ impl Element for Inline {
                                                 letter_spacing: style
                                                     .letter_spacing
                                                     .unwrap_or_default(),
-                                                word_spacing: style.word_spacing.unwrap_or_default(),
+                                                word_spacing: style
+                                                    .word_spacing
+                                                    .unwrap_or_default(),
                                                 overline: None,
                                                 text_shadow: None,
                                             };
@@ -4533,15 +4544,15 @@ impl IntoElement for Container {
                         if let Some(StyleLength::Px(px)) = value {
                             return Some(f32::from(px));
                         }
-                        if let (Some(StyleLength::Px(lo)), Some(StyleLength::Px(hi))) = (min, max)
-                        {
+                        if let (Some(StyleLength::Px(lo)), Some(StyleLength::Px(hi))) = (min, max) {
                             if lo == hi {
                                 return Some(f32::from(lo));
                             }
                         }
                         None
                     }
-                    let width = definite(self.style.width, self.style.min_width, self.style.max_width);
+                    let width =
+                        definite(self.style.width, self.style.min_width, self.style.max_width);
                     let height = definite(
                         self.style.height,
                         self.style.min_height,

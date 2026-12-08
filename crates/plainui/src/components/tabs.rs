@@ -411,8 +411,7 @@ impl IntoElement for Tabs {
         // Shared selection behaviour (required, wrapping):
         // rendering, clicks, semantic selects, and keyboard
         // navigation all read/decide through it.
-        let mut selection =
-            crate::interaction::SelectionBehavior::new(count).required(true);
+        let mut selection = crate::interaction::SelectionBehavior::new(count).required(true);
         if count > 0 {
             selection.sync_selected(Some(selected));
         }

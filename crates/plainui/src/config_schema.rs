@@ -1132,9 +1132,8 @@ fn style_conditions_from(
             )));
         }
         let base = format!("{prefix}{label}");
-        let ty = want_str(values, &format!("{base}.type"))?.ok_or_else(|| {
-            validation(format!("{base}.type: missing condition type"))
-        })?;
+        let ty = want_str(values, &format!("{base}.type"))?
+            .ok_or_else(|| validation(format!("{base}.type: missing condition type")))?;
         visiting.push(label.to_string());
         let result = (|| -> Result<ScopeCondition> {
             Ok(match ty.trim().to_lowercase().as_str() {
@@ -1142,9 +1141,10 @@ fn style_conditions_from(
                     let id = want_str(values, &format!("{base}.id"))?.ok_or_else(|| {
                         validation(format!("{base}.id: peer condition needs an id"))
                     })?;
-                    let state_name = want_str(values, &format!("{base}.state"))?.ok_or_else(|| {
-                        validation(format!("{base}.state: peer condition needs a state"))
-                    })?;
+                    let state_name =
+                        want_str(values, &format!("{base}.state"))?.ok_or_else(|| {
+                            validation(format!("{base}.state: peer condition needs a state"))
+                        })?;
                     let state = peer_state_from_name(&state_name).ok_or_else(|| {
                         validation(format!(
                             "{base}.state: unknown peer state {state_name:?} (expected hover, focus, focus-visible, checked, selected, open, disabled, invalid, loading, or indeterminate)"
@@ -1174,9 +1174,9 @@ fn style_conditions_from(
                     let n_raw = take(values, &format!("{base}.n")).ok_or_else(|| {
                         validation(format!("{base}.n: nth-child needs a position"))
                     })?;
-                    let n = n_raw.as_integer().ok_or_else(|| {
-                        validation(format!("{base}.n: expected an integer"))
-                    })?;
+                    let n = n_raw
+                        .as_integer()
+                        .ok_or_else(|| validation(format!("{base}.n: expected an integer")))?;
                     if n < 1 {
                         return Err(validation(format!(
                             "{base}.n: position must be >= 1, got {n}"
@@ -1185,23 +1185,22 @@ fn style_conditions_from(
                     ScopeCondition::NthChild(n as usize)
                 }
                 "nth_child_anb" | "nth-child-anb" => {
-                    let get_int = |values: &mut HashMap<String, TomlValue>, key: &str| -> Result<i32> {
-                        match take(values, &format!("{base}.{key}")) {
-                            Some(v) => v.as_integer().map(|n| n as i32).ok_or_else(|| {
-                                validation(format!("{base}.{key}: expected an integer"))
-                            }),
-                            None => Ok(0),
-                        }
-                    };
+                    let get_int =
+                        |values: &mut HashMap<String, TomlValue>, key: &str| -> Result<i32> {
+                            match take(values, &format!("{base}.{key}")) {
+                                Some(v) => v.as_integer().map(|n| n as i32).ok_or_else(|| {
+                                    validation(format!("{base}.{key}: expected an integer"))
+                                }),
+                                None => Ok(0),
+                            }
+                        };
                     let a = get_int(values, "a")?;
                     let b = get_int(values, "b")?;
                     ScopeCondition::NthChildAnB { a, b }
                 }
                 "and" | "or" => {
                     let raw = take(values, &format!("{base}.values")).ok_or_else(|| {
-                        validation(format!(
-                            "{base}.values: combinator needs a label list"
-                        ))
+                        validation(format!("{base}.values: combinator needs a label list"))
                     })?;
                     let TomlValue::Array(entries) = raw else {
                         return Err(validation(format!(
@@ -1223,7 +1222,9 @@ fn style_conditions_from(
                         let next = resolve(values, prefix, ref_name, labels, resolved, visiting)?;
                         combined = Some(match (combined, ty.trim().to_lowercase().as_str()) {
                             (None, _) => next,
-                            (Some(prev), "and") => ScopeCondition::And(Box::new(prev), Box::new(next)),
+                            (Some(prev), "and") => {
+                                ScopeCondition::And(Box::new(prev), Box::new(next))
+                            }
                             (Some(prev), _) => ScopeCondition::Or(Box::new(prev), Box::new(next)),
                         });
                     }
@@ -1251,7 +1252,14 @@ fn style_conditions_from(
     }
     let mut out = Vec::new();
     for label in &labels {
-        resolve(values, &prefix, label, &labels, &mut resolved, &mut visiting)?;
+        resolve(
+            values,
+            &prefix,
+            label,
+            &labels,
+            &mut resolved,
+            &mut visiting,
+        )?;
         if let Some((condition, style)) = resolved.get(label) {
             out.push((condition.clone(), *style));
         }
@@ -3533,7 +3541,8 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
                 ))
             })?);
         }
-        preset.allow_indeterminate = want_bool(&mut values, &format!("{prefix}allow_indeterminate"))?;
+        preset.allow_indeterminate =
+            want_bool(&mut values, &format!("{prefix}allow_indeterminate"))?;
         preset.disabled = want_bool(&mut values, &format!("{prefix}disabled"))?;
         preset.read_only = want_bool(&mut values, &format!("{prefix}read_only"))?;
         preset.required = want_bool(&mut values, &format!("{prefix}required"))?;

@@ -142,7 +142,9 @@ impl TextIndexMap {
     fn char_index_floor(offsets: &[usize], byte_offset: usize) -> usize {
         // offsets[0] == 0 always (built above), so partition
         // point is >= 1 for any input; result is a char index.
-        offsets.partition_point(|&off| off <= byte_offset).saturating_sub(1)
+        offsets
+            .partition_point(|&off| off <= byte_offset)
+            .saturating_sub(1)
     }
 
     /// Source byte offset -> rendered byte offset.

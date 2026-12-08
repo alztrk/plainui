@@ -1154,7 +1154,9 @@ impl TextInputState {
             return;
         }
         let cursor = self.cursor_offset();
-        let line_start = self.engine.content[..cursor].rfind('\n').map_or(0, |i| i + 1);
+        let line_start = self.engine.content[..cursor]
+            .rfind('\n')
+            .map_or(0, |i| i + 1);
         let previous_end = if line_start == 0 { 0 } else { line_start - 1 };
         let column = self.engine.content[line_start..cursor].chars().count();
         let prev_start = self.engine.content[..previous_end]
@@ -1175,7 +1177,9 @@ impl TextInputState {
             return;
         }
         let cursor = self.cursor_offset();
-        let line_start = self.engine.content[..cursor].rfind('\n').map_or(0, |i| i + 1);
+        let line_start = self.engine.content[..cursor]
+            .rfind('\n')
+            .map_or(0, |i| i + 1);
         let line_end = self.engine.content[cursor..]
             .find('\n')
             .map_or(self.engine.content.len(), |i| cursor + i);
@@ -1343,10 +1347,7 @@ impl TextInputState {
 }
 
 #[allow(unused_imports)] // grapheme_boundaries re-exported for selectable_text
-pub(crate) use crate::text_engine::{
-    grapheme_boundaries, next_word_boundary, prev_word_boundary,
-};
-
+pub(crate) use crate::text_engine::{grapheme_boundaries, next_word_boundary, prev_word_boundary};
 
 impl Focusable for TextInputState {
     fn focus_handle(&self, _cx: &App) -> FocusHandle {
@@ -1384,7 +1385,8 @@ impl EntityInputHandler for TextInputState {
         _window: &mut Window,
         _cx: &mut Context<Self>,
     ) -> Option<Range<usize>> {
-        self.engine.marked_range
+        self.engine
+            .marked_range
             .as_ref()
             .map(|range| self.range_to_utf16(range))
     }

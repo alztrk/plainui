@@ -62,9 +62,9 @@ pub use crate::icons::{
 };
 pub use crate::interaction::{
     BehaviorPreset, EditableConfig, ExpandableBehavior, InteractionExt, InteractionHandlers,
-    tri_state_from_name,
     OverlayTriggerBehavior, PressableBehavior, PressableState, RangeBehavior, SelectableState,
     SelectionBehavior, ToggleBehavior, ToggleBehaviorConfig, ToggleableState, TriState,
+    tri_state_from_name,
 };
 pub use crate::layout::{
     Box as PlainBox, Center, Container, Fixed, Flex, Grid, GridAreaPlacement, GridConfig, GridFlow,

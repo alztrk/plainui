@@ -315,8 +315,7 @@ impl ProgressBar {
     /// Read-only shared range behaviour over `0.0..=1.0`:
     /// normalizes the fraction and rejects value writes.
     fn behavior(&self) -> crate::interaction::RangeBehavior {
-        crate::interaction::RangeBehavior::controlled(0.0, 1.0, self.fraction)
-            .read_only(true)
+        crate::interaction::RangeBehavior::controlled(0.0, 1.0, self.fraction).read_only(true)
     }
 }
 
@@ -396,9 +395,7 @@ impl IntoElement for ProgressBar {
                 // Read-only range behaviour: SetValue is rejected
                 // with ReadOnly, everything else Unsupported.
                 let mut behavior = behavior;
-                behavior
-                    .handle_action(action)
-                    .map(|_| ())
+                behavior.handle_action(action).map(|_| ())
             });
         crate::accessibility::wrap_accessible_with_actions(
             crate::motion::wrap_config_motion_effect(

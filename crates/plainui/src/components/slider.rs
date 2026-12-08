@@ -496,7 +496,6 @@ impl Slider {
     pub fn value_at_fraction(&self, fraction: f32) -> f32 {
         snap_value(self.min, self.max, self.step, fraction)
     }
-
 }
 
 fn snap_value(min: f32, max: f32, step: Option<f32>, fraction: f32) -> f32 {

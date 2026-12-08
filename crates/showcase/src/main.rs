@@ -202,7 +202,7 @@ impl Page {
             Page::Responsive => {
                 "Viewport breakpoints and container queries evaluated at layout time."
             }
-            Page::Icons => "The built-in original stroke icon set and custom SVG assets.",
+            Page::Icons => "Built-in icon packs (Lucide, Tabler, Phosphor, Fluent, Heroicons, Material Symbols, Iconoir, Bootstrap, Radix) with search, styles, semantic mapping, and custom SVG support.",
             Page::Interaction => {
                 "Unified pointer, keyboard, and focus events with reusable handlers."
             }
@@ -320,6 +320,13 @@ pub struct Showcase {
     pub(crate) dialog_open: bool,
     pub(crate) alert_open: bool,
     pub(crate) drawer_open: bool,
+    pub(crate) icon_search_input: Entity<TextInputState>,
+    pub(crate) icon_pack: IconPack,
+    pub(crate) icon_style_index: usize,
+    pub(crate) icon_size: f32,
+    pub(crate) icon_page: usize,
+    pub(crate) icon_color_index: usize,
+    pub(crate) icon_stroke: f32,
 }
 
 /// Small showcase-local view used as a text-input slot (slots are
@@ -343,6 +350,8 @@ impl Showcase {
         plainui::theme::set_global_theme(theme.clone());
         let search_input = cx.new(|cx| TextInputState::new(cx).placeholder("Search components…"));
         let name_input = cx.new(|cx| TextInputState::new(cx).placeholder("Type something…"));
+        let icon_search_input =
+            cx.new(|cx| TextInputState::new(cx).placeholder("Search icons by name…"));
         let password_input = cx.new(|cx| {
             TextInputState::new(cx)
                 .password(true)
@@ -388,6 +397,7 @@ impl Showcase {
             &password_input,
             &textarea_input,
             &slot_input,
+            &icon_search_input,
         ] {
             cx.observe(entity, |_this, _entity, cx| cx.notify())
                 .detach();
@@ -451,6 +461,13 @@ impl Showcase {
             dialog_open: false,
             alert_open: false,
             drawer_open: false,
+            icon_search_input,
+            icon_pack: IconPack::Lucide,
+            icon_style_index: 0,
+            icon_size: 24.0,
+            icon_page: 0,
+            icon_color_index: 0,
+            icon_stroke: 1.5,
         }
     }
 
@@ -806,7 +823,7 @@ impl Showcase {
             Page::Styling => self.styling_page(),
             Page::Layout => self.layout_page(),
             Page::Responsive => self.responsive_page(),
-            Page::Icons => self.icons_page(),
+            Page::Icons => self.icons_page(cx),
             Page::Interaction => self.interaction_page(cx),
             Page::Colors => self.colors_page(cx),
             Page::SemanticColors => self.semantic_page(),

@@ -56,7 +56,7 @@ pub use crate::gpui;
 pub use crate::icons::{
     CombinedAssets, FluentIcon, HeroIcon, Icon, IconConfig, IconKind, IconPack, IconPackMeta,
     IconSource, MaterialIcon, PackIcon, PhosphorIcon, PlainUiAssets, SemanticIcon,
-    pack_icon_names, pack_lookup,
+    pack_icon_names, pack_lookup, supports_stroke,
 };
 pub use crate::interaction::{InteractionExt, InteractionHandlers};
 pub use crate::layout::{

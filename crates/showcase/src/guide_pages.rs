@@ -4,7 +4,10 @@
 //! use.
 
 use super::Showcase;
-use plainui::gpui::{Context, Div, IntoElement, ParentElement, Styled, div, px};
+use plainui::gpui::{
+    Context, Div, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement,
+    Styled, div, px,
+};
 use plainui::prelude::*;
 use plainui::semantic::SemanticColor;
 use plainui::styling::TokenStyleExt;
@@ -483,17 +486,87 @@ impl Showcase {
             ))
     }
 
-    pub(crate) fn icons_page(&self) -> Div {
+    pub(crate) fn icons_page(&self, cx: &mut Context<Self>) -> Div {
         let theme = &self.theme;
-        let cells: Vec<gpui::AnyElement> = IconKind::ALL
+        let weak = Self::weak(cx);
+        let pack = self.icon_pack;
+        let meta = pack.meta();
+        let styles: &[&str] = meta.map_or(&[], |meta| meta.styles);
+        let style = if styles.is_empty() {
+            pack.default_style()
+        } else {
+            styles[self.icon_style_index.min(styles.len() - 1)]
+        };
+        let query = self.icon_search_input.read(cx).value().to_lowercase();
+        let all_names = pack_icon_names(pack);
+        let filtered: Vec<&str> = all_names
             .iter()
-            .map(|kind| {
+            .copied()
+            .filter(|name| query.is_empty() || name.contains(&query))
+            .collect();
+        const PAGE_SIZE: usize = 96;
+        let page_count = filtered.len().div_ceil(PAGE_SIZE).max(1);
+        let page = self.icon_page.min(page_count - 1);
+        let page_names = &filtered[page * PAGE_SIZE..((page + 1) * PAGE_SIZE).min(filtered.len())];
+        let color_roles = [
+            SemanticColor::Foreground,
+            SemanticColor::Primary,
+            SemanticColor::Destructive,
+            SemanticColor::MutedForeground,
+        ];
+        let color_role = color_roles[self.icon_color_index.min(color_roles.len() - 1)];
+        let stroke_supported = supports_stroke(pack, style);
+        let pascal = |name: &str| -> String {
+            name.split('-')
+                .map(|part| {
+                    let mut chars = part.chars();
+                    match chars.next() {
+                        Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+                        None => String::new(),
+                    }
+                })
+                .collect()
+        };
+        let cells: Vec<gpui::AnyElement> = page_names
+            .iter()
+            .map(|name| {
+                let icon = PackIcon::new(pack, name, style);
+                let snippet_text = format!("Icon::new({}::{})", pack.name(), pascal(name));
+                let weak_cell = weak.clone();
+                let snippet_cell = snippet_text.clone();
                 div()
+                    .id((
+                        "icon-cell",
+                        name.bytes().fold(0usize, |hash, byte| {
+                            hash.wrapping_mul(31).wrapping_add(usize::from(byte))
+                        }),
+                    ))
                     .flex()
                     .flex_col()
                     .items_center()
                     .gap(theme.tokens.spacing(1.0))
-                    .child(Icon::new(*kind).size(20.0))
+                    .cursor(gpui::CursorStyle::PointingHand)
+                    .on_click(move |_event, _window, app| {
+                        let _ = weak_cell.update(app, |this, cx| {
+                            this.last_event = format!("Copied: {snippet_cell}");
+                            cx.notify();
+                        });
+                        app.write_to_clipboard(plainui::gpui::ClipboardItem::new_string(
+                            snippet_cell.clone(),
+                        ));
+                    })
+                    .child(
+                        Icon::from_source(IconSource::Pack(icon)).config(
+                            IconConfig::new()
+                                .size(self.icon_size)
+                                .color(StyleColor::Semantic(color_role))
+                                .stroke_width(if stroke_supported {
+                                    self.icon_stroke
+                                } else {
+                                    0.0
+                                }),
+                        ),
+                    )
                     .child(
                         div()
                             .typography_token(
@@ -503,36 +576,267 @@ impl Showcase {
                                 LineHeight::Snug,
                             )
                             .text_theme(theme, SemanticColor::MutedForeground)
-                            .child(
-                                kind.asset_path()
-                                    .trim_start_matches("icons/")
-                                    .trim_end_matches(".svg")
-                                    .to_string(),
-                            ),
+                            .child((*name).to_string()),
                     )
                     .into_any_element()
             })
             .collect();
+        let pack_button = |weak: &plainui::gpui::WeakEntity<Self>, target: IconPack| {
+            let weak = weak.clone();
+            move |_event: &gpui::ClickEvent,
+                  _window: &mut gpui::Window,
+                  app: &mut plainui::gpui::App| {
+                let _ = weak.update(app, |this, cx| {
+                    this.icon_pack = target;
+                    this.icon_style_index = 0;
+                    this.icon_page = 0;
+                    cx.notify();
+                });
+            }
+        };
+        let stroke_note = if stroke_supported {
+            format!("stroke {:.1}", self.icon_stroke)
+        } else {
+            "stroke: fill-based style (not adjustable)".to_string()
+        };
+        let meta_line = match meta {
+            Some(meta) => format!(
+                "{} — {} icons, styles: {} — upstream {}, license {} (see THIRD_PARTY_ICONS.md).",
+                pack.name(),
+                meta.icon_count,
+                meta.styles.join(", "),
+                meta.upstream,
+                meta.license_id
+            ),
+            None => "Core set: 38 original stroke icons (always available).".to_string(),
+        };
         div()
             .flex()
             .flex_col()
             .gap(theme.tokens.spacing(8.0))
             .child(self.section(
-                "Built-in icon set (original stroke icons)",
-                Grid::new().cols(6).gap(12.0).children(cells),
-            ))
-            .child(self.section(
-                "Size, colour, opacity",
+                "Icon packs (offline, lazy, feature-gated)",
                 div()
                     .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap(theme.tokens.spacing(4.0))
-                    .child(Icon::Search.size(16.0))
-                    .child(Icon::Search.size(24.0).semantic_color(SemanticColor::Primary))
-                    .child(Icon::Star.size(28.0).color(Color::AMBER_500.into()).opacity(0.7))
-                    .child(Icon::Settings.size(24.0))
-                    .child(note(theme, "Serve custom SVGs from your own AssetSource and use Icon::custom(\"path.svg\").")),
+                    .flex_col()
+                    .gap(theme.tokens.spacing(3.0))
+                    .child(note(theme, &meta_line))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .flex_wrap()
+                            .gap(theme.tokens.spacing(2.0))
+                            .children(
+                                IconPack::ALL
+                                    .into_iter()
+                                    .filter(|candidate| candidate.enabled() || *candidate == IconPack::Core)
+                                    .map(|candidate| {
+                                        Button::new(candidate.name())
+                                            .variant(if candidate == pack {
+                                                ButtonVariant::Secondary
+                                            } else {
+                                                ButtonVariant::Ghost
+                                            })
+                                            .on_click(pack_button(&weak, candidate))
+                                            .into_any_element()
+                                    })
+                                    .collect::<Vec<_>>(),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .flex_wrap()
+                            .items_center()
+                            .gap(theme.tokens.spacing(2.0))
+                            .child(self.icon_search_input.clone())
+                            .children(
+                                styles
+                                    .iter()
+                                    .enumerate()
+                                    .map(|(index, style_name)| {
+                                        let weak = weak.clone();
+                                        Button::new(*style_name)
+                                            .variant(if index == self.icon_style_index.min(styles.len().saturating_sub(1)) {
+                                                ButtonVariant::Secondary
+                                            } else {
+                                                ButtonVariant::Ghost
+                                            })
+                                            .on_click(move |_event: &gpui::ClickEvent, _window, app| {
+                                                let _ = weak.update(app, |this, cx| {
+                                                    this.icon_style_index = index;
+                                                    this.icon_page = 0;
+                                                    cx.notify();
+                                                });
+                                            })
+                                            .into_any_element()
+                                    })
+                                    .collect::<Vec<_>>(),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .flex_wrap()
+                            .items_center()
+                            .gap(theme.tokens.spacing(3.0))
+                            .child(
+                                div()
+                                    .w(px(160.0))
+                                    .child(
+                                        Slider::new("icon-size", 12.0, 48.0, self.icon_size)
+                                            .on_change({
+                                                let weak = weak.clone();
+                                                move |value, _window, app| {
+                                                    let _ = weak.update(app, |this, cx| {
+                                                        this.icon_size = value;
+                                                        cx.notify();
+                                                    });
+                                                }
+                                            }),
+                                    ),
+                            )
+                            .child(note(theme, &format!("size {:.0}px", self.icon_size)))
+                            .child(
+                                div()
+                                    .w(px(120.0))
+                                    .child(
+                                        Slider::new("icon-stroke", 0.5, 3.0, self.icon_stroke)
+                                            .on_change({
+                                                let weak = weak.clone();
+                                                move |value, _window, app| {
+                                                    let _ = weak.update(app, |this, cx| {
+                                                        this.icon_stroke = value;
+                                                        cx.notify();
+                                                    });
+                                                }
+                                            }),
+                                    ),
+                            )
+                            .child(note(theme, &stroke_note))
+                            .children(
+                                color_roles
+                                    .iter()
+                                    .enumerate()
+                                    .map(|(index, _role)| {
+                                        let weak = weak.clone();
+                                        Button::new(format!("color {index}"))
+                                            .variant(if index == self.icon_color_index {
+                                                ButtonVariant::Secondary
+                                            } else {
+                                                ButtonVariant::Ghost
+                                            })
+                                            .on_click(move |_event: &gpui::ClickEvent, _window, app| {
+                                                let _ = weak.update(app, |this, cx| {
+                                                    this.icon_color_index = index;
+                                                    cx.notify();
+                                                });
+                                            })
+                                            .into_any_element()
+                                    })
+                                    .collect::<Vec<_>>(),
+                            ),
+                    ),
+            ))
+            .child(self.section(
+                &format!("Icons — page {} of {}, {} matching", page + 1, page_count, filtered.len()),
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme.tokens.spacing(3.0))
+                    .child(Grid::new().cols(8).gap(12.0).children(cells))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(theme.tokens.spacing(3.0))
+                            .child(
+                                Button::new("Previous")
+                                    .disabled(page == 0)
+                                    .on_click({
+                                        let weak = weak.clone();
+                                        move |_event: &gpui::ClickEvent, _window, app| {
+                                            let _ = weak.update(app, |this, cx| {
+                                                this.icon_page = this.icon_page.saturating_sub(1);
+                                                cx.notify();
+                                            });
+                                        }
+                                    }),
+                            )
+                            .child(note(theme, "Click an icon to copy its Rust snippet. Only this page of icons is rendered (metadata search over static indexes; no asset parsing)."))
+                            .child(
+                                Button::new("Next")
+                                    .disabled(page + 1 >= page_count)
+                                    .on_click({
+                                        let weak = weak.clone();
+                                        move |_event: &gpui::ClickEvent, _window, app| {
+                                            let _ = weak.update(app, |this, cx| {
+                                                if this.icon_page + 1 < page_count {
+                                                    this.icon_page += 1;
+                                                }
+                                                cx.notify();
+                                            });
+                                        }
+                                    }),
+                            ),
+                    ),
+            ))
+            .child(self.section(
+                "Semantic mapping & custom SVG",
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme.tokens.spacing(3.0))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .flex_wrap()
+                            .gap(theme.tokens.spacing(3.0))
+                            .children(
+                                SemanticIcon::ALL
+                                    .into_iter()
+                                    .take(14)
+                                    .map(|role| {
+                                        div()
+                                            .flex()
+                                            .flex_col()
+                                            .items_center()
+                                            .gap(theme.tokens.spacing(1.0))
+                                            .child(Icon::semantic(role).size(20.0))
+                                            .child(
+                                                div()
+                                                    .typography_token(
+                                                        &theme.tokens,
+                                                        TextSize::Xs,
+                                                        Weight::Normal,
+                                                        LineHeight::Snug,
+                                                    )
+                                                    .text_theme(theme, SemanticColor::MutedForeground)
+                                                    .child(role.name().to_string()),
+                                            )
+                                            .into_any_element()
+                                    })
+                                    .collect::<Vec<_>>(),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(theme.tokens.spacing(4.0))
+                            .child(Icon::from_source(plainui::svg!("assets/logo.svg")).size(32.0))
+                            .child(note(theme, "Custom SVG via svg! macro (compile-time embedded). Semantic icons resolve explicit > override > pack mapping > core fallback.")),
+                    )
+                    .child(snippet(
+                        theme,
+                        "use plainui::prelude::*;\nuse plainui::icons::lucide::*;\n\nIcon::new(Search)\nButton::new(\"Save\").icon(Save)\nIcon::new(Heart.size(20.0))\nconst FAVORITE: IconConfig = IconConfig::new().size(24.0);\n\nPlainUIConfig::new().icons(IconPack::Lucide)\n// TOML: [icons] pack = \"lucide\"  ·  [icons.semantic] search = \"tabler:search\"",
+                    )),
             ))
     }
 

@@ -8,6 +8,16 @@ compile verification is reported per change in `ROADMAP.md`.
 
 ## Unreleased
 
+### Recipes & Composition Gallery
+
+- Showcase Recipes Gallery page with live public-API
+  compositions: Color Picker, Gradient Editor, Glass Editor,
+  Easing Editor, Shadow Editor, Theme Builder (scoped
+  previews) and a Floating Dock — editors, not core
+  components. Root `RECIPES.md` documents each recipe, its
+  inputs, accessibility notes and honest limits (radial
+  menu/node-editor recorded as candidates, not faked).
+
 ### Visual Refinement
 
 - Token-consistency pass: `CodeBlock`/`Callout` corner radii

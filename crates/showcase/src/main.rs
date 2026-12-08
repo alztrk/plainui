@@ -48,6 +48,7 @@ pub enum Page {
     Assets,
     DevTools,
     DesignSystems,
+    Recipes,
     // Foundation
     Colors,
     SemanticColors,
@@ -100,7 +101,7 @@ pub enum Page {
 }
 
 impl Page {
-    pub const GUIDE: [Page; 16] = [
+    pub const GUIDE: [Page; 17] = [
         Page::GettingStarted,
         Page::Configuration,
         Page::Styling,
@@ -117,6 +118,7 @@ impl Page {
         Page::Assets,
         Page::DevTools,
         Page::DesignSystems,
+        Page::Recipes,
     ];
 
     pub const FOUNDATION: [Page; 14] = [
@@ -191,6 +193,7 @@ impl Page {
             Page::Assets => "Assets, Fonts & i18n",
             Page::DevTools => "DevTools",
             Page::DesignSystems => "Design Systems",
+            Page::Recipes => "Recipes Gallery",
             Page::Colors => "Colors",
             Page::SemanticColors => "Semantic Colors",
             Page::Typography => "Typography",
@@ -291,6 +294,9 @@ impl Page {
             }
             Page::DesignSystems => {
                 "Built-in design systems (Plain Modern, Material, Fluent, Cupertino, Minimal, Retro, Headless) — same behaviours, different tokens/themes/variants."
+            }
+            Page::Recipes => {
+                "Copyable specialized designs built only from public API: color, gradient, glass, easing and shadow editors, a theme builder, and a floating dock."
             }
             Page::Colors => {
                 "The original OKLCH palette: 15 families × steps 50–950, gamut-mapped to sRGB. Click a swatch to copy its hex value."
@@ -451,6 +457,29 @@ pub struct Showcase {
     pub(crate) doubled_signal: Signal<i32>,
     pub(crate) translator: Translator,
     pub(crate) window_id_cached: Option<gpui::WindowId>,
+    // Recipe editor state (uncontrolled slider handles; the
+    // Recipes page reads them at render and previews live).
+    pub(crate) recipe_color_h: SliderHandle,
+    pub(crate) recipe_color_s: SliderHandle,
+    pub(crate) recipe_color_l: SliderHandle,
+    pub(crate) recipe_grad_angle: SliderHandle,
+    pub(crate) recipe_grad_mid: SliderHandle,
+    pub(crate) recipe_glass_blur: SliderHandle,
+    pub(crate) recipe_glass_refr: SliderHandle,
+    pub(crate) recipe_glass_thick: SliderHandle,
+    pub(crate) recipe_glass_chroma: SliderHandle,
+    pub(crate) recipe_glass_fres: SliderHandle,
+    pub(crate) recipe_ease_x1: SliderHandle,
+    pub(crate) recipe_ease_y1: SliderHandle,
+    pub(crate) recipe_ease_x2: SliderHandle,
+    pub(crate) recipe_ease_y2: SliderHandle,
+    pub(crate) recipe_shadow_off: SliderHandle,
+    pub(crate) recipe_shadow_blur: SliderHandle,
+    pub(crate) recipe_shadow_spread: SliderHandle,
+    pub(crate) recipe_shadow_opacity: SliderHandle,
+    pub(crate) recipe_theme_hue: SliderHandle,
+    pub(crate) recipe_theme_radius: SliderHandle,
+    pub(crate) recipe_theme_density: std::rc::Rc<std::cell::Cell<plainui::tokens::Density>>,
     pub(crate) router: Router,
     pub(crate) admin_allowed: std::rc::Rc<std::cell::Cell<bool>>,
     pub(crate) persist_store: std::rc::Rc<MemoryStore>,
@@ -1405,6 +1434,29 @@ impl Showcase {
             doubled_signal,
             translator,
             window_id_cached: None,
+            recipe_color_h: SliderHandle::new(210.0),
+            recipe_color_s: SliderHandle::new(0.6),
+            recipe_color_l: SliderHandle::new(0.55),
+            recipe_grad_angle: SliderHandle::new(35.0),
+            recipe_grad_mid: SliderHandle::new(0.5),
+            recipe_glass_blur: SliderHandle::new(18.0),
+            recipe_glass_refr: SliderHandle::new(4.0),
+            recipe_glass_thick: SliderHandle::new(8.0),
+            recipe_glass_chroma: SliderHandle::new(0.4),
+            recipe_glass_fres: SliderHandle::new(0.35),
+            recipe_ease_x1: SliderHandle::new(0.25),
+            recipe_ease_y1: SliderHandle::new(0.1),
+            recipe_ease_x2: SliderHandle::new(0.25),
+            recipe_ease_y2: SliderHandle::new(1.0),
+            recipe_shadow_off: SliderHandle::new(8.0),
+            recipe_shadow_blur: SliderHandle::new(24.0),
+            recipe_shadow_spread: SliderHandle::new(0.0),
+            recipe_shadow_opacity: SliderHandle::new(0.25),
+            recipe_theme_hue: SliderHandle::new(210.0),
+            recipe_theme_radius: SliderHandle::new(1.0),
+            recipe_theme_density: std::rc::Rc::new(std::cell::Cell::new(
+                plainui::tokens::Density::Comfortable,
+            )),
             router,
             admin_allowed,
             persist_store,
@@ -1811,6 +1863,7 @@ impl Showcase {
             Page::Assets => self.assets_page(cx),
             Page::DevTools => self.devtools_page(cx),
             Page::DesignSystems => self.design_systems_page(cx),
+            Page::Recipes => self.recipes_page(cx),
             Page::GpuPlayground => self.gpu_playground_page(),
             Page::Glass => self.glass_page(),
             Page::Colors => self.colors_page(cx),

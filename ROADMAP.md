@@ -363,7 +363,15 @@ tests, benchmarks or the showcase); **planned** = not started.
     theme colors outside documented drag-ghost/chip constants).
     Deliberately kept last among functional work; further
     pixel tuning is owner review in the showcase.
-25. Recipes & Composition Gallery — planned (`.dev/docs/RECIPES.md`).
+25. **Recipes & Composition Gallery — ✅
+    implementation-complete (compile-verified).** Delivered
+    as public-API compositions in the Showcase Recipes
+    Gallery (never core components): Color Picker, Gradient
+    Editor, Glass Editor, Easing Editor, Shadow Editor,
+    Theme Builder, and Floating Dock — all live-previewed
+    from uncontrolled slider handles. Radial menu/node-editor
+    recorded as designed candidates (not faked). See
+    `RECIPES.md`.
 26. Native Showcase & GitHub Pages — planned
     (`.dev/docs/DOCUMENTATION_ROADMAP.md`; Pages is static docs hosting, the
     native Showcase remains the rendering reference).

@@ -2475,6 +2475,366 @@ impl Showcase {
             .child(systems)
     }
 
+    pub(crate) fn recipes_page(&self, cx: &mut Context<Self>) -> Div {
+        let theme = &self.theme;
+        let weak_recipe = Self::weak(cx);
+        let slider_row = |id: &'static str,
+                          label: &'static str,
+                          handle: SliderHandle,
+                          min: f32,
+                          max: f32,
+                          step: Option<f32>| {
+            let weak = weak_recipe.clone();
+            let mut slider = Slider::uncontrolled(id, min, max, handle.clone());
+            if let Some(step) = step {
+                slider = slider.step(step);
+            }
+            div()
+                .flex()
+                .flex_col()
+                .gap(theme.tokens.spacing(1.0))
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .justify_between()
+                        .child(div().child(label.to_string()))
+                        .child(div().child(format!("{:.2}", handle.get()))),
+                )
+                .child(slider.on_change(move |value, _window, app| {
+                    let _ = weak.update(app, |this, cx| {
+                        this.last_event = format!("{label}: {value:.2}");
+                        cx.notify();
+                    });
+                }))
+        };
+        let hue = self.recipe_color_h.get();
+        let sat = self.recipe_color_s.get();
+        let light = self.recipe_color_l.get();
+        let picked = plainui::gpui::Hsla {
+            h: hue,
+            s: sat,
+            l: light,
+            a: 1.0,
+        };
+        let picked_rgba: plainui::gpui::Rgba = picked.into();
+        let hex = format!(
+            "#{:02X}{:02X}{:02X}",
+            (picked_rgba.r * 255.0) as u8,
+            (picked_rgba.g * 255.0) as u8,
+            (picked_rgba.b * 255.0) as u8
+        );
+        let grad_angle = self.recipe_grad_angle.get();
+        let grad_mid = self.recipe_grad_mid.get().clamp(0.05, 0.95);
+        let ease = plainui::motion::Easing::cubic_bezier(
+            self.recipe_ease_x1.get(),
+            self.recipe_ease_y1.get(),
+            self.recipe_ease_x2.get(),
+            self.recipe_ease_y2.get(),
+        );
+        let ease_primary = theme.colors.primary;
+        let ease_muted = theme.colors.get(SemanticColor::MutedForeground);
+        let theme_hue = self.recipe_theme_hue.get();
+        let theme_radius_factor = self.recipe_theme_radius.get();
+        let theme_density = self.recipe_theme_density.get();
+        let mut theme_system = DesignSystem::preset(DesignSystemKind::PlainModern)
+            .with_accent(plainui::gpui::Hsla {
+                h: theme_hue,
+                s: 0.7,
+                l: 0.5,
+                a: 1.0,
+            })
+            .with_density(theme_density);
+        {
+            let tokens = &mut theme_system.theme.tokens;
+            tokens.radius_xs *= theme_radius_factor;
+            tokens.radius_sm *= theme_radius_factor;
+            tokens.radius_md *= theme_radius_factor;
+            tokens.radius_lg *= theme_radius_factor;
+            tokens.radius_xl *= theme_radius_factor;
+            tokens.radius_2xl *= theme_radius_factor;
+        }
+        let theme_preview = theme_system.with_scoped(|| {
+            div()
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap(px(8.0))
+                .child(Button::new("Theme preview primary"))
+                .child(Badge::new("Badge"))
+                .child(div().child("Scoped theme preview".to_string()))
+        });
+        let weak_dock = Self::weak(cx);
+        let dock_button =
+            |id: &'static str, kind: plainui::icons::IconKind, label: &'static str| {
+                let weak = weak_dock.clone();
+                IconButton::new(id, Icon::new(kind)).on_click(move |_event, _window, app| {
+                    let _ = weak.update(app, |this, cx| {
+                        this.last_event = format!("Dock: {label}");
+                        cx.notify();
+                    });
+                })
+            };
+        div()
+            .flex()
+            .flex_col()
+            .gap(theme.tokens.spacing(8.0))
+            .child(self.event_line())
+            .child(note(theme, "Recipes are complete specialized designs built only from public PlainUI API — copyable patterns, not core components. Sliders below are mouse-draggable; previews update live."))
+            .child(
+                self.section(
+                    "Recipe: Color Picker (HSL sliders + swatch + hex)",
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(theme.tokens.spacing(3.0))
+                        .child(div().w(px(220.0)).h(px(64.0)).rounded(px(8.0)).bg(picked))
+                        .child(note(theme, &format!("HSL({hue:.0}, {:.0}%, {:.0}%) · HEX {hex}", sat * 100.0, light * 100.0)))
+                        .child(slider_row("recipe-hue", "Hue", self.recipe_color_h.clone(), 0.0, 360.0, None))
+                        .child(slider_row("recipe-sat", "Saturation", self.recipe_color_s.clone(), 0.0, 1.0, Some(0.01)))
+                        .child(slider_row("recipe-light", "Lightness", self.recipe_color_l.clone(), 0.0, 1.0, Some(0.01))),
+                ),
+            )
+            .child(
+                self.section(
+                    "Recipe: Gradient Editor (angle + midpoint)",
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(theme.tokens.spacing(3.0))
+                        .child(
+                            PlainBox::new()
+                                .style(Style::new().w(420.0).h(80.0).rounded(8.0))
+                                .effect(
+                                    "recipe-gradient",
+                                    EffectConfig::new().advanced_gradient(
+                                        AdvancedGradientConfig::new(GradientShape::Linear {
+                                            angle_deg: grad_angle,
+                                        })
+                                        .stop(StyleColor::Semantic(SemanticColor::Primary), 0.0)
+                                        .stop(StyleColor::Semantic(SemanticColor::Accent), grad_mid)
+                                        .stop(StyleColor::Semantic(SemanticColor::Info), 1.0),
+                                    ),
+                                ),
+                        )
+                        .child(slider_row("recipe-grad-angle", "Angle (deg)", self.recipe_grad_angle.clone(), 0.0, 360.0, None))
+                        .child(slider_row("recipe-grad-mid", "Midpoint stop", self.recipe_grad_mid.clone(), 0.05, 0.95, Some(0.01))),
+                ),
+            )
+            .child(
+                self.section(
+                    "Recipe: Glass Material Editor (live optical preview)",
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(theme.tokens.spacing(3.0))
+                        .child(
+                            div()
+                                .relative()
+                                .w(px(420.0))
+                                .h(px(120.0))
+                                .child(
+                                    PlainBox::new()
+                                        .style(Style::new().w(420.0).h(120.0).rounded(10.0))
+                                        .effect(
+                                            "recipe-glass-bg",
+                                            EffectConfig::new().advanced_gradient(
+                                                AdvancedGradientConfig::linear(
+                                                    35.0,
+                                                    StyleColor::Semantic(SemanticColor::Primary),
+                                                    StyleColor::Semantic(SemanticColor::Accent),
+                                                ),
+                                            ),
+                                        ),
+                                )
+                                .child(
+                                    div()
+                                        .absolute()
+                                        .inset_0()
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .child(
+                                            div()
+                                                .px(px(16.0))
+                                                .py(px(10.0))
+                                                .child("Glass panel".to_string())
+                                                .glass(
+                                                    "recipe-glass-panel",
+                                                    GlassMaterial::frosted()
+                                                        .blur(self.recipe_glass_blur.get())
+                                                        .refraction(self.recipe_glass_refr.get())
+                                                        .thickness(self.recipe_glass_thick.get())
+                                                        .chromatic(self.recipe_glass_chroma.get())
+                                                        .fresnel(self.recipe_glass_fres.get()),
+                                                    theme,
+                                                )
+                                                .into_any_element(),
+                                        ),
+                                ),
+                        )
+                        .child(slider_row("recipe-glass-blur", "Blur radius", self.recipe_glass_blur.clone(), 0.0, 40.0, None))
+                        .child(slider_row("recipe-glass-refr", "Refraction", self.recipe_glass_refr.clone(), 0.0, 30.0, None))
+                        .child(slider_row("recipe-glass-thick", "Thickness", self.recipe_glass_thick.clone(), 0.0, 40.0, None))
+                        .child(slider_row("recipe-glass-chroma", "Chromatic aberration", self.recipe_glass_chroma.clone(), 0.0, 6.0, Some(0.1)))
+                        .child(slider_row("recipe-glass-fres", "Fresnel", self.recipe_glass_fres.clone(), 0.0, 1.0, Some(0.05))),
+                ),
+            )
+            .child(
+                self.section(
+                    "Recipe: Easing Editor (cubic Bézier curve)",
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(theme.tokens.spacing(3.0))
+                        .child(note(theme, &format!("Easing::cubic_bezier({:.2}, {:.2}, {:.2}, {:.2})", self.recipe_ease_x1.get(), self.recipe_ease_y1.get(), self.recipe_ease_x2.get(), self.recipe_ease_y2.get())))
+                        .child(
+                            div().w(px(320.0)).child(
+                                CanvasView::new()
+                                    .theme(theme.clone())
+                                    .height(150.0)
+                                    .accessible_label("Easing curve")
+                                    .paint(move |painter, bounds, _cx| {
+                                        let w = f32::from(bounds.size.width);
+                                        let h = f32::from(bounds.size.height);
+                                        let pad = 12.0;
+                                        let plot_w = (w - pad * 2.0).max(1.0);
+                                        let plot_h = (h - pad * 2.0).max(1.0);
+                                        // Diagonal reference.
+                                        painter.line(
+                                            Vec2::new(pad, pad + plot_h),
+                                            Vec2::new(pad + plot_w, pad),
+                                            1.0,
+                                            ease_muted,
+                                        );
+                                        let mut points = Vec::new();
+                                        for step in 0..=40 {
+                                            let t = step as f32 / 40.0;
+                                            let y = ease.eval(t).clamp(-0.25, 1.25);
+                                            points.push(Vec2::new(
+                                                pad + t * plot_w,
+                                                pad + (1.0 - y) * plot_h,
+                                            ));
+                                        }
+                                        painter.polyline(&points, 2.5, ease_primary);
+                                    }),
+                            ),
+                        )
+                        .child(slider_row("recipe-ease-x1", "x1", self.recipe_ease_x1.clone(), 0.0, 1.0, Some(0.01)))
+                        .child(slider_row("recipe-ease-y1", "y1", self.recipe_ease_y1.clone(), -0.5, 1.5, Some(0.01)))
+                        .child(slider_row("recipe-ease-x2", "x2", self.recipe_ease_x2.clone(), 0.0, 1.0, Some(0.01)))
+                        .child(slider_row("recipe-ease-y2", "y2", self.recipe_ease_y2.clone(), -0.5, 1.5, Some(0.01))),
+                ),
+            )
+            .child(
+                self.section(
+                    "Recipe: Shadow Editor (offset / blur / spread / opacity)",
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(theme.tokens.spacing(3.0))
+                        .child({
+                            let mut shadow = plainui::effects::ShadowConfig::new()
+                                .color(StyleColor::Custom(plainui::gpui::Hsla {
+                                    h: 0.0,
+                                    s: 0.0,
+                                    l: 0.0,
+                                    a: self.recipe_shadow_opacity.get(),
+                                }))
+                                .offset(0.0, self.recipe_shadow_off.get())
+                                .blur(self.recipe_shadow_blur.get());
+                            shadow.spread = self.recipe_shadow_spread.get();
+                            div()
+                                .flex()
+                                .justify_center()
+                                .py(px(24.0))
+                                .child(
+                                    EffectView::new(
+                                        "recipe-shadow-card",
+                                        div()
+                                            .w(px(240.0))
+                                            .h(px(90.0))
+                                            .rounded(px(10.0))
+                                            .bg(theme.colors.get(SemanticColor::Surface))
+                                            .flex()
+                                            .items_center()
+                                            .justify_center()
+                                            .child("Shadow preview".to_string())
+                                            .into_any_element(),
+                                        EffectConfig::new().shadow(shadow),
+                                    ),
+                                )
+                        })
+                        .child(slider_row("recipe-shadow-off", "Offset Y", self.recipe_shadow_off.clone(), -10.0, 40.0, None))
+                        .child(slider_row("recipe-shadow-blur", "Blur", self.recipe_shadow_blur.clone(), 0.0, 60.0, None))
+                        .child(slider_row("recipe-shadow-spread", "Spread", self.recipe_shadow_spread.clone(), -10.0, 30.0, None))
+                        .child(slider_row("recipe-shadow-opacity", "Opacity", self.recipe_shadow_opacity.clone(), 0.0, 1.0, Some(0.01))),
+                ),
+            )
+            .child(
+                self.section(
+                    "Recipe: Theme Builder (accent hue + radius scale + density, scoped)",
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(theme.tokens.spacing(3.0))
+                        .child(theme_preview)
+                        .child(slider_row("recipe-theme-hue", "Accent hue", self.recipe_theme_hue.clone(), 0.0, 360.0, None))
+                        .child(slider_row("recipe-theme-radius", "Radius scale", self.recipe_theme_radius.clone(), 0.0, 2.0, Some(0.05)))
+                        .child(note(theme, "Density: use the Density buttons in the Design Systems page pattern — here the scoped system keeps Comfortable unless changed in code (.with_density).")),
+                ),
+            )
+            .child(
+                self.section(
+                    "Recipe: Floating Dock (glass pill + icon buttons)",
+                    div()
+                        .relative()
+                        .w(px(520.0))
+                        .h(px(150.0))
+                        .child(
+                            PlainBox::new()
+                                .style(Style::new().w(520.0).h(150.0).rounded(10.0))
+                                .effect(
+                                    "recipe-dock-bg",
+                                    EffectConfig::new().advanced_gradient(
+                                        AdvancedGradientConfig::linear(
+                                            20.0,
+                                            StyleColor::Semantic(SemanticColor::Accent),
+                                            StyleColor::Semantic(SemanticColor::Primary),
+                                        ),
+                                    ),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .absolute()
+                                .inset_0()
+                                .flex()
+                                .items_end()
+                                .justify_center()
+                                .pb(px(14.0))
+                                .child(
+                                    div()
+                                        .flex()
+                                        .flex_row()
+                                        .gap(px(6.0))
+                                        .p(px(8.0))
+                                        .rounded(px(24.0))
+                                        .child(dock_button("dock-home", plainui::icons::IconKind::Home, "Home"))
+                                        .child(dock_button("dock-search", plainui::icons::IconKind::Search, "Search"))
+                                        .child(dock_button("dock-heart", plainui::icons::IconKind::Heart, "Favorites"))
+                                        .child(dock_button("dock-star", plainui::icons::IconKind::Star, "Starred"))
+                                        .child(dock_button("dock-settings", plainui::icons::IconKind::Settings, "Settings"))
+                                        .into_any_element()
+                                        .glass("recipe-dock", GlassMaterial::frosted(), theme)
+                                        .into_any_element(),
+                                ),
+                        ),
+                ),
+            )
+    }
+
     pub(crate) fn gpu_playground_page(&self) -> Div {
         let theme = &self.theme;
         let caps = plainui::rendering::RendererCapabilities::current();

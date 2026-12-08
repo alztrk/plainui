@@ -65,6 +65,10 @@ pub mod effects;
 /// Window-scoped focus management: scopes, history, trap cycling,
 /// and shared roving-navigation math.
 pub mod focus;
+/// Independent Glass Engine: real optical glass materials
+/// (backdrop blur, refraction, dispersion, fresnel/specular
+/// terms) on the fx/custom-shader paths, with capability truth.
+pub mod glass;
 /// Original stroke-icon set served through GPUI's asset pipeline.
 pub mod icons;
 /// Unified interaction handlers (`InteractionConfig`/`InteractionExt`).

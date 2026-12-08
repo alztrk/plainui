@@ -2062,4 +2062,102 @@ impl Showcase {
                     )),
             ))
     }
+
+    pub(crate) fn glass_page(&self) -> Div {
+        let theme = &self.theme;
+        let renderer_caps = RendererCapabilities::current();
+        let caps = plainui::glass::GlassCapabilities {
+            custom_optics: renderer_caps.custom_shader,
+            backdrop_blur: renderer_caps.backdrop_sampling,
+            tint_only: !renderer_caps.backdrop_sampling,
+        };
+        let chip = |id: &'static str, label: &'static str, material: GlassMaterial| {
+            div()
+                .px(px(14.0))
+                .py(px(10.0))
+                .text_theme(theme, SemanticColor::Foreground)
+                .child(label.to_string())
+                .glass(id, material, theme)
+                .into_any_element()
+        };
+        let grade = AdvancedGradientConfig::linear(
+            35.0,
+            StyleColor::Semantic(SemanticColor::Primary),
+            StyleColor::Semantic(SemanticColor::Accent),
+        );
+        div()
+            .flex()
+            .flex_col()
+            .gap(theme.tokens.spacing(8.0))
+            .child(self.section(
+                "Capability truth (this window)",
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme.tokens.spacing(2.0))
+                    .child(note(theme, &format!("full glass optics (custom shader): {} | backdrop blur composition: {} | tint-only composition: {}", caps.custom_optics, caps.backdrop_blur, caps.tint_only)))
+                    .child(note(theme, "On DirectX the built-in glass fragment refracts/blurs the live backdrop per pixel. On Blade the fx backdrop blur composition renders (no optics terms); on Metal only the translucent tint composition renders. Nothing is faked.")),
+            ))
+            .child(self.section(
+                "Materials over a live gradient backdrop",
+                div()
+                    .relative()
+                    .w(px(520.0))
+                    .h(px(190.0))
+                    .child(
+                        PlainBox::new()
+                            .style(Style::new().w(520.0).h(190.0).rounded(10.0))
+                            .effect("glass-backdrop", EffectConfig::new().advanced_gradient(grade)),
+                    )
+                    .child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .flex()
+                            .flex_row()
+                            .flex_wrap()
+                            .gap(theme.tokens.spacing(3.0))
+                            .items_center()
+                            .p(px(16.0))
+                            .children([
+                                chip("glass-liquid", "Liquid", GlassMaterial::liquid()),
+                                chip("glass-frosted", "Frosted", GlassMaterial::frosted()),
+                                chip("glass-clear", "Clear", GlassMaterial::clear()),
+                                chip("glass-acrylic", "Acrylic", GlassMaterial::acrylic()),
+                                chip("glass-smoked", "Smoked", GlassMaterial::smoked()),
+                                chip("glass-prismatic", "Prismatic", GlassMaterial::prismatic()),
+                            ]),
+                    ),
+            ))
+            .child(self.section(
+                "Reduced transparency (opaque surface, no backdrop sampling)",
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme.tokens.spacing(3.0))
+                    .child(note(theme, "resolve(theme, true) / GlassMaterial::reduced_transparency(true): opaque tint + border + radius + shadow only."))
+                    .child(
+                        div()
+                            .px(px(14.0))
+                            .py(px(10.0))
+                            .child("Frosted, reduced".to_string())
+                            .glass_resolved(
+                                "glass-reduced",
+                                GlassMaterial::frosted(),
+                                theme,
+                                true,
+                            )
+                            .into_any_element(),
+                    ),
+            ))
+            .child(self.section(
+                "Custom material + named TOML preset",
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme.tokens.spacing(3.0))
+                    .child(snippet(theme, "let panel = GlassMaterial::liquid()\n    .tint(StyleColor::Semantic(SemanticColor::Surface))\n    .thickness(22.0)\n    .quality(GlassQuality::High);\nchip.glass(\"panel\", panel, &theme);\n\n// [glass.brand] in plainui.toml, then:\nchip.glass_preset(\"brand-chip\", \"brand\", &theme); // unknown names fall back to frosted"))
+                    .child(note(theme, "Animated materials: GlassMaterial::lerp / Interpolate drives fields through the Motion engine; the compiled pipeline never changes. Nested glass composites in paint order (each layer samples the already-painted backdrop).")),
+            ))
+    }
 }

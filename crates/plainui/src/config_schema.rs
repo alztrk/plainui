@@ -24,6 +24,8 @@
 //! [hover_cards.<name>]             placement/gap/show_delay_ms/hide_delay_ms
 //! [selects.<name>]                 placement/gap/dismiss_on_escape/dismiss_on_outside_click
 //! [icons]                          pack/size/stroke + [icons.semantic] role = "pack:icon[:style]" | "core:Kind"
+//! [glass.<name>]                   kind/tint/blur_radius/saturation/contrast/opacity/radius/border_color/border_width/refraction_px/thickness_px/chromatic_px/noise/fresnel/specular/sheen/edge_width_px/specular_dir_x/specular_dir_y/quality/reduced_transparency
+//! [effects.<name>]                 background/opacity/radius/border_*/translate_*/blur/backdrop_blur/...
 //! ```
 //!
 //! Style keys: `background`, `foreground`/`text_color`,
@@ -3424,6 +3426,101 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
                 );
             }
             config = config.material_preset(name, material);
+        }
+
+        // Named glass-engine materials ([glass.<name>]): preset
+        // `kind` plus per-field overrides (all keys consumed).
+        for name in section_names(&doc.tables, "glass.") {
+            let prefix = format!("glass.{name}.");
+            let mut material = match want_str(&mut values, &format!("{prefix}kind"))? {
+                Some(raw) => {
+                    let kind =
+                        crate::glass::GlassMaterialKind::from_name(&raw).ok_or_else(|| {
+                            validation(format!("{prefix}kind: unknown glass kind {raw:?}"))
+                        })?;
+                    crate::glass::GlassMaterial::preset(kind)
+                }
+                None => crate::glass::GlassMaterial::new(),
+            };
+            if let Some(raw) = values.remove(&format!("{prefix}tint")) {
+                material.tint = Some(want_color(&raw, &format!("{prefix}tint"))?);
+            }
+            if let Some(raw) = values.remove(&format!("{prefix}border_color")) {
+                material.border_color = Some(want_color(&raw, &format!("{prefix}border_color"))?);
+            }
+            if let Some(v) = want_nonnegative(&mut values, &format!("{prefix}blur_radius"))? {
+                material.blur_radius = v;
+            }
+            if let Some(v) = want_nonnegative(&mut values, &format!("{prefix}saturation"))? {
+                material.saturation = v;
+            }
+            if let Some(v) = want_nonnegative(&mut values, &format!("{prefix}contrast"))? {
+                material.contrast = v;
+            }
+            if let Some(v) = want_nonnegative(&mut values, &format!("{prefix}opacity"))? {
+                if v > 1.0 {
+                    return Err(validation(format!(
+                        "glass.{name}.opacity: must be within 0..=1"
+                    )));
+                }
+                material.opacity = v;
+            }
+            if let Some(v) = want_nonnegative(&mut values, &format!("{prefix}radius"))? {
+                material.radius = v;
+            }
+            if let Some(v) = want_nonnegative(&mut values, &format!("{prefix}border_width"))? {
+                material.border_width = v;
+            }
+            if let Some(v) = want_nonnegative(&mut values, &format!("{prefix}refraction_px"))? {
+                material.refraction_px = v;
+            }
+            if let Some(v) = want_nonnegative(&mut values, &format!("{prefix}thickness_px"))? {
+                material.thickness_px = v;
+            }
+            if let Some(v) = want_nonnegative(&mut values, &format!("{prefix}chromatic_px"))? {
+                material.chromatic_px = v;
+            }
+            if let Some(v) = want_nonnegative(&mut values, &format!("{prefix}noise"))? {
+                material.noise = v;
+            }
+            if let Some(v) = want_nonnegative(&mut values, &format!("{prefix}fresnel"))? {
+                material.fresnel = v;
+            }
+            if let Some(v) = want_nonnegative(&mut values, &format!("{prefix}specular"))? {
+                material.specular = v;
+            }
+            if let Some(v) = want_nonnegative(&mut values, &format!("{prefix}sheen"))? {
+                material.sheen = v;
+            }
+            if let Some(v) = want_nonnegative(&mut values, &format!("{prefix}edge_width_px"))? {
+                material.edge_width_px = v;
+            }
+            if let Some(v) = want_f32(&mut values, &format!("{prefix}specular_dir_x"))? {
+                if !v.is_finite() {
+                    return Err(validation(format!(
+                        "glass.{name}.specular_dir_x: must be finite"
+                    )));
+                }
+                material.specular_dir.0 = v;
+            }
+            if let Some(v) = want_f32(&mut values, &format!("{prefix}specular_dir_y"))? {
+                if !v.is_finite() {
+                    return Err(validation(format!(
+                        "glass.{name}.specular_dir_y: must be finite"
+                    )));
+                }
+                material.specular_dir.1 = v;
+            }
+            if let Some(raw) = want_str(&mut values, &format!("{prefix}quality"))? {
+                material.quality =
+                    crate::glass::GlassQuality::from_name(&raw).ok_or_else(|| {
+                        validation(format!("{prefix}quality: unknown glass quality {raw:?}"))
+                    })?;
+            }
+            if let Some(v) = want_bool(&mut values, &format!("{prefix}reduced_transparency"))? {
+                material.reduced_transparency = v;
+            }
+            config = config.glass_material_preset(name, material);
         }
 
         // Named effect stacks (gradient/shadow-level are name

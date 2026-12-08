@@ -8,6 +8,23 @@ compile verification is reported per change in `ROADMAP.md`.
 
 ## Unreleased
 
+### Glass Engine
+
+- New `glass` module: optical glass materials
+  (Liquid/Frosted/Clear/Acrylic/Smoked/Prismatic + custom) on
+  the fx backdrop custom-shader path — multi-tap backdrop blur,
+  SDF edge refraction, chromatic aberration, saturation/
+  contrast grading, tint, grain, Fresnel edge light,
+  specular/sheen, thickness occlusion; quality tiers;
+  reduced-transparency opaque resolves; TOML `[glass.*]`
+  presets; `.glass(..)` / `.glass_preset(..)` attachment;
+  animated materials via `lerp`. Capability-honest degradation
+  (DirectX optics / Blade fx blur / Metal tint). Showcase
+  Glass Engine page. Upstream OpenTaskbar audit recorded in
+  `GLASS.md` (MIT, design language only, no code copied).
+- Legacy `GlassConfig::saturation` now actually renders (fx
+  colour filter); stale glass capability docs corrected.
+
 ### GPU closure
 
 - Vendor: fixed W3C Color/Luminosity blend-mode formulas

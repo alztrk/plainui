@@ -178,9 +178,23 @@ tests, benchmarks or the showcase); **planned** = not started.
    the deepest level, no cross-frame capture retention or
    dirty-region rendering (GPUI full-frame present), Blade
    blend modes composite as normal.
-7. **Independent Glass Engine** — planned as its own package
-   (`.dev/docs/GLASS_ROADMAP.md`); builds on Effects + GPU renderer, never
-   a blur+opacity fake.
+7. **Independent Glass Engine — ✅ implementation-complete
+   (compile-verified).** OpenTaskbar upstream audit done first
+   (MIT, pinned `v0.3.5-stable` @ `c061e77`; OS-acrylic +
+   Direct2D bevel/sheen design language only, no code copied —
+   see `GLASS.md` §Provenance). `glass` module: Liquid/Frosted/
+   Clear/Acrylic/Smoked/Prismatic presets + custom materials on
+   the fx backdrop custom-shader path — multi-tap blur, SDF edge
+   refraction, chromatic aberration, saturation/contrast, tint,
+   grain, Fresnel edge light, specular/sheen, thickness AO —
+   never a blur+opacity fake. Capability-honest degradation
+   (DirectX optics / Blade fx blur / Metal tint), reduced-
+   transparency resolves, TOML `[glass.*]`, animated materials
+   via `lerp`, Showcase Glass Engine page. Remaining by design:
+   pointer-responsive reflections are recipe-level (animated
+   `specular_dir`), contrast grading is fixed (not luminance-
+   adaptive), OS window backdrops stay separate. See `GLASS.md`
+   and `.dev/docs/GLASS_ROADMAP.md`.
 8. General-purpose Component Collection — planned (composition-first:
    specialized editors are Recipes, not core components —
    `.dev/docs/COMPOSITION.md`, `.dev/docs/RECIPES.md`).

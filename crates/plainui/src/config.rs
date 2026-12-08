@@ -457,6 +457,8 @@ pub struct PlainUIConfig {
     pub advanced_gradients: Vec<(String, crate::effects::AdvancedGradientConfig)>,
     /// Named glass configurations (programmatic presets).
     pub glasses: Vec<(String, crate::effects::GlassConfig)>,
+    /// Named glass-engine materials ([glass.<name>]).
+    pub glass_materials: Vec<(String, crate::glass::GlassMaterial)>,
     /// Rendering engine limits ([rendering]).
     pub rendering: crate::rendering::RenderingConfig,
     /// Accessibility defaults ([accessibility]).
@@ -1281,6 +1283,26 @@ impl PlainUIConfig {
             .map(|(_, v)| *v)
     }
 
+    /// Register/replace a named glass-engine material.
+    #[must_use]
+    pub fn glass_material_preset(
+        mut self,
+        name: impl Into<String>,
+        material: crate::glass::GlassMaterial,
+    ) -> PlainUIConfig {
+        upsert(&mut self.glass_materials, name.into(), material);
+        self
+    }
+
+    /// Look up a named glass-engine material.
+    #[must_use]
+    pub fn glass_material_named(&self, name: &str) -> Option<crate::glass::GlassMaterial> {
+        self.glass_materials
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| *v)
+    }
+
     /// Set rendering engine limits (whole-struct override).
     #[must_use]
     pub fn rendering(mut self, rendering: crate::rendering::RenderingConfig) -> PlainUIConfig {
@@ -1534,6 +1556,7 @@ impl PlainUIConfig {
         merge_vec(&mut self.filters, overrides.filters);
         merge_vec(&mut self.advanced_gradients, overrides.advanced_gradients);
         merge_vec(&mut self.glasses, overrides.glasses);
+        merge_vec(&mut self.glass_materials, overrides.glass_materials);
         if overrides.rendering != crate::rendering::RenderingConfig::default() {
             self.rendering = overrides.rendering;
         }

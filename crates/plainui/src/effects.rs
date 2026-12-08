@@ -1959,9 +1959,11 @@ impl EffectConfig {
         self
     }
 
-    /// Glass composition: translucent surface + light border +
-    /// soft shadow. This is *not* a backdrop blur (GPUI 0.2.2
-    /// has none) — content behind the surface is not blurred.
+    /// Cheap translucent composition: tinted surface + light
+    /// border + soft shadow, with **no** backdrop sampling or
+    /// blur. For real optical glass (backdrop blur, refraction,
+    /// fresnel/specular terms) use the Glass Engine:
+    /// [`crate::glass::GlassMaterial`].
     #[must_use]
     pub fn glass() -> EffectConfig {
         EffectConfig::new()
@@ -2785,15 +2787,15 @@ impl IntoElement for EffectView {
     }
 }
 
-/// Frosted-glass intent. The backdrop-blur and saturation parts
-/// are **capability-gated** on GPUI 0.2.2 (no scene readback):
-/// they are stored,animatable through [`interpolate_effect`], and
-/// reported by `EffectCapabilities`, but do not change pixels
-/// until a renderer extension provides backdrop sampling. The
-/// rendered parts (tint translucency, border, highlight edge via
-/// border colour, radius, outer shadow) are real today — see
-/// `EFFECTS.md` for the honest split. Foreground content is
-/// never blurred by the gated parts (they are skipped entirely).
+/// Legacy frosted-glass preset. Backdrop blur and saturation
+/// render for real where `Window::fx_supported()` (the fx
+/// backdrop path; saturation rides the fx colour matrix) and
+/// are skipped elsewhere — see `EFFECTS.md` for the honest
+/// split. For real optical materials (refraction, dispersion,
+/// fresnel/specular terms) prefer the Glass Engine:
+/// [`crate::glass::GlassMaterial`], which supersedes this
+/// preset; [`GlassMaterial::from_legacy`](crate::glass::GlassMaterial::from_legacy)
+/// converts it. Foreground content is never blurred.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GlassConfig {
     /// Backdrop blur radius (logical px) — capability-gated.
@@ -2877,9 +2879,9 @@ impl GlassConfig {
         self
     }
 
-    /// Map to the renderable [`EffectConfig`] surface (gated
-    /// backdrop-blur/saturation values ride along in the effect's
-    /// capability-gated fields).
+    /// Map to the renderable [`EffectConfig`] surface: backdrop
+    /// blur via the fx backdrop pass, saturation via the fx
+    /// colour filter (both capability-gated with the fx path).
     #[must_use]
     pub fn to_effect(self) -> EffectConfig {
         let tint = self.tint.unwrap_or(StyleColor::Custom(Hsla {
@@ -2893,6 +2895,11 @@ impl GlassConfig {
             .opacity(self.opacity)
             .radius(self.radius)
             .backdrop_blur(self.backdrop_blur);
+        if self.saturation.is_finite() && (self.saturation - 1.0).abs() > f32::EPSILON {
+            effect = effect.color_filter(
+                ColorFilterConfig::new().saturate(sanitize(self.saturation).max(0.0)),
+            );
+        }
         if let Some(color) = self.border_color {
             effect = effect.border(color, 1.0);
         }

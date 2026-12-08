@@ -160,7 +160,13 @@ All keys optional. Name references (`easing`, `spring`, `gradient`,
 dangling references are validation errors naming the path.
 Unknown fields are errors (the general rule above). See
 [`MOTION.md`](MOTION.md) and [`EFFECTS.md`](EFFECTS.md) for
-semantics and capability gates.
+semantics and capability gates. Glass materials use
+`[glass.<name>]` tables (`kind`, `tint`, `blur_radius`,
+`saturation`, `contrast`, `opacity`, `radius`, `border_color`,
+`border_width`, `refraction_px`, `thickness_px`,
+`chromatic_px`, `noise`, `fresnel`, `specular`, `sheen`,
+`edge_width_px`, `specular_dir_x/y`, `quality`,
+`reduced_transparency`) — see [`GLASS.md`](GLASS.md).
 
 ```toml
 [motion]

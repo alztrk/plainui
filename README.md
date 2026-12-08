@@ -87,6 +87,12 @@ Implemented today (Phase 0 foundation + Phase 1):
   GPUI fx capture patch (DirectX/Blade), honestly
   capability-reported elsewhere. See [`EFFECTS.md`](EFFECTS.md)
   and [`.dev/docs/RENDERING_CAPABILITIES.md`](.dev/docs/RENDERING_CAPABILITIES.md).
+- Independent Glass Engine (`glass`): optical materials
+  (Liquid/Frosted/Clear/Acrylic/Smoked/Prismatic) with real
+  backdrop blur, edge refraction, chromatic aberration,
+  Fresnel/specular terms, quality tiers, reduced-transparency
+  resolves, and TOML `[glass.*]` presets — capability-honest
+  per platform (see [`GLASS.md`](GLASS.md)).
 - Native Rendering Engine layer (`rendering` + `connected`):
   renderer capability registry, affine `Transform2D` math
   (compose/inverse/origin), bounded paint-resource caches, and
@@ -130,7 +136,7 @@ Implemented today (Phase 0 foundation + Phase 1):
   [`ACCESSIBILITY.md`](ACCESSIBILITY.md), [`OVERLAYS.md`](OVERLAYS.md),
   [`FOCUS.md`](FOCUS.md), [`COMPONENT_IDENTITY.md`](COMPONENT_IDENTITY.md),
   [`CUSTOM_VARIANTS.md`](CUSTOM_VARIANTS.md), [`SLOTS.md`](SLOTS.md),
-  [`SHADERS.md`](SHADERS.md), [`.dev/docs/PLATFORM_SUPPORT.md`](.dev/docs/PLATFORM_SUPPORT.md),
+  [`SHADERS.md`](SHADERS.md), [`GLASS.md`](GLASS.md), [`.dev/docs/PLATFORM_SUPPORT.md`](.dev/docs/PLATFORM_SUPPORT.md),
   [`ICONS.md`](ICONS.md), [`SEMANTIC_ACTIONS.md`](SEMANTIC_ACTIONS.md),
   [`POINTER_CAPTURE.md`](POINTER_CAPTURE.md),
   [`.dev/docs/PERFORMANCE_POLICY.md`](.dev/docs/PERFORMANCE_POLICY.md),

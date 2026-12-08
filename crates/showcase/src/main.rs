@@ -55,6 +55,7 @@ pub enum Page {
     Connected,
     NativeRendering,
     GpuPlayground,
+    Glass,
     // Components
     Button,
     IconButton,
@@ -96,7 +97,7 @@ impl Page {
         Page::Compositions,
     ];
 
-    pub const FOUNDATION: [Page; 13] = [
+    pub const FOUNDATION: [Page; 14] = [
         Page::Colors,
         Page::SemanticColors,
         Page::Typography,
@@ -110,6 +111,7 @@ impl Page {
         Page::Connected,
         Page::NativeRendering,
         Page::GpuPlayground,
+        Page::Glass,
     ];
 
     pub const OVERLAYS: [Page; 2] = [Page::Accessibility, Page::Overlays];
@@ -165,6 +167,7 @@ impl Page {
             Page::Connected => "Connected Components",
             Page::NativeRendering => "Native Rendering",
             Page::GpuPlayground => "GPU Playground",
+            Page::Glass => "Glass Engine",
             Page::Button => "Button",
             Page::IconButton => "Icon Button",
             Page::ButtonGroup => "Button Group",
@@ -247,6 +250,9 @@ impl Page {
             }
             Page::GpuPlayground => {
                 "Advanced GPU graphics: blend modes, isolation, masks, mesh gradients, shader materials, and live capability/diagnostic reporting (estimates, not measurements)."
+            }
+            Page::Glass => {
+                "Independent Glass Engine: optical materials (backdrop blur, edge refraction, chromatic aberration, fresnel/specular terms) over a live gradient backdrop, with capability truth and reduced transparency."
             }
             Page::Button => {
                 "Text button with visual variants, sizes, icons, loading and disabled states."
@@ -1489,6 +1495,7 @@ impl Showcase {
             Page::Utilities => self.utilities_page(cx),
             Page::Compositions => self.compositions_page(cx),
             Page::GpuPlayground => self.gpu_playground_page(),
+            Page::Glass => self.glass_page(),
             Page::Colors => self.colors_page(cx),
             Page::SemanticColors => self.semantic_page(),
             Page::Typography => self.typography_page(),

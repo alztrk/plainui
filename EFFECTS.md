@@ -172,6 +172,12 @@ remain capability-gated at render.
   render everywhere. `GlassConfig::new().backdrop_blur(20.0)
   .to_effect()` is the same config on both paths; only the
   backdrop sampling differs by platform capability.
+- **`GlassMaterial` (Glass Engine)** — for real optical glass
+  (edge refraction, chromatic aberration, Fresnel/specular
+  terms) use `plainui::glass::GlassMaterial` presets
+  (Liquid/Frosted/Clear/Acrylic/Smoked/Prismatic) resolved via
+  `.glass(id, material, &theme)`. See [`GLASS.md`](GLASS.md).
+  `GlassConfig` converts with `GlassMaterial::from_legacy`.
 - **`EffectConfig::glow(color)`** — three layered same-colour
   shadows (tight/medium/wide blur). The halo is ordinary GPUI
   box-shadow blur, which is real; there is no separate glow pass.

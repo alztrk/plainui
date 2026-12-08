@@ -124,6 +124,134 @@ float4 custom_fragment(float4 position : SV_Position, float2 src : TEXCOORD0, ui
 }
 "#;
 
+/// Built-in glass fragment (used by `crate::glass::GlassMaterial`):
+/// a real optical surface over the backdrop copy in `t_sprite`
+/// (the backdrop custom-quad path). Per pixel it computes the
+/// rounded-rect SDF from `q.bounds`/`q.corner_radii`, displaces
+/// the backdrop UV toward the centre near the edges (lens
+/// refraction scaled by `thickness`), blurs with a multi-tap
+/// gaussian (5/13/21 taps by quality), splits RGB radially
+/// (chromatic aberration), grades saturation/contrast, mixes
+/// the tint, adds procedural grain, a Fresnel-style edge light
+/// and a specular sheen from the configured light direction,
+/// and edge ambient occlusion from the slab thickness.
+/// Uniforms: `u[0]` = tint straight RGBA, `u[1]` = blur px,
+/// saturation, contrast, opacity; `u[2]` = refraction px,
+/// thickness px, chromatic px, noise amount; `u[3]` = fresnel,
+/// specular, sheen, edge width px; `u[4]` = light dir xy,
+/// quality (0 low, 1 medium, 2 high), unused. Premultiplied
+/// in/out. DirectX only (capability-gated like all custom
+/// shaders); the fx backdrop path is the fallback elsewhere.
+pub const GLASS_FRAGMENT: &str = r#"
+float4 plainui_glass_blur(float2 uv, float radius, float quality) {
+    float2 texel = 1.0 / global_viewport_size;
+    float4 acc = t_sprite.Sample(s_sprite, uv) * 0.4;
+    if (quality < 0.5) {
+        float2 o = float2(radius, 0.0) * texel;
+        float2 p = float2(0.0, radius) * texel;
+        acc += t_sprite.Sample(s_sprite, uv + o) * 0.15;
+        acc += t_sprite.Sample(s_sprite, uv - o) * 0.15;
+        acc += t_sprite.Sample(s_sprite, uv + p) * 0.15;
+        acc += t_sprite.Sample(s_sprite, uv - p) * 0.15;
+        return acc;
+    }
+    acc = t_sprite.Sample(s_sprite, uv) * 0.22;
+    float2 hx = float2(radius * 0.5, 0.0) * texel;
+    float2 hy = float2(0.0, radius * 0.5) * texel;
+    float2 fx = float2(radius, 0.0) * texel;
+    float2 fy = float2(0.0, radius) * texel;
+    float2 dg = float2(radius * 0.7, radius * 0.7) * texel;
+    acc += t_sprite.Sample(s_sprite, uv + hx) * 0.09;
+    acc += t_sprite.Sample(s_sprite, uv - hx) * 0.09;
+    acc += t_sprite.Sample(s_sprite, uv + hy) * 0.09;
+    acc += t_sprite.Sample(s_sprite, uv - hy) * 0.09;
+    acc += t_sprite.Sample(s_sprite, uv + fx) * 0.06;
+    acc += t_sprite.Sample(s_sprite, uv - fx) * 0.06;
+    acc += t_sprite.Sample(s_sprite, uv + fy) * 0.06;
+    acc += t_sprite.Sample(s_sprite, uv - fy) * 0.06;
+    acc += t_sprite.Sample(s_sprite, uv + dg) * 0.045;
+    acc += t_sprite.Sample(s_sprite, uv - dg) * 0.045;
+    acc += t_sprite.Sample(s_sprite, uv + float2(dg.x, -dg.y)) * 0.045;
+    acc += t_sprite.Sample(s_sprite, uv - float2(dg.x, -dg.y)) * 0.045;
+    if (quality < 1.5) {
+        return acc;
+    }
+    // High tier: reweight to a 21-tap two-ring kernel.
+    acc = t_sprite.Sample(s_sprite, uv) * 0.14;
+    for (int i = 0; i < 8; i++) {
+        float a = float(i) * 0.78539816;
+        float2 dir = float2(cos(a), sin(a));
+        acc += t_sprite.Sample(s_sprite, uv + dir * radius * 0.5 * texel) * 0.055;
+        acc += t_sprite.Sample(s_sprite, uv + dir * radius * texel) * 0.035;
+    }
+    acc += t_sprite.Sample(s_sprite, uv + fx * 1.6) * 0.035;
+    acc += t_sprite.Sample(s_sprite, uv - fx * 1.6) * 0.035;
+    acc += t_sprite.Sample(s_sprite, uv + fy * 1.6) * 0.035;
+    acc += t_sprite.Sample(s_sprite, uv - fy * 1.6) * 0.035;
+    return acc;
+}
+float plainui_glass_hash(float2 p) {
+    float3 p3 = frac(float3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return frac((p3.x + p3.y) * p3.z);
+}
+float4 custom_fragment(float4 position : SV_Position, float2 src : TEXCOORD0, uint quad_id : TEXCOORD1) : SV_Target {
+    CustomQuad q = custom_quads[quad_id];
+    float2 uv = src / global_viewport_size;
+    float2 texel = 1.0 / global_viewport_size;
+    float2 p = src - q.bounds.origin;
+    float2 c = q.bounds.size * 0.5;
+    float r = (p.x < c.x) ? ((p.y < c.y) ? q.corner_radii.top_left : q.corner_radii.bottom_left)
+                          : ((p.y < c.y) ? q.corner_radii.top_right : q.corner_radii.bottom_right);
+    float2 qq = abs(p - c) - (c - r);
+    float sdf = length(max(qq, 0.0)) + min(max(qq.x, qq.y), 0.0) - r;
+    float coverage = smoothstep(0.5, -0.5, sdf);
+    if (coverage <= 0.0) {
+        return float4(0.0, 0.0, 0.0, 0.0);
+    }
+    float edge_dist = min(-sdf, 10000.0);
+    float2 n = (p - c) / max(c, float2(1.0, 1.0));
+    float radial = saturate(length(n));
+    float refr_px = q.uniforms[2].x;
+    float thickness = q.uniforms[2].y;
+    float falloff = exp(-edge_dist / max(thickness, 1.0));
+    float2 inward = normalize(c - p + float2(0.0001, 0.0));
+    float2 refr_uv = uv + inward * (refr_px * falloff) * texel;
+    float2 ca_dir = normalize(p - c + float2(0.0001, 0.0));
+    float2 ca_off = ca_dir * (q.uniforms[2].z * radial * radial) * texel;
+    float blur_px = q.uniforms[1].x;
+    float quality = q.uniforms[4].z;
+    float4 col_r = plainui_glass_blur(refr_uv + ca_off, blur_px, quality);
+    float4 col_g = plainui_glass_blur(refr_uv, blur_px, quality);
+    float4 col_b = plainui_glass_blur(refr_uv - ca_off, blur_px, quality);
+    float4 col = float4(col_r.r, col_g.g, col_b.b, col_g.a);
+    float alpha = max(col.a, 0.0001);
+    float3 straight = col.rgb / alpha;
+    float sat = q.uniforms[1].y;
+    float contrast = q.uniforms[1].z;
+    float lum = dot(straight, float3(0.299, 0.587, 0.114));
+    straight = lerp(float3(lum, lum, lum), straight, sat);
+    straight = saturate((straight - 0.5) * contrast + 0.5);
+    float4 tint = q.uniforms[0];
+    straight = lerp(straight, tint.rgb, saturate(tint.a));
+    straight += (plainui_glass_hash(floor(src)) - 0.5) * q.uniforms[2].w;
+    straight = saturate(straight);
+    float edge_w = max(q.uniforms[3].w, 0.5);
+    float edge_band = exp(-edge_dist / edge_w);
+    float2 light_dir = normalize(q.uniforms[4].xy + float2(0.0001, 0.0));
+    float2 ndir = normalize(n + float2(0.0001, 0.0));
+    float facing = saturate(dot(ndir, light_dir) * 0.5 + 0.5);
+    float fresnel = q.uniforms[3].x;
+    straight += fresnel * edge_band * edge_band * 0.35 * (0.35 + 0.65 * facing);
+    straight += q.uniforms[3].y * pow(facing, 6.0) * (0.25 + 0.75 * edge_band) * 0.5;
+    straight += q.uniforms[3].z * pow(facing, 2.0) * 0.12;
+    float ao = 1.0 - 0.18 * exp(-edge_dist / max(thickness * 0.5, 1.0)) * saturate(thickness / 8.0);
+    straight = saturate(straight * ao);
+    float out_a = coverage * saturate(q.uniforms[1].w);
+    return float4(straight * out_a, out_a);
+}
+"#;
+
 /// Maximum `float4` uniform slots per custom shader.
 pub const MAX_UNIFORMS: usize = 8;
 

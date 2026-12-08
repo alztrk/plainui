@@ -57,6 +57,10 @@ pub use crate::focus::{
     Direction, FocusConfig, FocusTrapConfig, NavigationConfig, handle_directional_key,
     spatial_focus, spatial_next,
 };
+pub use crate::glass::{
+    GlassCapabilities, GlassError, GlassExt, GlassMaterial, GlassMaterialKind, GlassQuality,
+    glass_capabilities,
+};
 pub use crate::gpui;
 pub use crate::icons::{
     CombinedAssets, FluentIcon, HeroIcon, Icon, IconConfig, IconKind, IconPack, IconPackMeta,

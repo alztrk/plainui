@@ -182,12 +182,38 @@ fn style_from_keys(values: &mut HashMap<String, TomlValue>, prefix: &str) -> Res
             "gap" => style = style.gap(num(&value, &path)?),
             "row_gap" => style = style.row_gap(num(&value, &path)?),
             "column_gap" => style = style.column_gap(num(&value, &path)?),
-            "width" => style = style.w(num(&value, &path)?),
-            "height" => style = style.h(num(&value, &path)?),
-            "min_width" => style = style.min_w(num(&value, &path)?),
-            "min_height" => style = style.min_h(num(&value, &path)?),
-            "max_width" => style = style.max_w(num(&value, &path)?),
-            "max_height" => style = style.max_h(num(&value, &path)?),
+            "width" => match style_length_from_value(&value, &path)? {
+                crate::style::StyleLength::Percent(f) => style = style.w_percent(f),
+                _ => style = style.w(num(&value, &path)?),
+            },
+            "height" => match style_length_from_value(&value, &path)? {
+                crate::style::StyleLength::Percent(f) => style = style.h_percent(f),
+                _ => style = style.h(num(&value, &path)?),
+            },
+            "min_width" => match style_length_from_value(&value, &path)? {
+                crate::style::StyleLength::Percent(f) => {
+                    style.min_width = Some(crate::style::StyleLength::Percent(f));
+                }
+                _ => style = style.min_w(num(&value, &path)?),
+            },
+            "min_height" => match style_length_from_value(&value, &path)? {
+                crate::style::StyleLength::Percent(f) => {
+                    style.min_height = Some(crate::style::StyleLength::Percent(f));
+                }
+                _ => style = style.min_h(num(&value, &path)?),
+            },
+            "max_width" => match style_length_from_value(&value, &path)? {
+                crate::style::StyleLength::Percent(f) => {
+                    style.max_width = Some(crate::style::StyleLength::Percent(f));
+                }
+                _ => style = style.max_w(num(&value, &path)?),
+            },
+            "max_height" => match style_length_from_value(&value, &path)? {
+                crate::style::StyleLength::Percent(f) => {
+                    style.max_height = Some(crate::style::StyleLength::Percent(f));
+                }
+                _ => style = style.max_h(num(&value, &path)?),
+            },
             "opacity" => {
                 let v = num(&value, &path)?;
                 if !(0.0..=1.0).contains(&v) {
@@ -235,6 +261,129 @@ fn style_from_keys(values: &mut HashMap<String, TomlValue>, prefix: &str) -> Res
                 };
                 style = style.visible(b);
             }
+            "visibility" => {
+                let TomlValue::String(s) = &value else {
+                    return Err(validation(format!("{path}: expected a string")));
+                };
+                style = style.visibility(match s.trim().to_lowercase().as_str() {
+                    "visible" => crate::style::StyleVisibility::Visible,
+                    "hidden" => crate::style::StyleVisibility::Hidden,
+                    "none" => crate::style::StyleVisibility::None,
+                    other => {
+                        return Err(validation(format!(
+                            "{path}: unknown visibility {other:?} (expected visible, hidden, or none)"
+                        )))
+                    }
+                });
+            }
+            "position" => {
+                let TomlValue::String(s) = &value else {
+                    return Err(validation(format!("{path}: expected a string")));
+                };
+                style = match s.trim().to_lowercase().as_str() {
+                    "relative" => style.relative(),
+                    "absolute" => style.absolute(),
+                    other => {
+                        return Err(validation(format!(
+                            "{path}: unknown position {other:?} (expected relative or absolute)"
+                        )))
+                    }
+                };
+            }
+            "inset" => style = style.inset(num_signed(&value, &path)?),
+            "inset_x" => style = style.inset_x(num_signed(&value, &path)?),
+            "inset_y" => style = style.inset_y(num_signed(&value, &path)?),
+            "top" => style = style.top(num_signed(&value, &path)?),
+            "right" => style = style.right(num_signed(&value, &path)?),
+            "bottom" => style = style.bottom(num_signed(&value, &path)?),
+            "left" => style = style.left(num_signed(&value, &path)?),
+            "margin_inline_start" | "ms" => {
+                style = style.ms(num_signed(&value, &path)?);
+            }
+            "margin_inline_end" | "me" => {
+                style = style.me(num_signed(&value, &path)?);
+            }
+            "padding_inline_start" | "ps" => {
+                style = style.ps(num(&value, &path)?);
+            }
+            "padding_inline_end" | "pe" => {
+                style = style.pe(num(&value, &path)?);
+            }
+            "white_space" => {
+                let TomlValue::String(s) = &value else {
+                    return Err(validation(format!("{path}: expected a string")));
+                };
+                style = style.white_space(match s.trim().to_lowercase().as_str() {
+                    "normal" => crate::style::StyleWhiteSpace::Normal,
+                    "nowrap" | "no-wrap" => crate::style::StyleWhiteSpace::NoWrap,
+                    other => {
+                        return Err(validation(format!(
+                            "{path}: unknown white_space {other:?} (expected normal or nowrap)"
+                        )))
+                    }
+                });
+            }
+            "line_clamp" => {
+                let Some(lines) = value.as_integer().filter(|lines| *lines >= 1) else {
+                    return Err(validation(format!(
+                        "{path}: expected an integer >= 1"
+                    )));
+                };
+                let lines = usize::try_from(lines)
+                    .map_err(|_| validation(format!("{path}: value too large")))?;
+                style = style.line_clamp(lines);
+            }
+            "text_overflow" => {
+                let TomlValue::String(s) = &value else {
+                    return Err(validation(format!("{path}: expected a string")));
+                };
+                style = style.text_overflow(match s.trim().to_lowercase().as_str() {
+                    "clip" => crate::style::StyleTextOverflow::Clip,
+                    "ellipsis" => crate::style::StyleTextOverflow::Ellipsis,
+                    other => {
+                        return Err(validation(format!(
+                            "{path}: unknown text_overflow {other:?} (expected clip or ellipsis)"
+                        )))
+                    }
+                });
+            }
+            "text_transform" => {
+                let TomlValue::String(s) = &value else {
+                    return Err(validation(format!("{path}: expected a string")));
+                };
+                style = style.text_transform(match s.trim().to_lowercase().as_str() {
+                    "none" => crate::style::TextTransform::None,
+                    "uppercase" => crate::style::TextTransform::Uppercase,
+                    "lowercase" => crate::style::TextTransform::Lowercase,
+                    "capitalize" => crate::style::TextTransform::Capitalize,
+                    other => {
+                        return Err(validation(format!(
+                            "{path}: unknown text_transform {other:?}"
+                        )))
+                    }
+                });
+            }
+            "text_indent" => style = style.text_indent(num_signed(&value, &path)?),
+            "user_select" => {
+                let TomlValue::Boolean(b) = value else {
+                    return Err(validation(format!("{path}: expected a boolean")));
+                };
+                style = style.user_select(b);
+            }
+            "pointer_events" => {
+                let TomlValue::String(s) = &value else {
+                    return Err(validation(format!("{path}: expected a string")));
+                };
+                style = style.pointer_events(match s.trim().to_lowercase().as_str() {
+                    "auto" => crate::style::StylePointerEvents::Auto,
+                    "none" => crate::style::StylePointerEvents::None,
+                    other => {
+                        return Err(validation(format!(
+                            "{path}: unknown pointer_events {other:?} (expected auto or none)"
+                        )))
+                    }
+                });
+            }
             "extends" => {
                 // Handled by preset resolution, not a style field.
                 values.insert(path, value);
@@ -257,6 +406,42 @@ fn num(value: &TomlValue, path: &str) -> Result<f32> {
         return Err(validation(format!(
             "{path}: must be a finite number >= 0, got {v}"
         )));
+    }
+    Ok(v)
+}
+
+/// Length from a TOML number (px) or percent string (`"50%"`).
+fn style_length_from_value(
+    value: &TomlValue,
+    path: &str,
+) -> Result<crate::style::StyleLength> {
+    if let TomlValue::String(s) = value {
+        if let Some(percent) = s.trim().strip_suffix('%') {
+            let parsed: f32 = percent.trim().parse().map_err(|_| {
+                validation(format!("{path}: invalid percentage {s:?}"))
+            })?;
+            if !parsed.is_finite() || parsed < 0.0 {
+                return Err(validation(format!(
+                    "{path}: percentage must be finite and >= 0"
+                )));
+            }
+            return Ok(crate::style::StyleLength::Percent(parsed / 100.0));
+        }
+        return Err(validation(format!(
+            "{path}: expected a number or percentage string"
+        )));
+    }
+    Ok(crate::style::StyleLength::Px(gpui::px(num(value, path)?)))
+}
+
+/// Signed number (margins/insets may be negative).
+fn num_signed(value: &TomlValue, path: &str) -> Result<f32> {
+    let v = value
+        .as_float()
+        .or_else(|| value.as_integer().map(|i| i as f64))
+        .ok_or_else(|| validation(format!("{path}: expected a number")))? as f32;
+    if !v.is_finite() {
+        return Err(validation(format!("{path}: must be finite, got {v}")));
     }
     Ok(v)
 }

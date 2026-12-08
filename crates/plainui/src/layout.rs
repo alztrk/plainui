@@ -161,6 +161,8 @@ pub struct LayoutConfig {
     pub align_content: Option<LayoutAlignContent>,
     /// Wrap behaviour (`true` = wrap).
     pub wrap: Option<bool>,
+    /// Reverse wrap direction (lines stack in reverse order).
+    pub wrap_reverse: bool,
     /// Gap between items (logical px).
     pub gap: Option<f32>,
     /// Row gap (logical px).
@@ -180,6 +182,7 @@ impl LayoutConfig {
             justify: None,
             align_content: None,
             wrap: None,
+            wrap_reverse: false,
             gap: None,
             row_gap: None,
             column_gap: None,
@@ -218,6 +221,7 @@ impl LayoutConfig {
             justify: other.justify.or(self.justify),
             align_content: other.align_content.or(self.align_content),
             wrap: other.wrap.or(self.wrap),
+            wrap_reverse: other.wrap_reverse || self.wrap_reverse,
             gap: other.gap.or(self.gap),
             row_gap: other.row_gap.or(self.row_gap),
             column_gap: other.column_gap.or(self.column_gap),
@@ -236,6 +240,14 @@ impl LayoutConfig {
     #[must_use]
     pub const fn wrap(mut self) -> LayoutConfig {
         self.wrap = Some(true);
+        self
+    }
+
+    /// Wrap in reverse (lines stack backwards).
+    #[must_use]
+    pub const fn wrap_reverse(mut self) -> LayoutConfig {
+        self.wrap = Some(true);
+        self.wrap_reverse = true;
         self
     }
 
@@ -281,8 +293,9 @@ impl LayoutConfig {
     pub fn apply_to(self, refinement: &mut StyleRefinement) {
         refinement.display = Some(Display::Flex);
         refinement.flex_direction = Some(self.effective_direction().to_gpui());
-        refinement.flex_wrap = Some(match self.wrap {
-            Some(true) => FlexWrap::Wrap,
+        refinement.flex_wrap = Some(match (self.wrap, self.wrap_reverse) {
+            (Some(true), true) => FlexWrap::WrapReverse,
+            (Some(true), false) => FlexWrap::Wrap,
             _ => FlexWrap::NoWrap,
         });
         if let Some(align) = self.align_items {
@@ -364,7 +377,11 @@ pub struct Flex {
     align_self: Option<AlignSelf>,
     rules: Vec<FlexRule>,
     on_scroll: Option<ScrollHandler>,
-    children: Vec<gpui::AnyElement>,
+    /// (order, element) pairs; stable-sorted by order at build.
+    /// Note: ordering is the *layout* order implemented by sorting
+    /// children before layout — focus/accessibility order follows
+    /// the same sorted order (documented in `LAYOUT.md`).
+    children: Vec<(i32, gpui::AnyElement)>,
 }
 
 impl Flex {
@@ -632,14 +649,41 @@ impl Flex {
         let theme = self.theme.clone();
         let config = self.scoped_config.clone();
         let converted = child_scoped(&theme, &config, || child.into_any_element());
-        self.children.push(converted);
+        self.children.push((0, converted));
+        self
+    }
+
+    /// Append a child with an explicit layout order (lower first;
+    /// stable for ties). GPUI/Taffy 0.9 has no `order` property, so
+    /// ordering is realized by sorting children before layout —
+    /// focus and accessibility order follow the same sequence.
+    #[must_use]
+    pub fn child_ordered(mut self, order: i32, child: impl IntoElement) -> Flex {
+        let theme = self.theme.clone();
+        let config = self.scoped_config.clone();
+        let converted = child_scoped(&theme, &config, || child.into_any_element());
+        self.children.push((order, converted));
         self
     }
 
     /// Append many children (see [`Flex::child`]).
     #[must_use]
     pub fn children(mut self, children: impl IntoIterator<Item = gpui::AnyElement>) -> Flex {
-        self.children.extend(children);
+        self.children.extend(children.into_iter().map(|child| (0, child)));
+        self
+    }
+
+    /// Wrap in reverse (lines stack backwards).
+    #[must_use]
+    pub fn wrap_reverse(mut self) -> Flex {
+        self.config = self.config.wrap_reverse();
+        self
+    }
+
+    /// Align items on the text baseline (cross axis).
+    #[must_use]
+    pub fn items_baseline(mut self) -> Flex {
+        self.config.align_items = Some(LayoutAlignItems::Baseline);
         self
     }
 
@@ -734,7 +778,7 @@ impl Element for FlexElement {
             .flex
             .children
             .iter_mut()
-            .map(|child| child.request_layout(window, cx))
+            .map(|child| child.1.request_layout(window, cx))
             .collect();
         let refinement = self.flex.refinement(config, &theme);
         let mut style = GpuiStyle::default();
@@ -753,7 +797,7 @@ impl Element for FlexElement {
         cx: &mut App,
     ) {
         for child in &mut self.flex.children {
-            child.prepaint(window, cx);
+            child.1.prepaint(window, cx);
         }
     }
 
@@ -768,7 +812,7 @@ impl Element for FlexElement {
         cx: &mut App,
     ) {
         for child in &mut self.flex.children {
-            child.paint(window, cx);
+            child.1.paint(window, cx);
         }
     }
 }
@@ -784,7 +828,8 @@ impl IntoElement for FlexElement {
 impl IntoElement for Flex {
     type Element = gpui::AnyElement;
 
-    fn into_element(self) -> gpui::AnyElement {
+    fn into_element(mut self) -> gpui::AnyElement {
+        self.children.sort_by_key(|(order, _)| *order);
         if !self.rules.is_empty() {
             let element = FlexElement { flex: self };
             if let Some(handler) = &element.flex.on_scroll {
@@ -809,7 +854,7 @@ impl IntoElement for Flex {
         let mut element = div();
         element.style().refine(&refinement);
         // (scroll handler applied via stateful wrapper below)
-        for child in self.children {
+        for (_order, child) in self.children {
             element = element.child(child);
         }
         match &self.on_scroll {

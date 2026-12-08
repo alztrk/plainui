@@ -769,6 +769,148 @@ pub struct Style {
     /// Visibility: `Some(false)` hides (display none); `Some(true)`
     /// leaves display untouched.
     pub visible: Option<bool>,
+    /// CSS-like visibility (wins over `visible` when both set):
+    /// `Hidden` keeps layout space but does not paint;
+    /// `None` is display-none (no layout, paint, hit-test, or
+    /// accessibility node).
+    pub visibility: Option<StyleVisibility>,
+    /// Layout position kind.
+    pub position: Option<StylePosition>,
+    /// Inset top offset (relative shift or absolute placement).
+    pub inset_top: Option<StyleLength>,
+    /// Inset right offset.
+    pub inset_right: Option<StyleLength>,
+    /// Inset bottom offset.
+    pub inset_bottom: Option<StyleLength>,
+    /// Inset left offset.
+    pub inset_left: Option<StyleLength>,
+    /// Logical inline-start margin (maps to left under LTR;
+    /// physical `margin_left` wins when both are set).
+    pub margin_inline_start: Option<Pixels>,
+    /// Logical inline-end margin (maps to right under LTR).
+    pub margin_inline_end: Option<Pixels>,
+    /// Logical inline-start padding (maps to left under LTR).
+    pub padding_inline_start: Option<Pixels>,
+    /// Logical inline-end padding (maps to right under LTR).
+    pub padding_inline_end: Option<Pixels>,
+    /// Whitespace handling (GPUI supports Normal/Nowrap only).
+    pub white_space: Option<StyleWhiteSpace>,
+    /// Maximum displayed lines (with truncation).
+    pub line_clamp: Option<usize>,
+    /// Text truncation when overflowing.
+    pub text_overflow: Option<StyleTextOverflow>,
+    /// Text case transform (visual only; document content and
+    /// accessibility names keep the original text).
+    pub text_transform: Option<TextTransform>,
+    /// First-line text indent (logical px; consumed by Label).
+    pub text_indent: Option<Pixels>,
+    /// Whether text selection interactions are enabled
+    /// (consumed by TextInput/SelectableText; default enabled).
+    pub user_select: Option<bool>,
+    /// Pointer-events policy for components that support it
+    /// (consumed by container wrappers; `None` = hit-test
+    /// transparent for the subtree root). Disabled state is a
+    /// different concept and is not affected by this.
+    pub pointer_events: Option<StylePointerEvents>,
+}
+
+/// CSS-like visibility.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+pub enum StyleVisibility {
+    /// Painted normally (default).
+    #[default]
+    Visible,
+    /// Layout space kept; not painted, not hit-tested, hidden
+    /// from accessibility. Opacity-0 is *not* the same thing.
+    Hidden,
+    /// Display-none: no layout, paint, hit-testing, or
+    /// accessibility node.
+    None,
+}
+
+/// Layout position kind.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+pub enum StylePosition {
+    /// Offset relative to normal layout position (default).
+    #[default]
+    Relative,
+    /// Removed from flow; placed against the nearest positioned
+    /// ancestor (or the root).
+    Absolute,
+}
+
+/// Whitespace handling supported by GPUI's text layout.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+pub enum StyleWhiteSpace {
+    /// Normal wrapping.
+    #[default]
+    Normal,
+    /// No wrapping.
+    NoWrap,
+}
+
+/// Text truncation mode.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+pub enum StyleTextOverflow {
+    /// Hard clip at the line end.
+    Clip,
+    /// Ellipsis truncation.
+    #[default]
+    Ellipsis,
+}
+
+/// Visual text case transform (document content unchanged).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+pub enum TextTransform {
+    /// No transform.
+    #[default]
+    None,
+    /// Uppercase (Unicode-aware).
+    Uppercase,
+    /// Lowercase (Unicode-aware).
+    Lowercase,
+    /// Capitalize first letter of each word.
+    Capitalize,
+}
+
+impl TextTransform {
+    /// Apply the transform to display text.
+    #[must_use]
+    pub fn apply(self, text: &str) -> String {
+        match self {
+            TextTransform::None => text.to_string(),
+            TextTransform::Uppercase => text.to_uppercase(),
+            TextTransform::Lowercase => text.to_lowercase(),
+            TextTransform::Capitalize => {
+                let mut out = String::with_capacity(text.len());
+                let mut word_start = true;
+                for ch in text.chars() {
+                    if ch.is_whitespace() {
+                        word_start = true;
+                        out.push(ch);
+                    } else if word_start {
+                        out.extend(ch.to_uppercase());
+                        word_start = false;
+                    } else {
+                        out.push(ch);
+                    }
+                }
+                out
+            }
+        }
+    }
+}
+
+/// Pointer-events policy.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+pub enum StylePointerEvents {
+    /// Hit testing normal (default).
+    #[default]
+    Auto,
+    /// The element (and, for container wrappers, its subtree
+    /// root) does not participate in hit testing. Keyboard and
+    /// accessibility interaction are unaffected.
+    None,
 }
 
 impl Style {
@@ -826,6 +968,23 @@ impl Style {
             cursor: None,
             shadow: None,
             visible: None,
+            visibility: None,
+            position: None,
+            inset_top: None,
+            inset_right: None,
+            inset_bottom: None,
+            inset_left: None,
+            margin_inline_start: None,
+            margin_inline_end: None,
+            padding_inline_start: None,
+            padding_inline_end: None,
+            white_space: None,
+            line_clamp: None,
+            text_overflow: None,
+            text_transform: None,
+            text_indent: None,
+            user_select: None,
+            pointer_events: None,
         }
     }
 
@@ -1038,6 +1197,74 @@ impl Style {
                 Some(v) => Some(v),
                 None => self.visible,
             },
+            visibility: match other.visibility {
+                Some(v) => Some(v),
+                None => self.visibility,
+            },
+            position: match other.position {
+                Some(v) => Some(v),
+                None => self.position,
+            },
+            inset_top: match other.inset_top {
+                Some(v) => Some(v),
+                None => self.inset_top,
+            },
+            inset_right: match other.inset_right {
+                Some(v) => Some(v),
+                None => self.inset_right,
+            },
+            inset_bottom: match other.inset_bottom {
+                Some(v) => Some(v),
+                None => self.inset_bottom,
+            },
+            inset_left: match other.inset_left {
+                Some(v) => Some(v),
+                None => self.inset_left,
+            },
+            margin_inline_start: match other.margin_inline_start {
+                Some(v) => Some(v),
+                None => self.margin_inline_start,
+            },
+            margin_inline_end: match other.margin_inline_end {
+                Some(v) => Some(v),
+                None => self.margin_inline_end,
+            },
+            padding_inline_start: match other.padding_inline_start {
+                Some(v) => Some(v),
+                None => self.padding_inline_start,
+            },
+            padding_inline_end: match other.padding_inline_end {
+                Some(v) => Some(v),
+                None => self.padding_inline_end,
+            },
+            white_space: match other.white_space {
+                Some(v) => Some(v),
+                None => self.white_space,
+            },
+            line_clamp: match other.line_clamp {
+                Some(v) => Some(v),
+                None => self.line_clamp,
+            },
+            text_overflow: match other.text_overflow {
+                Some(v) => Some(v),
+                None => self.text_overflow,
+            },
+            text_transform: match other.text_transform {
+                Some(v) => Some(v),
+                None => self.text_transform,
+            },
+            text_indent: match other.text_indent {
+                Some(v) => Some(v),
+                None => self.text_indent,
+            },
+            user_select: match other.user_select {
+                Some(v) => Some(v),
+                None => self.user_select,
+            },
+            pointer_events: match other.pointer_events {
+                Some(v) => Some(v),
+                None => self.pointer_events,
+            },
         }
     }
 
@@ -1214,49 +1441,49 @@ impl Style {
     /// Padding on all sides (logical px).
     #[must_use]
     pub const fn p(mut self, value: f32) -> Style {
-        self.padding = Some(px(value));
+        self.padding = Some(px(value.max(0.0)));
         self
     }
 
     /// Horizontal padding (logical px).
     #[must_use]
     pub const fn px(mut self, value: f32) -> Style {
-        self.padding_x = Some(px(value));
+        self.padding_x = Some(px(value.max(0.0)));
         self
     }
 
     /// Vertical padding (logical px).
     #[must_use]
     pub const fn py(mut self, value: f32) -> Style {
-        self.padding_y = Some(px(value));
+        self.padding_y = Some(px(value.max(0.0)));
         self
     }
 
     /// Top padding (logical px).
     #[must_use]
     pub const fn pt(mut self, value: f32) -> Style {
-        self.padding_top = Some(px(value));
+        self.padding_top = Some(px(value.max(0.0)));
         self
     }
 
     /// Right padding (logical px).
     #[must_use]
     pub const fn pr(mut self, value: f32) -> Style {
-        self.padding_right = Some(px(value));
+        self.padding_right = Some(px(value.max(0.0)));
         self
     }
 
     /// Bottom padding (logical px).
     #[must_use]
     pub const fn pb(mut self, value: f32) -> Style {
-        self.padding_bottom = Some(px(value));
+        self.padding_bottom = Some(px(value.max(0.0)));
         self
     }
 
     /// Left padding (logical px).
     #[must_use]
     pub const fn pl(mut self, value: f32) -> Style {
-        self.padding_left = Some(px(value));
+        self.padding_left = Some(px(value.max(0.0)));
         self
     }
 
@@ -1497,6 +1724,169 @@ impl Style {
         self
     }
 
+    /// CSS-like visibility (wins over `visible`).
+    #[must_use]
+    pub const fn visibility(mut self, visibility: StyleVisibility) -> Style {
+        self.visibility = Some(visibility);
+        self
+    }
+
+    /// Relative positioning (default): offsets shift the painted
+    /// box without affecting siblings.
+    #[must_use]
+    pub const fn relative(mut self) -> Style {
+        self.position = Some(StylePosition::Relative);
+        self
+    }
+
+    /// Absolute positioning: removed from flow, placed by insets
+    /// against the nearest positioned ancestor.
+    #[must_use]
+    pub const fn absolute(mut self) -> Style {
+        self.position = Some(StylePosition::Absolute);
+        self
+    }
+
+    /// Top inset (logical px; negative allowed).
+    #[must_use]
+    pub const fn top(mut self, value: f32) -> Style {
+        self.inset_top = Some(StyleLength::Px(px(value)));
+        self
+    }
+
+    /// Right inset (logical px; negative allowed).
+    #[must_use]
+    pub const fn right(mut self, value: f32) -> Style {
+        self.inset_right = Some(StyleLength::Px(px(value)));
+        self
+    }
+
+    /// Bottom inset (logical px; negative allowed).
+    #[must_use]
+    pub const fn bottom(mut self, value: f32) -> Style {
+        self.inset_bottom = Some(StyleLength::Px(px(value)));
+        self
+    }
+
+    /// Left inset (logical px; negative allowed).
+    #[must_use]
+    pub const fn left(mut self, value: f32) -> Style {
+        self.inset_left = Some(StyleLength::Px(px(value)));
+        self
+    }
+
+    /// All insets (logical px; negative allowed).
+    #[must_use]
+    pub const fn inset(self, value: f32) -> Style {
+        self.top(value).right(value).bottom(value).left(value)
+    }
+
+    /// Horizontal insets (logical px).
+    #[must_use]
+    pub const fn inset_x(self, value: f32) -> Style {
+        self.left(value).right(value)
+    }
+
+    /// Vertical insets (logical px).
+    #[must_use]
+    pub const fn inset_y(self, value: f32) -> Style {
+        self.top(value).bottom(value)
+    }
+
+    /// Logical inline-start margin (left under LTR; physical
+    /// `ml` wins when both are set).
+    #[must_use]
+    pub const fn ms(mut self, value: f32) -> Style {
+        self.margin_inline_start = Some(px(value));
+        self
+    }
+
+    /// Logical inline-end margin (right under LTR).
+    #[must_use]
+    pub const fn me(mut self, value: f32) -> Style {
+        self.margin_inline_end = Some(px(value));
+        self
+    }
+
+    /// Logical inline-start padding (left under LTR; negative
+    /// values clamp to 0 — padding cannot be negative).
+    #[must_use]
+    pub const fn ps(mut self, value: f32) -> Style {
+        self.padding_inline_start = Some(px(value.max(0.0)));
+        self
+    }
+
+    /// Logical inline-end padding (right under LTR).
+    #[must_use]
+    pub const fn pe(mut self, value: f32) -> Style {
+        self.padding_inline_end = Some(px(value.max(0.0)));
+        self
+    }
+
+    /// Whitespace handling (Normal/Nowrap — GPUI's supported set).
+    #[must_use]
+    pub const fn white_space(mut self, white_space: StyleWhiteSpace) -> Style {
+        self.white_space = Some(white_space);
+        self
+    }
+
+    /// Maximum displayed lines before truncation.
+    #[must_use]
+    pub const fn line_clamp(mut self, lines: usize) -> Style {
+        self.line_clamp = Some(if lines == 0 { 1 } else { lines });
+        self
+    }
+
+    /// Text truncation mode.
+    #[must_use]
+    pub const fn text_overflow(mut self, overflow: StyleTextOverflow) -> Style {
+        self.text_overflow = Some(overflow);
+        self
+    }
+
+    /// Visual text transform (display text only).
+    #[must_use]
+    pub const fn text_transform(mut self, transform: TextTransform) -> Style {
+        self.text_transform = Some(transform);
+        self
+    }
+
+    /// First-line text indent (logical px; consumed by Label).
+    #[must_use]
+    pub const fn text_indent(mut self, value: f32) -> Style {
+        self.text_indent = Some(px(value));
+        self
+    }
+
+    /// Whether text selection interactions are enabled.
+    #[must_use]
+    pub const fn user_select(mut self, enabled: bool) -> Style {
+        self.user_select = Some(enabled);
+        self
+    }
+
+    /// Pointer-events policy (see `StylePointerEvents`).
+    #[must_use]
+    pub const fn pointer_events(mut self, events: StylePointerEvents) -> Style {
+        self.pointer_events = Some(events);
+        self
+    }
+
+    /// Overflow on both axes.
+    #[must_use]
+    pub const fn overflow(self, overflow: StyleOverflow) -> Style {
+        self.overflow_x(overflow).overflow_y(overflow)
+    }
+
+    /// Reset every field to unspecified (merge identity helpers:
+    /// `Style::reset()` keeps nothing; use `merge` to unset a
+    /// single property by merging an empty style — fields already
+    /// set are kept, per merge semantics).
+    #[must_use]
+    pub const fn reset() -> Style {
+        Style::new()
+    }
+
     /// Apply this style onto a GPUI `Styled` element (or a
     /// `StyleRefinement`, which also implements `Styled`), resolving
     /// colours against `theme`. Only set fields are written.
@@ -1552,6 +1942,44 @@ impl Style {
         if self.visible == Some(false) {
             element.style().display = Some(Display::None);
         }
+        match self.visibility {
+            Some(StyleVisibility::Visible) => {
+                element.style().visibility = Some(gpui::Visibility::Visible);
+            }
+            Some(StyleVisibility::Hidden) => {
+                element.style().visibility = Some(gpui::Visibility::Hidden);
+            }
+            Some(StyleVisibility::None) => {
+                element.style().display = Some(Display::None);
+            }
+            None => {}
+        }
+        match self.position {
+            Some(StylePosition::Relative) => element = element.relative(),
+            Some(StylePosition::Absolute) => element = element.absolute(),
+            None => {}
+        }
+        if self.white_space.is_some() || self.line_clamp.is_some() || self.text_overflow.is_some()
+        {
+            let text_style = element.text_style().get_or_insert_default();
+            if let Some(white_space) = self.white_space {
+                text_style.white_space = Some(match white_space {
+                    StyleWhiteSpace::Normal => gpui::WhiteSpace::Normal,
+                    StyleWhiteSpace::NoWrap => gpui::WhiteSpace::Nowrap,
+                });
+            }
+            if let Some(clamp) = self.line_clamp {
+                text_style.line_clamp = Some(clamp);
+            }
+            if let Some(overflow) = self.text_overflow {
+                text_style.text_overflow = Some(gpui::TextOverflow::Truncate(
+                    match overflow {
+                        StyleTextOverflow::Clip => gpui::SharedString::default(),
+                        StyleTextOverflow::Ellipsis => "…".into(),
+                    },
+                ));
+            }
+        }
 
         let style = element.style();
         // Corner radii, border widths, padding, margins, gaps, sizes:
@@ -1597,12 +2025,20 @@ impl Style {
             || self.padding_right.is_some()
             || self.padding_bottom.is_some()
             || self.padding_left.is_some()
+            || self.padding_inline_start.is_some()
+            || self.padding_inline_end.is_some()
         {
             style.padding = gpui::EdgesRefinement {
                 top: padding_pick(self.padding_top, self.padding_y),
-                right: padding_pick(self.padding_right, self.padding_x),
+                right: padding_pick(
+                    self.padding_right.or(self.padding_inline_end),
+                    self.padding_x,
+                ),
                 bottom: padding_pick(self.padding_bottom, self.padding_y),
-                left: padding_pick(self.padding_left, self.padding_x),
+                left: padding_pick(
+                    self.padding_left.or(self.padding_inline_start),
+                    self.padding_x,
+                ),
             };
         }
         let margin_pick = |specific: Option<Pixels>, axis: Option<Pixels>| {
@@ -1618,12 +2054,38 @@ impl Style {
             || self.margin_right.is_some()
             || self.margin_bottom.is_some()
             || self.margin_left.is_some()
+            || self.margin_inline_start.is_some()
+            || self.margin_inline_end.is_some()
         {
             style.margin = gpui::EdgesRefinement {
                 top: margin_pick(self.margin_top, self.margin_y),
-                right: margin_pick(self.margin_right, self.margin_x),
+                right: margin_pick(
+                    self.margin_right.or(self.margin_inline_end),
+                    self.margin_x,
+                ),
                 bottom: margin_pick(self.margin_bottom, self.margin_y),
-                left: margin_pick(self.margin_left, self.margin_x),
+                left: margin_pick(
+                    self.margin_left.or(self.margin_inline_start),
+                    self.margin_x,
+                ),
+            };
+        }
+        if self.inset_top.is_some()
+            || self.inset_right.is_some()
+            || self.inset_bottom.is_some()
+            || self.inset_left.is_some()
+        {
+            style.inset = gpui::EdgesRefinement {
+                top: self.inset_top.and_then(StyleLength::resolve).map(Into::into),
+                right: self
+                    .inset_right
+                    .and_then(StyleLength::resolve)
+                    .map(Into::into),
+                bottom: self
+                    .inset_bottom
+                    .and_then(StyleLength::resolve)
+                    .map(Into::into),
+                left: self.inset_left.and_then(StyleLength::resolve).map(Into::into),
             };
         }
         if self.gap.is_some() || self.row_gap.is_some() || self.column_gap.is_some() {

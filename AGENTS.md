@@ -16,11 +16,15 @@ no dependence on other UI component libraries. The design system
 (tokens/semantic colours/theme/styling bridge), core components, layout/
 responsive/container engines, Motion and Effects engines, the Native GPU
 Renderer (fx capture/composite, procedural gradients, custom shaders on
-DirectX), the Accessibility Engine (semantic tree metadata; native
-screen-reader bridges pending), and the Advanced Overlay Engine
+DirectX), the Accessibility Engine (semantic tree + Windows UI
+Automation bridge; other platforms metadata-only), and the Advanced Overlay Engine
 (popover/menus/dialog/drawer/toast/hover-card on one shared layer) all
-exist; the showcase is a sade docs-style gallery exercising the public
-API. Component builders are exported via `plainui::prelude`;
+exist; the Semantic Action Engine (`semantic_actions`) and Pointer
+Capture Engine (`pointer_capture`) are the shared activation/drag
+infrastructure, Windows UIA is bridged from the same semantic tree,
+and nine optional built-in icon packs sit behind Cargo features
+(`ICONS.md`); the showcase is a docs-style gallery exercising the
+public API. Component builders are exported via `plainui::prelude`;
 keep simple construction 1–3 lines (label-only `Button::new`,
 uncontrolled handles) and preserve explicit escape hatches. Read
 `README.md`,
@@ -45,9 +49,13 @@ uncontrolled handles) and preserve explicit escape hatches. Read
    MIT/Apache-2.0 evaluation without explicit owner approval. Sharing or
    publishing the repository/crate is a separate owner decision — never
    publish or push without explicit approval.
-5. **Do not fork GPUI, patch GPUI, or float its version.** The pin is
-   exact (`=0.2.2`) for reproducibility. Any bump requires updated
-   source research in `GPUI_CAPABILITIES.md` and a full green check run.
+5. **GPUI is vendored with minimal, separately-committed patches;
+   never float its version.** The pin is exact (`=0.2.2`) for
+   reproducibility; patches land as individual `gpui-patch:` commits
+   (see `vendor/gpui/README-PLAINUI.md` inventory) only when a
+   capability cannot be built on public GPUI APIs. Any version bump
+   requires the project owner's approval, updated source research in
+   `GPUI_CAPABILITIES.md`, and a full green check run.
    Remember: current GPUI `main` needs rustc 1.100.0 and adds
    `gpui_platform`, springs (`with_spring`), `container_query`,
    `App::reduce_motion`, and AccessKit accessibility — **none of which
@@ -65,13 +73,50 @@ uncontrolled handles) and preserve explicit escape hatches. Read
    and must never host component implementations that belong in the
    library (missing capability → build it in the library first).
 7. **Testing is owner-run.** Agents must not write or run tests of any
-   kind (unit, integration, regression, doctests, UI automation,
-   benchmarks, test scripts). Existing tests stay in the tree; when an
+   kind (unit, integration, regression, doctests, UI automation
+   *for testing*, benchmarks, test scripts). Developing the Windows
+   UI Automation *product bridge* is feature work, not test
+   automation, and is expected. Existing tests stay in the tree; when an
    API change breaks their compilation, fix the compilation without
    changing what they assert, but never execute them. All manual
    testing is performed by the project owner. Report compile results
    honestly and list runtime behaviour as owner-to-verify — never
    present untested behaviour as verified.
+
+## Permanent policies (all packages)
+
+- **Performance & memory are design-time criteria**
+  (`PERFORMANCE_POLICY.md`): event-driven rendering via the shared
+  frame scheduler, no idle timers/polling/background loops, dirty
+  tracking over recomputation, borrowed/static data first, every
+  cache bounded (entries and/or bytes), lazy initialization of
+  optional engines/packs, window/component lifecycle cleanup.
+  Never present unmeasured numbers (exe size, RAM, FPS) as results.
+- **Dependencies are minimized** (`DEPENDENCY_POLICY.md`):
+  stdlib → GPUI APIs → PlainUI engines → existing deps → small
+  local implementation → justified new dependency (purpose,
+  license, alternatives, direct + transitive cost). Heavy/optional
+  capability goes behind Cargo features.
+- **Composition-first** (`COMPOSITION.md`): core holds general
+  primitives/engines; specialized designs (editors, pickers,
+  docks, players, dashboards) are Recipes built from public API
+  (`RECIPES.md`), never core components and never recipe-specific
+  hacks. If a recipe needs a private shortcut, fix the core API.
+- **One activation contract**: mouse/keyboard/accessibility/
+  programmatic input all funnel through the Semantic Action Engine
+  (`SEMANTIC_ACTIONS.md`); drags use the Pointer Capture Engine
+  (`POINTER_CAPTURE.md`). Never add coordinate-synthetic activation
+  or per-component drag/capture mechanisms.
+- **Icons** (`ICONS.md`, `THIRD_PARTY_ICONS.md`): packs are pinned
+  upstream snapshots behind features; license texts and the
+  manifest are part of the change; regenerate with
+  `scripts/generate_icon_packs.py`, never hand-edit generated
+  indexes/blobs. PlainUI's MIT license never covers third-party
+  pack assets.
+- **Windows-first implementation, deferred platforms**: Linux/macOS
+  bridges stay honestly reported (`MetadataOnly`, capability
+  flags) until their roadmap phases; do not start broad Linux/macOS
+  work inside Windows packages.
 
 ## Engineering rules
 

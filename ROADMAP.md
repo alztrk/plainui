@@ -6,6 +6,75 @@
 > effects), not by visual appeal. No calendar dates are promised; order and
 > exit criteria are the commitment.
 
+## Current main roadmap (2026 consolidation)
+
+The list below is the current product plan. The historical phase
+sections follow unchanged as the delivery record. Status words:
+**delivered** = implemented and compile-verified in this repository
+(runtime behaviour is owner-verified manually — agents never run
+tests, benchmarks or the showcase); **planned** = not started.
+
+1. **Foundation & Core** — ✅ delivered (Phases 0–2, 6 below).
+2. **Core Architecture & Accessibility Closure** — ✅ delivered:
+   shared overlay layer incl. Select, structural identity, custom
+   variants (visual + typed structural/behavioral, `extends`),
+   transformed text/IME, spatial navigation, hover intent, drawer
+   gestures, **Unified Semantic Action Engine**
+   (`SEMANTIC_ACTIONS.md`), **Pointer Capture Engine**
+   (`POINTER_CAPTURE.md`), Windows UIA finalization (direct
+   semantic-action patterns; Text/Scroll/Selection patterns;
+   runtime ids; bounding-rectangle property; snapshot-diff
+   events; Grid/Table accessibility *foundation* only).
+3. **Built-in Icon Packs & Unified Icon API** — ✅ delivered:
+   nine pinned packs behind independent Cargo features, typed
+   consts, pack styles, `svg!` macro, semantic mapping + TOML
+   `[icons]` (`ICONS.md`, `THIRD_PARTY_ICONS.md`).
+4. CSS & Utility Feature Completion — planned (next).
+5. Headless UI & Component Composition — planned.
+6. Advanced GPU Graphics — planned (shader texture/sampler
+   binding delivered in step 2's closure; canvas/vector next).
+7. **Independent Glass Engine** — planned as its own package
+   (`GLASS_ROADMAP.md`); builds on Effects + GPU renderer, never
+   a blur+opacity fake.
+8. General-purpose Component Collection — planned (composition-first:
+   specialized editors are Recipes, not core components —
+   `COMPOSITION.md`, `RECIPES.md`).
+9. Reactive State & Form Engine — planned.
+10. Command & Interaction Engine — planned (builds on the
+    Semantic Action Engine).
+11. Application Shell & Native Platform — planned.
+12. Routing & Persistence — planned.
+13. Drag & Drop Engine — planned (builds on Pointer Capture).
+14. Virtualization & Data Engine — planned.
+15. Advanced Data Components — planned (Grid/Table accessibility
+    foundation from step 2 is consumed here).
+16. Chart & Visualization Engine — planned.
+17. Advanced Text & Content Engine — planned.
+18. Native Canvas & Vector Graphics — planned.
+19. Assets, Fonts & Internationalization — planned.
+20. Developer Experience & DevTools — planned (component metadata
+    registry shared by Showcase/Pages/Studio).
+21. Windows Functional Stabilization — planned.
+22. Linux & macOS GPUI Support — planned (after Windows functional
+    completion; Linux/macOS bridges remain MetadataOnly meanwhile).
+23. Multi-Design System Implementation — planned
+    (`DESIGN_SYSTEMS.md`; shared behaviour engines, per-system visuals).
+24. Complete Visual Refinement — planned (deliberately last among
+    functional work).
+25. Recipes & Composition Gallery — planned (`RECIPES.md`).
+26. Native Showcase & GitHub Pages — planned
+    (`DOCUMENTATION_ROADMAP.md`; Pages is static docs hosting, the
+    native Showcase remains the rendering reference).
+27. API Stabilization & PlainUI v1.0 — planned.
+28. PlainUI Studio — separate future project (`STUDIO_ROADMAP.md`),
+    not part of the library.
+
+Cross-cutting constraints for every item above: performance/memory
+policy (`PERFORMANCE_POLICY.md`), minimum-dependency policy
+(`DEPENDENCY_POLICY.md`), MIT + third-party attribution hygiene,
+compile-only agent verification with owner-run manual checks, and
+no GitHub Release/installer distribution (library-consumption model).
+
 ## Phase 0 — Project Foundation ✅
 
 Scope: repository, workspace, research, and documentation only. No
@@ -306,23 +375,31 @@ timers); drawer drag-to-dismiss/resize (`DragSpec`, TOML);
 shader diagnostics (`ShaderConfig::validate_with`,
 `Window::validate_custom_shader`, bounded pipeline cache).
 Remaining honestly-reported partials: UIA events and
-Text/Scroll/Grid patterns, macOS/Linux bridges, Blade/Metal
-custom shaders, drawer drag outside the window (no pointer capture).
+macOS/Linux bridges and Blade/Metal custom shaders remained
+partial at that point (see the 2026 consolidation above for the
+follow-up closure).
 
 ## Phase 7 — Accessibility completion & icons
 
 Goal: close the gaps the pinned GPUI leaves open.
 
 - Full semantic accessibility (roles, labels, descriptions, states,
-  actions) — Windows UIA bridge delivered (see closure note above);
-  remaining: UIA events/Text/Scroll patterns, macOS/Linux bridges,
-  and the upstream AccessKit path if GPUI is ever upgraded (§11 of
-  `GPUI_CAPABILITIES.md`).
-- Icon system: typed set bundled/loaded as SVG through GPUI rendering,
-  with sizing/colour theming.
+  actions) — Windows UIA bridge delivered (see closure note above)
+  and finalized in the 2026 consolidation: direct semantic-action
+  patterns, Text/Scroll/ScrollItem/Selection patterns, runtime
+  ids, bounding-rectangle property, snapshot-diff events (focus/
+  property/structure/selection/text), stale-node handling; Grid/
+  Table is foundation-only until data components exist. Remaining:
+  macOS/Linux bridges and the upstream AccessKit path if GPUI is
+  ever upgraded (§11 of `GPUI_CAPABILITIES.md`).
+- Icon system: ✅ delivered in the 2026 consolidation — nine
+  built-in packs behind Cargo features, typed consts, pack
+  styles, semantic mapping, `svg!` macro (`ICONS.md`).
 
 Exit criteria: components operable and describable by assistive tech on
-verified platforms; icon API tested for missing/invalid asset handling.
+verified platforms; icon API handles missing/invalid assets by
+falling back honestly (empty box / validation errors), owner-verified
+manually in the showcase (agents compile only — never run).
 
 ## Phase 8 — Showcase completion & playground
 
@@ -343,8 +420,11 @@ needs a private shortcut, the library API is wrong.
 - Performance audit (allocations in render paths, idle behaviour,
   large-list scrolling), API ergonomics review, docs/book completion,
   semver policy for a pre-1.0 library, MSRV verification matrix.
-- MIT licence file/metadata verified consistent before publication,
-  crates.io publication, release process, changelog discipline.
+- MIT licence file/metadata verified consistent before any publication;
+  crates.io publication and release process only on explicit owner
+  approval (separate gate — agents never publish/push). No GitHub
+  Releases, installers, or end-user packages: PlainUI is consumed as a
+  Cargo dependency. Changelog discipline applies to local history.
 
 Exit criteria: a stranger can depend on `plainui`, restyle a component,
 and build their own — using only the documented public API.

@@ -97,9 +97,19 @@ Implemented today (Phase 0 foundation + Phase 1):
   inspector API, keyboard-modality focus-visible indicators, focus
   scopes/trapping/restoration, high-contrast + reduced-motion
   system queries, and WCAG contrast helpers. On Windows the live
-  tree is bridged to UI Automation (fragment provider + control
-  patterns; no UIA events yet); other platforms are metadata-only
-  (see `ACCESSIBILITY.md`).
+  tree is bridged to UI Automation (fragment provider + Invoke/
+  Toggle/SelectionItem/ExpandCollapse/Value/RangeValue/Text/Scroll
+  patterns via the Semantic Action Engine, runtime ids, diffed
+  events); other platforms are metadata-only
+  (see `ACCESSIBILITY.md`, `SEMANTIC_ACTIONS.md`).
+- Unified Semantic Action Engine + Pointer Capture Engine: one
+  typed activation contract for mouse/keyboard/UIA/programmatic
+  input, and owned native capture with loss cleanup for drags
+  (`SEMANTIC_ACTIONS.md`, `POINTER_CAPTURE.md`).
+- Built-in icon packs (optional Cargo features): Lucide, Tabler,
+  Phosphor, Fluent, Heroicons, Material Symbols, Iconoir,
+  Bootstrap, Radix — typed consts, pack styles, semantic mapping,
+  `svg!` macro (`ICONS.md`, `THIRD_PARTY_ICONS.md`).
 - Advanced Overlay Engine (`overlay` + `components::overlays`/
   `menus`/`toast`): Popover, Dropdown/Context menus, Dialog,
   AlertDialog, Drawer/Sheet, Toast notifications, HoverCard, and
@@ -121,6 +131,16 @@ Implemented today (Phase 0 foundation + Phase 1):
   [`FOCUS.md`](FOCUS.md), [`COMPONENT_IDENTITY.md`](COMPONENT_IDENTITY.md),
   [`CUSTOM_VARIANTS.md`](CUSTOM_VARIANTS.md), [`SLOTS.md`](SLOTS.md),
   [`SHADERS.md`](SHADERS.md), [`PLATFORM_SUPPORT.md`](PLATFORM_SUPPORT.md),
+  [`ICONS.md`](ICONS.md), [`SEMANTIC_ACTIONS.md`](SEMANTIC_ACTIONS.md),
+  [`POINTER_CAPTURE.md`](POINTER_CAPTURE.md),
+  [`PERFORMANCE_POLICY.md`](PERFORMANCE_POLICY.md),
+  [`DEPENDENCY_POLICY.md`](DEPENDENCY_POLICY.md),
+  [`COMPOSITION.md`](COMPOSITION.md), [`RECIPES.md`](RECIPES.md),
+  [`DESIGN_SYSTEMS.md`](DESIGN_SYSTEMS.md),
+  [`GLASS_ROADMAP.md`](GLASS_ROADMAP.md),
+  [`DOCUMENTATION_ROADMAP.md`](DOCUMENTATION_ROADMAP.md),
+  [`STUDIO_ROADMAP.md`](STUDIO_ROADMAP.md),
+  [`THIRD_PARTY_ICONS.md`](THIRD_PARTY_ICONS.md),
   [`CONTRIBUTING.md`](CONTRIBUTING.md), [`AGENTS.md`](AGENTS.md).
 
 ## Project structure

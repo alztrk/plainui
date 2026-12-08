@@ -62,6 +62,15 @@ styles are functions of explicit state, so the same building blocks serve
 every widget. A feature that only works inside one specific component is
 suspect — find the primitive it belongs to.
 
+Composition-first (permanent product rule, `COMPOSITION.md`): the
+library's centre of gravity is general-purpose primitives and engines
+(layout, styling, state, events, semantic actions, accessibility,
+motion, effects, GPU rendering, canvas, text, data, platform). Specialized
+designs — editors, pickers, docks, players, dashboards — are Recipes
+built from public API, never core components with private shortcuts.
+If a specialized design needs a missing general capability, the
+capability belongs in core; the design itself does not.
+
 ## 6. Performance is a feature
 
 GPUI rebuilds the element tree every frame and renders on the GPU;
@@ -89,7 +98,12 @@ Workspace policy: `unsafe_code = "deny"`. Any exception is narrow,
 locally justified in a comment, and covered by tests. Dependencies: GPUI
 is the foundation; anything else must prove GPUI cannot provide it and
 that its maintenance cost is worth paying. Every dependency is a
-long-term support obligation for a library.
+long-term support obligation for a library. The full ordering
+(stdlib → GPUI → PlainUI engines → existing deps → small local
+implementation → justified new dependency) and the per-addition
+report (purpose, license, alternatives, direct + transitive cost,
+feature-gating) live in `DEPENDENCY_POLICY.md`; every cache must be
+bounded (entries and/or bytes) with a stated eviction rule.
 
 ## 8. Accessibility and reduced motion are inputs, not patches
 

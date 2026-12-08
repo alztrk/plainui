@@ -210,12 +210,28 @@ there is no one-frame-late size budget.
   (`theme::with_scoped_theme`, `config::with_scoped_config`) pushed
   by `Container`/`Flex`/`Box`/`Grid` while converting children —
   children built inline afterwards inherit transparently.
-- **Icons** (`icons`): original stroke set served via GPUI
-  `AssetSource`; custom paths welcome. No icon font, no embedded
-  raster set.
+- **Icons** (`icons`): unified `IconSource` model — original core
+  stroke set plus nine optional built-in packs (Lucide, Tabler,
+  Phosphor, Fluent, Heroicons, Material Symbols, Iconoir,
+  Bootstrap, Radix) behind independent Cargo features, served
+  through GPUI `AssetSource` from static blob+index tables
+  (generated, pinned, license-preserved — `ICONS.md`,
+  `THIRD_PARTY_ICONS.md`). Semantic roles resolve explicit >
+  override > pack mapping > core fallback.
 - **Events**: GPUI-native handlers everywhere; focus/blur for
   elements via a prepaint transition watcher (GPUI 0.2.2 has no
   element focus callbacks), entity listeners for text inputs.
+- **Semantic Action Engine** (`semantic_actions`): one typed
+  activation contract (Invoke/Toggle/Select/SetValue/Expand/
+  Scroll/Text/Dismiss…) registered per element path during paint
+  and generation-swept; mouse, keyboard, UIA patterns and
+  programmatic dispatch all execute the same component handlers —
+  no synthetic coordinates anywhere (`SEMANTIC_ACTIONS.md`).
+- **Pointer Capture Engine** (`pointer_capture`): native capture
+  ownership (one owner per window) over GPUI's capture-on-mousedown
+  behaviour, with expected-release tracking and unexpected-loss
+  cleanup routed through a vendored `WM_CAPTURECHANGED` patch
+  (`POINTER_CAPTURE.md`).
 
 ### Motion and effects engines
 

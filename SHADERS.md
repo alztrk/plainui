@@ -42,6 +42,10 @@ PlainUI prepends `CUSTOM_QUAD_PRELUDE` (also exported) declaring:
   content (backdrop region for `paint_custom_quad`, captured
   subtree for capture composites), full-window sized.
 - `SamplerState s_sprite : register(s0)`.
+- `Texture2D<float4> t_user : register(t2)` +
+  `SamplerState s_user : register(s1)` — optional user texture
+  (see Lifecycle & safety). Per-quad `texture_hash_lo/hi` +
+  `sampler_packed` fields identify the binding.
 - `StructuredBuffer<CustomQuad> custom_quads : register(t1)` —
   per-quad bounds/transform/opacity plus `float4 uniforms[8]`
   (read via `custom_quads[quad_id].uniforms[i]`, `i < uniform_count`).
@@ -78,9 +82,19 @@ coordinates in the capture texture (divide by
   source = """…"""`).
 - Uniforms: at most 8 `float4` per quad (`ShaderConfig::uniform`,
   `plainui::shaders::MAX_UNIFORMS`).
-- Extra texture/sampler inputs beyond the captured sprite are
-  **not** supported in this series (no user-texture uploads);
-  shaders that need them must bake data into uniforms/source.
+- One user texture is bound at `t_user` (register `s1`) via
+  `EffectConfig::custom_shader_texture(ShaderTextureBinding::
+  with_sampler(image, SamplerConfig::new().wrap()))`. The binding
+  is Copy config (image id + sampler); images live in a bounded
+  16-entry registry (`register_shader_texture`), GPU copies are
+  cached per image id (bounded 16) with sampler states cached by
+  packed config (bounded 16). Dimensions over 16384px or truncated
+  data are `ShaderError`s, surfaced by
+  `EffectConfig::validate_shader_resources(window)` — never
+  silently dropped. The binding is unbound after each custom-quad
+  draw, so later quads never sample a stale texture; the capture
+  texture itself is never sampled while it is a render target
+  (compositing happens after the target switch).
 - This is **not** a sandbox: your HLSL runs on the GPU with the
   fixed bindings above. Keep shaders cheap; pathological shaders
   can stall the GPU like any other shader.

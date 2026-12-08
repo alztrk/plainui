@@ -10,20 +10,26 @@ live. On Windows the tree is bridged to **UI Automation**
 (`AccessibilityPlatform::current() == WindowsUiAutomation` on
 Windows builds): a raw-element fragment provider in the vendored
 GPUI Windows platform (`WM_GETOBJECT` → fragment tree) serves
-name/control-type/bounds/focus/state properties plus the
-**Invoke, Toggle, SelectionItem, ExpandCollapse, Value and
-RangeValue** patterns, activated by synthetic pointer input at the
-element centre through the normal GPUI dispatch (so handlers,
-hit-testing and focus all behave exactly like a real click).
-macOS/Linux remain `MetadataOnly` — metadata alone is never
-reported as screen-reader support there. Limitations of the
-Windows bridge, honestly: **no UIA events are raised** (clients
-re-query; focus/value changes are picked up per interaction),
-Text/Scroll/Grid patterns are not implemented (reported as
-unsupported patterns), `BoundingRectangle` is authoritative via
-the fragment method (the property form returns empty), runtime
-ids are not provided, and RangeValue step sizes are decimated
-from the span (the snapshot carries no step model).
+name/control-type/bounds/focus/state properties and the patterns
+below, all activated through the **Semantic Action Engine**
+(`SEMANTIC_ACTIONS.md`) — handlers are the components' own, with
+no synthetic pointer coordinates. macOS/Linux remain
+`MetadataOnly` — metadata alone is never reported as
+screen-reader support there.
+
+## Windows UIA pattern status
+
+| Pattern / feature | Status |
+| --- | --- |
+| Fragment navigation (parent/children/siblings), `ElementProviderFromPoint`, `GetFocus` | Implemented (current-snapshot resolution; stale providers report element-not-available) |
+| Invoke, Toggle, SelectionItem (+ container Selection), ExpandCollapse, Value, RangeValue | Implemented via semantic actions |
+| Text (document/selection/visible ranges, move/expand/find, UTF-16↔UTF-8 conversion, grapheme-ish character units) | Implemented; bounding rects are node-level (no per-line geometry in snapshot); password content never exposed |
+| Scroll + ScrollItem | Implemented from real `ScrollHandle` offsets/extents (ScrollArea) |
+| Grid / GridItem | **Foundation only** — snapshot fields + provider patterns exist, no component emits grid data yet (future DataGrid) |
+| Runtime IDs | Implemented (stable per automation id) |
+| BoundingRectangle property | Implemented (VT_R8 safearray, screen physical px, consistent with fragment method) |
+| Events (focus, property-changed, structure, selection, text/selection-changed) | Implemented by snapshot diffing at publish (bounded 256/publish, none on first publish); no per-frame re-raise |
+| RangeValue step sizes | Decimated from span (10% / 1%) — snapshot carries no step model |
 
 ## Quick API
 

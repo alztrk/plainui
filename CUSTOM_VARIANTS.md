@@ -91,6 +91,13 @@ progress/label/avatar/spinner/skeleton/select/radio/input
 | Label | ✓ | size/weight/required | selectable backing |
 | Avatar | ✓ | size, content slot | — |
 | Spinner/Skeleton | ✓ | size/shape/lines | duration |
-| Select | ✓ | placeholder | open/disabled/keyboard |
+| Select | ✓ | placeholder, placement (auto/preferred/fixed/custom) | open/disabled/keyboard, dismiss policy, disabled options |
+| ScrollArea | ✓ (styles/config) | orientation, scrollbar style/visibility/thickness | scroll behaviour via handle/programmatic scroll |
 | TextInput | ✓ | font size, slots | readonly/password/disabled/IME |
-| Popover/Dialog/Drawer/Menu/HoverCard/Toast | via effect/motion configs + slots | placement/side/size/max, drawer drag/resize | dismiss/trap/modal/close-on-select, submenu hover-intent delays |
+| Popover/Dialog/Drawer/Menu/HoverCard/Toast | via effect/motion configs + slots | placement/side/size/max, drawer drag/resize | dismiss/trap/modal/close-on-select, trigger mode, submenu hover-intent delays, drawer drag-dismiss |
+
+Overlay `[components.*]` defaults (placement/gap/delays/dismiss,
+dialog modal/backdrop/max-size, drawer side/size/drag, menu
+typeahead/submenu delays) parse from TOML and merge under named
+presets at construction; programmatic equivalents are
+`PlainUIConfig::{popover,dialog,drawer,menu,hover_card}_defaults(..)`.

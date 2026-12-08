@@ -624,7 +624,7 @@ mod tests {
 
     impl Render for Root {
         fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-            div().size_full().p(px(8.0)).child(self.engine.content.clone())
+            div().size_full().p(px(8.0)).child(self.text.clone())
         }
     }
 

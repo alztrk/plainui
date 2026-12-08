@@ -1343,6 +1343,18 @@ impl Element for Div {
             .as_mut()
             .map(|provider| provider.provide(window, cx));
 
+        // PlainUI patch: resolve pointer-events with inheritance
+        // (own refinement wins, else the enclosing scope), and
+        // scope it over children during their request_layout.
+        let pointer_events_none = self
+            .interactivity
+            .base_style
+            .pointer_events
+            .map(|events| events == crate::PointerEvents::None)
+            .unwrap_or_else(|| window.current_pointer_events_none());
+        self.interactivity.pointer_events_none = pointer_events_none;
+        window.push_pointer_events_none(pointer_events_none);
+
         let layout_id = window.with_image_cache(image_cache, |window| {
             self.interactivity.request_layout(
                 global_id,
@@ -1361,6 +1373,8 @@ impl Element for Div {
                 },
             )
         });
+
+        window.pop_pointer_events_none();
 
         (layout_id, DivFrameState { child_layout_ids })
     }
@@ -1416,6 +1430,33 @@ impl Element for Div {
             scroll_handle.scroll_to_active_item();
         }
 
+        // PlainUI patch: publish scroll context for sticky
+        // positioning resolution (any scrollable Div, tracked or
+        // internal offset state).
+        if self.interactivity.tracked_scroll_handle.is_some()
+            || self.interactivity.scroll_offset.is_some()
+        {
+            if let Some(global_id) = global_id {
+                let (offset, max_offset) =
+                    if let Some(handle) = self.interactivity.tracked_scroll_handle.as_ref() {
+                        (handle.offset(), handle.max_offset())
+                    } else if let Some(offset_state) = self.interactivity.scroll_offset.as_ref() {
+                        let offset = *offset_state.borrow();
+                        let max_width = (content_size.width - bounds.size.width).max(px(0.0));
+                        let max_height = (content_size.height - bounds.size.height).max(px(0.0));
+                        (offset, crate::size(max_width, max_height))
+                    } else {
+                        (crate::point(px(0.0), px(0.0)), crate::size(px(0.0), px(0.0)))
+                    };
+                window.next_frame.scroll_contexts.push(crate::ScrollContext {
+                    path: global_id.0.to_vec(),
+                    bounds,
+                    offset,
+                    max_offset,
+                });
+            }
+        }
+
         self.interactivity.prepaint(
             global_id,
             inspector_id,
@@ -1430,20 +1471,14 @@ impl Element for Div {
                 }
 
                 window.with_element_offset(scroll_offset, |window| {
-                    // PlainUI patch: paint/hit-test order follows
-                    // stacking levels (stable); source order when
-                    // all children are auto.
-                    match stacking_order(&request_layout.child_layout_ids, window) {
-                        Some(order) => {
-                            for index in order {
-                                self.children[index].prepaint(window, cx);
-                            }
-                        }
-                        None => {
-                            for child in &mut self.children {
-                                child.prepaint(window, cx);
-                            }
-                        }
+                    // PlainUI patch: prepaint always runs in
+                    // structural (source) order so focus and
+                    // accessibility registration are independent
+                    // of z-index. Paint order (in `paint` below)
+                    // and hit-test order (frame-finish hitbox
+                    // sort in `window.rs`) follow z.
+                    for child in &mut self.children {
+                        child.prepaint(window, cx);
                     }
                 });
 
@@ -1524,6 +1559,9 @@ pub struct Interactivity {
     /// Whether the element was hovered. This will only be present after paint if an hitbox
     /// was created for the interactive element.
     pub hovered: Option<bool>,
+    /// PlainUI patch: resolved `pointer-events: none` for this
+    /// element (explicit style or inherited scope).
+    pub(crate) pointer_events_none: bool,
     pub(crate) tooltip_id: Option<TooltipId>,
     pub(crate) content_size: Size<Pixels>,
     pub(crate) key_context: Option<KeyContext>,
@@ -1715,7 +1753,14 @@ impl Interactivity {
                         style.overflow_mask(bounds, window.rem_size()),
                         |window| {
                             let hitbox = if self.should_insert_hitbox(&style, window, cx) {
-                                Some(window.insert_hitbox(bounds, self.hitbox_behavior))
+                                // PlainUI patch: pointer-transparent
+                                // elements insert a Transparent hitbox.
+                                let behavior = if self.pointer_events_none {
+                                    HitboxBehavior::Transparent
+                                } else {
+                                    self.hitbox_behavior
+                                };
+                                Some(window.insert_hitbox(bounds, behavior))
                             } else {
                                 None
                             };

@@ -95,9 +95,39 @@ fn unit_base_px(length: &DefiniteLength) -> Option<f32> {
             *f,
             f32::from(container.width).max(f32::from(container.height)),
         ),
+        DefiniteLength::ContainerInline(f) => (*f, f32::from(container.width)),
+        DefiniteLength::ContainerBlock(f) => (*f, f32::from(container.height)),
         _ => return None,
     };
     Some(fraction * base)
+}
+
+/// PlainUI patch: intrinsic sizing mode for one axis (limit is
+/// in scaled layout units).
+#[derive(Clone, Copy, Debug)]
+enum IntrinsicAxis {
+    MinContent,
+    MaxContent,
+    FitContent(f32),
+}
+
+fn intrinsic_axis(
+    length: &Length,
+    rem_size: Pixels,
+    scale_factor: f32,
+) -> Option<IntrinsicAxis> {
+    match length {
+        Length::MinContent => Some(IntrinsicAxis::MinContent),
+        Length::MaxContent => Some(IntrinsicAxis::MaxContent),
+        Length::FitContent(limit) => {
+            let logical = match limit {
+                DefiniteLength::Absolute(abs) => f32::from(abs.to_pixels(rem_size)),
+                _ => unit_base_px(limit)?,
+            };
+            Some(IntrinsicAxis::FitContent(logical * scale_factor))
+        }
+        _ => None,
+    }
 }
 
 pub struct TaffyLayoutEngine {
@@ -106,6 +136,9 @@ pub struct TaffyLayoutEngine {
     computed_layouts: FxHashSet<LayoutId>,
     /// PlainUI patch: stacking level per layout node.
     z_indices: FxHashMap<LayoutId, i32>,
+    /// PlainUI patch: intrinsic sizing modes per layout node.
+    intrinsic_modes: FxHashMap<LayoutId, (Option<IntrinsicAxis>, Option<IntrinsicAxis>)>,
+    in_intrinsic_pass: bool,
     /// PlainUI patch: element-id path -> layout node (for
     /// parent-bounds queries during prepaint).
     element_layouts: FxHashMap<Vec<ElementId>, LayoutId>,
@@ -122,6 +155,8 @@ impl TaffyLayoutEngine {
             absolute_layout_bounds: FxHashMap::default(),
             computed_layouts: FxHashSet::default(),
             z_indices: FxHashMap::default(),
+            intrinsic_modes: FxHashMap::default(),
+            in_intrinsic_pass: false,
             element_layouts: FxHashMap::default(),
         }
     }
@@ -131,6 +166,8 @@ impl TaffyLayoutEngine {
         self.absolute_layout_bounds.clear();
         self.computed_layouts.clear();
         self.z_indices.clear();
+        self.intrinsic_modes.clear();
+        self.in_intrinsic_pass = false;
         self.element_layouts.clear();
     }
 
@@ -177,6 +214,11 @@ impl TaffyLayoutEngine {
         if let Some(z) = z_index {
             self.z_indices.insert(layout_id, z);
         }
+        let width_mode = intrinsic_axis(&style.size.width, rem_size, scale_factor);
+        let height_mode = intrinsic_axis(&style.size.height, rem_size, scale_factor);
+        if width_mode.is_some() || height_mode.is_some() {
+            self.intrinsic_modes.insert(layout_id, (width_mode, height_mode));
+        }
         layout_id
     }
 
@@ -210,6 +252,11 @@ impl TaffyLayoutEngine {
             .into();
         if let Some(z) = z_index {
             self.z_indices.insert(layout_id, z);
+        }
+        let width_mode = intrinsic_axis(&style.size.width, rem_size, scale_factor);
+        let height_mode = intrinsic_axis(&style.size.height, rem_size, scale_factor);
+        if width_mode.is_some() || height_mode.is_some() {
+            self.intrinsic_modes.insert(layout_id, (width_mode, height_mode));
         }
         layout_id
     }
@@ -342,6 +389,81 @@ impl TaffyLayoutEngine {
                 },
             )
             .expect(EXPECT_MESSAGE);
+
+        // PlainUI patch: intrinsic sizing post-pass. Taffy 0.9
+        // `Dimension` has no min/max/fit-content keywords, so
+        // intrinsic sizes are resolved here: measure each flagged
+        // subtree under its intrinsic available space, pin the
+        // measured size into its style, then recompute the root
+        // once. Only runs when intrinsic sizes are actually used.
+        if !self.in_intrinsic_pass && !self.intrinsic_modes.is_empty() {
+            self.intrinsic_pass(id, available_space, window, cx);
+        }
+    }
+
+    fn intrinsic_pass(
+        &mut self,
+        root: LayoutId,
+        available_space: Size<AvailableSpace>,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.in_intrinsic_pass = true;
+        let mut nodes: Vec<LayoutId> = Vec::new();
+        let mut stack = vec![root];
+        while let Some(node) = stack.pop() {
+            if self.intrinsic_modes.contains_key(&node) {
+                nodes.push(node);
+            }
+            if let Ok(children) = self.taffy.children(node.into()) {
+                stack.extend(children.into_iter().map(LayoutId::from));
+            }
+        }
+        let depth_of = |engine: &Self, mut node: LayoutId| -> usize {
+            let mut depth = 0;
+            while let Some(parent) = engine.taffy.parent(node.into()) {
+                depth += 1;
+                node = parent.into();
+            }
+            depth
+        };
+        nodes.sort_by_key(|node| std::cmp::Reverse(depth_of(self, *node)));
+        let scale_factor = window.scale_factor();
+        for node in nodes {
+            let Some((width_mode, height_mode)) = self.intrinsic_modes.get(&node).copied()
+            else {
+                continue;
+            };
+            let current = self.taffy.layout(node.into()).expect(EXPECT_MESSAGE).size;
+            let to_available = |mode: Option<IntrinsicAxis>, current_scaled: f32| {
+                match mode {
+                    Some(IntrinsicAxis::MinContent) => AvailableSpace::MinContent,
+                    Some(IntrinsicAxis::MaxContent) => AvailableSpace::MaxContent,
+                    Some(IntrinsicAxis::FitContent(limit)) => {
+                        AvailableSpace::Definite(Pixels(limit / scale_factor))
+                    }
+                    None => AvailableSpace::Definite(Pixels(current_scaled / scale_factor)),
+                }
+            };
+            let available = Size {
+                width: to_available(width_mode, current.width),
+                height: to_available(height_mode, current.height),
+            };
+            self.compute_layout(node, available, window, cx);
+            let measured = self.taffy.layout(node.into()).expect(EXPECT_MESSAGE).size;
+            if let Ok(mut style) = self.taffy.style(node.into()).cloned() {
+                if width_mode.is_some() {
+                    style.size.width = taffy::style::Dimension::length(measured.width);
+                }
+                if height_mode.is_some() {
+                    style.size.height = taffy::style::Dimension::length(measured.height);
+                }
+                let _ = self.taffy.set_style(node.into(), style);
+            }
+        }
+        self.compute_layout(root, available_space, window, cx);
+        self.absolute_layout_bounds.clear();
+        self.in_intrinsic_pass = false;
     }
 
     pub fn layout_bounds(&mut self, id: LayoutId, scale_factor: f32) -> Bounds<Pixels> {
@@ -536,6 +658,24 @@ impl ToTaffy<taffy::style::Style> for Style {
                 .collect()
         }
 
+        // PlainUI patch: RTL grid — reverse column tracks so
+        // explicit placements, named areas (translated to lines),
+        // spans, and auto placement all mirror through the same
+        // Taffy algorithm (no post-layout mutation).
+        let mut grid_template_columns = if self.grid_template_columns.is_empty() {
+            to_grid_repeat(&self.grid_cols)
+        } else {
+            to_grid_template(&self.grid_template_columns, rem_size, scale_factor)
+        };
+        if self.grid_rtl {
+            grid_template_columns.reverse();
+            for component in grid_template_columns.iter_mut() {
+                if let taffy::GridTemplateComponent::Repeat(repetition) = component {
+                    repetition.tracks.reverse();
+                }
+            }
+        }
+
         taffy::style::Style {
             display: self.display.into(),
             overflow: self.overflow.into(),
@@ -553,6 +693,9 @@ impl ToTaffy<taffy::style::Style> for Style {
             align_self: self.align_self.map(|x| x.into()),
             align_content: self.align_content.map(|x| x.into()),
             justify_content: self.justify_content.map(|x| x.into()),
+            // PlainUI patch: grid item inline alignment.
+            justify_items: self.justify_items.map(|x| x.into()),
+            justify_self: self.justify_self.map(|x| x.into()),
             gap: self.gap.to_taffy(rem_size, scale_factor),
             flex_direction: self.flex_direction.into(),
             flex_wrap: self.flex_wrap.into(),
@@ -564,11 +707,7 @@ impl ToTaffy<taffy::style::Style> for Style {
             } else {
                 to_grid_template(&self.grid_template_rows, rem_size, scale_factor)
             },
-            grid_template_columns: if self.grid_template_columns.is_empty() {
-                to_grid_repeat(&self.grid_cols)
-            } else {
-                to_grid_template(&self.grid_template_columns, rem_size, scale_factor)
-            },
+            grid_template_columns,
             grid_auto_rows: to_auto_tracks(&self.grid_auto_rows, rem_size, scale_factor),
             grid_auto_columns: to_auto_tracks(&self.grid_auto_columns, rem_size, scale_factor),
             grid_auto_flow: match self.grid_auto_flow {
@@ -615,7 +754,12 @@ impl ToTaffy<taffy::style::LengthPercentageAuto> for Length {
     ) -> taffy::prelude::LengthPercentageAuto {
         match self {
             Length::Definite(length) => length.to_taffy(rem_size, scale_factor),
-            Length::Auto => taffy::prelude::LengthPercentageAuto::auto(),
+            // PlainUI patch: Taffy 0.9 has no intrinsic keywords
+            // here; the layout engine re-measures intrinsic sizes
+            // after compute (see `compute_layout` post-pass).
+            Length::Auto | Length::MinContent | Length::MaxContent | Length::FitContent(_) => {
+                taffy::prelude::LengthPercentageAuto::auto()
+            }
         }
     }
 }
@@ -624,7 +768,11 @@ impl ToTaffy<taffy::style::Dimension> for Length {
     fn to_taffy(&self, rem_size: Pixels, scale_factor: f32) -> taffy::prelude::Dimension {
         match self {
             Length::Definite(length) => length.to_taffy(rem_size, scale_factor),
-            Length::Auto => taffy::prelude::Dimension::auto(),
+            // PlainUI patch: intrinsic keywords start as auto and
+            // are resolved by the engine post-pass.
+            Length::Auto | Length::MinContent | Length::MaxContent | Length::FitContent(_) => {
+                taffy::prelude::Dimension::auto()
+            }
         }
     }
 }

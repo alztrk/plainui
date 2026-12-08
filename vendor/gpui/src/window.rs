@@ -544,6 +544,11 @@ pub struct Hitbox {
     /// active when this hitbox was inserted (screen → local).
     /// `None` when inserted outside any transformed scope.
     pub inverse_transform: Option<TransformationMatrix>,
+    /// PlainUI patch: stacking level of the inserting element
+    /// (0 = auto). Non-deferred hitboxes are stably sorted by
+    /// this at frame finish so hit order matches paint order
+    /// without disturbing structural prepaint order.
+    pub stacking_z: i32,
 }
 
 impl Hitbox {
@@ -633,6 +638,31 @@ pub enum HitboxBehavior {
     /// inconsistent UI where clicks and moves interact with elements that are not considered to
     /// be hovered.
     BlockMouseExceptScroll,
+
+    /// PlainUI patch: pointer-transparent hitbox (CSS
+    /// `pointer-events: none`). The element still paints and
+    /// lays out normally, but it never participates in hit
+    /// testing: it is not hovered, receives no mouse events,
+    /// and does not block elements behind it. Descendants with
+    /// their own hitboxes are unaffected unless they also
+    /// resolve to transparent.
+    Transparent,
+}
+
+/// PlainUI patch: recorded scroll-viewport state for one element
+/// path, published by scrollable `Div`s during prepaint. Used by
+/// PlainUI sticky positioning to resolve the nearest scroll
+/// ancestor for any element (raw GPUI or PlainUI `ScrollArea`).
+#[derive(Clone, Debug)]
+pub struct ScrollContext {
+    /// Element-id path of the scroll container.
+    pub path: Vec<crate::ElementId>,
+    /// Paint bounds of the scroll viewport.
+    pub bounds: Bounds<Pixels>,
+    /// Current scroll offset (≤ 0 components as it grows).
+    pub offset: Point<Pixels>,
+    /// Maximum scroll offset amounts (≥ 0).
+    pub max_offset: Size<Pixels>,
 }
 
 /// An identifier for a tooltip.
@@ -685,6 +715,11 @@ pub(crate) struct Frame {
     pub(crate) scene: Scene,
     pub(crate) hitboxes: Vec<Hitbox>,
     pub(crate) window_control_hitboxes: Vec<(WindowControlArea, Hitbox)>,
+    /// PlainUI patch: index where deferred-draw hitboxes begin
+    /// (hitbox z-sorting only applies before this index).
+    pub(crate) deferred_hitboxes_start: usize,
+    /// PlainUI patch: scroll contexts recorded this frame.
+    pub(crate) scroll_contexts: Vec<ScrollContext>,
     pub(crate) deferred_draws: Vec<DeferredDraw>,
     pub(crate) input_handlers: Vec<Option<PlatformInputHandler>>,
     pub(crate) tooltip_requests: Vec<Option<TooltipRequest>>,
@@ -731,6 +766,8 @@ impl Frame {
             scene: Scene::default(),
             hitboxes: Vec::new(),
             window_control_hitboxes: Vec::new(),
+            deferred_hitboxes_start: usize::MAX,
+            scroll_contexts: Vec::new(),
             deferred_draws: Vec::new(),
             input_handlers: Vec::new(),
             tooltip_requests: Vec::new(),
@@ -759,6 +796,8 @@ impl Frame {
         self.cursor_styles.clear();
         self.hitboxes.clear();
         self.window_control_hitboxes.clear();
+        self.deferred_hitboxes_start = usize::MAX;
+        self.scroll_contexts.clear();
         self.deferred_draws.clear();
         self.tab_stops.clear();
         self.focus = None;
@@ -787,6 +826,11 @@ impl Frame {
         let mut set_hover_hitbox_count = false;
         let mut hit_test = HitTest::default();
         for hitbox in self.hitboxes.iter().rev() {
+            // PlainUI patch: pointer-transparent hitboxes never
+            // participate (not hovered, no events, no blocking).
+            if hitbox.behavior == HitboxBehavior::Transparent {
+                continue;
+            }
             // PlainUI patch: transformed hit-testing — map the
             // screen point into the hitbox's local space first.
             let local_position = match &hitbox.inverse_transform {
@@ -824,6 +868,16 @@ impl Frame {
     }
 
     pub(crate) fn finish(&mut self, prev_frame: &mut Self) {
+        // PlainUI patch: stable-sort non-deferred hitboxes by
+        // stacking level so hit order matches (z-sorted) paint
+        // order while prepaint — and therefore focus and
+        // accessibility registration — keeps structural order.
+        // Deferred-draw hitboxes (overlays) keep their order
+        // after all normal hitboxes.
+        let end = self.deferred_hitboxes_start.min(self.hitboxes.len());
+        if end > 1 {
+            self.hitboxes[..end].sort_by_key(|hitbox| hitbox.stacking_z);
+        }
         for element_state_key in &self.accessed_element_states {
             if let Some((element_state_key, element_state)) =
                 prev_frame.element_states.remove_entry(element_state_key)
@@ -899,6 +953,9 @@ pub struct Window {
     /// PlainUI patch: accumulated forward paint transforms for
     /// hit-testing (see `with_transformed_hitbox`).
     pub(crate) hit_transform_stack: Vec<TransformationMatrix>,
+    /// PlainUI patch: inherited `pointer-events: none` scopes
+    /// (see `Div::request_layout`).
+    pub(crate) pointer_events_stack: Vec<bool>,
     pub(crate) element_opacity: f32,
     pub(crate) content_mask_stack: Vec<ContentMask<Pixels>>,
     pub(crate) requested_autoscroll: Option<Bounds<Pixels>>,
@@ -1287,6 +1344,7 @@ impl Window {
             rendered_entity_stack: Vec::new(),
             element_offset_stack: Vec::new(),
             hit_transform_stack: Vec::new(),
+            pointer_events_stack: Vec::new(),
             content_mask_stack: Vec::new(),
             element_opacity: 1.0,
             requested_autoscroll: None,
@@ -2159,6 +2217,9 @@ impl Window {
         let mut sorted_deferred_draws =
             (0..self.next_frame.deferred_draws.len()).collect::<SmallVec<[_; 8]>>();
         sorted_deferred_draws.sort_by_key(|ix| self.next_frame.deferred_draws[*ix].priority);
+        // PlainUI patch: hitboxes inserted from here on belong to
+        // deferred draws and keep their (topmost) order.
+        self.next_frame.deferred_hitboxes_start = self.next_frame.hitboxes.len();
         self.prepaint_deferred_draws(&sorted_deferred_draws, cx);
 
         let mut prompt_element = None;
@@ -2541,6 +2602,29 @@ impl Window {
     /// [`Window::push_container_context`].
     pub fn pop_container_context(&mut self) {
         crate::taffy::pop_container_context();
+    }
+
+    /// PlainUI patch: scroll contexts recorded so far this frame
+    /// (scrollable `Div`s publish during prepaint, before their
+    /// children prepaint). Used by PlainUI sticky positioning to
+    /// resolve the nearest scroll ancestor for any element.
+    pub fn scroll_contexts(&self) -> &[ScrollContext] {
+        &self.next_frame.scroll_contexts
+    }
+
+    /// PlainUI patch: whether the enclosing scope resolved
+    /// `pointer-events: none` (inheritance for descendants that
+    /// do not set the property explicitly).
+    pub(crate) fn current_pointer_events_none(&self) -> bool {
+        self.pointer_events_stack.last().copied().unwrap_or(false)
+    }
+
+    pub(crate) fn push_pointer_events_none(&mut self, none: bool) {
+        self.pointer_events_stack.push(none);
+    }
+
+    pub(crate) fn pop_pointer_events_none(&mut self) {
+        self.pointer_events_stack.pop();
     }
 
     /// PlainUI patch: stacking level recorded for a layout node
@@ -3824,6 +3908,21 @@ impl Window {
         let content_mask = self.content_mask();
         let mut id = self.next_hitbox_id;
         self.next_hitbox_id = self.next_hitbox_id.next();
+        // PlainUI patch: record the inserting element's stacking
+        // level for frame-finish hitbox ordering.
+        let stacking_z = {
+            let path: Vec<crate::ElementId> = self.element_id_stack.iter().cloned().collect();
+            self.layout_engine
+                .as_ref()
+                .and_then(|engine| engine.element_layout(&path))
+                .map(|layout_id| {
+                    self.layout_engine
+                        .as_ref()
+                        .map(|engine| engine.z_index(layout_id))
+                        .unwrap_or(0)
+                })
+                .unwrap_or(0)
+        };
         let hitbox = Hitbox {
             id,
             bounds,
@@ -3833,6 +3932,7 @@ impl Window {
                 .hit_transform_stack
                 .last()
                 .map(|forward| Self::fx_invert_transform(forward)),
+            stacking_z,
         };
         self.next_frame.hitboxes.push(hitbox.clone());
         hitbox

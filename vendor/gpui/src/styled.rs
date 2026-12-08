@@ -84,6 +84,26 @@ pub trait Styled: Sized {
         self
     }
 
+    /// Sets `pointer-events` (PlainUI patch): `Auto` (default,
+    /// hit-testable) or `None` (transparent to hit testing,
+    /// still painted). Inherited by descendants.
+    fn pointer_events(mut self, pointer_events: crate::PointerEvents) -> Self {
+        self.style().pointer_events = Some(pointer_events);
+        self
+    }
+
+    /// PlainUI patch: grid inline-axis item alignment.
+    fn justify_items(mut self, justify_items: crate::AlignItems) -> Self {
+        self.style().justify_items = Some(justify_items);
+        self
+    }
+
+    /// PlainUI patch: grid inline-axis self alignment.
+    fn justify_self(mut self, justify_self: crate::AlignItems) -> Self {
+        self.style().justify_self = Some(justify_self);
+        self
+    }
+
     /// Sets the whitespace of the element to `normal`.
     /// [Docs](https://tailwindcss.com/docs/whitespace#normal)
     fn whitespace_normal(mut self) -> Self {

@@ -957,21 +957,14 @@ impl Element for FlexElement {
         _id: Option<&GlobalElementId>,
         _inspector_id: Option<&InspectorElementId>,
         _bounds: Bounds<Pixels>,
-        request_layout: &mut Vec<LayoutId>,
+        _request_layout: &mut Vec<LayoutId>,
         window: &mut Window,
         cx: &mut App,
     ) {
-        match stacking_layout_order(request_layout, window) {
-            Some(order) => {
-                for index in order {
-                    self.flex.children[index].1.prepaint(window, cx);
-                }
-            }
-            None => {
-                for child in &mut self.flex.children {
-                    child.1.prepaint(window, cx);
-                }
-            }
+        // Structural order: focus/accessibility registration must
+        // not follow z-index (paint/hit order are z-sorted).
+        for child in &mut self.flex.children {
+            child.1.prepaint(window, cx);
         }
     }
 
@@ -3467,21 +3460,13 @@ impl crate::gpui::Element for GridElement {
         _id: Option<&GlobalElementId>,
         _inspector_id: Option<&InspectorElementId>,
         _bounds: Bounds<Pixels>,
-        request_layout: &mut Vec<LayoutId>,
+        _request_layout: &mut Vec<LayoutId>,
         window: &mut Window,
         cx: &mut App,
     ) {
-        match stacking_layout_order(request_layout, window) {
-            Some(order) => {
-                for index in order {
-                    self.grid.children[index].prepaint(window, cx);
-                }
-            }
-            None => {
-                for child in &mut self.grid.children {
-                    child.prepaint(window, cx);
-                }
-            }
+        // Structural order (focus/accessibility independent of z).
+        for child in &mut self.grid.children {
+            child.prepaint(window, cx);
         }
     }
 

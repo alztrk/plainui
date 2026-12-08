@@ -188,6 +188,10 @@ pub struct Style {
     /// within their parent; layout is unaffected. See
     /// `Window::z_index_for_layout`.
     pub z_index: Option<i32>,
+    /// Pointer-events policy (PlainUI patch): `None` makes this
+    /// element (and descendants that do not override) transparent
+    /// to hit testing while still painting normally.
+    pub pointer_events: PointerEvents,
     /// How should the position of this element be tweaked relative to the layout defined?
     #[refineable]
     pub inset: Edges<Length>,
@@ -225,6 +229,15 @@ pub struct Style {
     pub align_content: Option<AlignContent>,
     /// How should contained within this item be aligned in the main/inline axis
     pub justify_content: Option<JustifyContent>,
+    /// PlainUI patch: inline-axis alignment of grid items.
+    pub justify_items: Option<AlignItems>,
+    /// PlainUI patch: inline-axis self alignment of this item.
+    pub justify_self: Option<AlignItems>,
+    /// PlainUI patch: lay grid columns out right-to-left
+    /// (explicit placements and named areas mirror with the
+    /// reversed track order; auto placement fills from the
+    /// inline-start side).
+    pub grid_rtl: bool,
     /// How large should the gaps between items in a flex container be?
     #[refineable]
     pub gap: Size<DefiniteLength>,
@@ -822,6 +835,7 @@ impl Default for Style {
             scrollbar_width: AbsoluteLength::default(),
             position: Position::Relative,
             z_index: None,
+            pointer_events: PointerEvents::Auto,
             inset: Edges::auto(),
             margin: Edges::<Length>::zero(),
             padding: Edges::<DefiniteLength>::zero(),
@@ -836,6 +850,9 @@ impl Default for Style {
             align_self: None,
             align_content: None,
             justify_content: None,
+            justify_items: None,
+            justify_self: None,
+            grid_rtl: false,
             // Flexbox
             flex_direction: FlexDirection::Row,
             flex_wrap: FlexWrap::NoWrap,
@@ -1390,6 +1407,18 @@ impl From<Position> for taffy::style::Position {
             Position::Sticky => Self::Relative,
         }
     }
+}
+
+/// Pointer-events policy (PlainUI patch).
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub enum PointerEvents {
+    /// Element participates in hit testing normally (default).
+    #[default]
+    Auto,
+    /// Element is transparent to hit testing (still paints and
+    /// lays out). Inherited by descendants unless overridden;
+    /// keyboard focus and programmatic actions are unaffected.
+    None,
 }
 
 #[cfg(test)]

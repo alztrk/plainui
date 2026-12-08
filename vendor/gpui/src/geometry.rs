@@ -3344,6 +3344,13 @@ pub enum DefiniteLength {
     ContainerMin(f32),
     /// PlainUI patch: fraction of the larger container axis.
     ContainerMax(f32),
+    /// PlainUI patch: fraction of the container's inline size
+    /// (width in horizontal writing modes, the only mode GPUI
+    /// lays out in).
+    ContainerInline(f32),
+    /// PlainUI patch: fraction of the container's block size
+    /// (height in horizontal writing modes).
+    ContainerBlock(f32),
 }
 
 impl DefiniteLength {
@@ -3390,7 +3397,9 @@ impl DefiniteLength {
             | DefiniteLength::ContainerWidth(fraction)
             | DefiniteLength::ContainerHeight(fraction)
             | DefiniteLength::ContainerMin(fraction)
-            | DefiniteLength::ContainerMax(fraction) => match base_size {
+            | DefiniteLength::ContainerMax(fraction)
+            | DefiniteLength::ContainerInline(fraction)
+            | DefiniteLength::ContainerBlock(fraction) => match base_size {
                 AbsoluteLength::Pixels(px) => px * fraction,
                 AbsoluteLength::Rems(rems) => rems * rem_size * fraction,
             },
@@ -3417,6 +3426,8 @@ impl Display for DefiniteLength {
             DefiniteLength::ContainerHeight(frac) => write!(f, "{}cqh", (frac * 100.0) as i32),
             DefiniteLength::ContainerMin(frac) => write!(f, "{}cqmin", (frac * 100.0) as i32),
             DefiniteLength::ContainerMax(frac) => write!(f, "{}cqmax", (frac * 100.0) as i32),
+            DefiniteLength::ContainerInline(frac) => write!(f, "{}cqi", (frac * 100.0) as i32),
+            DefiniteLength::ContainerBlock(frac) => write!(f, "{}cqb", (frac * 100.0) as i32),
         }
     }
 }
@@ -3428,15 +3439,17 @@ impl TryFrom<&'_ str> for DefiniteLength {
 
     fn try_from(value: &'_ str) -> Result<Self, Self::Error> {
         // PlainUI patch: viewport/container unit suffixes.
-        let unit_variants: [(&str, fn(f32) -> DefiniteLength); 8] = [
-            ("vw", DefiniteLength::ViewportWidth),
-            ("vh", DefiniteLength::ViewportHeight),
-            ("vmin", DefiniteLength::ViewportMin),
-            ("vmax", DefiniteLength::ViewportMax),
-            ("cqw", DefiniteLength::ContainerWidth),
-            ("cqh", DefiniteLength::ContainerHeight),
+        let unit_variants: [(&str, fn(f32) -> DefiniteLength); 10] = [
             ("cqmin", DefiniteLength::ContainerMin),
             ("cqmax", DefiniteLength::ContainerMax),
+            ("cqi", DefiniteLength::ContainerInline),
+            ("cqb", DefiniteLength::ContainerBlock),
+            ("cqw", DefiniteLength::ContainerWidth),
+            ("cqh", DefiniteLength::ContainerHeight),
+            ("vmin", DefiniteLength::ViewportMin),
+            ("vmax", DefiniteLength::ViewportMax),
+            ("vw", DefiniteLength::ViewportWidth),
+            ("vh", DefiniteLength::ViewportHeight),
         ];
         for (suffix, make) in unit_variants {
             if let Some(number) = value.strip_suffix(suffix) {
@@ -3534,6 +3547,17 @@ pub enum Length {
     Definite(DefiniteLength),
     /// An automatic length that is determined by the context in which it is used.
     Auto,
+    /// PlainUI patch: minimum-content intrinsic size. Taffy 0.9
+    /// `Dimension` has no intrinsic keywords, so conversion maps
+    /// this to auto and the layout engine re-measures the subtree
+    /// under min-content available space (see `taffy.rs`).
+    MinContent,
+    /// PlainUI patch: maximum-content intrinsic size (see
+    /// `MinContent`).
+    MaxContent,
+    /// PlainUI patch: fit-content with a definite limit
+    /// (content size clamped to the limit).
+    FitContent(DefiniteLength),
 }
 
 impl Debug for Length {
@@ -3547,6 +3571,9 @@ impl Display for Length {
         match self {
             Length::Definite(definite_length) => write!(f, "{}", definite_length),
             Length::Auto => write!(f, "auto"),
+            Length::MinContent => write!(f, "min-content"),
+            Length::MaxContent => write!(f, "max-content"),
+            Length::FitContent(limit) => write!(f, "fit-content({limit})"),
         }
     }
 }
@@ -3559,6 +3586,18 @@ impl TryFrom<&'_ str> for Length {
     fn try_from(value: &'_ str) -> Result<Self, Self::Error> {
         if value == "auto" {
             Ok(Length::Auto)
+        } else if value == "min-content" {
+            Ok(Length::MinContent)
+        } else if value == "max-content" {
+            Ok(Length::MaxContent)
+        } else if let Some(inner) = value
+            .strip_prefix("fit-content(")
+            .and_then(|rest| rest.strip_suffix(')'))
+        {
+            let limit: DefiniteLength = inner.trim().try_into().map_err(|_| {
+                anyhow!("invalid Length '{value}', expected {EXPECTED_LENGTH}")
+            })?;
+            Ok(Length::FitContent(limit))
         } else if let Ok(definite_length) = value.try_into() {
             Ok(Length::Definite(definite_length))
         } else {
@@ -3698,6 +3737,18 @@ pub const fn cqmin(fraction_percent: f32) -> DefiniteLength {
 /// PlainUI patch: percentage of the larger container axis.
 pub const fn cqmax(fraction_percent: f32) -> DefiniteLength {
     DefiniteLength::ContainerMax(fraction_percent / 100.0)
+}
+
+/// PlainUI patch: percentage of the container's inline size
+/// (width in horizontal writing modes).
+pub const fn cqi(fraction_percent: f32) -> DefiniteLength {
+    DefiniteLength::ContainerInline(fraction_percent / 100.0)
+}
+
+/// PlainUI patch: percentage of the container's block size
+/// (height in horizontal writing modes).
+pub const fn cqb(fraction_percent: f32) -> DefiniteLength {
+    DefiniteLength::ContainerBlock(fraction_percent / 100.0)
 }
 
 /// Returns a `Length` representing an automatic length.
@@ -3934,7 +3985,9 @@ impl IsZero for DefiniteLength {
             | DefiniteLength::ContainerWidth(fraction)
             | DefiniteLength::ContainerHeight(fraction)
             | DefiniteLength::ContainerMin(fraction)
-            | DefiniteLength::ContainerMax(fraction) => *fraction == 0.,
+            | DefiniteLength::ContainerMax(fraction)
+            | DefiniteLength::ContainerInline(fraction)
+            | DefiniteLength::ContainerBlock(fraction) => *fraction == 0.,
         }
     }
 }
@@ -3943,7 +3996,8 @@ impl IsZero for Length {
     fn is_zero(&self) -> bool {
         match self {
             Length::Definite(length) => length.is_zero(),
-            Length::Auto => false,
+            Length::Auto | Length::MinContent | Length::MaxContent => false,
+            Length::FitContent(limit) => limit.is_zero(),
         }
     }
 }

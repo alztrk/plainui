@@ -1,0 +1,581 @@
+//! Showcase data pages (grouped by category; see `pages/mod.rs`).
+
+use super::helpers::{caption, note};
+use crate::app::Showcase;
+use plainui::gpui::{
+    Context, Div, InteractiveElement, IntoElement, ParentElement, Styled, div, prelude::*, px,
+};
+use plainui::prelude::*;
+use plainui::semantic::SemanticColor;
+use plainui::styling::TokenStyleExt;
+use plainui::tokens::{LineHeight, TextSize, Weight};
+
+impl Showcase {
+    pub(crate) fn dragdrop_page(&self, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme.clone();
+        let weak_basket = Self::weak(cx);
+        let weak_fav = Self::weak(cx);
+        let session = self.dnd_session.clone();
+        let mut sources = div().flex().flex_col().gap(theme.tokens.spacing(2.0));
+        for (id, label) in [
+            ("dnd-apple", "Apple"),
+            ("dnd-banana", "Banana"),
+            ("dnd-cherry", "Cherry"),
+            ("dnd-coconut", "Coconut"),
+            ("dnd-date", "Date"),
+        ] {
+            let chip = div()
+                .px(theme.tokens.spacing(4.0))
+                .py(theme.tokens.spacing(2.0))
+                .rounded(px(6.0))
+                .bg(theme.colors.get(SemanticColor::Muted))
+                .text_color(theme.colors.get(SemanticColor::Foreground))
+                .child(label.to_string());
+            sources = sources.child(
+                DragSource::new(id, label.to_string())
+                    .session(session.clone())
+                    .ghost_text()
+                    .child(chip),
+            );
+        }
+        let target_body =
+            |title: &'static str, items: &std::rc::Rc<std::cell::RefCell<Vec<String>>>| {
+                let mut body = div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme.tokens.spacing(1.0))
+                    .p(theme.tokens.spacing(3.0))
+                    .child(
+                        div()
+                            .typography_token(
+                                &theme.tokens,
+                                TextSize::Base,
+                                Weight::Medium,
+                                LineHeight::Snug,
+                            )
+                            .child(title.to_string()),
+                    );
+                let borrowed = items.borrow();
+                if borrowed.is_empty() {
+                    body = body.child(
+                        div()
+                            .typography_token(
+                                &theme.tokens,
+                                TextSize::Sm,
+                                Weight::Normal,
+                                LineHeight::Snug,
+                            )
+                            .text_theme(&theme, SemanticColor::MutedForeground)
+                            .child("(empty — drop here)".to_string()),
+                    );
+                } else {
+                    for item in borrowed.iter() {
+                        body = body.child(
+                            div()
+                                .typography_token(
+                                    &theme.tokens,
+                                    TextSize::Sm,
+                                    Weight::Normal,
+                                    LineHeight::Snug,
+                                )
+                                .child(item.clone()),
+                        );
+                    }
+                }
+                body
+            };
+        let basket_items = self.dnd_basket.clone();
+        let basket = DropTarget::new("dnd-basket", "basket", session.clone())
+            .theme(theme.clone())
+            .child(target_body("Basket (accepts all)", &self.dnd_basket))
+            .on_drop(move |payload, _window, app| {
+                basket_items.borrow_mut().push(payload.clone());
+                let _ = weak_basket.update(app, |this, cx| {
+                    this.last_event = format!("Dropped {payload} into Basket");
+                    cx.notify();
+                });
+            });
+        let fav_items = self.dnd_favorites.clone();
+        let favorites = DropTarget::new("dnd-favorites", "favorites", session.clone())
+            .theme(theme.clone())
+            .accept(|name: &String| name.starts_with('C'))
+            .child(target_body("Favorites (C-names only)", &self.dnd_favorites))
+            .on_drop(move |payload, _window, app| {
+                fav_items.borrow_mut().push(payload.clone());
+                let _ = weak_fav.update(app, |this, cx| {
+                    this.last_event = format!("Dropped {payload} into Favorites");
+                    cx.notify();
+                });
+            });
+        div()
+            .flex()
+            .flex_col()
+            .gap(theme.tokens.spacing(8.0))
+            .child(self.event_line())
+            .child(
+                self.section(
+                    "Drag chips onto the targets (hover highlights via the session signal)",
+                    self.preview(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .gap(theme.tokens.spacing(6.0))
+                            .items_start()
+                            .child(sources)
+                            .child(div().w(px(200.0)).child(basket))
+                            .child(div().w(px(200.0)).child(favorites)),
+                    ),
+                ),
+            )
+            .child(super::helpers::note(
+                &theme,
+                "Payloads are typed Strings carried by GPUI's drag session (downcast by type); the session payload/hover signals drive highlighting. Sources copy on drag — drag the same chip repeatedly.",
+            ))
+    }
+
+    pub(crate) fn virtualization_page(&self, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme.clone();
+        let weak_sort = Self::weak(cx);
+        let weak_select = Self::weak(cx);
+        let scroll_jump = self.virtual_scroll.clone();
+        div()
+            .flex()
+            .flex_col()
+            .gap(theme.tokens.spacing(8.0))
+            .child(self.event_line())
+            .child(
+                self.section(
+                    "Fixed virtual list (10,000 rows, only visible built)",
+                    self.preview(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(theme.tokens.spacing(2.0))
+                            .child(
+                                div().w(px(340.0)).h(px(220.0)).child(
+                                    VirtualList::new("virt-fixed", 10_000, 36.0)
+                                        .scroll_handle(self.virtual_scroll.clone())
+                                        .accessible_label("Virtual rows")
+                                        .item(|ix, _window, _cx| {
+                                            div()
+                                                .h(px(36.0))
+                                                .flex()
+                                                .items_center()
+                                                .px(px(12.0))
+                                                .child(format!("Row {ix}"))
+                                                .into_any_element()
+                                        }),
+                                ),
+                            )
+                            .child(
+                                Button::with_id("virt-jump", "Scroll to row 5000 (centered)")
+                                    .on_click(move |_event, _window, _cx| {
+                                        scroll_virtual_list_to(&scroll_jump, 5_000, VirtualAlign::Center);
+                                    }),
+                            ),
+                    ),
+                ),
+            )
+            .child(
+                self.section(
+                    "Variable-height list (GPUI list)",
+                    self.preview(
+                        div().w(px(340.0)).h(px(220.0)).child(
+                            VariableVirtualList::new(self.variable_state.clone())
+                                .accessible_label("Variable rows")
+                                .item(|ix, _window, _cx| {
+                                    let height = match ix % 3 {
+                                        0 => 56.0,
+                                        1 => 28.0,
+                                        _ => 42.0,
+                                    };
+                                    div()
+                                        .h(px(height))
+                                        .flex()
+                                        .items_center()
+                                        .px(px(12.0))
+                                        .child(format!("Variable row {ix} ({height:.0}px)"))
+                                        .into_any_element()
+                                }),
+                        ),
+                    ),
+                ),
+            )
+            .child(
+                self.section(
+                    "DataGrid (sortable headers, click + keyboard selection)",
+                    self.preview(
+                        div().w(px(480.0)).h(px(240.0)).child(
+                            DataGrid::new(
+                                "grid-demo",
+                                vec![
+                                    DataColumn::new("Name", 170.0).sortable(true),
+                                    DataColumn::new("Role", 190.0).sortable(true),
+                                    DataColumn::new("Score", 100.0)
+                                        .sortable(true)
+                                        .align(GridAlign::End),
+                                ],
+                                self.grid_rows.clone(),
+                            )
+                            .theme(theme.clone())
+                            .scroll_handle(self.grid_scroll.clone())
+                            .focus_handle(self.grid_focus.clone())
+                            .sort(self.grid_sort)
+                            .selected(self.grid_selected)
+                            .on_sort(move |column, direction, _window, app| {
+                                let _ = weak_sort.update(app, |this, cx| {
+                                    this.grid_sort = Some(SortState {
+                                        column: Some(column),
+                                        direction,
+                                    });
+                                    sort_rows(&mut this.grid_rows, column, direction);
+                                    this.last_event =
+                                        format!("Sorted by column {column} ({direction:?})");
+                                    cx.notify();
+                                });
+                            })
+                            .on_select(move |row, _window, app| {
+                                let _ = weak_select.update(app, |this, cx| {
+                                    this.grid_selected = Some(row);
+                                    this.last_event = format!("Grid row {row} selected");
+                                    cx.notify();
+                                });
+                            }),
+                        ),
+                    ),
+                ),
+            )
+            .child(super::helpers::note(
+                &theme,
+                "Headless windowing math (FixedWindow/VariableWindow in plainui::virtualization) mirrors the ranges GPUI renders; scroll handles are stored in this view and passed in per rebuild.",
+            ))
+    }
+
+    pub(crate) fn charts_page(&self, _cx: &mut Context<Self>) -> Div {
+        let theme = self.theme.clone();
+        let days: Vec<String> = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let months: Vec<String> = ["Jan", "Feb", "Mar", "Apr", "May", "Jun"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        div()
+            .flex()
+            .flex_col()
+            .gap(theme.tokens.spacing(8.0))
+            .child(self.event_line())
+            .child(
+                self.section(
+                    "Grouped bars (zero baseline, nice ticks)",
+                    self.preview(
+                        div().w(px(520.0)).child(
+                            Chart::new("chart-bars", ChartKind::Bars)
+                                .theme(theme.clone())
+                                .title("Weekly downloads")
+                                .categories(days)
+                                .add_series(
+                                    "Stable",
+                                    vec![42.0, 55.0, 48.0, 61.0, 74.0, 39.0, 52.0],
+                                )
+                                .add_series("Beta", vec![18.0, 24.0, 31.0, 27.0, 36.0, 22.0, 29.0]),
+                        ),
+                    ),
+                ),
+            )
+            .child(
+                self.section(
+                    "Lines + area",
+                    self.preview(
+                        div().w(px(520.0)).child(
+                            Chart::new("chart-lines", ChartKind::Lines)
+                                .theme(theme.clone())
+                                .title("Monthly active users (k)")
+                                .categories(months.clone())
+                                .add_series("2025", vec![10.0, 14.0, 13.0, 19.0, 24.0, 22.0])
+                                .add_series("2026", vec![16.0, 18.0, 23.0, 27.0, 33.0, 31.0]),
+                        ),
+                    ),
+                ),
+            )
+            .child(
+                self.section(
+                    "Area (filled)",
+                    self.preview(
+                        div().w(px(520.0)).child(
+                            Chart::new("chart-area", ChartKind::Area)
+                                .theme(theme.clone())
+                                .title("Storage used (GB)")
+                                .categories(months.clone())
+                                .add_series("Used", vec![4.0, 7.0, 6.0, 11.0, 15.0, 19.0]),
+                        ),
+                    ),
+                ),
+            )
+            .child(
+                self.section(
+                    "Pie (first series values are slices)",
+                    self.preview(
+                        div().w(px(360.0)).child(
+                            Chart::new("chart-pie", ChartKind::Pie)
+                                .theme(theme.clone())
+                                .title("Traffic share")
+                                .height(200.0)
+                                .categories(vec![
+                                    "Direct".into(),
+                                    "Search".into(),
+                                    "Social".into(),
+                                    "Referral".into(),
+                                ])
+                                .add_series("Share", vec![42.0, 31.0, 17.0, 10.0]),
+                        ),
+                    ),
+                ),
+            )
+    }
+
+    pub(crate) fn canvas_page(&self, _cx: &mut Context<Self>) -> Div {
+        let theme = self.theme.clone();
+        let primary = theme.colors.primary;
+        let accent = theme.colors.get(SemanticColor::Accent);
+        let muted = theme.colors.get(SemanticColor::MutedForeground);
+        div()
+            .flex()
+            .flex_col()
+            .gap(theme.tokens.spacing(8.0))
+            .child(self.event_line())
+            .child(
+                self.section(
+                    "Star polygon + ring (VectorPath polyline, painter helpers)",
+                    self.preview(
+                        div().w(px(420.0)).child(
+                            CanvasView::new()
+                                .theme(theme.clone())
+                                .height(180.0)
+                                .accessible_label("Star polygon drawing")
+                                .paint(move |painter, bounds, _cx| {
+                                    let center = Vec2::new(
+                                        f32::from(bounds.size.width) * 0.5,
+                                        f32::from(bounds.size.height) * 0.5,
+                                    );
+                                    let mut points = Vec::new();
+                                    for step in 0..10 {
+                                        let angle = -std::f32::consts::FRAC_PI_2
+                                            + (step as f32) * std::f32::consts::PI / 5.0;
+                                        let radius = if step % 2 == 0 { 64.0 } else { 28.0 };
+                                        points.push(Vec2::new(
+                                            center.x + angle.cos() * radius,
+                                            center.y + angle.sin() * radius,
+                                        ));
+                                    }
+                                    painter.polygon(&points, primary);
+                                    painter.stroke_circle(center, 78.0, 2.0, accent);
+                                }),
+                        ),
+                    ),
+                ),
+            )
+            .child(
+                self.section(
+                    "Cubic Bézier wave (control points dotted)",
+                    self.preview(
+                        div().w(px(520.0)).child(
+                            CanvasView::new()
+                                .theme(theme.clone())
+                                .height(160.0)
+                                .accessible_label("Bezier wave drawing")
+                                .paint(move |painter, bounds, _cx| {
+                                    let w = f32::from(bounds.size.width);
+                                    let h = f32::from(bounds.size.height);
+                                    let path = VectorPath::new().move_to(10.0, h * 0.5).cubic_to(
+                                        w * 0.3,
+                                        10.0,
+                                        w * 0.6,
+                                        h - 10.0,
+                                        w - 10.0,
+                                        h * 0.5,
+                                    );
+                                    painter.stroke_path(&path, 3.0, primary);
+                                    painter.dot(Vec2::new(10.0, h * 0.5), 4.0, accent);
+                                    painter.dot(Vec2::new(w * 0.3, 10.0), 4.0, muted);
+                                    painter.dot(Vec2::new(w * 0.6, h - 10.0), 4.0, muted);
+                                    painter.dot(Vec2::new(w - 10.0, h * 0.5), 4.0, accent);
+                                }),
+                        ),
+                    ),
+                ),
+            )
+            .child(
+                self.section(
+                    "Arc gauge (arc_stroke + ticks)",
+                    self.preview(
+                        div().w(px(420.0)).child(
+                            CanvasView::new()
+                                .theme(theme.clone())
+                                .height(170.0)
+                                .accessible_label("Arc gauge drawing")
+                                .paint(move |painter, bounds, _cx| {
+                                    let center = Vec2::new(
+                                        f32::from(bounds.size.width) * 0.5,
+                                        f32::from(bounds.size.height) * 0.62,
+                                    );
+                                    painter.arc_stroke(center, 84.0, 180.0, 360.0, 10.0, muted);
+                                    painter.arc_stroke(center, 84.0, 180.0, 288.0, 10.0, primary);
+                                    for tick in 0..=4 {
+                                        let angle = (180.0 + tick as f32 * 45.0).to_radians();
+                                        let inner = Vec2::new(
+                                            center.x + angle.cos() * 68.0,
+                                            center.y + angle.sin() * 68.0,
+                                        );
+                                        let outer = Vec2::new(
+                                            center.x + angle.cos() * 76.0,
+                                            center.y + angle.sin() * 76.0,
+                                        );
+                                        painter.line(inner, outer, 2.0, accent);
+                                    }
+                                    painter.dot(center, 6.0, accent);
+                                }),
+                        ),
+                    ),
+                ),
+            )
+    }
+
+    pub(crate) fn scroll_area_page(&self) -> Div {
+        let theme = &self.theme;
+        let make_tall = || {
+            let tall_rows: Vec<Div> = (0..24)
+                .map(|i| {
+                    div()
+                        .typography_token(
+                            &theme.tokens,
+                            TextSize::Sm,
+                            Weight::Normal,
+                            LineHeight::Normal,
+                        )
+                        .text_theme(theme, SemanticColor::Foreground)
+                        .child(format!(
+                            "Scrollable row {i} — wheel, drag the thumb, or use track clicks."
+                        ))
+                })
+                .collect();
+            div()
+                .flex()
+                .flex_col()
+                .gap(theme.tokens.spacing(1.0))
+                .p(theme.tokens.spacing(3.0))
+                .children(tall_rows)
+        };
+        let make_wide = || {
+            div()
+                .w(px(640.0))
+                .h(px(120.0))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child("Wide content (640px) — horizontal scrolling")
+        };
+
+        div()
+            .flex()
+            .flex_col()
+            .gap(theme.tokens.spacing(8.0))
+            .child(self.section(
+                "Classic + Auto (default)",
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme.tokens.spacing(3.0))
+                    .child(
+                        ScrollArea::new("showcase-scroll-classic")
+                            .max_width(px(360.0))
+                            .max_height(px(180.0))
+                            .child(make_tall()),
+                    )
+                    .child(note(
+                        theme,
+                        "Bar appears only when content overflows the 180px viewport; classic style reserves layout width. With max_height unset the area fills its bounded parent instead of growing to content.",
+                    )),
+            ))
+            .child(self.section(
+                "Overlay (no layout space consumed)",
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme.tokens.spacing(3.0))
+                    .child(
+                        ScrollArea::new("showcase-scroll-overlay")
+                            .max_width(px(360.0))
+                            .max_height(px(180.0))
+                            .scrollbar_style(ScrollbarStyle::Overlay)
+                            .child(make_tall()),
+                    ),
+            ))
+            .child(self.section(
+                "Always & AutoHide",
+                div()
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .gap(theme.tokens.spacing(6.0))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(theme.tokens.spacing(2.0))
+                            .child(caption(theme, "Always (short content still shows a full thumb)"))
+                            .child(
+                                ScrollArea::new("showcase-scroll-always")
+                                    .max_width(px(280.0))
+                                    .max_height(px(140.0))
+                                    .scrollbar_visibility(ScrollbarVisibility::Always)
+                                    .child(div().p(theme.tokens.spacing(3.0)).child("Short content")),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(theme.tokens.spacing(2.0))
+                            .child(caption(theme, "AutoHide (scroll/hover, fades after ~0.8s idle)"))
+                            .child(
+                                ScrollArea::new("showcase-scroll-autohide")
+                                    .max_width(px(280.0))
+                                    .max_height(px(140.0))
+                                    .scrollbar_visibility(ScrollbarVisibility::AutoHide)
+                                    .child(make_tall()),
+                            ),
+                    ),
+            ))
+            .child(self.section(
+                "Horizontal & both axes",
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme.tokens.spacing(4.0))
+                    .child(
+                        ScrollArea::new("showcase-scroll-horizontal")
+                            .horizontal()
+                            .max_width(px(360.0))
+                            .max_height(px(140.0))
+                            .child(make_wide()),
+                    )
+                    .child(
+                        ScrollArea::new("showcase-scroll-both")
+                            .both()
+                            .max_width(px(360.0))
+                            .max_height(px(160.0))
+                            .child(
+                                div()
+                                    .w(px(640.0))
+                                    .h(px(400.0))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .child("Wide + tall content (both axes)"),
+                            ),
+                    ),
+            ))
+    }
+}

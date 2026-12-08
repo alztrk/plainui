@@ -1,7 +1,6 @@
-//! Foundation pages: colours, semantic colours, typography, spacing,
-//! radius, shadows, themes, tokens.
+//! Showcase foundation pages (grouped by category; see `pages/mod.rs`).
 
-use super::Showcase;
+use crate::app::Showcase;
 use plainui::colors::{Shade, manipulate, palette, to_hex_string};
 use plainui::components::Button;
 use plainui::gpui::{ClipboardItem, Context, Hsla, ParentElement, Styled, div, prelude::*, px};
@@ -465,60 +464,6 @@ impl Showcase {
         )
     }
 
-    fn theme_card(
-        cx: &mut Context<Self>,
-        label: &'static str,
-        theme: &Theme,
-    ) -> plainui::gpui::Div {
-        let apply = theme.clone();
-        let weak = Self::weak(cx);
-        div()
-            .flex()
-            .flex_col()
-            .gap(theme.tokens.spacing(3.0))
-            .w(px(280.0))
-            .p(theme.tokens.spacing(4.0))
-            .rounded_token(&theme.tokens, Radius::Lg)
-            .border_1()
-            .border_color(theme.colors.get(SemanticColor::Border))
-            .bg(theme.colors.get(SemanticColor::Background))
-            .child(
-                div()
-                    .typography_token(
-                        &theme.tokens,
-                        TextSize::Md,
-                        Weight::SemiBold,
-                        LineHeight::Snug,
-                    )
-                    .text_color(theme.colors.get(SemanticColor::Foreground))
-                    .child(label.to_string()),
-            )
-            .child(
-                div()
-                    .p(theme.tokens.spacing(3.0))
-                    .rounded_token(&theme.tokens, Radius::Md)
-                    .bg(theme.colors.get(SemanticColor::Surface))
-                    .typography_token(
-                        &theme.tokens,
-                        TextSize::Sm,
-                        Weight::Normal,
-                        LineHeight::Normal,
-                    )
-                    .text_color(theme.colors.get(SemanticColor::SurfaceForeground))
-                    .child("Surface preview with body text"),
-            )
-            .child(
-                Button::with_id(label, "Apply theme")
-                    .theme(theme.clone())
-                    .size(plainui::components::ButtonSize::Sm)
-                    .on_click(move |_event, _window, app| {
-                        let _ = weak.update(app, |this, cx| {
-                            this.apply_theme(&apply, cx);
-                        });
-                    }),
-            )
-    }
-
     pub(crate) fn themes_page(&self, cx: &mut Context<Self>) -> plainui::gpui::Div {
         let theme = &self.theme;
         let custom = Theme::custom(
@@ -579,6 +524,60 @@ impl Showcase {
                             .child(div().flex().flex_wrap().gap(theme.tokens.spacing(2.0)).children(accents)),
                     ),
                 ),
+            )
+    }
+
+    fn theme_card(
+        cx: &mut Context<Self>,
+        label: &'static str,
+        theme: &Theme,
+    ) -> plainui::gpui::Div {
+        let apply = theme.clone();
+        let weak = Self::weak(cx);
+        div()
+            .flex()
+            .flex_col()
+            .gap(theme.tokens.spacing(3.0))
+            .w(px(280.0))
+            .p(theme.tokens.spacing(4.0))
+            .rounded_token(&theme.tokens, Radius::Lg)
+            .border_1()
+            .border_color(theme.colors.get(SemanticColor::Border))
+            .bg(theme.colors.get(SemanticColor::Background))
+            .child(
+                div()
+                    .typography_token(
+                        &theme.tokens,
+                        TextSize::Md,
+                        Weight::SemiBold,
+                        LineHeight::Snug,
+                    )
+                    .text_color(theme.colors.get(SemanticColor::Foreground))
+                    .child(label.to_string()),
+            )
+            .child(
+                div()
+                    .p(theme.tokens.spacing(3.0))
+                    .rounded_token(&theme.tokens, Radius::Md)
+                    .bg(theme.colors.get(SemanticColor::Surface))
+                    .typography_token(
+                        &theme.tokens,
+                        TextSize::Sm,
+                        Weight::Normal,
+                        LineHeight::Normal,
+                    )
+                    .text_color(theme.colors.get(SemanticColor::SurfaceForeground))
+                    .child("Surface preview with body text"),
+            )
+            .child(
+                Button::with_id(label, "Apply theme")
+                    .theme(theme.clone())
+                    .size(plainui::components::ButtonSize::Sm)
+                    .on_click(move |_event, _window, app| {
+                        let _ = weak.update(app, |this, cx| {
+                            this.apply_theme(&apply, cx);
+                        });
+                    }),
             )
     }
 

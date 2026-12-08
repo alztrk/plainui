@@ -1,12 +1,13 @@
 // Mirrors GPUI's own hello_world example idiom (window-open unwrap, hex colours).
 #![allow(clippy::unwrap_used, clippy::unreadable_literal)]
-//! Phase 0 smoke example: proves that GPUI is reachable, compiles, links,
+//! Smoke example: proves that GPUI is reachable, compiles, links,
 //! and runs through the single `plainui` dependency
 //! (`plainui::gpui` re-export).
 //!
 //! This is a plain GPUI "Hello, World!" (adapted from GPUI 0.2.2's own
-//! `hello_world` example). It is **not** a PlainUI component showcase —
-//! PlainUI exposes no components yet; see `ROADMAP.md`.
+//! `hello_world` example). It deliberately uses raw GPUI instead of a
+//! PlainUI component; the component set lives in `plainui::components`
+//! (see `COMPONENTS.md`).
 
 use plainui::gpui::{
     App, Application, Bounds, Context, SharedString, Window, WindowBounds, WindowOptions, div,

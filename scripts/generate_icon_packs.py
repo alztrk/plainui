@@ -296,15 +296,36 @@ def main() -> int:
                     f"super::IconPack::{pack.capitalize() if pack != 'material' else 'Material'}, "
                     f"{rust_str(name)}, {rust_str(style)});")
         (OUT_MODULES / f"{module}.rs").write_text("\n".join(lines) + "\n", encoding="utf-8")
-        license_name = LICENSE_FILES[pack]
+        # Resolve the upstream license text robustly: pinned checkouts
+        # differ in whether the file is at the repository root, named
+        # LICENSE.md, or only reachable through git history (Fluent).
+        # Never write an empty license silently (this previously
+        # produced 0-byte heroicons/radix files): fail loudly instead.
         license_text = ""
-        lic_path = root / license_name
-        if lic_path.exists():
-            license_text = lic_path.read_text(errors="replace")
-        elif pack == "fluent":
-            license_text = subprocess.run(
-                [GIT, "-C", str(root), "show", "HEAD:LICENSE"],
-                capture_output=True, text=True).stdout
+        lic_candidates = [LICENSE_FILES[pack], "LICENSE", "LICENSE.md",
+                          "LICENSE.txt", "COPYING", "LICENSE-MIT"]
+        seen = set()
+        for cand in lic_candidates:
+            if cand in seen:
+                continue
+            seen.add(cand)
+            lic_path = root / cand
+            if lic_path.exists():
+                license_text = lic_path.read_text(errors="replace")
+                break
+        if not license_text:
+            for cand in lic_candidates:
+                got = subprocess.run(
+                    [GIT, "-C", str(root), "show", f"HEAD:{cand}"],
+                    capture_output=True, text=True)
+                if got.returncode == 0 and got.stdout.strip():
+                    license_text = got.stdout
+                    break
+        if not license_text.strip():
+            raise SystemExit(
+                f"{pack}: no license text found under {root} "
+                f"(tried {lic_candidates}); refusing to write an empty "
+                "license file")
         (OUT_LICENSES / f"{pack}.txt").write_text(license_text, encoding="utf-8")
         manifest[pack] = {
             "upstream": UPSTREAM_URL[pack],

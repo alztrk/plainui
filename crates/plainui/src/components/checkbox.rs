@@ -230,7 +230,20 @@ impl CheckboxConfig {
         self
     }
 }
-/// Checkbox with optional label text.
+/// Structural variant: label placement relative to the
+/// indicator. `Trailing` (default) renders after the box;
+/// `Leading` renders before it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum LabelPosition {
+    /// Label after the indicator (default).
+    #[default]
+    Trailing,
+    /// Label before the indicator.
+    Leading,
+}
+
+/// Checkbox with optional label text (controlled or uncontrolled via
+/// [`CheckboxHandle`]).
 pub struct Checkbox {
     id: ElementId,
     theme: Option<Theme>,
@@ -255,6 +268,9 @@ pub struct Checkbox {
     )>,
     effect: Option<crate::effects::EffectConfig>,
     peer_id: Option<String>,
+    label_position: LabelPosition,
+    allow_indeterminate: bool,
+    read_only: bool,
     accessibility: crate::accessibility::AccessibilityInfo,
 }
 
@@ -297,6 +313,9 @@ impl Checkbox {
             motion: None,
             effect: None,
             peer_id: None,
+            label_position: LabelPosition::Trailing,
+            allow_indeterminate: false,
+            read_only: false,
         };
         let defaults = crate::config::current().checkbox;
         if let Some(v) = defaults.checked {
@@ -525,6 +544,54 @@ impl Checkbox {
         self
     }
 
+    /// Structural variant: label before/after the indicator.
+    #[must_use]
+    pub fn label_position(mut self, position: LabelPosition) -> Checkbox {
+        self.label_position = position;
+        self
+    }
+
+    /// Behavioral variant: tri-state cycle includes
+    /// indeterminate (checked -> indeterminate -> unchecked).
+    #[must_use]
+    pub fn allow_indeterminate(mut self, allow: bool) -> Checkbox {
+        self.allow_indeterminate = allow;
+        self
+    }
+
+    /// Behavioral variant: read-only (activation reports no
+    /// change; focus/selection semantics preserved).
+    #[must_use]
+    pub fn read_only(mut self, read_only: bool) -> Checkbox {
+        self.read_only = read_only;
+        self
+    }
+
+    /// Apply a named headless behaviour preset from the
+    /// active config (`[behaviors.<name>]`): disabled /
+    /// read-only / allow-indeterminate / checked seed this
+    /// checkbox (later builders override).
+    #[must_use]
+    pub fn behavior_preset(mut self, name: &str) -> Checkbox {
+        if let Some(preset) = crate::config::current().behavior_preset_named(name) {
+            if let Some(disabled) = preset.disabled {
+                self.disabled = disabled;
+            }
+            if let Some(read_only) = preset.read_only {
+                self.read_only = read_only;
+            }
+            if let Some(allow) = preset.allow_indeterminate {
+                self.allow_indeterminate = allow;
+            }
+            if let Some(checked) = preset.checked {
+                self.checked = checked.is_checked();
+                self.indeterminate =
+                    matches!(checked, crate::interaction::TriState::Indeterminate);
+            }
+        }
+        self
+    }
+
     /// Adjacent label text.
     #[must_use]
     pub fn label(mut self, label: impl Into<gpui::SharedString>) -> Checkbox {
@@ -632,8 +699,8 @@ impl IntoElement for Checkbox {
                 },
                 default_checked: Some(tri),
                 disabled: self.disabled,
-                read_only: false,
-                allow_indeterminate: false,
+                read_only: self.read_only,
+                allow_indeterminate: self.allow_indeterminate,
             })
         };
         let peer_id = self.peer_id.clone();
@@ -679,6 +746,32 @@ impl IntoElement for Checkbox {
             .leading_slot
             .take()
             .map(|slot| div().flex().items_center().child(slot).into_any_element());
+        let label_before_box: Option<gpui::AnyElement> =
+            if self.label_position == LabelPosition::Leading
+                && let Some(label) = &self.label
+            {
+                Some(
+                    div()
+                        .typography_token(
+                            tokens,
+                            TextSize::Base,
+                            Weight::Normal,
+                            crate::tokens::LineHeight::Snug,
+                        )
+                        .text_theme(
+                            &theme,
+                            if self.disabled {
+                                SemanticColor::DisabledForeground
+                            } else {
+                                SemanticColor::Foreground
+                            },
+                        )
+                        .child(label.clone())
+                        .into_any_element(),
+                )
+            } else {
+                None
+            };
         let mut element = div()
             .id(self.id.clone())
             .flex()
@@ -691,6 +784,7 @@ impl IntoElement for Checkbox {
                 CursorStyle::PointingHand
             })
             .children(leading_el.into_iter())
+            .children(label_before_box.into_iter())
             .child(
                 div()
                     .size(box_px)
@@ -706,7 +800,9 @@ impl IntoElement for Checkbox {
                     .font_weight(Weight::Bold.to_gpui())
                     .child(glyph),
             );
-        if let Some(label) = &self.label {
+        if self.label_position == LabelPosition::Trailing
+            && let Some(label) = &self.label
+        {
             element = element.child(
                 div()
                     .typography_token(

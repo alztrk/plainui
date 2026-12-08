@@ -189,6 +189,8 @@ pub struct Switch {
     )>,
     effect: Option<crate::effects::EffectConfig>,
     peer_id: Option<String>,
+    label_position: crate::components::checkbox::LabelPosition,
+    read_only: bool,
     accessibility: crate::accessibility::AccessibilityInfo,
 }
 
@@ -229,6 +231,8 @@ impl Switch {
             motion: None,
             effect: None,
             peer_id: None,
+            label_position: crate::components::checkbox::LabelPosition::Trailing,
+            read_only: false,
         };
         let defaults = crate::config::current().switch;
         if let Some(v) = defaults.checked {
@@ -439,6 +443,44 @@ impl Switch {
         self
     }
 
+    /// Structural variant: label before/after the switch track.
+    #[must_use]
+    pub fn label_position(
+        mut self,
+        position: crate::components::checkbox::LabelPosition,
+    ) -> Switch {
+        self.label_position = position;
+        self
+    }
+
+    /// Behavioral variant: read-only (activation reports no
+    /// change).
+    #[must_use]
+    pub fn read_only(mut self, read_only: bool) -> Switch {
+        self.read_only = read_only;
+        self
+    }
+
+    /// Apply a named headless behaviour preset from the
+    /// active config (`[behaviors.<name>]`): disabled /
+    /// read-only / checked seed this switch (later builders
+    /// override).
+    #[must_use]
+    pub fn behavior_preset(mut self, name: &str) -> Switch {
+        if let Some(preset) = crate::config::current().behavior_preset_named(name) {
+            if let Some(disabled) = preset.disabled {
+                self.disabled = disabled;
+            }
+            if let Some(read_only) = preset.read_only {
+                self.read_only = read_only;
+            }
+            if let Some(checked) = preset.checked {
+                self.checked = checked.is_checked();
+            }
+        }
+        self
+    }
+
     /// Adjacent label.
     #[must_use]
     pub fn label(mut self, label: impl Into<gpui::SharedString>) -> Switch {
@@ -515,7 +557,7 @@ impl IntoElement for Switch {
                 },
                 default_checked: Some(tri),
                 disabled: self.disabled,
-                read_only: false,
+                read_only: self.read_only,
                 allow_indeterminate: false,
             })
         };
@@ -558,6 +600,32 @@ impl IntoElement for Switch {
             .leading_slot
             .take()
             .map(|slot| div().flex().items_center().child(slot).into_any_element());
+        let label_before_el: Option<gpui::AnyElement> =
+            if self.label_position == crate::components::checkbox::LabelPosition::Leading
+                && let Some(label) = &self.label
+            {
+                Some(
+                    div()
+                        .typography_token(
+                            tokens,
+                            TextSize::Base,
+                            Weight::Normal,
+                            crate::tokens::LineHeight::Snug,
+                        )
+                        .text_theme(
+                            &theme,
+                            if self.disabled {
+                                SemanticColor::DisabledForeground
+                            } else {
+                                SemanticColor::Foreground
+                            },
+                        )
+                        .child(label.clone())
+                        .into_any_element(),
+                )
+            } else {
+                None
+            };
         let mut element = div()
             .id(self.id.clone())
             .flex()
@@ -570,6 +638,7 @@ impl IntoElement for Switch {
                 CursorStyle::PointingHand
             })
             .children(leading_el.into_iter())
+            .children(label_before_el.into_iter())
             .child(
                 div()
                     .w(track_w)
@@ -589,7 +658,9 @@ impl IntoElement for Switch {
                             }),
                     ),
             );
-        if let Some(label) = &self.label {
+        if self.label_position == crate::components::checkbox::LabelPosition::Trailing
+            && let Some(label) = &self.label
+        {
             element = element.child(
                 div()
                     .typography_token(tokens, TextSize::Base, Weight::Normal, LineHeight::Snug)

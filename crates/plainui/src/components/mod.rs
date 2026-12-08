@@ -69,7 +69,7 @@ pub use button::{
     ToggleButton, ToggleHandle, ToggleHandler,
 };
 pub use card::{Card, CardConfig};
-pub use checkbox::{Checkbox, CheckboxConfig, CheckboxHandle, CheckboxState};
+pub use checkbox::{Checkbox, CheckboxConfig, CheckboxHandle, CheckboxState, LabelPosition};
 pub use focus_watcher::FocusHandler;
 pub use label::{Label, LabelConfig};
 pub use menus::{ContextMenu, DropdownMenu, MenuConfig, MenuItem};

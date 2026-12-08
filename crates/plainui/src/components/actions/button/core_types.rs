@@ -1,30 +1,16 @@
 //! core_types (split from `button.rs`; see the parent module docs).
 
-use crate::components::spinner::Spinner;
-use crate::components::tooltip::{IntoTooltipSpec, TooltipSpec};
-use crate::connected::{ConnectedGeometry, GroupOrientation, GroupPosition};
-use crate::effects::{EffectConfig, EffectView};
-use crate::motion::{AnimatedView, AnimationConfig, AnimationTrigger};
-use crate::style::{Style, StyleColor, StyleProps};
+use crate::components::tooltip::IntoTooltipSpec;
+use crate::connected::GroupOrientation;
+use crate::style::Style;
 use crate::styling::TokenStyleExt;
-use crate::theme::{Theme, resolve_theme};
+use crate::theme::Theme;
 use crate::tokens::{ControlSize, IconSize, Radius, TextSize};
 use gpui::{
-    AnyElement, App, ClickEvent, CursorStyle, Div, ElementId, FocusHandle, Hsla,
-    InteractiveElement, IntoElement, MouseButton, MouseDownEvent, MouseUpEvent, ParentElement,
-    Rgba, Stateful, StatefulInteractiveElement, Styled, Window, div, px,
+    AnyElement, CursorStyle, ElementId, FocusHandle, Hsla, InteractiveElement, IntoElement,
+    ParentElement, Rgba, StatefulInteractiveElement, Styled,
 };
-use std::rc::Rc;
 
-use super::button::*;
-use super::button_config::*;
-use super::core_render::*;
-use super::group::*;
-use super::icon_button::*;
-use super::interaction_config::*;
-use super::split_button::*;
-use super::tests::*;
-use super::toggle::*;
 use super::*;
 
 /// Visual style of a button.

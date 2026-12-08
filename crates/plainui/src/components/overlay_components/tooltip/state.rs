@@ -1,30 +1,10 @@
 //! state (split from `tooltip.rs`; see the parent module docs).
 
-use crate::overlay::{
-    DEFAULT_OVERLAY_GAP, OverlayConfig, OverlayFrame, OverlayMode, OverlayPlacement,
-    compute_overlay,
-};
-use crate::semantic::SemanticColor;
-use crate::styling::TokenStyleExt;
-use crate::theme::{Theme, resolve_theme};
-use crate::tokens::{LineHeight, Radius, TextSize, Weight};
-use gpui::{
-    AnyElement, App, Bounds, ContentMask, Display, Div, Element, ElementId, FocusHandle,
-    GlobalElementId, InspectorElementId, InteractiveElement, IntoElement, LayoutId, ParentElement,
-    Pixels, Point, Position, Stateful, Style, Styled, Task, Window, div, point, px,
-};
+use gpui::ElementId;
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
 use std::rc::Rc;
-use std::time::{Duration, Instant};
 
-use super::bubble::*;
-use super::component::*;
-use super::element::*;
 use super::layer::*;
-use super::spec::*;
-use super::tests::*;
-use super::wrap::*;
 use super::*;
 
 /// Lifecycle sweep (frame-generation callback): drop tooltip

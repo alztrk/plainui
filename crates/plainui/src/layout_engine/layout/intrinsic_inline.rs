@@ -1,25 +1,13 @@
 //! intrinsic_inline (split from `layout.rs`; see the parent module docs).
 
-use crate::config::PlainUIConfig;
-use crate::responsive::{ContainerCondition, ContainerMeasure, ResponsiveCondition};
-use crate::style::{Style, StyleDirection, StyleLength};
+use crate::style::{Style, StyleLength};
 use crate::theme::{Theme, resolve_theme};
 use gpui::{
-    AlignContent, AlignItems, AlignSelf, App, Bounds, DefiniteLength, Display, Div, Element,
-    ElementId, FlexDirection, FlexWrap, GlobalElementId, InspectorElementId, InteractiveElement,
-    IntoElement, JustifyContent, LayoutId, ParentElement, Pixels, Refineable, Size,
-    Style as GpuiStyle, StyleRefinement, Styled, Window, div, px,
+    App, Bounds, DefiniteLength, Display, Element, ElementId, GlobalElementId, InspectorElementId,
+    IntoElement, LayoutId, ParentElement, Pixels, Refineable, Size, Style as GpuiStyle, Styled,
+    Window, px,
 };
-use std::cell::RefCell;
 use std::rc::Rc;
-
-use super::container::*;
-use super::flex::*;
-use super::grid::*;
-use super::positioned::*;
-use super::primitives::*;
-use super::stack_box::*;
-use super::*;
 
 /// Intrinsic-sizing wrapper: measures its child under
 /// min-content / max-content / fit-content available space (via

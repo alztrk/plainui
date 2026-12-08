@@ -11,12 +11,7 @@
 //! event semantically; this config is for cross-cutting wrappers
 //! (overlay triggers, custom composites).
 
-use gpui::{
-    App, ClickEvent, Div, InteractiveElement, IntoElement, KeyDownEvent, KeyUpEvent,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, StatefulInteractiveElement,
-    Window, div,
-};
-use std::rc::Rc;
+use gpui::{InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement};
 
 mod behaviors;
 mod editable;
@@ -33,5 +28,4 @@ pub use handlers::{
     MouseDownHandler, MouseMoveHandler, MouseUpHandler, SimpleHandler,
 };
 pub use preset::{BehaviorPreset, InteractionExt};
-pub(crate) use preset::{apply_interaction, apply_interaction_stateful};
 pub use states::{PressableState, SelectableState, ToggleableState, TriState};

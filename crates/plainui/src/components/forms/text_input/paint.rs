@@ -1,29 +1,16 @@
 //! paint (split from `text_input.rs`; see the parent module docs).
 
 use crate::semantic::SemanticColor;
-use crate::style::{Style as PlainStyle, StyleProps};
-use crate::styling::TokenStyleExt;
-use crate::theme::{Theme, resolve_theme};
-use crate::tokens::{LineHeight, TextSize, Weight};
+use crate::theme::resolve_theme;
+use crate::tokens::LineHeight;
 use gpui::{
-    AnyView, App, Bounds, ClipboardItem, Context, ElementId, ElementInputHandler, Entity,
-    EntityInputHandler, FocusHandle, Focusable, GlobalElementId, Hsla, InspectorElementId,
-    InteractiveElement, IntoElement, KeyBinding, LayoutId, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, PaintQuad, ParentElement, Pixels, Point, Render, ScrollHandle,
-    ShapedLine, SharedString, StatefulInteractiveElement, Style, Styled, Task, TextRun,
-    UTF16Selection, UnderlineStyle, Window, actions, div, point, px, relative, size,
+    App, Bounds, ElementId, ElementInputHandler, Entity, Focusable, GlobalElementId, Hsla,
+    InspectorElementId, IntoElement, LayoutId, PaintQuad, Pixels, Style, Styled, TextRun,
+    UnderlineStyle, Window, point, px, relative, size,
 };
-use std::ops::Range;
-use std::rc::Rc;
-use std::time::Duration;
 
-use super::config::*;
-use super::focus_ime::*;
-use super::render::*;
 use super::state::*;
-use super::tests::*;
 use super::validation::*;
-use super::*;
 
 /// Custom painting element for the input's text/caret/selection.
 pub(super) struct TextPaintElement {

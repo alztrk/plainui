@@ -53,23 +53,12 @@
 //! (via the trigger's `FocusHandle`, where the component exposes
 //! one) shows the tooltip exactly like hover.
 
-use crate::overlay::{
-    DEFAULT_OVERLAY_GAP, OverlayConfig, OverlayFrame, OverlayMode, OverlayPlacement,
-    compute_overlay,
-};
-use crate::semantic::SemanticColor;
+use crate::overlay::OverlayPlacement;
 use crate::styling::TokenStyleExt;
-use crate::theme::{Theme, resolve_theme};
-use crate::tokens::{LineHeight, Radius, TextSize, Weight};
-use gpui::{
-    AnyElement, App, Bounds, ContentMask, Display, Div, Element, ElementId, FocusHandle,
-    GlobalElementId, InspectorElementId, InteractiveElement, IntoElement, LayoutId, ParentElement,
-    Pixels, Point, Position, Stateful, Style, Styled, Task, Window, div, point, px,
-};
+use gpui::{Element, ElementId, InteractiveElement, IntoElement, ParentElement, Styled};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
-use std::time::{Duration, Instant};
 
 /// Backward-compatible alias: placements are the shared overlay placements.
 pub type TooltipPlacement = OverlayPlacement;

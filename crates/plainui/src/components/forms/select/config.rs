@@ -1,20 +1,7 @@
 //! config (split from `select.rs`; see the parent module docs).
 
-use crate::components::tooltip::{IntoTooltipSpec, TooltipSpec};
-use crate::semantic::SemanticColor;
-use crate::style::{Style, StyleProps};
-use crate::styling::TokenStyleExt;
-use crate::theme::{Theme, resolve_theme};
-use crate::tokens::{LineHeight, Radius, TextSize, Weight};
-use gpui::{
-    AnyElement, App, CursorStyle, ElementId, FocusHandle, Hsla, InteractiveElement, IntoElement,
-    KeyDownEvent, ParentElement, StatefulInteractiveElement, Styled, Window, div,
-};
-use std::rc::Rc;
-
-use super::builder::*;
-use super::render::*;
-use super::*;
+use crate::style::StyleProps;
+use gpui::{StatefulInteractiveElement, Styled};
 
 /// Reusable select configuration (static data only; callbacks and
 /// runtime state stay on the builder). Apply with `.config(..)`:

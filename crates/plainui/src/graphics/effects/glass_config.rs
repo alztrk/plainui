@@ -1,26 +1,12 @@
 //! glass_config (split from `effects.rs`; see the parent module docs).
 
-use crate::effects::GradientDirection::*;
-use crate::motion::{Interpolate, Property, Transition, sanitize};
+use crate::motion::{Interpolate, sanitize};
 use crate::style::StyleColor;
-use crate::theme::Theme;
-use crate::tokens::ShadowLevel;
-use gpui::{
-    AbsoluteLength, AnyElement, App, Background, Bounds, BoxShadow, Corners, Display, Element,
-    ElementId, GlobalElementId, Hsla, InspectorElementId, IntoElement, LayoutId, Pixels, Point,
-    Position, Refineable, Style as GpuiStyle, StyleRefinement, Styled, Window, div,
-    linear_color_stop, linear_gradient, point, px,
-};
-use std::time::{Duration, Instant};
+use gpui::{Element, Hsla, IntoElement, Refineable, Styled};
 
-use super::capabilities::*;
 use super::config::*;
 use super::ext::*;
-use super::gradient::*;
 use super::transform_filter::*;
-use super::transition::*;
-use super::view::*;
-use super::*;
 
 /// Legacy frosted-glass preset. Backdrop blur and saturation
 /// render for real where `Window::fx_supported()` (the fx

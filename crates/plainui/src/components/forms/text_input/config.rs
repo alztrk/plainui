@@ -1,29 +1,7 @@
 //! config (split from `text_input.rs`; see the parent module docs).
 
-use crate::semantic::SemanticColor;
-use crate::style::{Style as PlainStyle, StyleProps};
-use crate::styling::TokenStyleExt;
-use crate::theme::{Theme, resolve_theme};
-use crate::tokens::{LineHeight, TextSize, Weight};
-use gpui::{
-    AnyView, App, Bounds, ClipboardItem, Context, ElementId, ElementInputHandler, Entity,
-    EntityInputHandler, FocusHandle, Focusable, GlobalElementId, Hsla, InspectorElementId,
-    InteractiveElement, IntoElement, KeyBinding, LayoutId, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, PaintQuad, ParentElement, Pixels, Point, Render, ScrollHandle,
-    ShapedLine, SharedString, StatefulInteractiveElement, Style, Styled, Task, TextRun,
-    UTF16Selection, UnderlineStyle, Window, actions, div, point, px, relative, size,
-};
-use std::ops::Range;
-use std::rc::Rc;
-use std::time::Duration;
-
-use super::focus_ime::*;
-use super::paint::*;
-use super::render::*;
-use super::state::*;
-use super::tests::*;
-use super::validation::*;
-use super::*;
+use crate::style::StyleProps;
+use crate::tokens::TextSize;
 
 /// Reusable text input configuration (static data only; callbacks and
 /// runtime state stay on the builder). Apply with `.config(..)`:

@@ -1,19 +1,6 @@
 //! length (split from `style.rs`; see the parent module docs).
 
-use crate::colors::{ColorFamily, Shade};
-use crate::semantic::SemanticColor;
-use crate::theme::Theme;
-use crate::tokens::{ShadowLevel, Weight};
-use gpui::{
-    AbsoluteLength, CursorStyle, DefiniteLength, Display, Hsla, Overflow, Pixels, Rems,
-    StyleRefinement, Styled, TextAlign, px,
-};
-
-use super::builders::*;
-use super::color::*;
-use super::primitives::*;
-use super::props::*;
-use super::*;
+use gpui::{AbsoluteLength, DefiniteLength, Pixels, Rems, px};
 
 /// A length usable in a [`Style`]: logical px, a fraction of the
 /// parent (`Percent(1.0)` is full), or auto (unset at apply time).

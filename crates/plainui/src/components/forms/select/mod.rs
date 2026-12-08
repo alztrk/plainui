@@ -6,16 +6,7 @@
 //! with a focus handle, ArrowUp/Down move the highlight, Enter
 //! selects, Escape closes.
 
-use crate::components::tooltip::{IntoTooltipSpec, TooltipSpec};
-use crate::semantic::SemanticColor;
-use crate::style::{Style, StyleProps};
-use crate::styling::TokenStyleExt;
-use crate::theme::{Theme, resolve_theme};
-use crate::tokens::{LineHeight, Radius, TextSize, Weight};
-use gpui::{
-    AnyElement, App, CursorStyle, ElementId, FocusHandle, Hsla, InteractiveElement, IntoElement,
-    KeyDownEvent, ParentElement, StatefulInteractiveElement, Styled, Window, div,
-};
+use gpui::{App, Window};
 use std::rc::Rc;
 
 /// Select change handler receiving the newly selected value.

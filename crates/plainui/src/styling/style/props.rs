@@ -1,19 +1,9 @@
 //! props (split from `style.rs`; see the parent module docs).
 
-use crate::colors::{ColorFamily, Shade};
-use crate::semantic::SemanticColor;
 use crate::theme::Theme;
-use crate::tokens::{ShadowLevel, Weight};
-use gpui::{
-    AbsoluteLength, CursorStyle, DefiniteLength, Display, Hsla, Overflow, Pixels, Rems,
-    StyleRefinement, Styled, TextAlign, px,
-};
+use gpui::Styled;
 
-use super::builders::*;
-use super::color::*;
-use super::length::*;
 use super::primitives::*;
-use super::*;
 
 impl std::ops::Add for Style {
     type Output = Style;

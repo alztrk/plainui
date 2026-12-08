@@ -20,18 +20,7 @@
 //! and container-query rules evaluated at layout time (see
 //! [`crate::responsive`]).
 
-use crate::config::PlainUIConfig;
-use crate::responsive::{ContainerCondition, ContainerMeasure, ResponsiveCondition};
-use crate::style::{Style, StyleDirection, StyleLength};
-use crate::theme::{Theme, resolve_theme};
-use gpui::{
-    AlignContent, AlignItems, AlignSelf, App, Bounds, DefiniteLength, Display, Div, Element,
-    ElementId, FlexDirection, FlexWrap, GlobalElementId, InspectorElementId, InteractiveElement,
-    IntoElement, JustifyContent, LayoutId, ParentElement, Pixels, Refineable, Size,
-    Style as GpuiStyle, StyleRefinement, Styled, Window, div, px,
-};
-use std::cell::RefCell;
-use std::rc::Rc;
+use gpui::{Element, InteractiveElement, IntoElement, ParentElement, Refineable, Styled};
 
 mod container;
 mod flex;
@@ -41,9 +30,7 @@ mod positioned;
 mod primitives;
 mod stack_box;
 pub use container::Container;
-pub(crate) use flex::FlexElement;
 pub use flex::{Flex, FlexRule};
-pub(crate) use grid::GridElement;
 pub use grid::{
     Grid, GridAreaPlacement, GridConfig, GridFlow, GridRepeat, GridRule, GridTemplatePart,
     GridTrackSize, grid_area_bounds, validate_grid_areas,

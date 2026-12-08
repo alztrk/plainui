@@ -16,19 +16,11 @@
 //! Focus-visible (keyboard-only ring) is GPUI-`main`-only; on the pinned
 //! GPUI the ring follows GPUI focus styling — see `.dev/docs/GPUI_CAPABILITIES.md`.
 
-use crate::components::spinner::Spinner;
-use crate::components::tooltip::{IntoTooltipSpec, TooltipSpec};
-use crate::connected::{ConnectedGeometry, GroupOrientation, GroupPosition};
-use crate::effects::{EffectConfig, EffectView};
-use crate::motion::{AnimatedView, AnimationConfig, AnimationTrigger};
-use crate::style::{Style, StyleColor, StyleProps};
+use crate::components::tooltip::IntoTooltipSpec;
 use crate::styling::TokenStyleExt;
-use crate::theme::{Theme, resolve_theme};
-use crate::tokens::{ControlSize, IconSize, Radius, TextSize};
 use gpui::{
-    AnyElement, App, ClickEvent, CursorStyle, Div, ElementId, FocusHandle, Hsla,
-    InteractiveElement, IntoElement, MouseButton, MouseDownEvent, MouseUpEvent, ParentElement,
-    Rgba, Stateful, StatefulInteractiveElement, Styled, Window, div, px,
+    App, ClickEvent, Div, InteractiveElement, IntoElement, MouseDownEvent, MouseUpEvent,
+    ParentElement, Stateful, StatefulInteractiveElement, Styled, Window,
 };
 use std::rc::Rc;
 
@@ -69,7 +61,6 @@ mod tests;
 mod toggle;
 pub use button::Button;
 pub use button_config::ButtonConfig;
-pub(crate) use core_types::Join;
 pub use core_types::{
     ButtonBehavior, ButtonSize, ButtonStructure, ButtonStyleOverride, ButtonVariant,
     ContentAlignment, IconPosition,

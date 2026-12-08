@@ -1,20 +1,16 @@
 //! render (split from `select.rs`; see the parent module docs).
 
-use crate::components::tooltip::{IntoTooltipSpec, TooltipSpec};
 use crate::semantic::SemanticColor;
-use crate::style::{Style, StyleProps};
 use crate::styling::TokenStyleExt;
-use crate::theme::{Theme, resolve_theme};
+use crate::theme::resolve_theme;
 use crate::tokens::{LineHeight, Radius, TextSize, Weight};
 use gpui::{
-    AnyElement, App, CursorStyle, ElementId, FocusHandle, Hsla, InteractiveElement, IntoElement,
-    KeyDownEvent, ParentElement, StatefulInteractiveElement, Styled, Window, div,
+    AnyElement, App, CursorStyle, Hsla, InteractiveElement, IntoElement, KeyDownEvent,
+    ParentElement, StatefulInteractiveElement, Styled, Window, div,
 };
-use std::rc::Rc;
 
 use super::builder::*;
 use super::config::*;
-use super::*;
 
 impl<V> IntoElement for Select<V>
 where

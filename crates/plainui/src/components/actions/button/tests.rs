@@ -1,32 +1,5 @@
 //! tests (split from `button.rs`; see the parent module docs).
 
-use crate::components::spinner::Spinner;
-use crate::components::tooltip::{IntoTooltipSpec, TooltipSpec};
-use crate::connected::{ConnectedGeometry, GroupOrientation, GroupPosition};
-use crate::effects::{EffectConfig, EffectView};
-use crate::motion::{AnimatedView, AnimationConfig, AnimationTrigger};
-use crate::style::{Style, StyleColor, StyleProps};
-use crate::styling::TokenStyleExt;
-use crate::theme::{Theme, resolve_theme};
-use crate::tokens::{ControlSize, IconSize, Radius, TextSize};
-use gpui::{
-    AnyElement, App, ClickEvent, CursorStyle, Div, ElementId, FocusHandle, Hsla,
-    InteractiveElement, IntoElement, MouseButton, MouseDownEvent, MouseUpEvent, ParentElement,
-    Rgba, Stateful, StatefulInteractiveElement, Styled, Window, div, px,
-};
-use std::rc::Rc;
-
-use super::button::*;
-use super::button_config::*;
-use super::core_render::*;
-use super::core_types::*;
-use super::group::*;
-use super::icon_button::*;
-use super::interaction_config::*;
-use super::split_button::*;
-use super::toggle::*;
-use super::*;
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,31 +1,13 @@
 //! layer (split from `tooltip.rs`; see the parent module docs).
 
-use crate::overlay::{
-    DEFAULT_OVERLAY_GAP, OverlayConfig, OverlayFrame, OverlayMode, OverlayPlacement,
-    compute_overlay,
-};
-use crate::semantic::SemanticColor;
-use crate::styling::TokenStyleExt;
-use crate::theme::{Theme, resolve_theme};
-use crate::tokens::{LineHeight, Radius, TextSize, Weight};
+use crate::overlay::OverlayConfig;
 use gpui::{
-    AnyElement, App, Bounds, ContentMask, Display, Div, Element, ElementId, FocusHandle,
-    GlobalElementId, InspectorElementId, InteractiveElement, IntoElement, LayoutId, ParentElement,
-    Pixels, Point, Position, Stateful, Style, Styled, Task, Window, div, point, px,
+    AnyElement, App, Bounds, Display, Element, ElementId, FocusHandle, GlobalElementId,
+    InspectorElementId, IntoElement, LayoutId, Pixels, Position, Style, Styled, Task, Window,
 };
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
-
-use super::bubble::*;
-use super::component::*;
-use super::element::*;
-use super::spec::*;
-use super::state::*;
-use super::tests::*;
-use super::wrap::*;
-use super::*;
 
 /// Frame data handed from the layer (main tree) to the deferred
 /// bubble element within the same frame: the layer's prepaint runs

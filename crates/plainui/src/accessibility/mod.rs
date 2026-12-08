@@ -14,15 +14,6 @@
 //! report `MetadataOnly`. Metadata alone is never reported as
 //! screen-reader support on platforms without a provider.
 
-use crate::style::Style;
-use gpui::{
-    AnyElement, App, Bounds, Display, Element, ElementId, FocusHandle, GlobalElementId, Hsla,
-    InspectorElementId, IntoElement, LayoutId, Pixels, Position, SharedString, Style as GpuiStyle,
-    Window, WindowId, point, px,
-};
-use std::cell::RefCell;
-use std::collections::HashMap;
-
 mod config;
 mod element;
 mod queries;
@@ -39,7 +30,7 @@ pub use queries::{
     path_automation_id, relative_luminance,
 };
 pub use role::{HighContrastPreference, SemanticRole, system_high_contrast};
+pub(crate) use tree::sweep_accessibility;
 pub use tree::{AccessibilityNode, accessibility_tree};
-pub(crate) use tree::{register_node, sweep_accessibility};
 pub(crate) use uia::sync_uia_snapshot;
 pub use uia::uia_control_type;

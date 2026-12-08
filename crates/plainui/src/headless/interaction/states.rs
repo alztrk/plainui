@@ -1,18 +1,5 @@
 //! states (split from `interaction.rs`; see the parent module docs).
 
-use gpui::{
-    App, ClickEvent, Div, InteractiveElement, IntoElement, KeyDownEvent, KeyUpEvent,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, StatefulInteractiveElement,
-    Window, div,
-};
-use std::rc::Rc;
-
-use super::behaviors::*;
-use super::editable::*;
-use super::handlers::*;
-use super::preset::*;
-use super::*;
-
 /// Headless press behaviour: pointer/key activation semantics
 /// shared by buttons and custom pressable compositions. Pure
 /// state — wire the events from any element (or

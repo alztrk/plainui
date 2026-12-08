@@ -1,23 +1,12 @@
 //! area (split from `scrollbar.rs`; see the parent module docs).
 
-use crate::lifecycle::path_key;
-use crate::semantic::SemanticColor;
-use crate::theme::{Theme, resolve_theme};
+use crate::theme::Theme;
 use gpui::{
-    AnyElement, App, AppContext, Bounds, Div, Element as GpuiElement, ElementId, GlobalElementId,
-    Hsla, InspectorElementId, InteractiveElement, IntoElement, LayoutId, MouseButton,
-    MouseDownEvent, ParentElement, Pixels, Point, Render, ScrollHandle, Size, Stateful,
-    StatefulInteractiveElement, Style, Styled, Window, div, point, px, relative, size,
+    AnyElement, AppContext, Element as GpuiElement, ElementId, InteractiveElement, IntoElement,
+    ParentElement, Pixels, Render, ScrollHandle, StatefulInteractiveElement, Styled, px,
 };
-use std::cell::RefCell;
-use std::collections::{HashMap, VecDeque};
-use std::rc::Rc;
 
-use super::area_render::*;
 use super::core::*;
-use super::driver::*;
-
-use super::*;
 
 /// How a [`ScrollArea`] presents its scrollbars.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]

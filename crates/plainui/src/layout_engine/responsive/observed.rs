@@ -1,20 +1,11 @@
 //! observed (split from `responsive.rs`; see the parent module docs).
 
-use crate::style::Style;
-use crate::theme::{Theme, resolve_theme};
 use gpui::{
-    AnyElement, App, Bounds, Element, FocusHandle, GlobalElementId, InspectorElementId,
-    InteractiveElement, IntoElement, LayoutId, ParentElement, Pixels, Refineable, Size,
-    StatefulInteractiveElement, Style as GpuiStyle, Window,
+    AnyElement, App, Bounds, Element, GlobalElementId, InspectorElementId, IntoElement, LayoutId,
+    ParentElement, Pixels, Size, Style as GpuiStyle, Window,
 };
 use std::cell::RefCell;
 use std::collections::HashMap;
-
-use super::conditions::*;
-use super::registry::*;
-use super::scope_peer::*;
-use super::wrapper::*;
-use super::*;
 
 /// Visibility classification from clipping intersection.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

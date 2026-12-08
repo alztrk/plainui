@@ -10,19 +10,7 @@ use crate::style::Style;
 use crate::theme::{Theme, ThemeMode};
 use crate::tokens::{BorderWidth, Radius};
 use gpui::Hsla;
-use std::cell::RefCell;
 use std::path::PathBuf;
-use std::rc::Rc;
-
-use super::init::*;
-use super::merge::*;
-use super::name_parsing::*;
-use super::presets_core::*;
-use super::presets_misc::*;
-use super::presets_motion_effects::*;
-use super::presets_overlay::*;
-use super::scoped::*;
-use super::*;
 
 /// Configuration error with a human-readable, actionable message.
 #[derive(Debug, Clone, PartialEq)]

@@ -1,19 +1,15 @@
 //! builder (split from `select.rs`; see the parent module docs).
 
 use crate::components::tooltip::{IntoTooltipSpec, TooltipSpec};
-use crate::semantic::SemanticColor;
 use crate::style::{Style, StyleProps};
-use crate::styling::TokenStyleExt;
-use crate::theme::{Theme, resolve_theme};
-use crate::tokens::{LineHeight, Radius, TextSize, Weight};
+use crate::theme::Theme;
 use gpui::{
-    AnyElement, App, CursorStyle, ElementId, FocusHandle, Hsla, InteractiveElement, IntoElement,
-    KeyDownEvent, ParentElement, StatefulInteractiveElement, Styled, Window, div,
+    AnyElement, App, ElementId, FocusHandle, InteractiveElement, IntoElement, ParentElement,
+    StatefulInteractiveElement, Styled, Window,
 };
 use std::rc::Rc;
 
 use super::config::*;
-use super::render::*;
 use super::*;
 
 /// Controlled select dropdown.

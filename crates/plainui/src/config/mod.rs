@@ -23,19 +23,6 @@
 
 #[cfg(feature = "toml-config")]
 pub(crate) mod schema;
-use crate::components::scrollbar::{
-    OverscrollBehavior, ScrollSnapAlign, ScrollbarStyle, ScrollbarVisibility,
-};
-use crate::components::tooltip::TooltipConfig;
-use crate::overlay::OverlayPlacement;
-use crate::semantic::SemanticColor;
-use crate::style::Style;
-use crate::theme::{Theme, ThemeMode};
-use crate::tokens::{BorderWidth, Radius};
-use gpui::Hsla;
-use std::cell::RefCell;
-use std::path::PathBuf;
-use std::rc::Rc;
 
 mod init;
 mod merge;
@@ -52,7 +39,7 @@ pub(crate) use name_parsing::{
     border_from_name, parse_hex_color, parse_placement_name, radius_from_name, shadow_from_name,
 };
 pub use scoped::current;
-pub(crate) use scoped::{ScopedConfigGuard, apply_config_overrides, with_scoped_config};
+pub(crate) use scoped::{apply_config_overrides, with_scoped_config};
 pub use types::{
     ButtonDefaults, ConfigError, PalettePreset, PlainUIConfig, ScrollbarDefaults, ShadowPreset,
     StylePreset, ThemeDefault, TooltipDefaults, TypographyPreset, apply_palette,

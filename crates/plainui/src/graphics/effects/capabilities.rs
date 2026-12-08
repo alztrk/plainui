@@ -1,26 +1,10 @@
 //! capabilities (split from `effects.rs`; see the parent module docs).
 
-use crate::effects::GradientDirection::*;
-use crate::motion::{Interpolate, Property, Transition, sanitize};
+use crate::motion::sanitize;
 use crate::style::StyleColor;
-use crate::theme::Theme;
-use crate::tokens::ShadowLevel;
-use gpui::{
-    AbsoluteLength, AnyElement, App, Background, Bounds, BoxShadow, Corners, Display, Element,
-    ElementId, GlobalElementId, Hsla, InspectorElementId, IntoElement, LayoutId, Pixels, Point,
-    Position, Refineable, Style as GpuiStyle, StyleRefinement, Styled, Window, div,
-    linear_color_stop, linear_gradient, point, px,
-};
-use std::time::{Duration, Instant};
+use gpui::{Styled, Window};
 
-use super::config::*;
-use super::ext::*;
-use super::glass_config::*;
-use super::gradient::*;
 use super::transform_filter::*;
-use super::transition::*;
-use super::view::*;
-use super::*;
 
 /// What the pinned GPUI 0.2.2 public API can actually render.
 /// Query before applying an effect that needs a missing

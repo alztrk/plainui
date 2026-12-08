@@ -1,25 +1,16 @@
 //! container (split from `layout.rs`; see the parent module docs).
 
 use crate::config::PlainUIConfig;
-use crate::responsive::{ContainerCondition, ContainerMeasure, ResponsiveCondition};
-use crate::style::{Style, StyleDirection, StyleLength};
+use crate::responsive::ContainerMeasure;
+use crate::style::{Style, StyleDirection};
 use crate::theme::{Theme, resolve_theme};
 use gpui::{
-    AlignContent, AlignItems, AlignSelf, App, Bounds, DefiniteLength, Display, Div, Element,
-    ElementId, FlexDirection, FlexWrap, GlobalElementId, InspectorElementId, InteractiveElement,
-    IntoElement, JustifyContent, LayoutId, ParentElement, Pixels, Refineable, Size,
-    Style as GpuiStyle, StyleRefinement, Styled, Window, div, px,
+    App, Element, ElementId, InteractiveElement, IntoElement, ParentElement, Pixels, Refineable,
+    Size, Styled, Window, div,
 };
-use std::cell::RefCell;
 use std::rc::Rc;
 
-use super::flex::*;
-use super::grid::*;
-use super::intrinsic_inline::*;
-use super::positioned::*;
 use super::primitives::*;
-use super::stack_box::*;
-use super::*;
 
 /// Scoped container: layout shell whose theme/config overrides
 /// apply to children built afterwards (conversion-time scoping —

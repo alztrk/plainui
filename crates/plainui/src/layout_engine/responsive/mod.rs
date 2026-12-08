@@ -27,16 +27,6 @@
 //! (Shown as text, not a doctest.) Flex and Container integrate the
 //! same machinery for layout-level changes (direction, gaps).
 
-use crate::style::Style;
-use crate::theme::{Theme, resolve_theme};
-use gpui::{
-    AnyElement, App, Bounds, Element, FocusHandle, GlobalElementId, InspectorElementId,
-    InteractiveElement, IntoElement, LayoutId, ParentElement, Pixels, Refineable, Size,
-    StatefulInteractiveElement, Style as GpuiStyle, Window,
-};
-use std::cell::RefCell;
-use std::collections::HashMap;
-
 mod conditions;
 mod observed;
 mod registry;
@@ -48,9 +38,7 @@ pub use observed::{
     Observed, ObservedEntry, ObservedHandler, ObservedVisibility, ResizeObserver,
     VisibilityObserver,
 };
-pub(crate) use registry::{
-    ResponsiveRule, lookup_container_size, lookup_exact_container_size, sweep_containers,
-};
+pub(crate) use registry::{lookup_container_size, sweep_containers};
 pub(crate) use scope_peer::sweep_peers;
 pub use scope_peer::{
     PeerSnapshot, PeerState, ScopeCondition, ScopeSnapshot, StyleScope, clear_peer_state,

@@ -1,20 +1,9 @@
 //! config (split from `mod.rs`; see the parent module docs).
 
 use crate::style::Style;
-use gpui::{
-    AnyElement, App, Bounds, Display, Element, ElementId, FocusHandle, GlobalElementId, Hsla,
-    InspectorElementId, IntoElement, LayoutId, Pixels, Position, SharedString, Style as GpuiStyle,
-    Window, WindowId, point, px,
-};
-use std::cell::RefCell;
-use std::collections::HashMap;
+use gpui::SharedString;
 
-use super::element::*;
-use super::queries::*;
 use super::role::*;
-use super::tree::*;
-use super::uia::*;
-use super::*;
 
 /// Reusable accessibility defaults (const-friendly static data;
 /// runtime/dynamic text goes through `AccessibilityInfo` builders

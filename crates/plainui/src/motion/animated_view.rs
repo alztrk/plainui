@@ -1,13 +1,11 @@
 //! animated_view (split from `mod.rs`; see the parent module docs).
 
-use crate::colors::Oklch;
-use crate::style::{Style, StyleColor};
 use gpui::{
-    AnyElement, App, Bounds, Display, Div, Element, ElementId, FocusHandle, GlobalElementId, Hsla,
+    AnyElement, App, Bounds, Display, Div, Element, ElementId, FocusHandle, GlobalElementId,
     InspectorElementId, InteractiveElement, IntoElement, LayoutId, ParentElement, Pixels, Position,
     Stateful, StatefulInteractiveElement, Style as GpuiStyle, Styled, Window, div, point, px,
 };
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -16,9 +14,7 @@ use super::driver::*;
 use super::easing::*;
 use super::playback::*;
 use super::preference::*;
-use super::presence::*;
 use super::transition::*;
-use super::*;
 
 #[derive(Clone, Copy)]
 pub(super) struct FlipDelta {

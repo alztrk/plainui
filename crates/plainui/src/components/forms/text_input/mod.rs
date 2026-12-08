@@ -16,23 +16,6 @@
 // GPUI's `actions!` macro generates undocumented action structs.
 #![allow(missing_docs)]
 
-use crate::semantic::SemanticColor;
-use crate::style::{Style as PlainStyle, StyleProps};
-use crate::styling::TokenStyleExt;
-use crate::theme::{Theme, resolve_theme};
-use crate::tokens::{LineHeight, TextSize, Weight};
-use gpui::{
-    AnyView, App, Bounds, ClipboardItem, Context, ElementId, ElementInputHandler, Entity,
-    EntityInputHandler, FocusHandle, Focusable, GlobalElementId, Hsla, InspectorElementId,
-    InteractiveElement, IntoElement, KeyBinding, LayoutId, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, PaintQuad, ParentElement, Pixels, Point, Render, ScrollHandle,
-    ShapedLine, SharedString, StatefulInteractiveElement, Style, Styled, Task, TextRun,
-    UTF16Selection, UnderlineStyle, Window, actions, div, point, px, relative, size,
-};
-use std::ops::Range;
-use std::rc::Rc;
-use std::time::Duration;
-
 mod config;
 mod focus_ime;
 mod paint;

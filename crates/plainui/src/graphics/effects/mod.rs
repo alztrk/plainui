@@ -24,17 +24,8 @@
 //! (Button) also skip their configured effect wrapper.
 
 use crate::effects::GradientDirection::*;
-use crate::motion::{Interpolate, Property, Transition, sanitize};
-use crate::style::StyleColor;
-use crate::theme::Theme;
-use crate::tokens::ShadowLevel;
-use gpui::{
-    AbsoluteLength, AnyElement, App, Background, Bounds, BoxShadow, Corners, Display, Element,
-    ElementId, GlobalElementId, Hsla, InspectorElementId, IntoElement, LayoutId, Pixels, Point,
-    Position, Refineable, Style as GpuiStyle, StyleRefinement, Styled, Window, div,
-    linear_color_stop, linear_gradient, point, px,
-};
-use std::time::{Duration, Instant};
+use crate::motion::Interpolate;
+use gpui::{Element, IntoElement, Refineable, Styled};
 
 mod capabilities;
 mod config;

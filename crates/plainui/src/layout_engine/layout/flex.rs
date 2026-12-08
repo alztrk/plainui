@@ -1,25 +1,18 @@
 //! flex (split from `layout.rs`; see the parent module docs).
 
 use crate::config::PlainUIConfig;
-use crate::responsive::{ContainerCondition, ContainerMeasure, ResponsiveCondition};
+use crate::responsive::{ContainerCondition, ResponsiveCondition};
 use crate::style::{Style, StyleDirection, StyleLength};
 use crate::theme::{Theme, resolve_theme};
 use gpui::{
-    AlignContent, AlignItems, AlignSelf, App, Bounds, DefiniteLength, Display, Div, Element,
-    ElementId, FlexDirection, FlexWrap, GlobalElementId, InspectorElementId, InteractiveElement,
-    IntoElement, JustifyContent, LayoutId, ParentElement, Pixels, Refineable, Size,
-    Style as GpuiStyle, StyleRefinement, Styled, Window, div, px,
+    AlignSelf, App, Bounds, DefiniteLength, Element, ElementId, FlexDirection, GlobalElementId,
+    InspectorElementId, InteractiveElement, IntoElement, LayoutId, ParentElement, Pixels,
+    Refineable, Style as GpuiStyle, StyleRefinement, Styled, Window, div, px,
 };
-use std::cell::RefCell;
 use std::rc::Rc;
 
-use super::container::*;
-use super::grid::*;
-use super::intrinsic_inline::*;
 use super::positioned::*;
 use super::primitives::*;
-use super::stack_box::*;
-use super::*;
 
 /// A responsive layout rule for [`Flex`]: when the viewport
 /// condition matches, merge the layout config.

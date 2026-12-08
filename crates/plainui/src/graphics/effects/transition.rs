@@ -1,26 +1,20 @@
 //! transition (split from `effects.rs`; see the parent module docs).
 
-use crate::effects::GradientDirection::*;
 use crate::motion::{Interpolate, Property, Transition, sanitize};
 use crate::style::StyleColor;
 use crate::theme::Theme;
-use crate::tokens::ShadowLevel;
 use gpui::{
-    AbsoluteLength, AnyElement, App, Background, Bounds, BoxShadow, Corners, Display, Element,
-    ElementId, GlobalElementId, Hsla, InspectorElementId, IntoElement, LayoutId, Pixels, Point,
-    Position, Refineable, Style as GpuiStyle, StyleRefinement, Styled, Window, div,
-    linear_color_stop, linear_gradient, point, px,
+    AnyElement, App, Bounds, Element, ElementId, GlobalElementId, Hsla, InspectorElementId,
+    IntoElement, LayoutId, Pixels, Refineable, Styled, Window, div,
 };
 use std::time::{Duration, Instant};
 
 use super::capabilities::*;
 use super::config::*;
 use super::ext::*;
-use super::glass_config::*;
 use super::gradient::*;
 use super::transform_filter::*;
 use super::view::*;
-use super::*;
 
 pub(super) fn transition_progress(
     transition: Transition,

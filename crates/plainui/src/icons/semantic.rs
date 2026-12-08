@@ -1,17 +1,6 @@
 //! semantic (split from `mod.rs`; see the parent module docs).
 
-use crate::style::StyleColor;
-use crate::theme::resolve_theme;
-use gpui::{AnyElement, AssetSource, IntoElement, Pixels, Styled, px};
-use std::borrow::Cow;
-
-use super::assets::*;
 use super::core::*;
-use super::element::*;
-use super::lookup::*;
-use super::packs::*;
-use super::wrappers::*;
-use super::*;
 
 /// Whether `(pack, style)` artwork is stroke-based (stroke-width
 /// overrides apply) vs fill-based.

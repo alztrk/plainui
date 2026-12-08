@@ -1,25 +1,14 @@
 //! primitives (split from `layout.rs`; see the parent module docs).
 
 use crate::config::PlainUIConfig;
-use crate::responsive::{ContainerCondition, ContainerMeasure, ResponsiveCondition};
-use crate::style::{Style, StyleDirection, StyleLength};
-use crate::theme::{Theme, resolve_theme};
+use crate::style::StyleDirection;
+use crate::theme::Theme;
 use gpui::{
-    AlignContent, AlignItems, AlignSelf, App, Bounds, DefiniteLength, Display, Div, Element,
-    ElementId, FlexDirection, FlexWrap, GlobalElementId, InspectorElementId, InteractiveElement,
-    IntoElement, JustifyContent, LayoutId, ParentElement, Pixels, Refineable, Size,
-    Style as GpuiStyle, StyleRefinement, Styled, Window, div, px,
+    AlignContent, AlignItems, App, DefiniteLength, Display, Element, FlexDirection, FlexWrap,
+    InteractiveElement, IntoElement, JustifyContent, LayoutId, ParentElement, Refineable,
+    StyleRefinement, Styled, Window, px,
 };
-use std::cell::RefCell;
 use std::rc::Rc;
-
-use super::container::*;
-use super::flex::*;
-use super::grid::*;
-use super::intrinsic_inline::*;
-use super::positioned::*;
-use super::stack_box::*;
-use super::*;
 
 /// Flex direction.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]

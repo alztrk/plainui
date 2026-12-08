@@ -1,28 +1,7 @@
 //! presets_overlay (split from `mod.rs`; see the parent module docs).
 
-use crate::components::scrollbar::{
-    OverscrollBehavior, ScrollSnapAlign, ScrollbarStyle, ScrollbarVisibility,
-};
-use crate::components::tooltip::TooltipConfig;
-use crate::overlay::OverlayPlacement;
-use crate::semantic::SemanticColor;
-use crate::style::Style;
-use crate::theme::{Theme, ThemeMode};
-use crate::tokens::{BorderWidth, Radius};
-use gpui::Hsla;
-use std::cell::RefCell;
-use std::path::PathBuf;
-use std::rc::Rc;
-
-use super::init::*;
 use super::merge::*;
-use super::name_parsing::*;
-use super::presets_core::*;
-use super::presets_misc::*;
-use super::presets_motion_effects::*;
-use super::scoped::*;
 use super::types::*;
-use super::*;
 
 impl PlainUIConfig {
     /// Register/replace a named popover preset.

@@ -3,18 +3,12 @@
 use crate::style::Style;
 use crate::theme::{Theme, resolve_theme};
 use gpui::{
-    AnyElement, App, Bounds, Element, FocusHandle, GlobalElementId, InspectorElementId,
-    InteractiveElement, IntoElement, LayoutId, ParentElement, Pixels, Refineable, Size,
-    StatefulInteractiveElement, Style as GpuiStyle, Window,
+    AnyElement, App, Bounds, Element, GlobalElementId, InspectorElementId, IntoElement, LayoutId,
+    ParentElement, Pixels, Refineable, Size, Style as GpuiStyle, Window,
 };
-use std::cell::RefCell;
-use std::collections::HashMap;
 
 use super::conditions::*;
-use super::observed::*;
 use super::registry::*;
-use super::scope_peer::*;
-use super::*;
 
 /// Universal responsive wrapper: applies matched [`Style`]s to a
 /// wrapper around any child element, evaluated at layout time from

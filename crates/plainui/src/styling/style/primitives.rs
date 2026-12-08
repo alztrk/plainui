@@ -1,19 +1,12 @@
 //! primitives (split from `style.rs`; see the parent module docs).
 
-use crate::colors::{ColorFamily, Shade};
-use crate::semantic::SemanticColor;
 use crate::theme::Theme;
 use crate::tokens::{ShadowLevel, Weight};
-use gpui::{
-    AbsoluteLength, CursorStyle, DefiniteLength, Display, Hsla, Overflow, Pixels, Rems,
-    StyleRefinement, Styled, TextAlign, px,
-};
+use gpui::{CursorStyle, Hsla, Overflow, Pixels, Styled, TextAlign, px};
 
-use super::builders::*;
 use super::color::*;
 use super::length::*;
 use super::props::*;
-use super::*;
 
 /// Overflow behaviour for one axis (maps to GPUI `Overflow`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]

@@ -1,24 +1,15 @@
 //! content (split from `overlay_layer.rs`; see the parent module docs).
 
-use crate::overlay::{
-    DismissConfig, DismissReason, OverlayConfig, OverlayFrame, OverlayKind, compute_overlay,
-};
-use crate::theme::Theme;
+use crate::overlay::{OverlayConfig, OverlayFrame, compute_overlay};
 use gpui::{
-    AnyElement, App, Bounds, ContentMask, Display, Element, ElementId, FocusHandle,
-    GlobalElementId, Hitbox, HitboxBehavior, Hsla, InspectorElementId, IntoElement, LayoutId,
-    MouseButton, MouseDownEvent, MouseUpEvent, Pixels, Point, Position, Size, Style, Window, point,
-    px, size,
+    AnyElement, App, Bounds, ContentMask, Display, Element, ElementId, GlobalElementId,
+    HitboxBehavior, InspectorElementId, IntoElement, LayoutId, Pixels, Position, Size, Style,
+    Window, point, px, size,
 };
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::time::{Duration, Instant};
 
 use super::api::*;
-use super::drag::*;
-use super::layer::*;
-use super::runtime::*;
-use super::*;
 
 /// Deferred content element: computes the frame for its mode and
 /// paints content clipped to it (with optional modal backdrop).

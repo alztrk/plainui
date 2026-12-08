@@ -1,29 +1,18 @@
 //! render (split from `text_input.rs`; see the parent module docs).
 
 use crate::semantic::SemanticColor;
-use crate::style::{Style as PlainStyle, StyleProps};
 use crate::styling::TokenStyleExt;
-use crate::theme::{Theme, resolve_theme};
-use crate::tokens::{LineHeight, TextSize, Weight};
+use crate::theme::resolve_theme;
+use crate::tokens::LineHeight;
 use gpui::{
-    AnyView, App, Bounds, ClipboardItem, Context, ElementId, ElementInputHandler, Entity,
-    EntityInputHandler, FocusHandle, Focusable, GlobalElementId, Hsla, InspectorElementId,
-    InteractiveElement, IntoElement, KeyBinding, LayoutId, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, PaintQuad, ParentElement, Pixels, Point, Render, ScrollHandle,
-    ShapedLine, SharedString, StatefulInteractiveElement, Style, Styled, Task, TextRun,
-    UTF16Selection, UnderlineStyle, Window, actions, div, point, px, relative, size,
+    Context, EntityInputHandler, Focusable, InteractiveElement, IntoElement, MouseButton,
+    ParentElement, Render, StatefulInteractiveElement, Styled, Window, div, point, px,
 };
-use std::ops::Range;
-use std::rc::Rc;
-use std::time::Duration;
 
 use super::config::*;
-use super::focus_ime::*;
 use super::paint::*;
 use super::state::*;
-use super::tests::*;
 use super::validation::*;
-use super::*;
 
 impl Render for TextInputState {
     #[allow(clippy::too_many_lines)] // handler wiring for all text actions

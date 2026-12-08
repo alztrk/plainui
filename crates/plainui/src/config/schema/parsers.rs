@@ -1,19 +1,12 @@
 //! parsers (split from `schema.rs`; see the parent module docs).
 
-use crate::config::{
-    ButtonDefaults, ConfigError, PlainUIConfig, ScrollbarDefaults, StylePreset, ThemeDefault,
-    TooltipDefaults, border_from_name, parse_hex_color, parse_placement_name, radius_from_name,
-    shadow_from_name,
-};
-use crate::semantic::SemanticColors;
-use crate::style::{Style, StyleColor};
-use crate::theme::{Theme, ThemeMode};
+use crate::config::{PlainUIConfig, StylePreset, shadow_from_name};
+use crate::style::Style;
 use std::collections::HashMap;
 use toml::Value as TomlValue;
 
 use super::style_keys::*;
 use super::values::*;
-use super::*;
 
 pub(super) fn section_names(
     tables: &std::collections::HashSet<String>,

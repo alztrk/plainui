@@ -3,17 +3,9 @@
 use crate::colors::{ColorFamily, Shade};
 use crate::semantic::SemanticColor;
 use crate::theme::Theme;
-use crate::tokens::{ShadowLevel, Weight};
-use gpui::{
-    AbsoluteLength, CursorStyle, DefiniteLength, Display, Hsla, Overflow, Pixels, Rems,
-    StyleRefinement, Styled, TextAlign, px,
-};
+use gpui::{Hsla, Styled};
 
-use super::builders::*;
-use super::length::*;
-use super::primitives::*;
 use super::props::*;
-use super::*;
 
 /// A palette colour reference: one of the original PlainUI OKLCH
 /// families at one perceptual shade step. Resolve against the raw

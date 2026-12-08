@@ -1,23 +1,17 @@
 //! driver (split from `scrollbar.rs`; see the parent module docs).
 
 use crate::lifecycle::path_key;
-use crate::semantic::SemanticColor;
-use crate::theme::{Theme, resolve_theme};
 use gpui::{
-    AnyElement, App, AppContext, Bounds, Div, Element as GpuiElement, ElementId, GlobalElementId,
-    Hsla, InspectorElementId, InteractiveElement, IntoElement, LayoutId, MouseButton,
-    MouseDownEvent, ParentElement, Pixels, Point, Render, ScrollHandle, Size, Stateful,
-    StatefulInteractiveElement, Style, Styled, Window, div, point, px, relative, size,
+    AnyElement, App, AppContext, Bounds, Element as GpuiElement, ElementId, GlobalElementId,
+    InspectorElementId, InteractiveElement, IntoElement, LayoutId, ParentElement, Pixels, Point,
+    ScrollHandle, Size, Style, Styled, Window, point, px, relative,
 };
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
 
 use super::area::*;
-use super::area_render::*;
 use super::core::*;
-
-use super::*;
 
 /// In-flight smooth-scroll animation (offsets are GPUI points:
 /// components are <= 0 as the amount scrolled grows).

@@ -1,23 +1,14 @@
 //! area_render (split from `scrollbar.rs`; see the parent module docs).
 
-use crate::lifecycle::path_key;
-use crate::semantic::SemanticColor;
 use crate::theme::{Theme, resolve_theme};
 use gpui::{
-    AnyElement, App, AppContext, Bounds, Div, Element as GpuiElement, ElementId, GlobalElementId,
-    Hsla, InspectorElementId, InteractiveElement, IntoElement, LayoutId, MouseButton,
-    MouseDownEvent, ParentElement, Pixels, Point, Render, ScrollHandle, Size, Stateful,
-    StatefulInteractiveElement, Style, Styled, Window, div, point, px, relative, size,
+    AnyElement, Div, Element as GpuiElement, ElementId, InteractiveElement, IntoElement,
+    ParentElement, Pixels, StatefulInteractiveElement, Styled, div, px,
 };
-use std::cell::RefCell;
-use std::collections::{HashMap, VecDeque};
-use std::rc::Rc;
 
 use super::area::*;
 use super::core::*;
 use super::driver::*;
-
-use super::*;
 
 impl IntoElement for ScrollArea {
     type Element = AnyElement;

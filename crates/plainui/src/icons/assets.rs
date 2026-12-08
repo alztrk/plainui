@@ -1,17 +1,13 @@
 //! assets (split from `mod.rs`; see the parent module docs).
 
-use crate::style::StyleColor;
 use crate::theme::resolve_theme;
-use gpui::{AnyElement, AssetSource, IntoElement, Pixels, Styled, px};
+use gpui::{AnyElement, AssetSource, IntoElement, Styled, px};
 use std::borrow::Cow;
 
 use super::core::*;
 use super::element::*;
 use super::lookup::*;
-use super::packs::*;
 use super::semantic::*;
-use super::wrappers::*;
-use super::*;
 
 impl IntoElement for Icon {
     type Element = AnyElement;

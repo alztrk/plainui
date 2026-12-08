@@ -1,24 +1,14 @@
 //! playback (split from `mod.rs`; see the parent module docs).
 
-use crate::colors::Oklch;
-use crate::style::{Style, StyleColor};
 use gpui::{
-    AnyElement, App, Bounds, Display, Div, Element, ElementId, FocusHandle, GlobalElementId, Hsla,
-    InspectorElementId, InteractiveElement, IntoElement, LayoutId, ParentElement, Pixels, Position,
-    Stateful, StatefulInteractiveElement, Style as GpuiStyle, Styled, Window, div, point, px,
+    Element, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement, Styled,
 };
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use super::animated_view::*;
-use super::animation::*;
-use super::driver::*;
 use super::easing::*;
-use super::preference::*;
-use super::presence::*;
-use super::transition::*;
-use super::*;
 
 /// Playback state read back through an [`AnimationHandle`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

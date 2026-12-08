@@ -1,24 +1,14 @@
 //! driver (split from `mod.rs`; see the parent module docs).
 
-use crate::colors::Oklch;
 use crate::style::{Style, StyleColor};
-use gpui::{
-    AnyElement, App, Bounds, Display, Div, Element, ElementId, FocusHandle, GlobalElementId, Hsla,
-    InspectorElementId, InteractiveElement, IntoElement, LayoutId, ParentElement, Pixels, Position,
-    Stateful, StatefulInteractiveElement, Style as GpuiStyle, Styled, Window, div, point, px,
-};
-use std::cell::{Cell, RefCell};
-use std::rc::Rc;
+use gpui::{Pixels, Styled, Window};
+use std::cell::RefCell;
 use std::time::{Duration, Instant};
 
 use super::animated_view::*;
 use super::animation::*;
 use super::easing::*;
-use super::playback::*;
-use super::preference::*;
-use super::presence::*;
 use super::transition::*;
-use super::*;
 
 /// What starts an animation.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]

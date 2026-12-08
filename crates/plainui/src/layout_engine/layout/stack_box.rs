@@ -1,25 +1,15 @@
 //! stack_box (split from `layout.rs`; see the parent module docs).
 
 use crate::config::PlainUIConfig;
-use crate::responsive::{ContainerCondition, ContainerMeasure, ResponsiveCondition};
 use crate::style::{Style, StyleDirection, StyleLength};
 use crate::theme::{Theme, resolve_theme};
-use gpui::{
-    AlignContent, AlignItems, AlignSelf, App, Bounds, DefiniteLength, Display, Div, Element,
-    ElementId, FlexDirection, FlexWrap, GlobalElementId, InspectorElementId, InteractiveElement,
-    IntoElement, JustifyContent, LayoutId, ParentElement, Pixels, Refineable, Size,
-    Style as GpuiStyle, StyleRefinement, Styled, Window, div, px,
-};
-use std::cell::RefCell;
+use gpui::{DefiniteLength, Div, IntoElement, ParentElement, Styled, div, px};
 use std::rc::Rc;
 
-use super::container::*;
 use super::flex::*;
-use super::grid::*;
 use super::intrinsic_inline::*;
 use super::positioned::*;
 use super::primitives::*;
-use super::*;
 
 /// Vertical stack (flex column with a default gap).
 #[must_use]

@@ -2,31 +2,19 @@
 
 use crate::accessibility::{AccessibilityConfig, AccessibilityInfo, SemanticRole};
 use crate::components::overlay_layer::{
-    AnchoredLayer, BackdropSpec, DragSpec, EdgeSide, LayerContext, OpenChangeHandler,
-    OverlayContentBuilder, TriggerMode,
+    AnchoredLayer, LayerContext, OpenChangeHandler, OverlayContentBuilder, TriggerMode,
 };
 use crate::effects::EffectConfig;
-use crate::motion::{AnimationConfig, AnimationTrigger};
+use crate::motion::AnimationConfig;
 use crate::overlay::{DismissConfig, DismissReason, OverlayConfig, OverlayKind, OverlayPlacement};
-use crate::semantic::SemanticColor;
 use crate::slots::Slot;
-use crate::styling::TokenStyleExt;
 use crate::theme::{Theme, resolve_theme};
-use crate::tokens::{LineHeight, Radius, ShadowLevel, TextSize, Weight};
-use gpui::{
-    AnyElement, App, Div, ElementId, FocusHandle, IntoElement, ParentElement, Styled, Window, div,
-    px,
-};
-use std::cell::RefCell;
+use crate::tokens::Radius;
+use gpui::{App, ElementId, FocusHandle, IntoElement, ParentElement, Styled, Window};
 use std::rc::Rc;
 use std::time::Duration;
 
-use super::alert_dialog::*;
-use super::dialog::*;
-use super::drawer::*;
 use super::helpers::*;
-use super::popover::*;
-use super::*;
 
 /// Reusable hover-card configuration (const-friendly; Rich,
 /// interactive content with hover/focus intent delays).

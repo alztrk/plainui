@@ -1,31 +1,14 @@
 //! wrap (split from `tooltip.rs`; see the parent module docs).
 
-use crate::overlay::{
-    DEFAULT_OVERLAY_GAP, OverlayConfig, OverlayFrame, OverlayMode, OverlayPlacement,
-    compute_overlay,
-};
-use crate::semantic::SemanticColor;
-use crate::styling::TokenStyleExt;
-use crate::theme::{Theme, resolve_theme};
-use crate::tokens::{LineHeight, Radius, TextSize, Weight};
+use crate::theme::Theme;
 use gpui::{
-    AnyElement, App, Bounds, ContentMask, Display, Div, Element, ElementId, FocusHandle,
-    GlobalElementId, InspectorElementId, InteractiveElement, IntoElement, LayoutId, ParentElement,
-    Pixels, Point, Position, Stateful, Style, Styled, Task, Window, div, point, px,
+    AnyElement, Div, Element, ElementId, FocusHandle, InteractiveElement, IntoElement,
+    ParentElement, Stateful, Styled, div,
 };
-use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
-use std::rc::Rc;
-use std::time::{Duration, Instant};
 
-use super::bubble::*;
 use super::component::*;
-use super::element::*;
 use super::layer::*;
 use super::spec::*;
-use super::state::*;
-use super::tests::*;
-use super::*;
 
 /// Build the tooltip layer for an attachment whose runtime identity
 /// is `id` (the trigger component's own element id, suffixed).

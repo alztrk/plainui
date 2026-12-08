@@ -2,31 +2,21 @@
 
 use crate::accessibility::{AccessibilityConfig, AccessibilityInfo, SemanticRole};
 use crate::components::overlay_layer::{
-    AnchoredLayer, BackdropSpec, DragSpec, EdgeSide, LayerContext, OpenChangeHandler,
-    OverlayContentBuilder, TriggerMode,
+    AnchoredLayer, BackdropSpec, LayerContext, OpenChangeHandler, OverlayContentBuilder,
 };
 use crate::effects::EffectConfig;
-use crate::motion::{AnimationConfig, AnimationTrigger};
-use crate::overlay::{DismissConfig, DismissReason, OverlayConfig, OverlayKind, OverlayPlacement};
+use crate::motion::AnimationConfig;
+use crate::overlay::{DismissConfig, DismissReason, OverlayConfig, OverlayKind};
 use crate::semantic::SemanticColor;
 use crate::slots::Slot;
 use crate::styling::TokenStyleExt;
 use crate::theme::{Theme, resolve_theme};
-use crate::tokens::{LineHeight, Radius, ShadowLevel, TextSize, Weight};
-use gpui::{
-    AnyElement, App, Div, ElementId, FocusHandle, IntoElement, ParentElement, Styled, Window, div,
-    px,
-};
-use std::cell::RefCell;
+use crate::tokens::{LineHeight, Radius, TextSize, Weight};
+use gpui::{App, ElementId, FocusHandle, IntoElement, ParentElement, Styled, Window, div, px};
 use std::rc::Rc;
 use std::time::Duration;
 
-use super::alert_dialog::*;
-use super::drawer::*;
 use super::helpers::*;
-use super::hover_card::*;
-use super::popover::*;
-use super::*;
 
 /// Reusable dialog configuration (const-friendly).
 #[derive(Clone, Copy, Debug, PartialEq)]

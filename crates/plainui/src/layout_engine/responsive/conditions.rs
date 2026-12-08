@@ -1,20 +1,6 @@
 //! conditions (split from `responsive.rs`; see the parent module docs).
 
-use crate::style::Style;
-use crate::theme::{Theme, resolve_theme};
-use gpui::{
-    AnyElement, App, Bounds, Element, FocusHandle, GlobalElementId, InspectorElementId,
-    InteractiveElement, IntoElement, LayoutId, ParentElement, Pixels, Refineable, Size,
-    StatefulInteractiveElement, Style as GpuiStyle, Window,
-};
-use std::cell::RefCell;
-use std::collections::HashMap;
-
-use super::observed::*;
-use super::registry::*;
-use super::scope_peer::*;
-use super::wrapper::*;
-use super::*;
+use gpui::{Pixels, Size};
 
 /// Orientation condition.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

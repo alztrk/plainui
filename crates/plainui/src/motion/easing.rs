@@ -1,24 +1,8 @@
 //! easing (split from `mod.rs`; see the parent module docs).
 
 use crate::colors::Oklch;
-use crate::style::{Style, StyleColor};
-use gpui::{
-    AnyElement, App, Bounds, Display, Div, Element, ElementId, FocusHandle, GlobalElementId, Hsla,
-    InspectorElementId, InteractiveElement, IntoElement, LayoutId, ParentElement, Pixels, Position,
-    Stateful, StatefulInteractiveElement, Style as GpuiStyle, Styled, Window, div, point, px,
-};
-use std::cell::{Cell, RefCell};
-use std::rc::Rc;
-use std::time::{Duration, Instant};
-
-use super::animated_view::*;
-use super::animation::*;
-use super::driver::*;
-use super::playback::*;
-use super::preference::*;
-use super::presence::*;
-use super::transition::*;
-use super::*;
+use crate::style::StyleColor;
+use gpui::{Hsla, Pixels, Styled, px};
 
 /// Easing curves. All evaluation is allocation-free; cubic-bezier
 /// is solved numerically (bisection on the parametric curve, which

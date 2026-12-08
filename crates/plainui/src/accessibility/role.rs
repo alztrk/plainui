@@ -1,21 +1,5 @@
 //! role (split from `mod.rs`; see the parent module docs).
 
-use crate::style::Style;
-use gpui::{
-    AnyElement, App, Bounds, Display, Element, ElementId, FocusHandle, GlobalElementId, Hsla,
-    InspectorElementId, IntoElement, LayoutId, Pixels, Position, SharedString, Style as GpuiStyle,
-    Window, WindowId, point, px,
-};
-use std::cell::RefCell;
-use std::collections::HashMap;
-
-use super::config::*;
-use super::element::*;
-use super::queries::*;
-use super::tree::*;
-use super::uia::*;
-use super::*;
-
 /// Typed semantic role, mapped per platform by native providers
 /// (ARIA-like names, native meanings — see `ACCESSIBILITY.md`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]

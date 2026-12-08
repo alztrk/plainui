@@ -1,31 +1,18 @@
 //! component (split from `tooltip.rs`; see the parent module docs).
 
-use crate::overlay::{
-    DEFAULT_OVERLAY_GAP, OverlayConfig, OverlayFrame, OverlayMode, OverlayPlacement,
-    compute_overlay,
-};
-use crate::semantic::SemanticColor;
+use crate::overlay::{OverlayConfig, OverlayMode, OverlayPlacement};
 use crate::styling::TokenStyleExt;
-use crate::theme::{Theme, resolve_theme};
-use crate::tokens::{LineHeight, Radius, TextSize, Weight};
+use crate::theme::Theme;
 use gpui::{
-    AnyElement, App, Bounds, ContentMask, Display, Div, Element, ElementId, FocusHandle,
-    GlobalElementId, InspectorElementId, InteractiveElement, IntoElement, LayoutId, ParentElement,
-    Pixels, Point, Position, Stateful, Style, Styled, Task, Window, div, point, px,
+    AnyElement, Element, ElementId, FocusHandle, InteractiveElement, IntoElement, ParentElement,
+    Pixels, Point, Styled, div, point,
 };
-use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::cell::Cell;
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use super::bubble::*;
-use super::element::*;
-use super::layer::*;
 use super::spec::*;
 use super::state::*;
-use super::tests::*;
-use super::wrap::*;
-use super::*;
 
 /// Hover/focus tooltip wrapping a trigger element, or attached to a
 /// component via `.tooltip(..)`.

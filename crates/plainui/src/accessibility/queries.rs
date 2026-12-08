@@ -1,20 +1,8 @@
 //! queries (split from `mod.rs`; see the parent module docs).
 
-use crate::style::Style;
-use gpui::{
-    AnyElement, App, Bounds, Display, Element, ElementId, FocusHandle, GlobalElementId, Hsla,
-    InspectorElementId, IntoElement, LayoutId, Pixels, Position, SharedString, Style as GpuiStyle,
-    Window, WindowId, point, px,
-};
-use std::cell::RefCell;
-use std::collections::HashMap;
+use gpui::{ElementId, Hsla, WindowId};
 
-use super::config::*;
-use super::element::*;
-use super::role::*;
 use super::tree::*;
-use super::uia::*;
-use super::*;
 
 /// Automation id for an element path (the stable runtime
 /// identity used by UIA and semantic-action dispatch).

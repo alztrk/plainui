@@ -1,17 +1,10 @@
 //! handlers (split from `interaction.rs`; see the parent module docs).
 
 use gpui::{
-    App, ClickEvent, Div, InteractiveElement, IntoElement, KeyDownEvent, KeyUpEvent,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, StatefulInteractiveElement,
-    Window, div,
+    App, ClickEvent, InteractiveElement, KeyDownEvent, KeyUpEvent, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, StatefulInteractiveElement, Window,
 };
 use std::rc::Rc;
-
-use super::behaviors::*;
-use super::editable::*;
-use super::preset::*;
-use super::states::*;
-use super::*;
 
 /// Click handler.
 pub type ClickHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;

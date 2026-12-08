@@ -46,7 +46,7 @@ use crate::config::{
     shadow_from_name,
 };
 use crate::semantic::SemanticColors;
-use crate::style::{Style, StyleColor};
+use crate::style::Style;
 use crate::theme::{Theme, ThemeMode};
 use std::collections::HashMap;
 use toml::Value as TomlValue;

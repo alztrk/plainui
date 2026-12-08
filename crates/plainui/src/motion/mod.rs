@@ -23,17 +23,6 @@
 //! transitions are real via interpolated `Style` application in
 //! components (see [`TransitionDriver`]).
 
-use crate::colors::Oklch;
-use crate::style::{Style, StyleColor};
-use gpui::{
-    AnyElement, App, Bounds, Display, Div, Element, ElementId, FocusHandle, GlobalElementId, Hsla,
-    InspectorElementId, InteractiveElement, IntoElement, LayoutId, ParentElement, Pixels, Position,
-    Stateful, StatefulInteractiveElement, Style as GpuiStyle, Styled, Window, div, point, px,
-};
-use std::cell::{Cell, RefCell};
-use std::rc::Rc;
-use std::time::{Duration, Instant};
-
 mod animated_view;
 mod animation;
 mod driver;

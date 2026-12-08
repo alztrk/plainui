@@ -1,17 +1,7 @@
 //! lookup (split from `mod.rs`; see the parent module docs).
 
-use crate::style::StyleColor;
-use crate::theme::resolve_theme;
-use gpui::{AnyElement, AssetSource, IntoElement, Pixels, Styled, px};
-use std::borrow::Cow;
-
-use super::assets::*;
 use super::core::*;
-use super::element::*;
-use super::packs::*;
 use super::semantic::*;
-use super::wrappers::*;
-use super::*;
 
 /// Resolve a pack icon to its SVG bytes (lazy slice of the
 /// pack blob; `None` when the pack feature is off or the icon

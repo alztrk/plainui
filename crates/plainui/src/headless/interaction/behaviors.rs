@@ -1,17 +1,9 @@
 //! behaviors (split from `interaction.rs`; see the parent module docs).
 
-use gpui::{
-    App, ClickEvent, Div, InteractiveElement, IntoElement, KeyDownEvent, KeyUpEvent,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, StatefulInteractiveElement,
-    Window, div,
-};
-use std::rc::Rc;
+use gpui::{InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement};
 
-use super::editable::*;
-use super::handlers::*;
 use super::preset::*;
 use super::states::*;
-use super::*;
 
 /// Immutable toggle behaviour configuration (controlled when
 /// `checked` is `Some`, uncontrolled otherwise).

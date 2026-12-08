@@ -1,26 +1,12 @@
 //! ext (split from `effects.rs`; see the parent module docs).
 
-use crate::effects::GradientDirection::*;
-use crate::motion::{Interpolate, Property, Transition, sanitize};
-use crate::style::StyleColor;
+use crate::motion::Interpolate;
 use crate::theme::Theme;
-use crate::tokens::ShadowLevel;
-use gpui::{
-    AbsoluteLength, AnyElement, App, Background, Bounds, BoxShadow, Corners, Display, Element,
-    ElementId, GlobalElementId, Hsla, InspectorElementId, IntoElement, LayoutId, Pixels, Point,
-    Position, Refineable, Style as GpuiStyle, StyleRefinement, Styled, Window, div,
-    linear_color_stop, linear_gradient, point, px,
-};
-use std::time::{Duration, Instant};
+use gpui::{Element, ElementId, IntoElement, Refineable, Styled};
 
-use super::capabilities::*;
 use super::config::*;
-use super::glass_config::*;
-use super::gradient::*;
 use super::transform_filter::*;
-use super::transition::*;
 use super::view::*;
-use super::*;
 
 /// Extension trait: apply an effect stack to any element
 /// (PlainUI components and raw GPUI elements alike). The `id` is

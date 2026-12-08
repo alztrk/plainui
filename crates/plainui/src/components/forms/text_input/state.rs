@@ -1,29 +1,21 @@
 //! state (split from `text_input.rs`; see the parent module docs).
 
-use crate::semantic::SemanticColor;
 use crate::style::{Style as PlainStyle, StyleProps};
 use crate::styling::TokenStyleExt;
-use crate::theme::{Theme, resolve_theme};
-use crate::tokens::{LineHeight, TextSize, Weight};
+use crate::theme::Theme;
+use crate::tokens::{TextSize, Weight};
 use gpui::{
-    AnyView, App, Bounds, ClipboardItem, Context, ElementId, ElementInputHandler, Entity,
-    EntityInputHandler, FocusHandle, Focusable, GlobalElementId, Hsla, InspectorElementId,
-    InteractiveElement, IntoElement, KeyBinding, LayoutId, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, PaintQuad, ParentElement, Pixels, Point, Render, ScrollHandle,
-    ShapedLine, SharedString, StatefulInteractiveElement, Style, Styled, Task, TextRun,
-    UTF16Selection, UnderlineStyle, Window, actions, div, point, px, relative, size,
+    AnyView, App, Bounds, ClipboardItem, Context, ElementId, Entity, EntityInputHandler,
+    FocusHandle, Focusable, InteractiveElement, IntoElement, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, ParentElement, Pixels, Point, Render, ScrollHandle, StatefulInteractiveElement,
+    Styled, Task, Window,
 };
 use std::ops::Range;
 use std::rc::Rc;
 use std::time::Duration;
 
 use super::config::*;
-use super::focus_ime::*;
-use super::paint::*;
-use super::render::*;
-use super::tests::*;
 use super::validation::*;
-use super::*;
 
 /// Editable text-input entity (single-line `Input` and multi-line
 /// `Textarea` are both this type; see the [`Input`]/[`Textarea`] aliases).

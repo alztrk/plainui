@@ -1,31 +1,16 @@
 //! core_render (split from `button.rs`; see the parent module docs).
 
 use crate::components::spinner::Spinner;
-use crate::components::tooltip::{IntoTooltipSpec, TooltipSpec};
-use crate::connected::{ConnectedGeometry, GroupOrientation, GroupPosition};
-use crate::effects::{EffectConfig, EffectView};
-use crate::motion::{AnimatedView, AnimationConfig, AnimationTrigger};
-use crate::style::{Style, StyleColor, StyleProps};
+use crate::connected::{ConnectedGeometry, GroupPosition};
 use crate::styling::TokenStyleExt;
-use crate::theme::{Theme, resolve_theme};
-use crate::tokens::{ControlSize, IconSize, Radius, TextSize};
+use crate::theme::Theme;
+use crate::tokens::TextSize;
 use gpui::{
-    AnyElement, App, ClickEvent, CursorStyle, Div, ElementId, FocusHandle, Hsla,
-    InteractiveElement, IntoElement, MouseButton, MouseDownEvent, MouseUpEvent, ParentElement,
-    Rgba, Stateful, StatefulInteractiveElement, Styled, Window, div, px,
+    AnyElement, App, ClickEvent, CursorStyle, Div, ElementId, InteractiveElement, IntoElement,
+    MouseButton, ParentElement, Stateful, StatefulInteractiveElement, Styled, Window, div,
 };
-use std::rc::Rc;
 
-use super::button::*;
-use super::button_config::*;
 use super::core_types::*;
-use super::group::*;
-use super::icon_button::*;
-use super::interaction_config::*;
-use super::split_button::*;
-use super::tests::*;
-use super::toggle::*;
-use super::*;
 
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)] // shared core for the whole button family
 pub(super) fn render_button_core(params: CoreParams) -> Stateful<Div> {

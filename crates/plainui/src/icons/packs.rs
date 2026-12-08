@@ -1,18 +1,5 @@
 //! packs (split from `mod.rs`; see the parent module docs).
 
-use crate::style::StyleColor;
-use crate::theme::resolve_theme;
-use gpui::{AnyElement, AssetSource, IntoElement, Pixels, Styled, px};
-use std::borrow::Cow;
-
-use super::assets::*;
-use super::core::*;
-use super::element::*;
-use super::lookup::*;
-use super::semantic::*;
-use super::wrappers::*;
-use super::*;
-
 /// Built-in icon packs (generated indexes + assets; each behind
 /// its Cargo feature — see `ICONS.md`).
 #[cfg(feature = "lucide")]

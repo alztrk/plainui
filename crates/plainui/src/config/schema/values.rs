@@ -1,19 +1,10 @@
 //! values (split from `schema.rs`; see the parent module docs).
 
-use crate::config::{
-    ButtonDefaults, ConfigError, PlainUIConfig, ScrollbarDefaults, StylePreset, ThemeDefault,
-    TooltipDefaults, border_from_name, parse_hex_color, parse_placement_name, radius_from_name,
-    shadow_from_name,
-};
+use crate::config::{ConfigError, parse_hex_color};
 use crate::semantic::SemanticColors;
-use crate::style::{Style, StyleColor};
-use crate::theme::{Theme, ThemeMode};
+use crate::style::StyleColor;
 use std::collections::HashMap;
 use toml::Value as TomlValue;
-
-use super::parsers::*;
-use super::style_keys::*;
-use super::*;
 
 pub(super) type Result<T> = std::result::Result<T, ConfigError>;
 

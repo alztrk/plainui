@@ -1,17 +1,11 @@
 //! element (split from `mod.rs`; see the parent module docs).
 
 use crate::style::StyleColor;
-use crate::theme::resolve_theme;
-use gpui::{AnyElement, AssetSource, IntoElement, Pixels, Styled, px};
-use std::borrow::Cow;
+use gpui::{AnyElement, IntoElement, Pixels, Styled};
 
-use super::assets::*;
 use super::core::*;
-use super::lookup::*;
-use super::packs::*;
 use super::semantic::*;
 use super::wrappers::*;
-use super::*;
 
 /// An icon element: a source plus reusable presentation config.
 #[derive(Clone, Copy, Debug, PartialEq)]

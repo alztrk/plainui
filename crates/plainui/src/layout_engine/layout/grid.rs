@@ -1,25 +1,19 @@
 //! grid (split from `layout.rs`; see the parent module docs).
 
 use crate::config::PlainUIConfig;
-use crate::responsive::{ContainerCondition, ContainerMeasure, ResponsiveCondition};
-use crate::style::{Style, StyleDirection, StyleLength};
+use crate::responsive::{ContainerCondition, ResponsiveCondition};
+use crate::style::{Style, StyleDirection};
 use crate::theme::{Theme, resolve_theme};
 use gpui::{
-    AlignContent, AlignItems, AlignSelf, App, Bounds, DefiniteLength, Display, Div, Element,
-    ElementId, FlexDirection, FlexWrap, GlobalElementId, InspectorElementId, InteractiveElement,
-    IntoElement, JustifyContent, LayoutId, ParentElement, Pixels, Refineable, Size,
+    App, Bounds, DefiniteLength, Display, Element, ElementId, GlobalElementId, InspectorElementId,
+    InteractiveElement, IntoElement, LayoutId, ParentElement, Pixels, Refineable,
     Style as GpuiStyle, StyleRefinement, Styled, Window, div, px,
 };
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use super::container::*;
-use super::flex::*;
-use super::intrinsic_inline::*;
 use super::positioned::*;
 use super::primitives::*;
-use super::stack_box::*;
-use super::*;
 
 /// One grid track size (maps to the vendored GPUI's
 /// `GridTrackSizingFunction`).

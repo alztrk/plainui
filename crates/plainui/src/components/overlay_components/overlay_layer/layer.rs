@@ -1,14 +1,11 @@
 //! layer (split from `overlay_layer.rs`; see the parent module docs).
 
-use crate::overlay::{
-    DismissConfig, DismissReason, OverlayConfig, OverlayFrame, OverlayKind, compute_overlay,
-};
+use crate::overlay::{DismissConfig, DismissReason, OverlayConfig, OverlayKind};
 use crate::theme::Theme;
 use gpui::{
-    AnyElement, App, Bounds, ContentMask, Display, Element, ElementId, FocusHandle,
-    GlobalElementId, Hitbox, HitboxBehavior, Hsla, InspectorElementId, IntoElement, LayoutId,
-    MouseButton, MouseDownEvent, MouseUpEvent, Pixels, Point, Position, Size, Style, Window, point,
-    px, size,
+    AnyElement, App, Bounds, Display, Element, ElementId, FocusHandle, GlobalElementId,
+    HitboxBehavior, InspectorElementId, IntoElement, LayoutId, MouseButton, MouseDownEvent,
+    MouseUpEvent, Pixels, Position, Style, Window, point, px, size,
 };
 use std::cell::RefCell;
 use std::rc::Rc;

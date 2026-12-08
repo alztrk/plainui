@@ -1,17 +1,11 @@
 //! preset (split from `interaction.rs`; see the parent module docs).
 
-use gpui::{
-    App, ClickEvent, Div, InteractiveElement, IntoElement, KeyDownEvent, KeyUpEvent,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, StatefulInteractiveElement,
-    Window, div,
-};
-use std::rc::Rc;
+use gpui::{Div, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement, div};
 
 use super::behaviors::*;
 use super::editable::*;
 use super::handlers::*;
 use super::states::*;
-use super::*;
 
 /// Named headless behaviour preset (static data only;
 /// registered from `[behaviors.<name>]` TOML tables or built

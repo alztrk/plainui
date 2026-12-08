@@ -4,26 +4,8 @@
 //! [`super::overlay_layer`] (stack, dismissal, focus trap,
 //! deferred painting) — no per-component overlay engines.
 
-use super::overlay_layer::{
-    AnchoredLayer, BackdropSpec, DragSpec, EdgeSide, LayerContext, OpenChangeHandler,
-    OverlayContentBuilder, TriggerMode,
-};
-use crate::accessibility::{AccessibilityConfig, AccessibilityInfo, SemanticRole};
-use crate::effects::EffectConfig;
-use crate::motion::{AnimationConfig, AnimationTrigger};
-use crate::overlay::{DismissConfig, DismissReason, OverlayConfig, OverlayKind, OverlayPlacement};
-use crate::semantic::SemanticColor;
-use crate::slots::Slot;
 use crate::styling::TokenStyleExt;
-use crate::theme::{Theme, resolve_theme};
-use crate::tokens::{LineHeight, Radius, ShadowLevel, TextSize, Weight};
-use gpui::{
-    AnyElement, App, Div, ElementId, FocusHandle, IntoElement, ParentElement, Styled, Window, div,
-    px,
-};
-use std::cell::RefCell;
-use std::rc::Rc;
-use std::time::Duration;
+use gpui::{IntoElement, ParentElement, Styled};
 
 mod alert_dialog;
 mod dialog;

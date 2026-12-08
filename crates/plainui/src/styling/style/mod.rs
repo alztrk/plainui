@@ -31,15 +31,6 @@
 //! never faked (e.g. letter-spacing has no setter in GPUI 0.2.2 and
 //! is intentionally absent here).
 
-use crate::colors::{ColorFamily, Shade};
-use crate::semantic::SemanticColor;
-use crate::theme::Theme;
-use crate::tokens::{ShadowLevel, Weight};
-use gpui::{
-    AbsoluteLength, CursorStyle, DefiniteLength, Display, Hsla, Overflow, Pixels, Rems,
-    StyleRefinement, Styled, TextAlign, px,
-};
-
 mod builders;
 mod color;
 mod length;

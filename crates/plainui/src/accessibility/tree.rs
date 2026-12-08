@@ -1,20 +1,11 @@
 //! tree (split from `mod.rs`; see the parent module docs).
 
-use crate::style::Style;
-use gpui::{
-    AnyElement, App, Bounds, Display, Element, ElementId, FocusHandle, GlobalElementId, Hsla,
-    InspectorElementId, IntoElement, LayoutId, Pixels, Position, SharedString, Style as GpuiStyle,
-    Window, WindowId, point, px,
-};
+use gpui::{Bounds, ElementId, Pixels, Window, WindowId};
 use std::cell::RefCell;
 use std::collections::HashMap;
 
 use super::config::*;
-use super::element::*;
 use super::queries::*;
-use super::role::*;
-use super::uia::*;
-use super::*;
 
 /// One node of the live accessibility tree snapshot.
 #[derive(Clone, Debug, PartialEq)]

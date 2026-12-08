@@ -1,20 +1,11 @@
 //! registry (split from `responsive.rs`; see the parent module docs).
 
 use crate::style::Style;
-use crate::theme::{Theme, resolve_theme};
-use gpui::{
-    AnyElement, App, Bounds, Element, FocusHandle, GlobalElementId, InspectorElementId,
-    InteractiveElement, IntoElement, LayoutId, ParentElement, Pixels, Refineable, Size,
-    StatefulInteractiveElement, Style as GpuiStyle, Window,
-};
+use gpui::{Pixels, Size};
 use std::cell::RefCell;
 use std::collections::HashMap;
 
 use super::conditions::*;
-use super::observed::*;
-use super::scope_peer::*;
-use super::wrapper::*;
-use super::*;
 
 #[derive(Clone)]
 pub(super) struct ContainerEntry {

@@ -15,11 +15,6 @@
 //! rasterization, no parsing at render time beyond GPUI's own SVG
 //! pipeline (GPUI caches rasterized SVGs internally).
 
-use crate::style::StyleColor;
-use crate::theme::resolve_theme;
-use gpui::{AnyElement, AssetSource, IntoElement, Pixels, Styled, px};
-use std::borrow::Cow;
-
 mod assets;
 mod core;
 mod element;

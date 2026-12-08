@@ -4,17 +4,13 @@ use crate::style::Style;
 use crate::theme::{Theme, resolve_theme};
 use gpui::{
     AnyElement, App, Bounds, Element, FocusHandle, GlobalElementId, InspectorElementId,
-    InteractiveElement, IntoElement, LayoutId, ParentElement, Pixels, Refineable, Size,
+    InteractiveElement, IntoElement, LayoutId, ParentElement, Pixels, Refineable,
     StatefulInteractiveElement, Style as GpuiStyle, Window,
 };
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use super::conditions::*;
-use super::observed::*;
-use super::registry::*;
 use super::wrapper::*;
-use super::*;
 
 /// Condition evaluated against a [`StyleScope`] snapshot.
 #[derive(Clone, Debug, PartialEq, Eq)]

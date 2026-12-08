@@ -1,17 +1,9 @@
 //! editable (split from `interaction.rs`; see the parent module docs).
 
-use gpui::{
-    App, ClickEvent, Div, InteractiveElement, IntoElement, KeyDownEvent, KeyUpEvent,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, StatefulInteractiveElement,
-    Window, div,
-};
-use std::rc::Rc;
+use gpui::{InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement};
 
-use super::behaviors::*;
-use super::handlers::*;
 use super::preset::*;
 use super::states::*;
-use super::*;
 
 /// Editable behaviour configuration applied onto a
 /// [`TextInputState`](crate::components::TextInputState): the

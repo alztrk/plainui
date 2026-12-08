@@ -1,24 +1,6 @@
 //! drag (split from `overlay_layer.rs`; see the parent module docs).
 
-use crate::overlay::{
-    DismissConfig, DismissReason, OverlayConfig, OverlayFrame, OverlayKind, compute_overlay,
-};
-use crate::theme::Theme;
-use gpui::{
-    AnyElement, App, Bounds, ContentMask, Display, Element, ElementId, FocusHandle,
-    GlobalElementId, Hitbox, HitboxBehavior, Hsla, InspectorElementId, IntoElement, LayoutId,
-    MouseButton, MouseDownEvent, MouseUpEvent, Pixels, Point, Position, Size, Style, Window, point,
-    px, size,
-};
-use std::cell::RefCell;
-use std::rc::Rc;
-use std::time::{Duration, Instant};
-
 use super::api::*;
-use super::content::*;
-use super::layer::*;
-use super::runtime::*;
-use super::*;
 
 /// Drag-to-dismiss / resize behaviour for edge panels (drawers).
 #[derive(Clone, Copy, Debug, PartialEq)]

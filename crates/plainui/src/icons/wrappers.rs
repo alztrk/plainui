@@ -1,17 +1,7 @@
 //! wrappers (split from `mod.rs`; see the parent module docs).
 
-use crate::style::StyleColor;
-use crate::theme::resolve_theme;
-use gpui::{AnyElement, AssetSource, IntoElement, Pixels, Styled, px};
-use std::borrow::Cow;
-
-use super::assets::*;
 use super::core::*;
-use super::element::*;
-use super::lookup::*;
-use super::packs::*;
 use super::semantic::*;
-use super::*;
 
 /// Phosphor icon with pack-specific style selectors.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

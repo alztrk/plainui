@@ -1,19 +1,16 @@
 //! builders (split from `style.rs`; see the parent module docs).
 
-use crate::colors::{ColorFamily, Shade};
 use crate::semantic::SemanticColor;
 use crate::theme::Theme;
 use crate::tokens::{ShadowLevel, Weight};
 use gpui::{
-    AbsoluteLength, CursorStyle, DefiniteLength, Display, Hsla, Overflow, Pixels, Rems,
-    StyleRefinement, Styled, TextAlign, px,
+    AbsoluteLength, CursorStyle, DefiniteLength, Display, Pixels, Rems, StyleRefinement, Styled,
+    TextAlign, px,
 };
 
 use super::color::*;
 use super::length::*;
 use super::primitives::*;
-use super::props::*;
-use super::*;
 
 impl Style {
     /// Empty style (no overrides).

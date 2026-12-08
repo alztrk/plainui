@@ -372,9 +372,17 @@ tests, benchmarks or the showcase); **planned** = not started.
     from uncontrolled slider handles. Radial menu/node-editor
     recorded as designed candidates (not faked). See
     `RECIPES.md`.
-26. Native Showcase & GitHub Pages — planned
-    (`.dev/docs/DOCUMENTATION_ROADMAP.md`; Pages is static docs hosting, the
-    native Showcase remains the rendering reference).
+26. **Native Showcase & GitHub Pages — ✅ sources prepared
+    locally (compile-verified N/A — docs only; deployment is
+    an owner gate).** `docs/` contains the static site
+    (landing + generated component index from the metadata
+    registry + shared stylesheet, minimal JS, light/dark),
+    `scripts/generate_pages.py` regenerates the guide copies
+    and component table from the single metadata source of
+    truth (owner-run), and `docs/README.md` records the
+    deployment procedure and honesty rules. No remote, push
+    or Pages deployment was performed. The native Showcase
+    remains the rendering reference. See `.dev/docs/DOCUMENTATION_ROADMAP.md`.
 27. API Stabilization & PlainUI v1.0 — planned.
 28. PlainUI Studio — separate future project (`.dev/docs/STUDIO_ROADMAP.md`),
     not part of the library.

@@ -8,6 +8,15 @@ compile verification is reported per change in `ROADMAP.md`.
 
 ## Unreleased
 
+### Documentation site preparation
+
+- Prepared local GitHub Pages sources under `docs/`: landing
+  page, generated component index (from the metadata
+  registry), shared stylesheet, deployment/honesty README,
+  and `scripts/generate_pages.py` (owner-run regeneration +
+  drift check). No remote, push or deployment was performed;
+  publication remains an explicit owner gate.
+
 ### Recipes & Composition Gallery
 
 - Showcase Recipes Gallery page with live public-API

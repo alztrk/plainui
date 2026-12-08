@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PlainUI — native UI library for GPUI</title>
+  <meta name="description" content="PlainUI is a native, customizable UI library for GPUI (Rust): design tokens, components, motion/effects, glass, data, charts and more. No HTML/CSS/JS, no WebView.">
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="site">
+  <a class="brand" href="index.html">PlainUI</a>
+  <nav>
+    <a href="components.html">Components</a>
+    <a href="README.md">README</a>
+    <a href="ROADMAP.md">Roadmap</a>
+    <a href="CHANGELOG.md">Changelog</a>
+  </nav>
+</header>
+<main>
+  <section class="hero">
+    <h1>HTML/CSS/Tailwind flexibility,<br>native Rust/GPUI rendering.</h1>
+    <p class="lede">PlainUI is an original native UI library for
+    <a href="https://gpui.rs">GPUI</a> (the GPU-accelerated framework behind Zed):
+    tokens and themes, headless behaviours, 40+ components, motion and effects,
+    an optical glass engine, data grids, charts, canvas — all typed Rust, no
+    HTML, no CSS, no JavaScript, no WebView, no runtime CSS parser.</p>
+  </section>
+
+  <div class="note">
+    <strong>About these pages:</strong> GitHub Pages is static hosting — it never
+    runs GPUI. Web previews here are illustrations; the native Showcase binary
+    (<code>cargo run -p plainui-showcase</code>) is the rendering-accurate
+    reference. PlainUI is not yet published to crates.io: consume it from this
+    repository (path or git dependency) — see the README.
+  </div>
+
+  <h2>Start here</h2>
+  <div class="cards">
+    <a class="card" href="README.md"><h3>README</h3><p>Status, quick start, feature list and documentation map.</p></a>
+    <a class="card" href="components.html"><h3>Components</h3><p>Every registered component with role, category and docs anchor.</p></a>
+    <a class="card" href="COMPONENTS.md"><h3>General components</h3><p>Accordion, Collapsible, ListBox, NumberInput and vertical Slider.</p></a>
+    <a class="card" href="CONFIGURATION.md"><h3>Configuration</h3><p><code>plainui.toml</code>, presets, themes and scoped config.</p></a>
+    <a class="card" href="RECIPES.md"><h3>Recipes</h3><p>Color/gradient/glass/easing/shadow editors, theme builder, floating dock — public-API compositions.</p></a>
+    <a class="card" href="ROADMAP.md"><h3>Roadmap</h3><p>Phased plan and delivery record to v1.0.</p></a>
+  </div>
+
+  <h2>Engines &amp; guides</h2>
+  <div class="cards">
+    <a class="card" href="MOTION.md"><h3>Motion</h3><p>Easings, springs, keyframes, presence and reduced motion.</p></a>
+    <a class="card" href="EFFECTS.md"><h3>Effects</h3><p>Gradients, shadows, blur/backdrop via the fx capture path.</p></a>
+    <a class="card" href="GLASS.md"><h3>Glass Engine</h3><p>Real optical materials: refraction, dispersion, Fresnel.</p></a>
+    <a class="card" href="SHADERS.md"><h3>Shaders</h3><p>Custom HLSL fragments, materials and typed uniforms.</p></a>
+    <a class="card" href="HEADLESS.md"><h3>Headless UI</h3><p>Behaviour contracts every component shares.</p></a>
+    <a class="card" href="SEMANTIC_ACTIONS.md"><h3>Semantic Actions</h3><p>One activation contract for mouse, keyboard and assistive tech.</p></a>
+    <a class="card" href="ACCESSIBILITY.md"><h3>Accessibility</h3><p>Semantic tree and the Windows UI Automation bridge.</p></a>
+    <a class="card" href="COMMAND.md"><h3>Commands</h3><p>Named command registry with keybindings and palettes.</p></a>
+    <a class="card" href="REACTIVE.md"><h3>Reactive &amp; Forms</h3><p>Signals, derived values, batching, validated fields.</p></a>
+    <a class="card" href="ROUTING.md"><h3>Routing &amp; Persistence</h3><p>History router, guards, pattern matching, stores.</p></a>
+    <a class="card" href="DRAGDROP.md"><h3>Drag &amp; Drop</h3><p>Typed drag sources/targets on GPUI drag sessions.</p></a>
+    <a class="card" href="VIRTUALIZATION.md"><h3>Virtualization &amp; Data</h3><p>Windowed lists, windowing math, DataGrid.</p></a>
+    <a class="card" href="CHARTS.md"><h3>Charts</h3><p>Bar/line/area/pie on canvas with nice ticks.</p></a>
+    <a class="card" href="RICHTEXT.md"><h3>Advanced Text</h3><p>Rich spans, links, code blocks, callouts.</p></a>
+    <a class="card" href="CANVAS.md"><h3>Canvas &amp; Vector</h3><p>Paint-callback canvas and vector paths.</p></a>
+    <a class="card" href="ASSETS.md"><h3>Assets, Fonts &amp; i18n</h3><p>Asset sources, font registration, locales and number grouping.</p></a>
+    <a class="card" href="SHELL.md"><h3>Application Shell</h3><p>Window config, menu bar, platform facts.</p></a>
+    <a class="card" href="DEVTOOLS.md"><h3>DevTools</h3><p>Diagnostics, perf samples, tree inspector.</p></a>
+    <a class="card" href="DESIGN_SYSTEMS.md"><h3>Design Systems</h3><p>Seven token/theme presets, one behaviour surface.</p></a>
+    <a class="card" href="LAYOUT.md"><h3>Layout</h3><p>Flex/grid, positioning, stacking, containers.</p></a>
+    <a class="card" href="TYPOGRAPHY.md"><h3>Typography</h3><p>Type scale, shaping, wrapping, text effects.</p></a>
+    <a class="card" href="UTILITIES.md"><h3>Utilities</h3><p>Typed utility styles generated from tokens.</p></a>
+    <a class="card" href="ICONS.md"><h3>Icons</h3><p>Nine pinned packs behind Cargo features (+ core set).</p></a>
+    <a class="card" href="OVERLAYS.md"><h3>Overlays</h3><p>Popover, menus, dialogs, drawers, toasts, hover cards.</p></a>
+  </div>
+
+  <h2>Quick start</h2>
+  <pre><code># Consume from this repository today (not yet on crates.io):
+cargo run -p plainui-showcase          # native gallery (rendering reference)
+
+# In your app:
+# [dependencies]
+# plainui = { path = "../plainui" }     # or a git dependency
+
+use plainui::prelude::*;
+let save = Button::new("Save");
+let agree = Checkbox::uncontrolled("agree", CheckboxHandle::new(false))
+    .label("I agree");</code></pre>
+
+  <div class="note">
+    <strong>Platforms:</strong> Windows-first (DirectX). Linux/Blade renders the
+    fx blur tier, macOS/Metal the tint tier — capability-gated and reported,
+    never faked. Screen-reader bridging is Windows UI Automation today;
+    other platforms expose the same semantic tree as metadata.
+  </div>
+</main>
+<footer class="site">
+  PlainUI — MIT licensed library for GPUI. Static docs; the native Showcase is the rendering reference.
+  See <a href="ROADMAP.md">Roadmap</a> and <a href="CHANGELOG.md">Changelog</a>.
+</footer>
+</body>
+</html>

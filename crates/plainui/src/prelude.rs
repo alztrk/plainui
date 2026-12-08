@@ -18,7 +18,8 @@
 pub use crate::accessibility::{
     AccessibilityConfig, AccessibilityInfo, AccessibilityNode, AccessibilityPlatform,
     ComponentAccessibilityConfig, ContrastLevel, HighContrastPreference, SemanticRole,
-    accessibility_tree, contrast_ratio, meets_contrast, system_high_contrast,
+    accessibility_tree, contrast_ratio, meets_contrast, path_automation_id,
+    system_high_contrast,
 };
 pub use crate::components::{
     AlertDialog, Avatar, AvatarConfig, AvatarSize, Badge, BadgeConfig, BadgeSize, BadgeVariant,

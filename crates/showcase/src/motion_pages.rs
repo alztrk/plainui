@@ -1046,6 +1046,38 @@ impl Showcase {
                     )),
             ))
             .child(self.section(
+                "Custom user shader (DirectX) + texture binding",
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme.tokens.spacing(3.0))
+                    .child(
+                        div()
+                            .w(px(220.0))
+                            .h(px(80.0))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded_token(&theme.tokens, Radius::Md)
+                            .bg(theme.colors.get(SemanticColor::Primary))
+                            .text_color(theme.colors.get(SemanticColor::PrimaryForeground))
+                            .child("Shader panel")
+                            .effect(
+                                "fx-custom-shader-demo",
+                                EffectConfig::new().custom_shader(
+                                    ShaderConfig::new(
+                                        "float4 custom_fragment(float4 position : SV_Position, float2 src : TEXCOORD0, uint quad_id : TEXCOORD1) : SV_Target { CustomQuad q = custom_quads[quad_id]; float2 uv = src / global_viewport_size; float4 base = t_sprite.Sample(s_sprite, uv); float amt = q.uniforms[0].x; float4 user = t_user.Sample(s_user, uv); return float4(lerp(base.rgb, 1.0 - base.rgb, amt) * base.a + user.rgb * 0.0, base.a); }",
+                                    )
+                                    .uniform(0, [0.6, 0.0, 0.0, 0.0]),
+                                ),
+                            ),
+                    )
+                    .child(note(
+                        theme,
+                        "Live HLSL fragment shader (premultiplied output; uniforms via q.uniforms[0]). Bind an image at t_user/s_user with EffectConfig::custom_shader_texture(ShaderTextureBinding::with_sampler(image, SamplerConfig::new().wrap())) — validate first with config.validate_shader_resources(window) for compile/budget diagnostics. DirectX only; unsupported platforms skip the effect honestly.",
+                    )),
+            ))
+            .child(self.section(
                 "Content blur & colour filters",
                 div()
                     .flex()

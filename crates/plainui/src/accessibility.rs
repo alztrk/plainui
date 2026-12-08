@@ -1178,6 +1178,13 @@ pub(crate) fn sync_uia_snapshot(window: &mut Window) {
     }
 }
 
+/// Automation id for an element path (the stable runtime
+/// identity used by UIA and semantic-action dispatch).
+#[must_use]
+pub fn path_automation_id(path: &[ElementId]) -> String {
+    path_key(path)
+}
+
 pub(crate) fn path_key(path: &[ElementId]) -> String {
     path.iter()
         .map(|id| id.to_string())

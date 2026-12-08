@@ -195,6 +195,76 @@ impl Showcase {
                 )),
             ))
             .child(self.section(
+                "Semantic actions (programmatic dispatch)",
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme.tokens.spacing(3.0))
+                    .child(note(
+                        theme,
+                        "Mouse, keyboard, UIA patterns and code all activate components through the same Semantic Action Engine (no synthetic coordinates). The button below dispatches Invoke to the target button by its automation id.",
+                    ))
+                    .child(
+                        Button::new("Programmatic invoke target")
+                            .accessible_label("Programmatic invoke target")
+                            .on_click({
+                                let weak_target = Self::weak(cx);
+                                move |_event, _window, app| {
+                                    let _ = weak_target.update(app, |this, cx| {
+                                        this.last_event =
+                                            "Semantic Invoke received by target button".to_string();
+                                        cx.notify();
+                                    });
+                                }
+                            }),
+                    )
+                    .child(
+                        Button::new("Dispatch Invoke programmatically").on_click({
+                            let weak_dispatch = Self::weak(cx);
+                            move |_event, window, app| {
+                                let window_id = window.window_handle().window_id();
+                                let tree = accessibility_tree(window_id);
+                                let found = tree.iter().find(|node| {
+                                    node.info
+                                        .name
+                                        .as_ref()
+                                        .is_some_and(|name| {
+                                            name.to_string() == "Programmatic invoke target"
+                                        })
+                                });
+                                match found {
+                                    Some(node) => {
+                                        let automation_id = path_automation_id(&node.path);
+                                        match dispatch_semantic_action(
+                                            window,
+                                            app,
+                                            &automation_id,
+                                            SemanticAction::Invoke,
+                                        ) {
+                                            Ok(()) => {}
+                                            Err(error) => {
+                                                let _ = weak_dispatch.update(app, |this, cx| {
+                                                    this.last_event =
+                                                        format!("Semantic dispatch failed: {error:?}");
+                                                    cx.notify();
+                                                });
+                                            }
+                                        }
+                                    }
+                                    None => {
+                                        let _ = weak_dispatch.update(app, |this, cx| {
+                                            this.last_event =
+                                                "Target button not in tree yet (try again)".to_string();
+                                            cx.notify();
+                                        });
+                                    }
+                                }
+                            }
+                        }),
+                    )
+                    .child(demo_label(theme, &format!("Last event: {}", self.last_event))),
+            ))
+            .child(self.section(
                 "Transformed input (scale + rotate)",
                 div()
                     .flex()

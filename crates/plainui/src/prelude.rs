@@ -49,7 +49,8 @@ pub use crate::context::{ContextConsumer, ContextKey, ContextProvider, context, 
 pub use crate::effects::{
     AdvancedGradientConfig, BlurQuality, ColorFilterConfig, Effect, EffectCapabilities,
     BlendMode, EffectConfig, EffectExt, EffectView, GlassConfig, GradientConfig, GradientDirection,
-    GradientShape, GradientStop, InnerShadowConfig, ShadowConfig, TransformConfig, TransitionView,
+    GradientInterpolation, GradientMeshConfig, GradientShape, GradientStop, HueInterpolation,
+    InnerShadowConfig, ShadowConfig, TransformConfig, TransitionView,
     apply_effect, interpolate_effect,
 };
 pub use crate::focus::{

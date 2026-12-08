@@ -212,6 +212,36 @@ pub enum GradientShape {
     },
 }
 
+/// Interpolation colour space for gradient stops (CPU
+/// rasterizer path; the vendor GPU gradient shader always
+/// interpolates in OKLCH). Default `Oklch` is back-compat.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum GradientInterpolation {
+    /// OKLCH (perceptual polar; default, back-compat).
+    #[default]
+    Oklch,
+    /// OKLab (perceptual rectangular).
+    Oklab,
+    /// Linear-light sRGB.
+    LinearRgb,
+    /// Gamma-encoded sRGB (naive component lerp).
+    Srgb,
+}
+
+/// Hue interpolation policy for polar spaces (OKLCH).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum HueInterpolation {
+    /// Shortest arc (default).
+    #[default]
+    Shorter,
+    /// Longest arc.
+    Longer,
+    /// Always increasing hue angle.
+    Increasing,
+    /// Always decreasing hue angle.
+    Decreasing,
+}
+
 /// Multi-stop / radial / elliptical / conic gradient. On
 /// fx-supported renderers this is a procedural GPU gradient
 /// (stops evaluated in-shader, no texture upload); elsewhere it
@@ -226,6 +256,139 @@ pub struct AdvancedGradientConfig {
     pub stops: [Option<GradientStop>; 8],
     /// Wrap stops repeatedly beyond the first/last stop range.
     pub repeating: bool,
+    /// Interpolation colour space for stop mixing.
+    pub interpolation: GradientInterpolation,
+    /// Hue interpolation policy (polar spaces).
+    pub hue: HueInterpolation,
+}
+
+/// Mix two gradient stop colours in the configured space
+/// (premultiplied-alpha aware for encoded spaces).
+fn mix_gradient_color(
+    a: Hsla,
+    b: Hsla,
+    t: f32,
+    interpolation: GradientInterpolation,
+    hue: HueInterpolation,
+) -> Hsla {
+    let t = crate::motion::sanitize(t).clamp(0.0, 1.0);
+    let lerp = |x: f32, y: f32| x + (y - x) * t;
+    match interpolation {
+        GradientInterpolation::Oklch => {
+            let oa = crate::colors::Oklch::from(a);
+            let ob = crate::colors::Oklch::from(b);
+            let delta_shorter = (ob.h - oa.h + 180.0).rem_euclid(360.0) - 180.0;
+            let hb = match hue {
+                HueInterpolation::Shorter => oa.h + delta_shorter,
+                HueInterpolation::Longer => {
+                    let longer = if delta_shorter >= 0.0 {
+                        delta_shorter - 360.0
+                    } else {
+                        delta_shorter + 360.0
+                    };
+                    oa.h + if longer.abs() > delta_shorter.abs() {
+                        longer
+                    } else {
+                        delta_shorter
+                    }
+                }
+                HueInterpolation::Increasing => {
+                    let mut h = ob.h;
+                    while h < oa.h {
+                        h += 360.0;
+                    }
+                    h
+                }
+                HueInterpolation::Decreasing => {
+                    let mut h = ob.h;
+                    while h > oa.h {
+                        h -= 360.0;
+                    }
+                    h
+                }
+            };
+            Hsla::from(crate::colors::Oklch {
+                l: lerp(oa.l, ob.l),
+                c: lerp(oa.c, ob.c),
+                h: lerp(oa.h, hb).rem_euclid(360.0),
+                alpha: lerp(oa.alpha, ob.alpha),
+            })
+        }
+        GradientInterpolation::Oklab => {
+            let (oa, ob) = (crate::colors::Oklch::from(a), crate::colors::Oklch::from(b));
+            let to_lab = |o: &crate::colors::Oklch| {
+                let rad = o.h.to_radians();
+                (o.l, o.c * rad.cos(), o.c * rad.sin())
+            };
+            let (la, aa, ba) = to_lab(&oa);
+            let (lb, ab, bb) = to_lab(&ob);
+            let (l, aa2, ba2) = (lerp(la, lb), lerp(aa, ab), lerp(ba, bb));
+            let c = (aa2 * aa2 + ba2 * ba2).sqrt();
+            let h = if c > 1e-9 {
+                ba2.atan2(aa2).to_degrees().rem_euclid(360.0)
+            } else {
+                0.0
+            };
+            Hsla::from(crate::colors::Oklch {
+                l,
+                c,
+                h,
+                alpha: lerp(oa.alpha, ob.alpha),
+            })
+        }
+        GradientInterpolation::Srgb | GradientInterpolation::LinearRgb => {
+            let linear = interpolation == GradientInterpolation::LinearRgb;
+            let conv = |v: f32| {
+                if linear {
+                    if v <= 0.04045 {
+                        v / 12.92
+                    } else {
+                        ((v + 0.055) / 1.055).powf(2.4)
+                    }
+                } else {
+                    v
+                }
+            };
+            let inv = |v: f32| {
+                if linear {
+                    if v <= 0.0031308 {
+                        v * 12.92
+                    } else {
+                        1.055 * v.powf(1.0 / 2.4) - 0.055
+                    }
+                } else {
+                    v
+                }
+            };
+            let ca: gpui::Rgba = a.into();
+            let cb: gpui::Rgba = b.into();
+            // Premultiplied interpolation (transparent stops do
+            // not tint mid-gradient colours).
+            let pa = [conv(ca.r) * ca.a, conv(ca.g) * ca.a, conv(ca.b) * ca.a, ca.a];
+            let pb = [conv(cb.r) * cb.a, conv(cb.g) * cb.a, conv(cb.b) * cb.a, cb.a];
+            let o = [
+                lerp(pa[0], pb[0]),
+                lerp(pa[1], pb[1]),
+                lerp(pa[2], pb[2]),
+                lerp(pa[3], pb[3]),
+            ];
+            if o[3] > 0.0001 {
+                Hsla::from(gpui::Rgba {
+                    r: inv(o[0] / o[3]),
+                    g: inv(o[1] / o[3]),
+                    b: inv(o[2] / o[3]),
+                    a: o[3],
+                })
+            } else {
+                Hsla::from(gpui::Rgba {
+                    r: 0.0,
+                    g: 0.0,
+                    b: 0.0,
+                    a: 0.0,
+                })
+            }
+        }
+    }
 }
 
 impl AdvancedGradientConfig {
@@ -236,6 +399,8 @@ impl AdvancedGradientConfig {
             shape,
             stops: [None; 8],
             repeating: false,
+            interpolation: GradientInterpolation::Oklch,
+            hue: HueInterpolation::Shorter,
         }
     }
 
@@ -301,6 +466,20 @@ impl AdvancedGradientConfig {
         self
     }
 
+    /// Interpolation colour space.
+    #[must_use]
+    pub const fn interpolation(mut self, mode: GradientInterpolation) -> AdvancedGradientConfig {
+        self.interpolation = mode;
+        self
+    }
+
+    /// Hue interpolation policy.
+    #[must_use]
+    pub const fn hue(mut self, policy: HueInterpolation) -> AdvancedGradientConfig {
+        self.hue = policy;
+        self
+    }
+
     fn sorted_resolved_stops(&self, theme: &Theme) -> Vec<(Hsla, f32)> {
         let mut stops: Vec<(Hsla, f32)> = self
             .stops
@@ -321,6 +500,8 @@ impl AdvancedGradientConfig {
         bucket_w.hash(&mut hasher);
         bucket_h.hash(&mut hasher);
         self.repeating.hash(&mut hasher);
+        (self.interpolation as u8).hash(&mut hasher);
+        (self.hue as u8).hash(&mut hasher);
         match self.shape {
             GradientShape::Linear { angle_deg } => {
                 0u8.hash(&mut hasher);
@@ -432,7 +613,7 @@ impl AdvancedGradientConfig {
             if t <= p1 || pair[1] == stops[stops.len() - 1] {
                 let span = (p1 - p0).max(1e-6);
                 let local = ((t - p0) / span).clamp(0.0, 1.0);
-                return c0.interpolate(c1, local);
+                return mix_gradient_color(c0, c1, local, self.interpolation, self.hue);
             }
         }
         stops[stops.len() - 1].0
@@ -487,6 +668,128 @@ impl AdvancedGradientConfig {
             linear_color_stop(first, 0.0),
             linear_color_stop(last, 1.0),
         )
+    }
+}
+
+/// Bounded gradient-mesh foundation: a regular control-point
+/// grid (at most 9x9) with per-point colours, bilinearly
+/// interpolated per cell (real mesh interpolation, not stacked
+/// radial gradients). Rasterizes through the existing bounded
+/// gradient-texture cache and composites as a textured quad.
+/// Topology is static data; animated meshes rebuild textures
+/// through the cache (bounded by the rendering config).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GradientMeshConfig {
+    /// Control-point columns (1..=9).
+    pub cols: usize,
+    /// Control-point rows (1..=9).
+    pub rows: usize,
+    /// Per-point colours, row-major (`cols * rows` used
+    /// entries; `None` resolves transparent).
+    pub colors: [Option<StyleColor>; 81],
+}
+
+impl GradientMeshConfig {
+    /// New mesh with `cols` x `rows` control points (clamped
+    /// 1..=9), all transparent until `point(..)` calls.
+    #[must_use]
+    pub fn new(cols: usize, rows: usize) -> GradientMeshConfig {
+        let cols = cols.clamp(1, 9);
+        let rows = rows.clamp(1, 9);
+        GradientMeshConfig {
+            cols,
+            rows,
+            colors: [None; 81],
+        }
+    }
+
+    /// Set the colour at control point (`col`, `row`).
+    #[must_use]
+    pub fn point(mut self, col: usize, row: usize, color: StyleColor) -> GradientMeshConfig {
+        if col < self.cols && row < self.rows {
+            self.colors[row * self.cols + col] = Some(color);
+        }
+        self
+    }
+
+    fn resolved(&self, theme: &Theme, col: usize, row: usize) -> Hsla {
+        self.colors
+            .get(row * self.cols + col)
+            .copied()
+            .flatten()
+            .map(|c| c.resolve(theme))
+            .unwrap_or_default()
+    }
+
+    /// Cache key for the rasterized texture.
+    #[must_use]
+    pub fn cache_key(&self, theme: &Theme, bucket_w: u32, bucket_h: u32) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        bucket_w.hash(&mut hasher);
+        bucket_h.hash(&mut hasher);
+        self.cols.hash(&mut hasher);
+        self.rows.hash(&mut hasher);
+        for row in 0..self.rows {
+            for col in 0..self.cols {
+                let c = self.resolved(theme, col, row);
+                c.h.to_bits().hash(&mut hasher);
+                c.s.to_bits().hash(&mut hasher);
+                c.l.to_bits().hash(&mut hasher);
+                c.a.to_bits().hash(&mut hasher);
+            }
+        }
+        hasher.finish()
+    }
+
+    /// Rasterize to top-down RGBA8 with per-cell bilinear
+    /// interpolation in OKLCH (via `Hsla::interpolate`).
+    #[must_use]
+    pub fn rasterize_rgba(&self, theme: &Theme, width: u32, height: u32) -> Vec<u8> {
+        use crate::motion::Interpolate;
+        let w = width.max(1) as f32;
+        let h = height.max(1) as f32;
+        let mut out = Vec::with_capacity((width.max(1) as usize) * (height.max(1) as usize) * 4);
+        for y in 0..height.max(1) {
+            for x in 0..width.max(1) {
+                let u = (x as f32 + 0.5) / w;
+                let v = (y as f32 + 0.5) / h;
+                let color = if self.cols == 1 && self.rows == 1 {
+                    self.resolved(theme, 0, 0)
+                } else {
+                    let gx = (u * (self.cols.saturating_sub(1) as f32)).clamp(
+                        0.0,
+                        self.cols.saturating_sub(1) as f32,
+                    );
+                    let gy = (v * (self.rows.saturating_sub(1) as f32)).clamp(
+                        0.0,
+                        self.rows.saturating_sub(1) as f32,
+                    );
+                    let x0 = gx.floor() as usize;
+                    let y0 = gy.floor() as usize;
+                    let x1 = (x0 + 1).min(self.cols - 1);
+                    let y1 = (y0 + 1).min(self.rows - 1);
+                    let fx = gx - x0 as f32;
+                    let fy = gy - y0 as f32;
+                    let top = self
+                        .resolved(theme, x0, y0)
+                        .interpolate(self.resolved(theme, x1, y0), fx);
+                    let bottom = self
+                        .resolved(theme, x0, y1)
+                        .interpolate(self.resolved(theme, x1, y1), fx);
+                    top.interpolate(bottom, fy)
+                };
+                out.extend_from_slice(&crate::rendering::hsla_to_rgba8(color));
+            }
+        }
+        out
+    }
+
+    /// Rasterize + BMP-encode (the cached texture payload).
+    #[must_use]
+    pub fn rasterize_bmp(&self, theme: &Theme, width: u32, height: u32) -> Vec<u8> {
+        let rgba = self.rasterize_rgba(theme, width, height);
+        crate::rendering::encode_bmp_bgra(&rgba, width.max(1), height.max(1))
     }
 }
 
@@ -1281,6 +1584,9 @@ pub struct EffectConfig {
     /// Advanced gradient texture background (wins over
     /// `gradient`/`background` on the wrapper path).
     pub advanced_gradient: Option<AdvancedGradientConfig>,
+    /// Gradient-mesh texture background (wins over
+    /// `advanced_gradient` on the wrapper path).
+    pub mesh_gradient: Option<GradientMeshConfig>,
     /// Linear gradient background (wins over `background`).
     pub gradient: Option<GradientConfig>,
     /// Solid background colour.
@@ -1353,6 +1659,7 @@ impl EffectConfig {
     pub const fn new() -> EffectConfig {
         EffectConfig {
             advanced_gradient: None,
+            mesh_gradient: None,
             gradient: None,
             background: None,
             shadows: [None; 16],
@@ -1375,6 +1682,13 @@ impl EffectConfig {
             translate_x: 0.0,
             translate_y: 0.0,
         }
+    }
+
+    /// Gradient-mesh background.
+    #[must_use]
+    pub fn mesh_gradient(mut self, mesh: GradientMeshConfig) -> EffectConfig {
+        self.mesh_gradient = Some(mesh);
+        self
     }
 
     /// Advanced (multi-stop/radial/elliptical/conic) gradient
@@ -1662,6 +1976,9 @@ impl EffectConfig {
         if other.advanced_gradient.is_some() {
             out.advanced_gradient = other.advanced_gradient;
         }
+        if other.mesh_gradient.is_some() {
+            out.mesh_gradient = other.mesh_gradient.clone();
+        }
         if other.blur.is_some() {
             out.blur = other.blur;
         }
@@ -1732,6 +2049,7 @@ impl EffectConfig {
     #[must_use]
     pub fn is_empty(self) -> bool {
         self.advanced_gradient.is_none()
+            && self.mesh_gradient.is_none()
             && self.blur.is_none()
             && self.backdrop_blur.is_none()
             && self.color_filter.is_none()
@@ -2084,13 +2402,34 @@ impl Element for EffectView {
                 bottom_left: r,
             }
         };
-        // Advanced gradient painted under the child, clipped to
-        // the effect radius: procedural GPU gradient where the
-        // renderer supports fx, otherwise the cached texture
-        // fallback (GPU-scaled by GPUI's sprite atlas; first
-        // frames may miss while GPUI decodes/uploads, after
-        // which the cached Arc is a single atlas lookup).
-        if let Some(advanced) = &self.config.advanced_gradient {
+        // Gradient mesh painted under the child (wins over the
+        // advanced gradient): bilinear mesh texture through
+        // the bounded gradient cache, GPU-scaled by the atlas.
+        if let Some(mesh) = &self.config.mesh_gradient {
+            if bounds.size.width > px(0.0) && bounds.size.height > px(0.0) {
+                let limits = crate::rendering::rendering_config();
+                let (bw, bh) = crate::rendering::bucket_size(
+                    f32::from(bounds.size.width),
+                    f32::from(bounds.size.height),
+                    limits.gradient_texture_max_px,
+                );
+                let key = mesh.cache_key(&theme, bw, bh);
+                let mesh_ref = mesh;
+                let theme_ref = &theme;
+                let image = crate::rendering::gradient_texture(key, || {
+                    mesh_ref.rasterize_bmp(theme_ref, bw, bh)
+                });
+                if let Some(render_image) = image.use_render_image(window, cx) {
+                    let _ = window.paint_image(bounds, radii, render_image, 0, false);
+                }
+            }
+        } else if let Some(advanced) = &self.config.advanced_gradient {
+            // Advanced gradient painted under the child, clipped to
+            // the effect radius: procedural GPU gradient where the
+            // renderer supports fx, otherwise the cached texture
+            // fallback (GPU-scaled by GPUI's sprite atlas; first
+            // frames may miss while GPUI decodes/uploads, after
+            // which the cached Arc is a single atlas lookup).
             if window.fx_supported() && bounds.size.width > px(0.0) && bounds.size.height > px(0.0)
             {
                 // Procedural GPU gradient (no texture upload; stops

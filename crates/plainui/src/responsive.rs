@@ -1188,6 +1188,8 @@ pub enum PeerState {
     Invalid,
     /// Peer loading.
     Loading,
+    /// Peer indeterminate (tri-state).
+    Indeterminate,
 }
 
 /// Published peer state snapshot (see [`publish_peer_state`]).
@@ -1211,6 +1213,8 @@ pub struct PeerSnapshot {
     pub invalid: bool,
     /// Loading.
     pub loading: bool,
+    /// Indeterminate (tri-state mid).
+    pub indeterminate: bool,
 }
 
 impl PeerSnapshot {
@@ -1225,6 +1229,7 @@ impl PeerSnapshot {
             PeerState::Disabled => self.disabled,
             PeerState::Invalid => self.invalid,
             PeerState::Loading => self.loading,
+            PeerState::Indeterminate => self.indeterminate,
         }
     }
 
@@ -1332,13 +1337,27 @@ fn lookup_peer_state(window: &Window, id: &str) -> Option<PeerSnapshot> {
     PEER_REGISTRY.with(|registry| registry.borrow().0.get(&key).copied())
 }
 
-fn update_peer_hover(window: &Window, id: &str, hovered: bool) {
+/// Current published peer snapshot, if any.
+#[must_use]
+pub fn peer_state(window: &Window, id: &str) -> Option<PeerSnapshot> {
+    lookup_peer_state(window, id)
+}
+
+/// Mutate a peer's published snapshot in place (creating it when
+/// absent), preserving sibling fields — the automatic-publishing
+/// entry point for standard components.
+pub fn update_peer_state(
+    window: &Window,
+    id: &str,
+    update: impl FnOnce(&mut PeerSnapshot),
+) {
     let key = format!("{:?}:{id}", window.window_handle().window_id());
     PEER_REGISTRY.with(|registry| {
         let mut registry = registry.borrow_mut();
+        let is_new = !registry.0.contains_key(&key);
         let entry = registry.0.entry(key.clone()).or_default();
-        entry.hovered = hovered;
-        if !registry.1.contains(&key) {
+        update(entry);
+        if is_new {
             registry.1.push_back(key);
             while registry.0.len() > PEER_REGISTRY_CAP {
                 match registry.1.pop_front() {
@@ -1349,6 +1368,12 @@ fn update_peer_hover(window: &Window, id: &str, hovered: bool) {
                 }
             }
         }
+    });
+}
+
+fn update_peer_hover(window: &Window, id: &str, hovered: bool) {
+    update_peer_state(window, id, |peer| {
+        peer.hovered = hovered;
     });
 }
 

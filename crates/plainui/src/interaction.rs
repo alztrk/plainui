@@ -693,7 +693,10 @@ impl ToggleBehavior {
             (TriState::Unchecked, _) => TriState::Checked,
             (TriState::Checked, true) => TriState::Indeterminate,
             (TriState::Checked, false) => TriState::Unchecked,
-            (TriState::Indeterminate, _) => TriState::Unchecked,
+            // With indeterminate outside the cycle (checkbox
+            // semantics), toggling from indeterminate checks.
+            (TriState::Indeterminate, true) => TriState::Unchecked,
+            (TriState::Indeterminate, false) => TriState::Checked,
         }
     }
 

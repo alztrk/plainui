@@ -54,6 +54,7 @@ pub enum Page {
     Effects,
     Connected,
     NativeRendering,
+    GpuPlayground,
     // Components
     Button,
     IconButton,
@@ -95,7 +96,7 @@ impl Page {
         Page::Compositions,
     ];
 
-    pub const FOUNDATION: [Page; 12] = [
+    pub const FOUNDATION: [Page; 13] = [
         Page::Colors,
         Page::SemanticColors,
         Page::Typography,
@@ -108,6 +109,7 @@ impl Page {
         Page::Effects,
         Page::Connected,
         Page::NativeRendering,
+        Page::GpuPlayground,
     ];
 
     pub const OVERLAYS: [Page; 2] = [Page::Accessibility, Page::Overlays];
@@ -162,6 +164,7 @@ impl Page {
             Page::Effects => "Effects",
             Page::Connected => "Connected Components",
             Page::NativeRendering => "Native Rendering",
+            Page::GpuPlayground => "GPU Playground",
             Page::Button => "Button",
             Page::IconButton => "Icon Button",
             Page::ButtonGroup => "Button Group",
@@ -241,6 +244,9 @@ impl Page {
             }
             Page::NativeRendering => {
                 "Native Rendering Engine: advanced gradient textures, animated effect transitions, and the honest renderer capability matrix."
+            }
+            Page::GpuPlayground => {
+                "Advanced GPU graphics: blend modes, isolation, masks, mesh gradients, shader materials, and live capability/diagnostic reporting (estimates, not measurements)."
             }
             Page::Button => {
                 "Text button with visual variants, sizes, icons, loading and disabled states."
@@ -1482,6 +1488,7 @@ impl Showcase {
             Page::Interaction => self.interaction_page(cx),
             Page::Utilities => self.utilities_page(cx),
             Page::Compositions => self.compositions_page(cx),
+            Page::GpuPlayground => self.gpu_playground_page(),
             Page::Colors => self.colors_page(cx),
             Page::SemanticColors => self.semantic_page(),
             Page::Typography => self.typography_page(),

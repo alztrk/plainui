@@ -1876,4 +1876,158 @@ impl Showcase {
                 ),
             )
     }
+    /// Advanced GPU graphics playground (public API only):
+    /// blend modes, isolation, masks, mesh gradients, typed
+    /// shader materials, and capability/diagnostic reporting.
+    /// Static demos schedule no frames; nothing here is a
+    /// glass material demo.
+    pub(crate) fn gpu_playground_page(&self) -> Div {
+        let theme = &self.theme;
+        let caps = plainui::rendering::RendererCapabilities::current();
+        let swatch = |id: &'static str, color: plainui::gpui::Hsla, mode: BlendMode| {
+            EffectView::new(
+                id,
+                div()
+                    .w(px(72.0))
+                    .h(px(48.0))
+                    .rounded(px(8.0))
+                    .bg(color)
+                    .into_any_element(),
+                EffectConfig::new().blend_mode(mode).isolate(true),
+            )
+            .into_any_element()
+        };
+        let grade = AdvancedGradientConfig::linear(
+            90.0,
+            StyleColor::Semantic(SemanticColor::Primary),
+            StyleColor::Semantic(SemanticColor::Accent),
+        );
+        let mask_linear = MaskConfig {
+            source: MaskSource::Linear {
+                angle_deg: 90.0,
+                from: StyleColor::Custom(plainui::gpui::Hsla {
+                    h: 0.0,
+                    s: 0.0,
+                    l: 1.0,
+                    a: 1.0,
+                }),
+                to: StyleColor::Custom(plainui::gpui::Hsla {
+                    h: 0.0,
+                    s: 0.0,
+                    l: 1.0,
+                    a: 0.0,
+                }),
+            },
+            mode: MaskMode::Alpha,
+            uv_scale: [1.0, 1.0],
+            uv_offset: [0.0, 0.0],
+        };
+        let mesh = GradientMeshConfig::new(3, 3)
+            .point(0, 0, StyleColor::Semantic(SemanticColor::Primary))
+            .point(2, 0, StyleColor::Semantic(SemanticColor::Success))
+            .point(1, 1, StyleColor::Semantic(SemanticColor::Warning))
+            .point(0, 2, StyleColor::Semantic(SemanticColor::Destructive))
+            .point(2, 2, StyleColor::Semantic(SemanticColor::Info));
+        let material = ShaderMaterial::new(ShaderConfig::new(
+            "float4 custom_fragment(float4 position : SV_Position, float2 src : TEXCOORD0, uint quad_id : TEXCOORD1) : SV_Target { CustomQuad q = custom_quads[quad_id]; float2 uv = src / global_viewport_size; float4 col = t_sprite.Sample(s_sprite, uv); float3 tint = q.uniforms[0].rgb; float amt = q.uniforms[1].x; return float4(lerp(col.rgb, tint, amt * col.a), col.a); }",
+        ))
+        .param("tint", ShaderUniform::Color(plainui::gpui::Hsla { h: 210.0, s: 0.15, l: 0.85, a: 1.0 }))
+        .param("amount", ShaderUniform::Scalar(0.85));
+        let material_effect = match ShaderMaterialInstance::new(material).resolve() {
+            Ok(config) => config,
+            Err(_) => EffectConfig::new(),
+        };
+        div()
+            .flex()
+            .flex_col()
+            .gap(theme.tokens.spacing(8.0))
+            .child(self.section(
+                "GPU overview (platform capabilities)",
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme.tokens.spacing(2.0))
+                    .child(note(theme, &format!("fx capture/composite: {} | backdrop sampling: {} | content blur: {} | backdrop blur: {} | colour filters: {}", caps.backdrop_sampling, caps.backdrop_sampling, caps.content_blur, caps.backdrop_blur, caps.subtree_color_filter)))
+                    .child(note(theme, &format!("custom shaders: {} | blend modes: {} | subtree transforms: {} | gradient cache entries: {}", caps.custom_shader, caps.blend_modes, caps.subtree_transform, plainui::rendering::gradient_cache_len())))
+                    .child(note(theme, "Per-window adapter/feature-level/device-generation and estimated resource bytes: RendererCapabilities::current_for(window) + resource_diagnostics(window) in code (estimates, not driver measurements).")),
+            ))
+            .child(self.section(
+                "Blend modes + isolation (over a gradient)",
+                div()
+                    .relative()
+                    .w(px(420.0))
+                    .h(px(120.0))
+                    .child(
+                        PlainBox::new()
+                            .style(Style::new().w(420.0).h(120.0).rounded(8.0))
+                            .effect("gpu-blend-bg", EffectConfig::new().advanced_gradient(grade)),
+                    )
+                    .child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .flex()
+                            .flex_row()
+                            .gap(theme.tokens.spacing(2.0))
+                            .items_center()
+                            .px(px(12.0))
+                            .children([
+                                swatch("gpu-blend-multiply", plainui::gpui::Hsla { h: 0.0, s: 0.7, l: 0.55, a: 0.9 }, BlendMode::Multiply),
+                                swatch("gpu-blend-screen", plainui::gpui::Hsla { h: 120.0, s: 0.6, l: 0.55, a: 0.9 }, BlendMode::Screen),
+                                swatch("gpu-blend-overlay", plainui::gpui::Hsla { h: 240.0, s: 0.7, l: 0.55, a: 0.9 }, BlendMode::Overlay),
+                                swatch("gpu-blend-difference", plainui::gpui::Hsla { h: 300.0, s: 0.7, l: 0.55, a: 0.9 }, BlendMode::Difference),
+                                swatch("gpu-blend-plus", plainui::gpui::Hsla { h: 45.0, s: 0.85, l: 0.5, a: 0.85 }, BlendMode::Plus),
+                            ]),
+                    ),
+            ))
+            .child(self.section(
+                "Isolation group (group opacity)",
+                EffectView::new(
+                    "gpu-isolate",
+                    div()
+                        .flex()
+                        .flex_row()
+                        .gap(theme.tokens.spacing(2.0))
+                        .child(div().w(px(40.0)).h(px(40.0)).rounded(px(8.0)).bg(theme.colors.get(SemanticColor::Destructive)))
+                        .child(div().w(px(40.0)).h(px(40.0)).rounded(px(8.0)).ml(px(-16.0)).bg(theme.colors.get(SemanticColor::Primary)))
+                        .into_any_element(),
+                    EffectConfig::new().isolate(true).opacity(0.55),
+                ),
+            ))
+            .child(self.section(
+                "Gradient mask (alpha fades out)",
+                EffectView::new(
+                    "gpu-mask",
+                    div()
+                        .w(px(320.0))
+                        .h(px(56.0))
+                        .rounded(px(8.0))
+                        .bg(theme.colors.get(SemanticColor::Primary))
+                        .into_any_element(),
+                    EffectConfig::new().mask(mask_linear),
+                ),
+            ))
+            .child(self.section(
+                "Gradient mesh foundation (3x3 bilinear)",
+                EffectView::new(
+                    "gpu-mesh",
+                    div().w(px(320.0)).h(px(56.0)).into_any_element(),
+                    EffectConfig::new().mesh_gradient(mesh),
+                ),
+            ))
+            .child(self.section(
+                "Shader material (typed params, multi-slot uniforms)",
+                EffectView::new(
+                    "gpu-material",
+                    div()
+                        .w(px(320.0))
+                        .h(px(56.0))
+                        .rounded(px(8.0))
+                        .bg(theme.colors.get(SemanticColor::Primary))
+                        .into_any_element(),
+                    material_effect,
+                ),
+            ))
+    }
+
 }

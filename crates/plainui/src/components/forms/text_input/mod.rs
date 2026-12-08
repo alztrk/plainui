@@ -26,7 +26,7 @@ mod validation;
 pub use config::TextInputConfig;
 pub use state::{Input, TextInputState, Textarea};
 pub(crate) use state::{next_word_boundary, prev_word_boundary};
-pub(crate) use validation::{
+pub use validation::{
     Backspace, Copy, Cut, Delete, End, Enter, Home, Left, LineDown, LineUp, Paste, Redo, Right,
     SelectAll, SelectLeft, SelectRight, SelectWordLeft, SelectWordRight, Undo, WordLeft, WordRight,
 };

@@ -1,5 +1,12 @@
 //! packs (split from `mod.rs`; see the parent module docs).
 
+// The generated pack modules reference `super::IconPack`,
+// `super::PackIcon`, `super::IconPackMeta`, and the wrapper types;
+// expose those names in this module so `super::` resolves inside
+// the included generated files (their `super` is `packs`).
+#[allow(unused_imports)]
+use super::{FluentIcon, HeroIcon, IconPack, IconPackMeta, MaterialIcon, PackIcon, PhosphorIcon};
+
 /// Built-in icon packs (generated indexes + assets; each behind
 /// its Cargo feature — see `ICONS.md`).
 #[cfg(feature = "lucide")]

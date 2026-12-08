@@ -3,6 +3,24 @@
 use crate::style::StyleColor;
 use gpui::{AssetSource, IntoElement, Styled};
 
+#[cfg(feature = "bootstrap")]
+use super::bootstrap;
+#[cfg(feature = "fluent")]
+use super::fluent;
+#[cfg(feature = "heroicons")]
+use super::heroicons;
+#[cfg(feature = "iconoir")]
+use super::iconoir;
+#[cfg(feature = "lucide")]
+use super::lucide;
+#[cfg(feature = "material")]
+use super::material;
+#[cfg(feature = "phosphor")]
+use super::phosphor;
+#[cfg(feature = "radix")]
+use super::radix;
+#[cfg(feature = "tabler")]
+use super::tabler;
 use super::semantic::*;
 
 /// Reusable icon configuration (static data).

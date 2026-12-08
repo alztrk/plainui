@@ -7,7 +7,8 @@
 //!
 //! Organisation (Faz 0 source reorganisation): components are grouped
 //! by responsibility under `actions`, `forms`, `display`, `navigation`,
-//! `overlays`, and `data`; `focus_watcher` stays at this level because
+//! `overlay_components`, and `data`; `focus_watcher` stays at this
+//! level because
 //! every group depends on it. The flat re-exports below are the
 //! stability anchor: every name that was previously available at
 //! `components::*` still is, and each leaf module is also re-exported

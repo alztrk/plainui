@@ -440,22 +440,65 @@ impl Showcase {
     }
 
     pub(crate) fn input_page(&self, cx: &mut Context<Self>) -> Div {
-        let theme = &self.theme;
-        let value_len_note = self.name_input.read(cx).value().len();
+        let theme = self.theme.clone();
+        // Password expands downward in place (no separate area):
+        // closed = a single "Şifre" button; open = the password
+        // field with Vazgeç (clear + collapse) / Bağlan (collapse).
+        let weak_open = Self::weak(cx);
+        let weak_cancel = Self::weak(cx);
+        let weak_connect = Self::weak(cx);
+        let password_area = if self.password_open {
+            col(&theme)
+                .child(self.password_input.clone())
+                .child(
+                    row(&theme)
+                        .child(
+                            Button::new("Vazgeç")
+                                .variant(ButtonVariant::Secondary)
+                                .on_click(move |_event, _window, app| {
+                                    let _ = weak_cancel.update(app, |this, cx| {
+                                        this.password_open = false;
+                                        this.password_input.update(cx, |state, _cx| {
+                                            state.set_value("");
+                                        });
+                                        this.last_event = "Vazgeç".to_string();
+                                        cx.notify();
+                                    });
+                                }),
+                        )
+                        .child(
+                            Button::new("Bağlan").on_click(move |_event, _window, app| {
+                                let _ = weak_connect.update(app, |this, cx| {
+                                    this.password_open = false;
+                                    this.last_event = "Bağlan".to_string();
+                                    cx.notify();
+                                });
+                            }),
+                        ),
+                )
+        } else {
+            col(&theme).child(
+                Button::new("Şifre")
+                    .variant(ButtonVariant::Secondary)
+                    .on_click(move |_event, _window, app| {
+                        let _ = weak_open.update(app, |this, cx| {
+                            this.password_open = true;
+                            cx.notify();
+                        });
+                    }),
+            )
+        };
         div()
             .flex()
             .flex_col()
             .gap(theme.tokens.spacing(8.0))
             .child(self.event_line())
-            .child(self.section("Default", self.preview(col(theme)
-                .child(self.name_input.clone())
-                .child(div().typography_token(&theme.tokens, TextSize::Sm, Weight::Normal, LineHeight::Snug).text_theme(theme, SemanticColor::MutedForeground).child(format!("{value_len_note} characters — type, select all (Cmd/Ctrl+A), copy/paste, undo (Cmd/Ctrl+Z)"))))))
-            .child(self.section("Slots (leading/trailing views)", self.preview(col(theme)
-                .child(self.slot_input.clone())
-                .child(div().typography_token(&theme.tokens, TextSize::Sm, Weight::Normal, LineHeight::Snug).text_theme(theme, SemanticColor::MutedForeground).child("Leading/trailing slots are entity views (AnyView) so they persist across frames; see TextInputState::leading/trailing.")))))
-            .child(self.section("Password", self.preview(self.password_input.clone())))
-            .child(self.section("Read-only and disabled", self.preview(col(theme).child(self.readonly_input.clone()).child(self.disabled_input.clone()))))
-            .child(self.section("Keyboard", self.preview(div().typography_token(&theme.tokens, TextSize::Sm, Weight::Normal, LineHeight::Normal).text_theme(theme, SemanticColor::MutedForeground).child("Left/Right · Ctrl/Alt+Left/Right word jumps · Shift selection · Home/End · Backspace/Delete · Cmd/Ctrl+C/X/V · Cmd/Ctrl+Z · Enter submits."))))
+            .child(self.section("Default", self.preview(col(&theme)
+                .child(self.name_input.clone()))))
+            .child(self.section("Slots (leading/trailing views)", self.preview(col(&theme)
+                .child(self.slot_input.clone()))))
+            .child(self.section("Password", self.preview(password_area)))
+            .child(self.section("Read-only and disabled", self.preview(col(&theme).child(self.readonly_input.clone()).child(self.disabled_input.clone()))))
     }
 
     pub(crate) fn textarea_page(&self, _cx: &mut Context<Self>) -> Div {

@@ -939,6 +939,12 @@ impl RangeBehavior {
         (self.min, self.max)
     }
 
+    /// Configured step, if any.
+    #[must_use]
+    pub const fn step(&self) -> Option<f32> {
+        self.step
+    }
+
     /// Effective value.
     #[must_use]
     pub const fn value(&self) -> f32 {
@@ -987,15 +993,16 @@ impl RangeBehavior {
         self.controlled = value.map(|v| self.clamp(v));
     }
 
-    /// Increment by step (or 1/range*10 when no step set).
+    /// Increment by step (or 1% of range when no step is set,
+    /// matching the slider keyboard behaviour).
     pub fn increment(&mut self) -> Option<f32> {
-        let delta = self.step.unwrap_or((self.max - self.min) / 10.0);
+        let delta = self.step.unwrap_or((self.max - self.min) / 100.0);
         self.request_set(self.value() + delta)
     }
 
-    /// Decrement by step.
+    /// Decrement by step (or 1% of range when unset).
     pub fn decrement(&mut self) -> Option<f32> {
-        let delta = self.step.unwrap_or((self.max - self.min) / 10.0);
+        let delta = self.step.unwrap_or((self.max - self.min) / 100.0);
         self.request_set(self.value() - delta)
     }
 

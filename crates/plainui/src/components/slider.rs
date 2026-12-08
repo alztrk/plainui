@@ -177,6 +177,7 @@ pub struct Slider {
         crate::motion::AnimationTrigger,
     )>,
     effect: Option<crate::effects::EffectConfig>,
+    peer_id: Option<String>,
     accessibility: crate::accessibility::AccessibilityInfo,
 }
 
@@ -224,6 +225,7 @@ impl Slider {
             on_mouse_leave: None,
             motion: None,
             effect: None,
+            peer_id: None,
         };
         let defaults = crate::config::current().slider;
         if let Some(v) = defaults.disabled {
@@ -262,6 +264,31 @@ impl Slider {
             handle: Some(handle),
             ..Slider::new(id, min, max, 0.0)
         }
+    }
+
+    /// Synced shared range behaviour (authoritative clamp/step
+    /// normalization for every input path).
+    fn behavior(&self) -> crate::interaction::RangeBehavior {
+        let mut behavior = if self.handle.is_some() {
+            crate::interaction::RangeBehavior::new(self.min, self.max, self.effective_value())
+        } else {
+            crate::interaction::RangeBehavior::controlled(
+                self.min,
+                self.max,
+                self.effective_value(),
+            )
+        };
+        if let Some(step) = self.step {
+            behavior = behavior.with_step(step);
+        }
+        behavior.disabled(self.disabled)
+    }
+
+    /// Automatic peer-state publishing id.
+    #[must_use]
+    pub fn peer_id(mut self, id: impl Into<String>) -> Slider {
+        self.peer_id = Some(id.into());
+        self
     }
 
     fn effective_value(&self) -> f32 {
@@ -470,18 +497,18 @@ impl Slider {
         snap_value(self.min, self.max, self.step, fraction)
     }
 
-    fn keyboard_step(&self) -> f32 {
-        self.step.unwrap_or((self.max - self.min) / 100.0)
-    }
 }
 
 fn snap_value(min: f32, max: f32, step: Option<f32>, fraction: f32) -> f32 {
+    // Shared range behaviour owns clamp+step normalization.
     let raw = min + fraction.clamp(0.0, 1.0) * (max - min);
-    let snapped = match step {
-        Some(step) => min + ((raw - min) / step).round() * step,
-        None => raw,
-    };
-    snapped.clamp(min, max)
+    let mut behavior = crate::interaction::RangeBehavior::new(min, max, raw);
+    if let Some(step) = step {
+        behavior = behavior.with_step(step);
+    }
+    behavior
+        .request_set(raw)
+        .unwrap_or_else(|| behavior.value())
 }
 
 #[derive(Clone)]
@@ -643,37 +670,22 @@ impl IntoElement for Slider {
         let semantic_handler: crate::semantic_actions::SemanticActionHandler = {
             let handler = self.on_change.clone();
             let semantic_handle = self.handle.clone();
-            let (min, max, step) = (self.min, self.max, self.step);
-            let keyboard_step = self.keyboard_step();
-            let captured_value = self.effective_value();
+            let behavior = self.behavior();
             let disabled = self.disabled;
+            let peer_id = self.peer_id.clone();
             std::rc::Rc::new(move |action, _bounds, window, cx| {
-                use crate::semantic_actions::{ActionError, SemanticAction};
-                if disabled {
-                    return Err(ActionError::Disabled);
-                }
                 let Some(handler) = &handler else {
-                    return Err(ActionError::Unsupported);
+                    return Err(crate::semantic_actions::ActionError::Unsupported);
                 };
-                let current = semantic_handle
-                    .as_ref()
-                    .map_or(captured_value, SliderHandle::get)
-                    .clamp(min, max);
-                let next = match action {
-                    SemanticAction::SetValue(value) => {
-                        let fraction = if max > min {
-                            ((value as f32) - min) / (max - min)
-                        } else {
-                            0.0
-                        };
-                        snap_value(min, max, step, fraction)
-                    }
-                    SemanticAction::Increment => (current + keyboard_step).clamp(min, max),
-                    SemanticAction::Decrement => (current - keyboard_step).clamp(min, max),
-                    _ => return Err(ActionError::Unsupported),
-                };
+                let mut behavior = behavior;
+                let next = behavior.handle_action(action)?;
                 if let Some(handle) = &semantic_handle {
                     handle.set(next);
+                }
+                if let Some(peer) = &peer_id {
+                    crate::responsive::update_peer_state(window, peer, |peer| {
+                        peer.disabled = disabled;
+                    });
                 }
                 handler(next, window, cx);
                 Ok(())
@@ -709,28 +721,28 @@ impl IntoElement for Slider {
             let ring = resolve_theme(self.theme.clone()).colors.focus_ring;
             element = element.focus(move |style| style.border_color(ring));
             let keyboard_handle = self.handle.clone();
-            let (min, max, value, step, handler) = (
-                self.min,
-                self.max,
-                self.effective_value(),
-                self.keyboard_step(),
-                self.on_change.clone(),
-            );
+            let behavior = self.behavior();
+            let handler = self.on_change.clone();
+            let key_peer = self.peer_id.clone();
             if !self.disabled {
                 element = element.on_key_down(move |event: &KeyDownEvent, window, cx| {
                     let Some(handler) = &handler else { return };
-                    let key = event.keystroke.key.as_str();
-                    let next = match key {
-                        "left" | "down" => Some(value - step),
-                        "right" | "up" => Some(value + step),
-                        "home" => Some(min),
-                        "end" => Some(max),
+                    let mut behavior = behavior;
+                    let next = match event.keystroke.key.as_str() {
+                        "left" | "down" => behavior.decrement(),
+                        "right" | "up" => behavior.increment(),
+                        "home" => behavior.home(),
+                        "end" => behavior.end(),
                         _ => None,
                     };
                     if let Some(next) = next {
-                        let next = next.clamp(min, max);
                         if let Some(handle) = &keyboard_handle {
                             handle.set(next);
+                        }
+                        if let Some(peer) = &key_peer {
+                            crate::responsive::update_peer_state(window, peer, |peer| {
+                                peer.disabled = false;
+                            });
                         }
                         handler(next, window, cx);
                     }

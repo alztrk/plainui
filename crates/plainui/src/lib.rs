@@ -61,6 +61,9 @@ pub mod connected;
 /// Typed context propagation: type-keyed scoped values resolved
 /// nearest-provider-first at conversion or layout time.
 pub mod context;
+/// Typed drag sources/drop targets on GPUI drag sessions +
+/// the Pointer Capture Engine (Drag & Drop Engine).
+pub mod dragdrop;
 /// Visual Effects Engine: gradients, layered shadows,
 /// glass/glow compositions, transforms, and colour filters
 /// (see module documentation for capability truth).

@@ -8,6 +8,15 @@ compile verification is reported per change in `ROADMAP.md`.
 
 ## Unreleased
 
+### Drag & Drop
+
+- New `dragdrop` module: `DragSession<T>` (reactive payload +
+  hover signals), `DragSource<T>` (typed payloads, text/view/
+  closure ghosts, Pointer Capture Engine ownership) and
+  `DropTarget<T>` (type+predicate `can_drop` gating,
+  session-driven hover highlighting, drop handlers) on GPUI's
+  native drag sessions, plus `cancel_drag`. See `DRAGDROP.md`.
+
 ### Application Shell
 
 - New `shell` module: `ShellConfig` → `WindowOptions`

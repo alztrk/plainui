@@ -87,6 +87,7 @@ pub enum Page {
     Accordion,
     ListBox,
     NumberInput,
+    DragDrop,
     Accessibility,
     Overlays,
 }
@@ -127,7 +128,7 @@ impl Page {
 
     pub const OVERLAYS: [Page; 2] = [Page::Accessibility, Page::Overlays];
 
-    pub const COMPONENTS: [Page; 26] = [
+    pub const COMPONENTS: [Page; 27] = [
         Page::Button,
         Page::IconButton,
         Page::ButtonGroup,
@@ -154,6 +155,7 @@ impl Page {
         Page::Accordion,
         Page::ListBox,
         Page::NumberInput,
+        Page::DragDrop,
     ];
 
     #[must_use]
@@ -212,6 +214,7 @@ impl Page {
             Page::Accordion => "Accordion & Collapsible",
             Page::ListBox => "ListBox",
             Page::NumberInput => "Number Input",
+            Page::DragDrop => "Drag & Drop",
             Page::Accessibility => "Accessibility",
             Page::Overlays => "Overlays",
         }
@@ -325,6 +328,9 @@ impl Page {
             Page::NumberInput => {
                 "Numeric text field with steppers: typed commits are range/step-normalized, invalid text is marked, Up/Down step."
             }
+            Page::DragDrop => {
+                "Typed drag sources and drop targets on GPUI drag sessions: drag a chip onto Basket (accepts all) or Favorites (C-names only); hover highlights from the shared session signal."
+            }
             Page::Accessibility => {
                 "Semantic roles, live accessibility tree inspector, accessible names, focus-visible, high contrast, and reduced motion."
             }
@@ -388,6 +394,10 @@ pub struct Showcase {
     pub(crate) listbox_multi_handle: ListBoxHandle,
     pub(crate) listbox_focus: FocusHandle,
     pub(crate) number_input: Entity<NumberInputState>,
+    pub(crate) dnd_session: DragSession<String>,
+    pub(crate) dnd_basket: std::rc::Rc<std::cell::RefCell<Vec<String>>>,
+    pub(crate) dnd_favorites: std::rc::Rc<std::cell::RefCell<Vec<String>>>,
+    pub(crate) _dnd_binding: Option<Subscription>,
     pub(crate) counter_signal: Signal<i32>,
     pub(crate) doubled_signal: Signal<i32>,
     pub(crate) router: Router,
@@ -1197,6 +1207,12 @@ impl Showcase {
             install_global_listener(cx);
             let _skipped = global_registry().bind_keys(cx);
         }
+        let dnd_session = DragSession::<String>::new();
+        let _dnd_binding = Some(dnd_session.hover.bind_view(Self::weak(cx)));
+        let dnd_basket: std::rc::Rc<std::cell::RefCell<Vec<String>>> =
+            std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let dnd_favorites: std::rc::Rc<std::cell::RefCell<Vec<String>>> =
+            std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
         let slot_leading = cx.new(|_| IconGlyphView {
             icon: plainui::icons::IconKind::Search,
         });
@@ -1285,6 +1301,10 @@ impl Showcase {
             listbox_multi_handle: ListBoxHandle::new(),
             listbox_focus: cx.focus_handle(),
             number_input,
+            dnd_session,
+            dnd_basket,
+            dnd_favorites,
+            _dnd_binding,
             counter_signal,
             doubled_signal,
             router,
@@ -1730,6 +1750,7 @@ impl Showcase {
             Page::Accordion => self.accordion_page(cx),
             Page::ListBox => self.listbox_page(cx),
             Page::NumberInput => self.number_input_page(cx),
+            Page::DragDrop => self.dragdrop_page(cx),
             Page::Accessibility => self.accessibility_page(cx),
             Page::Overlays => self.overlays_page(cx),
         }

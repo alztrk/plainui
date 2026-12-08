@@ -248,7 +248,15 @@ tests, benchmarks or the showcase); **planned** = not started.
     `persist_signal`/`persist_router` bindings with retained
     errors, codec-closure typed helpers + feature-gated TOML
     helpers. See `ROUTING.md`.
-13. Drag & Drop Engine — planned (builds on Pointer Capture).
+13. **Drag & Drop Engine — ✅ implementation-complete
+    (compile-verified).** `dragdrop` module: `DragSession<T>`
+    (reactive payload/hover signals), `DragSource<T>` (typed
+    payload, text/view/fn ghosts, Pointer Capture ownership),
+    `DropTarget<T>` (`can_drop` type+predicate gating,
+    session-driven hover highlight, drop handlers) on GPUI's
+    native drag sessions. See `DRAGDROP.md`. Keyboard drag
+    equivalents remain recipe-level (no GPUI support in 0.2.2,
+    documented).
 14. Virtualization & Data Engine — planned.
 15. Advanced Data Components — planned (Grid/Table accessibility
     foundation from step 2 is consumed here).

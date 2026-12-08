@@ -52,6 +52,7 @@ pub use crate::config::{
 };
 pub use crate::connected::{ConnectedGeometry, GroupOrientation, GroupPosition, GroupSeparator};
 pub use crate::context::{ContextConsumer, ContextKey, ContextProvider, context, with_context};
+pub use crate::dragdrop::{DragSession, DragSource, DropTarget, cancel_drag};
 pub use crate::effects::{
     AdvancedGradientConfig, BlendMode, BlurQuality, ColorFilterConfig, Effect, EffectCapabilities,
     EffectConfig, EffectExt, EffectView, GlassConfig, GradientConfig, GradientDirection,

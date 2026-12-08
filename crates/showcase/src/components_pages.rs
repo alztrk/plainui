@@ -995,6 +995,128 @@ impl Showcase {
             )
     }
 
+    pub(crate) fn dragdrop_page(&self, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme.clone();
+        let weak_basket = Self::weak(cx);
+        let weak_fav = Self::weak(cx);
+        let session = self.dnd_session.clone();
+        let mut sources = div().flex().flex_col().gap(theme.tokens.spacing(2.0));
+        for (id, label) in [
+            ("dnd-apple", "Apple"),
+            ("dnd-banana", "Banana"),
+            ("dnd-cherry", "Cherry"),
+            ("dnd-coconut", "Coconut"),
+            ("dnd-date", "Date"),
+        ] {
+            let chip = div()
+                .px(theme.tokens.spacing(4.0))
+                .py(theme.tokens.spacing(2.0))
+                .rounded(px(6.0))
+                .bg(theme.colors.get(SemanticColor::Muted))
+                .text_color(theme.colors.get(SemanticColor::Foreground))
+                .child(label.to_string());
+            sources = sources.child(
+                DragSource::new(id, label.to_string())
+                    .session(session.clone())
+                    .ghost_text()
+                    .child(chip),
+            );
+        }
+        let target_body =
+            |title: &'static str, items: &std::rc::Rc<std::cell::RefCell<Vec<String>>>| {
+                let mut body = div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme.tokens.spacing(1.0))
+                    .p(theme.tokens.spacing(3.0))
+                    .child(
+                        div()
+                            .typography_token(
+                                &theme.tokens,
+                                TextSize::Base,
+                                Weight::Medium,
+                                LineHeight::Snug,
+                            )
+                            .child(title.to_string()),
+                    );
+                let borrowed = items.borrow();
+                if borrowed.is_empty() {
+                    body = body.child(
+                        div()
+                            .typography_token(
+                                &theme.tokens,
+                                TextSize::Sm,
+                                Weight::Normal,
+                                LineHeight::Snug,
+                            )
+                            .text_theme(&theme, SemanticColor::MutedForeground)
+                            .child("(empty — drop here)".to_string()),
+                    );
+                } else {
+                    for item in borrowed.iter() {
+                        body = body.child(
+                            div()
+                                .typography_token(
+                                    &theme.tokens,
+                                    TextSize::Sm,
+                                    Weight::Normal,
+                                    LineHeight::Snug,
+                                )
+                                .child(item.clone()),
+                        );
+                    }
+                }
+                body
+            };
+        let basket_items = self.dnd_basket.clone();
+        let basket = DropTarget::new("dnd-basket", "basket", session.clone())
+            .theme(theme.clone())
+            .child(target_body("Basket (accepts all)", &self.dnd_basket))
+            .on_drop(move |payload, _window, app| {
+                basket_items.borrow_mut().push(payload.clone());
+                let _ = weak_basket.update(app, |this, cx| {
+                    this.last_event = format!("Dropped {payload} into Basket");
+                    cx.notify();
+                });
+            });
+        let fav_items = self.dnd_favorites.clone();
+        let favorites = DropTarget::new("dnd-favorites", "favorites", session.clone())
+            .theme(theme.clone())
+            .accept(|name: &String| name.starts_with('C'))
+            .child(target_body("Favorites (C-names only)", &self.dnd_favorites))
+            .on_drop(move |payload, _window, app| {
+                fav_items.borrow_mut().push(payload.clone());
+                let _ = weak_fav.update(app, |this, cx| {
+                    this.last_event = format!("Dropped {payload} into Favorites");
+                    cx.notify();
+                });
+            });
+        div()
+            .flex()
+            .flex_col()
+            .gap(theme.tokens.spacing(8.0))
+            .child(self.event_line())
+            .child(
+                self.section(
+                    "Drag chips onto the targets (hover highlights via the session signal)",
+                    self.preview(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .gap(theme.tokens.spacing(6.0))
+                            .items_start()
+                            .child(sources)
+                            .child(div().w(px(200.0)).child(basket))
+                            .child(div().w(px(200.0)).child(favorites)),
+                    ),
+                ),
+            )
+            .child(super::guide_pages::note(
+                &theme,
+                "Payloads are typed Strings carried by GPUI's drag session (downcast by type); the session payload/hover signals drive highlighting. Sources copy on drag — drag the same chip repeatedly.",
+            ))
+    }
+
     pub(crate) fn select_page(&self, cx: &mut Context<Self>) -> Div {
         let theme = self.theme.clone();
         let weak = Self::weak(cx);

@@ -664,6 +664,24 @@ pub(crate) trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
         Err("custom shaders unsupported on this platform".to_owned())
     }
 
+    /// PlainUI patch: live device generation (0 = unknown or
+    /// unsupported platform; increments on device-loss recovery).
+    fn fx_device_generation(&self) -> u64 {
+        0
+    }
+
+    /// PlainUI patch: raw D3D_FEATURE_LEVEL of the live device
+    /// (0 = unknown/unsupported).
+    fn fx_feature_level(&self) -> u32 {
+        0
+    }
+
+    /// PlainUI patch: adapter description of the live device
+    /// (empty on unsupported platforms).
+    fn fx_adapter_name(&self) -> String {
+        String::new()
+    }
+
     /// PlainUI patch: replace the UI Automation snapshot consumed
     /// by the Windows provider. No-op on other platforms.
     fn set_uia_snapshot(&self, _nodes: Vec<UiaSnapshotNode>) {}

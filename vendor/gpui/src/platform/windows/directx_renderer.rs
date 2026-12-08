@@ -39,6 +39,10 @@ pub(crate) struct FontInfo {
 pub(crate) struct DirectXRenderer {
     // PlainUI patch: true while drawing into the fx capture target.
     capturing: bool,
+    // PlainUI patch: incremented on every successful device-loss
+    // recovery; PlainUI-side caches keyed by device generation
+    // must not reuse handles across generations.
+    device_generation: u64,
     // PlainUI patch: custom-shader pipeline cache (hash -> compiled
     // pixel shader; None = compile failed, logged once).
     custom_pipelines: std::collections::HashMap<u64, Option<ID3D11PixelShader>>,
@@ -68,6 +72,9 @@ pub(crate) struct DirectXRendererDevices {
     pub(crate) device: ID3D11Device,
     pub(crate) device_context: ID3D11DeviceContext,
     dxgi_device: Option<IDXGIDevice>,
+    // PlainUI patch: capability facts copied from DirectXDevices.
+    pub(crate) feature_level: u32,
+    pub(crate) adapter_description: String,
 }
 
 struct DirectXResources {
@@ -131,6 +138,8 @@ impl DirectXRendererDevices {
             dxgi_factory,
             device,
             device_context,
+            feature_level,
+            adapter_description,
         } = directx_devices;
         let dxgi_device = if disable_direct_composition {
             None
@@ -144,6 +153,8 @@ impl DirectXRendererDevices {
             device: device.clone(),
             device_context: device_context.clone(),
             dxgi_device,
+            feature_level: *feature_level,
+            adapter_description: adapter_description.clone(),
         }))
     }
 }
@@ -181,6 +192,7 @@ impl DirectXRenderer {
         };
 
         Ok(DirectXRenderer {
+            device_generation: 0,
             capturing: false,
             custom_pipelines: std::collections::HashMap::new(),
             custom_textures: std::collections::HashMap::new(),
@@ -198,6 +210,22 @@ impl DirectXRenderer {
             direct_composition,
             font_info: Self::get_font_info(),
         })
+    }
+
+    /// PlainUI patch: current device generation (increments on
+    /// every successful device-loss recovery).
+    pub(crate) fn device_generation(&self) -> u64 {
+        self.device_generation
+    }
+
+    /// PlainUI patch: raw D3D_FEATURE_LEVEL of the live device.
+    pub(crate) fn feature_level(&self) -> u32 {
+        self.devices.feature_level
+    }
+
+    /// PlainUI patch: adapter description of the live device.
+    pub(crate) fn adapter_description(&self) -> &str {
+        &self.devices.adapter_description
     }
 
     pub(crate) fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas> {
@@ -302,6 +330,19 @@ impl DirectXRenderer {
 
         self.atlas
             .handle_device_lost(&devices.device, &devices.device_context);
+        // PlainUI patch: every cached COM object below belongs
+        // to the lost device and must never be reused on the
+        // recreated one. CPU-side shader sources live in the
+        // scene (device-independent) and survive; compiled
+        // pipelines/textures/samplers are lazily recreated.
+        self.custom_pipelines.clear();
+        self.custom_textures.clear();
+        self.custom_samplers.clear();
+        self.custom_vertex_shader = None;
+        self.custom_instance_buffer = None;
+        self.custom_instance_view = [None];
+        self.custom_instance_capacity = 0;
+        self.device_generation = self.device_generation.wrapping_add(1);
         self.devices = devices;
         self.resources = resources;
         self.globals = globals;
@@ -774,11 +815,15 @@ impl DirectXRenderer {
             self.devices
                 .device_context
                 .PSSetShaderResources(0, Some(&self.resources.fx_capture_srv));
+            // PlainUI patch: user texture binds at PS slot 2
+            // (`t_user : register(t2)` in the prelude). Slot 1
+            // holds the `custom_quads` structured buffer set by
+            // `set_pipeline_state` and must not be overwritten.
             if let Some(srv) = &user_srv {
                 let views = [Some(srv.clone())];
                 self.devices
                     .device_context
-                    .PSSetShaderResources(1, Some(&views));
+                    .PSSetShaderResources(2, Some(&views));
                 if let Some(sampler) = &user_sampler {
                     let samplers = [Some(sampler.clone())];
                     self.devices
@@ -789,13 +834,13 @@ impl DirectXRenderer {
                 let unbound: [Option<ID3D11ShaderResourceView>; 1] = [None];
                 self.devices
                     .device_context
-                    .PSSetShaderResources(1, Some(&unbound));
+                    .PSSetShaderResources(2, Some(&unbound));
             }
             self.devices.device_context.DrawInstanced(4, 1, 0, 0);
             let unbound_srv: [Option<ID3D11ShaderResourceView>; 1] = [None];
             self.devices
                 .device_context
-                .PSSetShaderResources(1, Some(&unbound_srv));
+                .PSSetShaderResources(2, Some(&unbound_srv));
             let unbound_sampler: [Option<ID3D11SamplerState>; 1] = [None];
             self.devices
                 .device_context

@@ -3289,6 +3289,24 @@ impl Window {
         self.platform_window.validate_custom_shader(source)
     }
 
+    /// PlainUI patch: live GPU device generation (increments on
+    /// device-loss recovery; 0 on unsupported platforms).
+    pub fn fx_device_generation(&self) -> u64 {
+        self.platform_window.fx_device_generation()
+    }
+
+    /// PlainUI patch: raw D3D_FEATURE_LEVEL of this window's
+    /// device (0xB000 = 11.0, 0xB100 = 11.1; 0 = unsupported).
+    pub fn fx_feature_level(&self) -> u32 {
+        self.platform_window.fx_feature_level()
+    }
+
+    /// PlainUI patch: adapter description of this window's
+    /// device (empty on unsupported platforms).
+    pub fn fx_adapter_name(&self) -> String {
+        self.platform_window.fx_adapter_name()
+    }
+
     /// PlainUI patch: publish the accessibility snapshot read by
     /// the Windows UI Automation provider (no-op elsewhere).
     /// Index 0 must be the window root. Calling with an unchanged

@@ -80,8 +80,15 @@ impl Default for RenderingConfig {
 /// What the pinned GPUI 0.2.2 public paint API can actually do,
 /// as seen by the Native Rendering Engine. Machine-readable form
 /// of `RENDERING_CAPABILITIES.md`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RendererCapabilities {
+    /// GPU adapter description (empty when unknown/unsupported).
+    pub adapter_name: String,
+    /// Raw D3D_FEATURE_LEVEL of the live device (0xB000 = 11.0,
+    /// 0xB100 = 11.1; 0 = unknown/unsupported platform).
+    pub feature_level: u32,
+    /// Live device generation (increments on device-loss recovery).
+    pub device_generation: u64,
     /// Two-stop linear gradient quads (`Background`).
     pub linear_gradient_quad: bool,
     /// Textured quads (`Window::paint_image` + sprite atlas) —
@@ -122,6 +129,9 @@ impl RendererCapabilities {
         #[cfg(not(windows))]
         let custom_shader = false;
         RendererCapabilities {
+            adapter_name: String::new(),
+            feature_level: 0,
+            device_generation: 0,
             linear_gradient_quad: true,
             textured_quad: true,
             path_fill: true,
@@ -141,6 +151,14 @@ impl RendererCapabilities {
     #[must_use]
     pub fn current_for(window: &gpui::Window) -> RendererCapabilities {
         let mut caps = Self::current();
+        caps.adapter_name = window.fx_adapter_name();
+        if caps.adapter_name.is_empty() {
+            if let Some(specs) = window.gpu_specs() {
+                caps.adapter_name = specs.device_name;
+            }
+        }
+        caps.feature_level = window.fx_feature_level();
+        caps.device_generation = window.fx_device_generation();
         if !window.fx_supported() {
             caps.backdrop_sampling = false;
             caps.subtree_transform = false;

@@ -46,6 +46,10 @@ pub(crate) struct DirectXDevices {
     pub(crate) dxgi_factory: IDXGIFactory6,
     pub(crate) device: ID3D11Device,
     pub(crate) device_context: ID3D11DeviceContext,
+    // PlainUI patch: capability facts captured at device creation
+    // (raw D3D_FEATURE_LEVEL value, adapter description string).
+    pub(crate) feature_level: u32,
+    pub(crate) adapter_description: String,
 }
 
 impl DirectXDevices {
@@ -55,7 +59,7 @@ impl DirectXDevices {
             get_dxgi_factory(debug_layer_available).context("Creating DXGI factory")?;
         let adapter =
             get_adapter(&dxgi_factory, debug_layer_available).context("Getting DXGI adapter")?;
-        let (device, device_context) = {
+        let (device, device_context, feature_level) = {
             let mut context: Option<ID3D11DeviceContext> = None;
             let mut feature_level = D3D_FEATURE_LEVEL::default();
             let device = get_device(
@@ -77,7 +81,15 @@ impl DirectXDevices {
                 }
                 _ => unreachable!(),
             }
-            (device, context.unwrap())
+            (device, context.unwrap(), feature_level.0 as u32)
+        };
+
+        // PlainUI patch: adapter description for capability reporting.
+        let adapter_description = match unsafe { adapter.GetDesc1() } {
+            Ok(desc) => String::from_utf16_lossy(&desc.Description)
+                .trim_matches(char::from(0))
+                .to_string(),
+            Err(_) => String::new(),
         };
 
         Ok(Self {
@@ -85,6 +97,8 @@ impl DirectXDevices {
             dxgi_factory,
             device,
             device_context,
+            feature_level,
+            adapter_description,
         })
     }
 }

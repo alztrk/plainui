@@ -875,6 +875,23 @@ impl PlatformWindow for WindowsWindow {
             .map_err(|error| error.to_string())
     }
 
+    fn fx_device_generation(&self) -> u64 {
+        self.0.state.borrow().renderer.device_generation()
+    }
+
+    fn fx_feature_level(&self) -> u32 {
+        self.0.state.borrow().renderer.feature_level()
+    }
+
+    fn fx_adapter_name(&self) -> String {
+        self.0
+            .state
+            .borrow()
+            .renderer
+            .adapter_description()
+            .to_string()
+    }
+
     fn set_uia_snapshot(&self, nodes: Vec<UiaSnapshotNode>) {
         // Diff + raise UIA events outside the state borrow (event
         // raising may re-enter provider property calls), then store.

@@ -2921,7 +2921,9 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
         if let Some(n) = want_u64(&mut values, "rendering.texture_budget_mb")? {
             rendering.texture_budget_mb = u32::try_from(n).unwrap_or(u32::MAX);
         }
+        let mut blur_explicit = false;
         if let Some(raw) = want_str(&mut values, "rendering.blur_quality")? {
+            blur_explicit = true;
             rendering.blur_quality =
                 crate::effects::BlurQuality::from_name(&raw).ok_or_else(|| {
                     validation(format!(
@@ -2929,6 +2931,47 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
                      (expected auto, low, medium, or high)"
                     ))
                 })?;
+        }
+        // Graphics quality + memory budgets ([graphics] /
+        // [graphics.memory]); explicit [rendering] keys win
+        // where both are set because parsing order applies
+        // quality first, then the rendering keys above were
+        // already read -- quality mapping therefore only fills
+        // fields still at their defaults.
+        if let Some(raw) = want_str(&mut values, "graphics.quality")? {
+            match raw.trim().to_lowercase().as_str() {
+                "performance" | "low" => {
+                    if !blur_explicit {
+                        rendering.blur_quality = crate::effects::BlurQuality::Low;
+                    }
+                    if rendering.gradient_texture_max_px == 256 {
+                        rendering.gradient_texture_max_px = 128;
+                    }
+                }
+                "balanced" | "medium" => {}
+                "quality" | "high" => {
+                    if !blur_explicit {
+                        rendering.blur_quality = crate::effects::BlurQuality::High;
+                    }
+                    if rendering.gradient_texture_max_px == 256 {
+                        rendering.gradient_texture_max_px = 512;
+                    }
+                }
+                other => {
+                    return Err(validation(format!(
+                        "graphics.quality: unknown value {other:?} (expected performance, balanced, or quality)"
+                    )));
+                }
+            }
+        }
+        if let Some(n) = want_u64(&mut values, "graphics.memory.texture_pool_budget_mb")? {
+            rendering.texture_budget_mb = u32::try_from(n).unwrap_or(u32::MAX);
+        }
+        if let Some(n) = want_u64(&mut values, "graphics.memory.render_target_budget_mb")? {
+            rendering.render_target_budget_mb = u32::try_from(n).unwrap_or(u32::MAX);
+        }
+        if let Some(n) = want_u64(&mut values, "graphics.memory.shader_cache_budget_mb")? {
+            rendering.shader_cache_budget_mb = u32::try_from(n).unwrap_or(u32::MAX);
         }
         config.rendering = rendering;
 
@@ -3295,6 +3338,79 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
                 }
             }
             config = config.shader_preset(name, shader);
+        }
+
+        // Named sampler presets ([samplers.<name>]).
+        for name in section_names(&doc.tables, "samplers.") {
+            let prefix = format!("samplers.{name}.");
+            let mut sampler = crate::shaders::SamplerConfig::new();
+            if let Some(raw) = want_str(&mut values, &format!("{prefix}filter"))? {
+                sampler.filter = match raw.trim().to_lowercase().as_str() {
+                    "nearest" => crate::shaders::SamplerFilter::Nearest,
+                    "linear" => crate::shaders::SamplerFilter::Linear,
+                    other => {
+                        return Err(validation(format!(
+                            "{prefix}filter: unknown value {other:?} (expected nearest or linear)"
+                        )));
+                    }
+                };
+            }
+            if let Some(raw) = want_str(&mut values, &format!("{prefix}mip_filter"))? {
+                sampler.mip_filter = match raw.trim().to_lowercase().as_str() {
+                    "none" => crate::shaders::SamplerMipFilter::None,
+                    "linear" => crate::shaders::SamplerMipFilter::Linear,
+                    other => {
+                        return Err(validation(format!(
+                            "{prefix}mip_filter: unknown value {other:?} (expected none or linear)"
+                        )));
+                    }
+                };
+            }
+            let address_raw = want_str(&mut values, &format!("{prefix}address"))?
+                .or_else(|| values.remove(&format!("{prefix}address_mode")).and_then(|v| {
+                    if let TomlValue::String(s) = v { Some(s) } else { None }
+                }));
+            if let Some(raw) = address_raw {
+                sampler.address = match raw.trim().to_lowercase().as_str() {
+                    "clamp" => crate::shaders::SamplerAddressMode::Clamp,
+                    "wrap" | "repeat" => crate::shaders::SamplerAddressMode::Wrap,
+                    "mirror" => crate::shaders::SamplerAddressMode::Mirror,
+                    other => {
+                        return Err(validation(format!(
+                            "{prefix}address: unknown value {other:?} (expected clamp, wrap, or mirror)"
+                        )));
+                    }
+                };
+            }
+            config = config.sampler_preset(name, sampler);
+        }
+
+        // Named shader materials ([materials.<name>]):
+        // `shader = "<[shaders.*] preset>"` plus numeric
+        // parameters (sorted by name, scalar uniforms).
+        for name in section_names(&doc.tables, "materials.") {
+            let prefix = format!("materials.{name}.");
+            let shader_name = want_str(&mut values, &format!("{prefix}shader"))?
+                .ok_or_else(|| validation(format!("{prefix}shader: required (registered shader preset name)")))?;
+            let shader = config.shader_named(&shader_name).ok_or_else(|| {
+                validation(format!(
+                    "{prefix}shader: unknown shader preset {shader_name:?} (no [shaders.{shader_name}] table)"
+                ))
+            })?;
+            let mut material = crate::shaders::ShaderMaterial::new(shader);
+            let mut param_keys: Vec<String> = values
+                .keys()
+                .filter(|key| key.starts_with(&prefix))
+                .map(|key| key[prefix.len()..].to_string())
+                .collect();
+            param_keys.sort();
+            for key in param_keys {
+                let value = want_f32(&mut values, &format!("{prefix}{key}"))?.ok_or_else(|| {
+                    validation(format!("{prefix}{key}: expected a number"))
+                })?;
+                material = material.param(Box::leak(key.into_boxed_str()), crate::shaders::ShaderUniform::Scalar(value));
+            }
+            config = config.material_preset(name, material);
         }
 
         // Named effect stacks (gradient/shadow-level are name

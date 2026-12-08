@@ -62,6 +62,15 @@ pub struct RenderingConfig {
     /// two. (GPUI's own window-sized fx capture targets are fixed
     /// pooled resources, not budgeted here.)
     pub texture_budget_mb: u32,
+    /// Render-target pool budget in MiB (policy/diagnostics:
+    /// vendor fx targets are window-sized fixed allocations;
+    /// this bounds PlainUI-side estimated allocation reporting
+    /// and quality decisions, 0 = unbounded estimate).
+    pub render_target_budget_mb: u32,
+    /// Shader/texture registry budget in MiB (0 = entry-count
+    /// bound only). Enforced by wholesale eviction of the
+    /// user-texture registry when estimated bytes exceed it.
+    pub shader_cache_budget_mb: u32,
 }
 
 impl Default for RenderingConfig {
@@ -73,6 +82,8 @@ impl Default for RenderingConfig {
             max_shadow_layers: 12,
             blur_quality: crate::effects::BlurQuality::Auto,
             texture_budget_mb: 0,
+            render_target_budget_mb: 0,
+            shader_cache_budget_mb: 0,
         }
     }
 }
@@ -528,4 +539,52 @@ pub fn hsla_to_rgba8(color: Hsla) -> [u8; 4] {
         to_byte(rgba.b),
         to_byte(rgba.a),
     ]
+}
+
+/// Estimated GPU resource usage snapshot for diagnostics.
+/// All byte figures are **estimates** computed from sizes and
+/// formats (no driver query): the fx estimate covers the two
+/// window-sized vendor targets (capture + blur ping-pong at
+/// 4 bytes/device-pixel, RGBA8); path intermediates and driver
+/// overhead are excluded and reported separately as unknown.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ResourceDiagnostics {
+    /// Adapter description (empty when unknown).
+    pub adapter_name_utf8_len: usize,
+    /// Cached gradient texture entries.
+    pub gradient_cache_entries: usize,
+    /// Cached gradient payload bytes (decoded BMP estimate).
+    pub gradient_cache_bytes: usize,
+    /// Registered user shader textures (entries, est. bytes).
+    pub shader_textures: (usize, usize),
+    /// Estimated fx capture+blur bytes at the window size.
+    pub estimated_fx_bytes: usize,
+    /// Configured budgets (MiB) for the categories above.
+    pub texture_budget_mb: u32,
+    /// Render-target budget (MiB, policy value).
+    pub render_target_budget_mb: u32,
+    /// Shader-cache budget (MiB, enforced on the registry).
+    pub shader_cache_budget_mb: u32,
+}
+
+/// Resource diagnostics for a concrete window (estimates only;
+/// see struct docs).
+#[must_use]
+pub fn resource_diagnostics(window: &gpui::Window) -> ResourceDiagnostics {
+    let size = window.viewport_size();
+    let scale = window.scale_factor();
+    let width = (f32::from(size.width) * scale).max(0.0) as usize;
+    let height = (f32::from(size.height) * scale).max(0.0) as usize;
+    let per_target = width.saturating_mul(height).saturating_mul(4);
+    let config = rendering_config();
+    ResourceDiagnostics {
+        adapter_name_utf8_len: window.fx_adapter_name().len(),
+        gradient_cache_entries: gradient_cache_len(),
+        gradient_cache_bytes: gradient_cache_bytes(),
+        shader_textures: crate::shaders::registered_texture_stats(),
+        estimated_fx_bytes: per_target.saturating_mul(2),
+        texture_budget_mb: config.texture_budget_mb,
+        render_target_budget_mb: config.render_target_budget_mb,
+        shader_cache_budget_mb: config.shader_cache_budget_mb,
+    }
 }

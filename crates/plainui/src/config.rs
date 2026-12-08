@@ -372,8 +372,12 @@ pub struct PlainUIConfig {
     pub responsive_conditions: Vec<(String, crate::responsive::ResponsiveCondition)>,
     /// Named custom badge variants.
     pub badge_variants: Vec<(String, Style)>,
-    /// Named custom shader presets ([shaders.<name>]).
+    /// Named custom shaders.
     pub shaders: Vec<(String, crate::shaders::ShaderConfig)>,
+    /// Named sampler presets.
+    pub samplers: Vec<(String, crate::shaders::SamplerConfig)>,
+    /// Named shader material presets.
+    pub materials: Vec<(String, crate::shaders::ShaderMaterial)>,
     /// Named custom tabs variants.
     pub tabs_variants: Vec<(String, Style)>,
     /// Named layout presets ([layouts.<name>]).
@@ -719,6 +723,46 @@ impl PlainUIConfig {
             .iter()
             .find(|(n, _)| n == name)
             .map(|(_, v)| *v)
+    }
+
+    /// Register/replace a named sampler preset.
+    #[must_use]
+    pub fn sampler_preset(
+        mut self,
+        name: impl Into<String>,
+        sampler: crate::shaders::SamplerConfig,
+    ) -> PlainUIConfig {
+        upsert(&mut self.samplers, name.into(), sampler);
+        self
+    }
+
+    /// Look up a named sampler preset.
+    #[must_use]
+    pub fn sampler_named(&self, name: &str) -> Option<crate::shaders::SamplerConfig> {
+        self.samplers
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| *v)
+    }
+
+    /// Register/replace a named shader material preset.
+    #[must_use]
+    pub fn material_preset(
+        mut self,
+        name: impl Into<String>,
+        material: crate::shaders::ShaderMaterial,
+    ) -> PlainUIConfig {
+        upsert(&mut self.materials, name.into(), material);
+        self
+    }
+
+    /// Look up a named shader material preset.
+    #[must_use]
+    pub fn material_named(&self, name: &str) -> Option<crate::shaders::ShaderMaterial> {
+        self.materials
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| v.clone())
     }
 
     /// Register/replace a named layout preset.
@@ -1401,6 +1445,8 @@ impl PlainUIConfig {
         merge_vec(&mut self.border_overrides, overrides.border_overrides);
         merge_vec(&mut self.styles, overrides.styles);
         merge_vec(&mut self.behavior_presets, overrides.behavior_presets);
+        merge_vec(&mut self.samplers, overrides.samplers);
+        merge_vec(&mut self.materials, overrides.materials);
         merge_vec(&mut self.button_structures, overrides.button_structures);
         merge_vec(&mut self.button_behaviors, overrides.button_behaviors);
         merge_vec(&mut self.tooltips, overrides.tooltips);

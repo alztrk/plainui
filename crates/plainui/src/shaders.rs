@@ -336,7 +336,25 @@ impl ShaderTextureBinding {
             if registry.len() >= 16 && !registry.contains_key(&image_id) {
                 registry.clear();
             }
-            registry.insert(image_id, image);
+            registry.insert(image_id, image.clone());
+            // Byte-budget wholesale eviction (shader cache budget).
+            let budget_mb = crate::rendering::rendering_config().shader_cache_budget_mb;
+            if budget_mb > 0 {
+                let budget = (budget_mb as usize).saturating_mul(1024 * 1024);
+                let total: usize = registry
+                    .values()
+                    .map(|img| {
+                        let sz = img.size(0);
+                        (sz.width.0.max(0) as usize)
+                            .saturating_mul(sz.height.0.max(0) as usize)
+                            .saturating_mul(4)
+                    })
+                    .sum();
+                if total > budget {
+                    registry.clear();
+                    registry.insert(image_id, image);
+                }
+            }
         });
         ShaderTextureBinding { image_id, sampler }
     }
@@ -1018,4 +1036,30 @@ impl MaskConfig {
         );
         (config, texture)
     }
+}
+
+/// (entry count, estimated decoded bytes) of the live user
+/// texture registry (diagnostics; estimate = w*h*4 per image).
+#[must_use]
+pub fn registered_texture_stats() -> (usize, usize) {
+    TEXTURE_REGISTRY.with(|registry| {
+        let registry = registry.borrow();
+        let bytes = registry
+            .values()
+            .map(|img| {
+                let sz = img.size(0);
+                (sz.width.0.max(0) as usize)
+                    .saturating_mul(sz.height.0.max(0) as usize)
+                    .saturating_mul(4)
+            })
+            .sum();
+        (registry.len(), bytes)
+    })
+}
+
+/// Look up a named sampler preset from the active config
+/// (`[samplers.<name>]`).
+#[must_use]
+pub fn sampler_named(name: &str) -> Option<SamplerConfig> {
+    crate::config::current().sampler_named(name)
 }

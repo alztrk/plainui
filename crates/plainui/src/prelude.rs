@@ -94,7 +94,9 @@ pub use crate::pointer_capture::{
     is_owner as is_pointer_capture_owner, owner_of as pointer_capture_owner,
     release as release_pointer_capture,
 };
-pub use crate::rendering::{RendererCapabilities, RenderingConfig, Transform2D};
+pub use crate::rendering::{
+    RendererCapabilities, RenderingConfig, ResourceDiagnostics, Transform2D, resource_diagnostics,
+};
 pub use crate::responsive::{
     ContainerCondition, Observed, ObservedEntry, ObservedHandler, ObservedVisibility, PeerSnapshot,
     PeerState, ResizeObserver, Responsive, ResponsiveCondition, ResponsiveOrientation,

@@ -43,6 +43,7 @@ pub enum Page {
     Compositions,
     Reactive,
     Command,
+    Routing,
     // Foundation
     Colors,
     SemanticColors,
@@ -90,7 +91,7 @@ pub enum Page {
 }
 
 impl Page {
-    pub const GUIDE: [Page; 11] = [
+    pub const GUIDE: [Page; 12] = [
         Page::GettingStarted,
         Page::Configuration,
         Page::Styling,
@@ -102,6 +103,7 @@ impl Page {
         Page::Compositions,
         Page::Reactive,
         Page::Command,
+        Page::Routing,
     ];
 
     pub const FOUNDATION: [Page; 14] = [
@@ -166,6 +168,7 @@ impl Page {
             Page::Compositions => "Compositions",
             Page::Reactive => "Reactive State & Forms",
             Page::Command => "Command Engine",
+            Page::Routing => "Routing & Persistence",
             Page::Colors => "Colors",
             Page::SemanticColors => "Semantic Colors",
             Page::Typography => "Typography",
@@ -246,6 +249,9 @@ impl Page {
             }
             Page::Command => {
                 "Named commands with keybindings (Ctrl+I / Ctrl+D / Ctrl+0), command buttons, and a fuzzy palette over the shared registry."
+            }
+            Page::Routing => {
+                "History router with guards, pattern matching and params, plus signal persistence in memory/file stores."
             }
             Page::Colors => {
                 "The original OKLCH palette: 15 families × steps 50–950, gamut-mapped to sRGB. Click a swatch to copy its hex value."
@@ -378,6 +384,11 @@ pub struct Showcase {
     pub(crate) number_input: Entity<NumberInputState>,
     pub(crate) counter_signal: Signal<i32>,
     pub(crate) doubled_signal: Signal<i32>,
+    pub(crate) router: Router,
+    pub(crate) admin_allowed: std::rc::Rc<std::cell::Cell<bool>>,
+    pub(crate) persist_store: std::rc::Rc<MemoryStore>,
+    pub(crate) _router_binding: Option<PersistBinding<String>>,
+    pub(crate) _counter_binding: Option<PersistBinding<i32>>,
     pub(crate) form: Form,
     pub(crate) form_name: FormField<String>,
     pub(crate) form_age: FormField<f32>,
@@ -1088,6 +1099,27 @@ impl Showcase {
         });
         let counter_signal = Signal::new(0i32);
         let doubled_signal = counter_signal.derive(|n| *n * 2);
+        let persist_store = std::rc::Rc::new(MemoryStore::new());
+        let _counter_binding = Some(persist_signal(
+            &counter_signal,
+            persist_store.clone(),
+            "demo.counter",
+            cx,
+            |value: &i32| value.to_string(),
+            |raw: &str| raw.parse::<i32>().ok(),
+        ));
+        let router = Router::new("/");
+        let admin_allowed = std::rc::Rc::new(std::cell::Cell::new(false));
+        {
+            let allowed = admin_allowed.clone();
+            router.add_guard(move |_from, to| to != "/admin" || allowed.get());
+        }
+        let _router_binding = Some(persist_router(
+            &router,
+            persist_store.clone(),
+            "demo.route",
+            cx,
+        ));
         let form_name =
             FormField::new("name", String::new()).validator("required", required_validator());
         let form_age =
@@ -1249,6 +1281,11 @@ impl Showcase {
             number_input,
             counter_signal,
             doubled_signal,
+            router,
+            admin_allowed,
+            persist_store,
+            _router_binding,
+            _counter_binding,
             form,
             form_name,
             form_age,
@@ -1645,6 +1682,7 @@ impl Showcase {
             Page::Compositions => self.compositions_page(cx),
             Page::Reactive => self.reactive_page(cx),
             Page::Command => self.command_page(cx),
+            Page::Routing => self.routing_page(cx),
             Page::GpuPlayground => self.gpu_playground_page(),
             Page::Glass => self.glass_page(),
             Page::Colors => self.colors_page(cx),

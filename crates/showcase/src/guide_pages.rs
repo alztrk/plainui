@@ -2072,6 +2072,139 @@ impl Showcase {
             )
     }
 
+    pub(crate) fn routing_page(&self, cx: &mut Context<Self>) -> Div {
+        let theme = &self.theme;
+        let weak_nav = Self::weak(cx);
+        let router = self.router.clone();
+        let current = router.current();
+        let user_match = router.match_current("/users/:id");
+        let user_line = match &user_match {
+            Some(m) => format!(
+                "match /users/:id → id={} query={:?}",
+                m.param("id").unwrap_or("-"),
+                m.query
+            ),
+            None => "no /users/:id match".to_string(),
+        };
+        let nav_button = |label: &'static str,
+                          weak_nav: plainui::gpui::WeakEntity<Showcase>,
+                          router: Router,
+                          target: &'static str| {
+            Button::with_id(
+                plainui::gpui::ElementId::NamedChild(
+                    Box::new(plainui::gpui::ElementId::Name("nav".into())),
+                    label.into(),
+                ),
+                label,
+            )
+            .on_click(move |_event, _window, app| {
+                let message = match router.navigate(target, app) {
+                    Ok(()) => format!("Navigated to {target}"),
+                    Err(error) => format!("Navigation blocked: {error}"),
+                };
+                let _ = weak_nav.update(app, |this, cx| {
+                    this.last_event = message;
+                    cx.notify();
+                });
+            })
+        };
+        let weak_back = Self::weak(cx);
+        let weak_fwd = Self::weak(cx);
+        let weak_toggle = Self::weak(cx);
+        let router_back = router.clone();
+        let router_fwd = router.clone();
+        let admin_allowed = self.admin_allowed.clone();
+        let store_snapshot = self
+            .persist_store
+            .keys()
+            .iter()
+            .map(|key| {
+                format!(
+                    "{key} = {:?}",
+                    self.persist_store.load(key).unwrap_or_default()
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(" · ");
+        div()
+            .flex()
+            .flex_col()
+            .gap(theme.tokens.spacing(8.0))
+            .child(self.event_line())
+            .child(
+                self.section(
+                    "Router state",
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(theme.tokens.spacing(3.0))
+                        .child(note(theme, &format!("current: {current} · history index {}/{:?} · {user_line}", router.index(), router.entries())))
+                        .child(note(theme, &format!("persisted (MemoryStore): {}", if store_snapshot.is_empty() { "(empty)".to_string() } else { store_snapshot })))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .flex_wrap()
+                                .gap(theme.tokens.spacing(2.0))
+                                .child(nav_button("Home", weak_nav.clone(), router.clone(), "/"))
+                                .child(nav_button("User 42", weak_nav.clone(), router.clone(), "/users/42?tab=posts"))
+                                .child(nav_button("User 7", weak_nav.clone(), router.clone(), "/users/7"))
+                                .child(nav_button("Admin", weak_nav.clone(), router.clone(), "/admin"))
+                                .child(
+                                    Button::with_id("nav-back", "Back").disabled(!router.can_back()).on_click(move |_event, _window, app| {
+                                        router_back.back(app);
+                                        let _ = weak_back.update(app, |this, cx| {
+                                            this.last_event = format!("Back → {}", router_back.current());
+                                            cx.notify();
+                                        });
+                                    }),
+                                )
+                                .child(
+                                    Button::with_id("nav-fwd", "Forward").disabled(!router.can_forward()).on_click(move |_event, _window, app| {
+                                        router_fwd.forward(app);
+                                        let _ = weak_fwd.update(app, |this, cx| {
+                                            this.last_event = format!("Forward → {}", router_fwd.current());
+                                            cx.notify();
+                                        });
+                                    }),
+                                ),
+                        ),
+                ),
+            )
+            .child(
+                self.section(
+                    "Guard (/admin blocked unless allowed)",
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(theme.tokens.spacing(3.0))
+                        .child(note(theme, &format!("admin allowed: {}", admin_allowed.get())))
+                        .child(
+                            Button::with_id(
+                                "admin-toggle",
+                                if admin_allowed.get() { "Block admin" } else { "Allow admin" },
+                            )
+                            .on_click(move |_event, _window, app| {
+                                admin_allowed.set(!admin_allowed.get());
+                                let _ = weak_toggle.update(app, |this, cx| {
+                                    this.last_event = format!("Admin guard: allowed = {}", admin_allowed.get());
+                                    cx.notify();
+                                });
+                            }),
+                        ),
+                ),
+            )
+            .child(
+                self.section(
+                    "Code",
+                    snippet(
+                        theme,
+                        "let router = Router::new(\"/\");\nrouter.add_guard(|_from, to| to != \"/admin\");\nlet _binding = persist_router(&router, store, \"demo.route\", cx);\nrouter.navigate(\"/users/42?tab=posts\", cx)?;\nlet m = router.match_current(\"/users/:id\"); // id=42, tab=posts",
+                    ),
+                ),
+            )
+    }
+
     pub(crate) fn gpu_playground_page(&self) -> Div {
         let theme = &self.theme;
         let caps = plainui::rendering::RendererCapabilities::current();

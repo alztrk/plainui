@@ -92,6 +92,8 @@ pub mod motion;
 /// Shared overlay positioning engine (tooltips now; popovers,
 /// dropdowns, selects, and context menus can reuse it).
 pub mod overlay;
+/// Persistence: string stores (memory/file) + signal binding.
+pub mod persistence;
 /// Native pointer-capture ownership for drag interactions
 /// (drawer drags, slider/scrollbar drags, custom compositions).
 pub mod pointer_capture;
@@ -105,6 +107,8 @@ pub mod reactive;
 pub mod rendering;
 /// Responsive engine: viewport conditions and container queries.
 pub mod responsive;
+/// Routing: path patterns + history router on a signal.
+pub mod routing;
 /// Semantic colour roles separated from the raw palette.
 pub mod semantic;
 /// Unified Semantic Action Engine: shared activation contract for

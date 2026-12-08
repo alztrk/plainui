@@ -8,6 +8,19 @@ compile verification is reported per change in `ROADMAP.md`.
 
 ## Unreleased
 
+### Routing & Persistence
+
+- New `routing` module: `match_route` pattern matching
+  (`:param` captures, trailing `*`, query parsing, percent
+  decoding) and a history `Router` (navigate/back/forward/
+  replace, guards) publishing the current path as a signal.
+- New `persistence` module: `PersistStore` string-store
+  contract with `MemoryStore` and atomic `FileStore`
+  implementations, `persist_signal`/`persist_router` bindings
+  (load-on-bind, save-on-change, retained last error),
+  explicit-codec typed helpers and feature-gated TOML
+  serialization helpers. See `ROUTING.md`.
+
 ### Command Engine
 
 - New `command` module: `CommandRegistry` (scoped + global

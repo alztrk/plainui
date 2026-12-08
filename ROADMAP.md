@@ -229,7 +229,15 @@ tests, benchmarks or the showcase); **planned** = not started.
     fuzzy palette `query()`, TOML `[commands.<id>]` overrides
     (dotted ids supported). See `COMMAND.md`.
 11. Application Shell & Native Platform — planned.
-12. Routing & Persistence — planned.
+12. **Routing & Persistence — ✅ implementation-complete
+    (compile-verified).** `routing`: pattern matching
+    (`:param`, `*`, query parsing, percent decoding) + history
+    `Router` (back/forward/replace, guards) publishing the
+    current path as a signal. `persistence`: `PersistStore`
+    contract with `MemoryStore` and atomic `FileStore`,
+    `persist_signal`/`persist_router` bindings with retained
+    errors, codec-closure typed helpers + feature-gated TOML
+    helpers. See `ROUTING.md`.
 13. Drag & Drop Engine — planned (builds on Pointer Capture).
 14. Virtualization & Data Engine — planned.
 15. Advanced Data Components — planned (Grid/Table accessibility

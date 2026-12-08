@@ -103,6 +103,10 @@ pub use crate::overlay::{
 pub use crate::overlay::{
     OverlayAlignment, OverlayConfig, OverlayFrame, OverlayMode, OverlayPlacement, OverlaySide,
 };
+pub use crate::persistence::{
+    FileStore, MemoryStore, PersistBinding, PersistStore, PersistenceError, load_typed,
+    persist_router, persist_signal, save_typed,
+};
 pub use crate::pointer_capture::{
     CaptureLostHandler, acquire as acquire_pointer_capture, cancel as cancel_pointer_capture,
     is_owner as is_pointer_capture_owner, owner_of as pointer_capture_owner,
@@ -118,6 +122,7 @@ pub use crate::responsive::{
     ScopeCondition, ScopeSnapshot, StyleScope, VisibilityObserver, clear_peer_state,
     publish_peer_state,
 };
+pub use crate::routing::{RouteError, RouteMatch, Router, match_route};
 pub use crate::semantic::SemanticColor;
 pub use crate::semantic_actions::{
     ActionError, SemanticAction, SemanticActionHandler, dispatch as dispatch_semantic_action,

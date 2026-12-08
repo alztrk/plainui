@@ -2090,8 +2090,7 @@ impl Style {
             Some(StylePosition::Absolute) => element = element.absolute(),
             None => {}
         }
-        if self.white_space.is_some() || self.line_clamp.is_some() || self.text_overflow.is_some()
-        {
+        if self.white_space.is_some() || self.line_clamp.is_some() || self.text_overflow.is_some() {
             let text_style = element.text_style().get_or_insert_default();
             if let Some(white_space) = self.white_space {
                 text_style.white_space = Some(match white_space {
@@ -2103,12 +2102,10 @@ impl Style {
                 text_style.line_clamp = Some(clamp);
             }
             if let Some(overflow) = self.text_overflow {
-                text_style.text_overflow = Some(gpui::TextOverflow::Truncate(
-                    match overflow {
-                        StyleTextOverflow::Clip => gpui::SharedString::default(),
-                        StyleTextOverflow::Ellipsis => "…".into(),
-                    },
-                ));
+                text_style.text_overflow = Some(gpui::TextOverflow::Truncate(match overflow {
+                    StyleTextOverflow::Clip => gpui::SharedString::default(),
+                    StyleTextOverflow::Ellipsis => "…".into(),
+                }));
             }
         }
 
@@ -2190,15 +2187,9 @@ impl Style {
         {
             style.margin = gpui::EdgesRefinement {
                 top: margin_pick(self.margin_top, self.margin_y),
-                right: margin_pick(
-                    self.margin_right.or(self.margin_inline_end),
-                    self.margin_x,
-                ),
+                right: margin_pick(self.margin_right.or(self.margin_inline_end), self.margin_x),
                 bottom: margin_pick(self.margin_bottom, self.margin_y),
-                left: margin_pick(
-                    self.margin_left.or(self.margin_inline_start),
-                    self.margin_x,
-                ),
+                left: margin_pick(self.margin_left.or(self.margin_inline_start), self.margin_x),
             };
         }
         if self.inset_top.is_some()

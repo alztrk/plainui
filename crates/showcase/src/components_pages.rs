@@ -448,34 +448,30 @@ impl Showcase {
         let weak_cancel = Self::weak(cx);
         let weak_connect = Self::weak(cx);
         let password_area = if self.password_open {
-            col(&theme)
-                .child(self.password_input.clone())
-                .child(
-                    row(&theme)
-                        .child(
-                            Button::new("Vazgeç")
-                                .variant(ButtonVariant::Secondary)
-                                .on_click(move |_event, _window, app| {
-                                    let _ = weak_cancel.update(app, |this, cx| {
-                                        this.password_open = false;
-                                        this.password_input.update(cx, |state, _cx| {
-                                            state.set_value("");
-                                        });
-                                        this.last_event = "Vazgeç".to_string();
-                                        cx.notify();
-                                    });
-                                }),
-                        )
-                        .child(
-                            Button::new("Bağlan").on_click(move |_event, _window, app| {
-                                let _ = weak_connect.update(app, |this, cx| {
+            col(&theme).child(self.password_input.clone()).child(
+                row(&theme)
+                    .child(
+                        Button::new("Vazgeç")
+                            .variant(ButtonVariant::Secondary)
+                            .on_click(move |_event, _window, app| {
+                                let _ = weak_cancel.update(app, |this, cx| {
                                     this.password_open = false;
-                                    this.last_event = "Bağlan".to_string();
+                                    this.password_input.update(cx, |state, _cx| {
+                                        state.set_value("");
+                                    });
+                                    this.last_event = "Vazgeç".to_string();
                                     cx.notify();
                                 });
                             }),
-                        ),
-                )
+                    )
+                    .child(Button::new("Bağlan").on_click(move |_event, _window, app| {
+                        let _ = weak_connect.update(app, |this, cx| {
+                            this.password_open = false;
+                            this.last_event = "Bağlan".to_string();
+                            cx.notify();
+                        });
+                    })),
+            )
         } else {
             col(&theme).child(
                 Button::new("Şifre")
@@ -493,12 +489,25 @@ impl Showcase {
             .flex_col()
             .gap(theme.tokens.spacing(8.0))
             .child(self.event_line())
-            .child(self.section("Default", self.preview(col(&theme)
-                .child(self.name_input.clone()))))
-            .child(self.section("Slots (leading/trailing views)", self.preview(col(&theme)
-                .child(self.slot_input.clone()))))
+            .child(self.section(
+                "Default",
+                self.preview(col(&theme).child(self.name_input.clone())),
+            ))
+            .child(self.section(
+                "Slots (leading/trailing views)",
+                self.preview(col(&theme).child(self.slot_input.clone())),
+            ))
             .child(self.section("Password", self.preview(password_area)))
-            .child(self.section("Read-only and disabled", self.preview(col(&theme).child(self.readonly_input.clone()).child(self.disabled_input.clone()))))
+            .child(
+                self.section(
+                    "Read-only and disabled",
+                    self.preview(
+                        col(&theme)
+                            .child(self.readonly_input.clone())
+                            .child(self.disabled_input.clone()),
+                    ),
+                ),
+            )
     }
 
     pub(crate) fn textarea_page(&self, _cx: &mut Context<Self>) -> Div {

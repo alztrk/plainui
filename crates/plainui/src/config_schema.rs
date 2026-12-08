@@ -195,7 +195,7 @@ fn style_from_keys(values: &mut HashMap<String, TomlValue>, prefix: &str) -> Res
             }
             "max_height" => {
                 style = style.max_h_length(style_length_from_value(&value, &path)?);
-            },
+            }
             "opacity" => {
                 let v = num(&value, &path)?;
                 if !(0.0..=1.0).contains(&v) {
@@ -268,7 +268,7 @@ fn style_from_keys(values: &mut HashMap<String, TomlValue>, prefix: &str) -> Res
                     other => {
                         return Err(validation(format!(
                             "{path}: unknown position {other:?} (expected relative or absolute)"
-                        )))
+                        )));
                     }
                 };
             }
@@ -301,15 +301,13 @@ fn style_from_keys(values: &mut HashMap<String, TomlValue>, prefix: &str) -> Res
                     other => {
                         return Err(validation(format!(
                             "{path}: unknown white_space {other:?} (expected normal or nowrap)"
-                        )))
+                        )));
                     }
                 });
             }
             "line_clamp" => {
                 let Some(lines) = value.as_integer().filter(|lines| *lines >= 1) else {
-                    return Err(validation(format!(
-                        "{path}: expected an integer >= 1"
-                    )));
+                    return Err(validation(format!("{path}: expected an integer >= 1")));
                 };
                 let lines = usize::try_from(lines)
                     .map_err(|_| validation(format!("{path}: value too large")))?;
@@ -325,7 +323,7 @@ fn style_from_keys(values: &mut HashMap<String, TomlValue>, prefix: &str) -> Res
                     other => {
                         return Err(validation(format!(
                             "{path}: unknown text_overflow {other:?} (expected clip or ellipsis)"
-                        )))
+                        )));
                     }
                 });
             }
@@ -341,7 +339,7 @@ fn style_from_keys(values: &mut HashMap<String, TomlValue>, prefix: &str) -> Res
                     other => {
                         return Err(validation(format!(
                             "{path}: unknown text_transform {other:?}"
-                        )))
+                        )));
                     }
                 });
             }
@@ -362,7 +360,7 @@ fn style_from_keys(values: &mut HashMap<String, TomlValue>, prefix: &str) -> Res
                     other => {
                         return Err(validation(format!(
                             "{path}: unknown pointer_events {other:?} (expected auto or none)"
-                        )))
+                        )));
                     }
                 });
             }
@@ -394,10 +392,7 @@ fn num(value: &TomlValue, path: &str) -> Result<f32> {
 
 /// Length from a TOML number (px) or string (`"50%"`, `"2rem"`,
 /// `"120px"`, or `"auto"`).
-fn style_length_from_value(
-    value: &TomlValue,
-    path: &str,
-) -> Result<crate::style::StyleLength> {
+fn style_length_from_value(value: &TomlValue, path: &str) -> Result<crate::style::StyleLength> {
     if let TomlValue::String(s) = value {
         return crate::style::StyleLength::parse(s).ok_or_else(|| {
             validation(format!(
@@ -1200,11 +1195,7 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
                             "{prefix}areas: every row must be a string"
                         )));
                     };
-                    parsed.push(
-                        row.split_whitespace()
-                            .map(ToString::to_string)
-                            .collect(),
-                    );
+                    parsed.push(row.split_whitespace().map(ToString::to_string).collect());
                 }
                 crate::layout::validate_grid_areas(&parsed)
                     .map_err(|message| validation(format!("{prefix}areas: {message}")))?;

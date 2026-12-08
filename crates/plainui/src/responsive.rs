@@ -754,8 +754,7 @@ pub struct ObservedEntry {
 }
 
 /// Resize/visibility callback.
-pub type ObservedHandler =
-    std::rc::Rc<dyn Fn(&ObservedEntry, &mut Window, &mut App)>;
+pub type ObservedHandler = std::rc::Rc<dyn Fn(&ObservedEntry, &mut Window, &mut App)>;
 
 const OBSERVER_REGISTRY_CAP: usize = 512;
 
@@ -905,8 +904,7 @@ impl Element for Observed {
                 size_differs(entry.size.width, prev.size.width)
                     || size_differs(entry.size.height, prev.size.height)
             });
-            let visibility =
-                previous.is_none_or(|prev| prev.visible != entry.visible);
+            let visibility = previous.is_none_or(|prev| prev.visible != entry.visible);
             let is_new = !registry.0.contains_key(&key);
             registry.0.insert(key.clone(), entry);
             if is_new {
@@ -1024,13 +1022,10 @@ impl ScopeCondition {
             ScopeCondition::Open => snapshot.open,
             ScopeCondition::Disabled => snapshot.disabled,
             ScopeCondition::Invalid => snapshot.invalid,
-            ScopeCondition::DataEquals(key, value) => snapshot
-                .data
-                .iter()
-                .any(|(k, v)| k == key && v == value),
-            ScopeCondition::DataPresent(key) => {
-                snapshot.data.iter().any(|(k, _)| k == key)
+            ScopeCondition::DataEquals(key, value) => {
+                snapshot.data.iter().any(|(k, v)| k == key && v == value)
             }
+            ScopeCondition::DataPresent(key) => snapshot.data.iter().any(|(k, _)| k == key),
         }
     }
 }

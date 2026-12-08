@@ -127,7 +127,8 @@ impl ScrollSnapConfig {
     /// Whether snapping is configured.
     #[must_use]
     pub fn is_enabled(&self) -> bool {
-        self.interval.is_some_and(|interval| f32::from(interval) > 0.0)
+        self.interval
+            .is_some_and(|interval| f32::from(interval) > 0.0)
     }
 
     /// Snap a non-negative scroll `amount` (0 = top/left) against
@@ -1032,7 +1033,7 @@ impl ScrollDriverState {
         if let Some(animation) = &self.animation {
             let progress = (animation.started.elapsed().as_secs_f32()
                 / animation.duration.as_secs_f32())
-                .clamp(0.0, 1.0);
+            .clamp(0.0, 1.0);
             let eased = 1.0 - (1.0 - progress).powi(3);
             let from = animation.from;
             let to = animation.to;

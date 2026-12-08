@@ -28,14 +28,13 @@ pub use crate::components::{
     HoverCardConfig, IconButton, Input, Label, LabelConfig, MenuConfig, MenuItem, Orientation,
     Popover, PopoverConfig, ProgressBar, ProgressBarConfig, RadioButton, RadioConfig, RadioGroup,
     ScrollArea, ScrollBehaviorConfig, ScrollOrientation, ScrollSnapAlign, ScrollSnapConfig,
-    ScrollSnapStrictness, Scrollbar, ScrollbarStyle, ScrollbarVisibility, Select,
-    SelectConfig, SelectableTextState, Separator, SeparatorConfig, Sheet, SheetConfig, Skeleton,
-    SkeletonConfig, SkeletonShape, Slider, SliderConfig, SliderHandle, Spinner, SpinnerConfig,
-    SplitButton, Switch, SwitchConfig, SwitchHandle, Tabs, TabsConfig, TabsVariant,
-    TextInputConfig, TextInputState, Textarea, Toast, ToastConfig, ToastData, ToastHandle,
-    ToastHost, ToastPosition, ToastVariant, ToggleButton, ToggleHandle, Tooltip, TooltipConfig,
-    TooltipExt, TooltipLayer, TooltipPlacement, TriggerMode, ValidationState, WithTooltip,
-    notify_toast,
+    ScrollSnapStrictness, Scrollbar, ScrollbarStyle, ScrollbarVisibility, Select, SelectConfig,
+    SelectableTextState, Separator, SeparatorConfig, Sheet, SheetConfig, Skeleton, SkeletonConfig,
+    SkeletonShape, Slider, SliderConfig, SliderHandle, Spinner, SpinnerConfig, SplitButton, Switch,
+    SwitchConfig, SwitchHandle, Tabs, TabsConfig, TabsVariant, TextInputConfig, TextInputState,
+    Textarea, Toast, ToastConfig, ToastData, ToastHandle, ToastHost, ToastPosition, ToastVariant,
+    ToggleButton, ToggleHandle, Tooltip, TooltipConfig, TooltipExt, TooltipLayer, TooltipPlacement,
+    TriggerMode, ValidationState, WithTooltip, notify_toast,
 };
 pub use crate::config::{
     ButtonDefaults, ComponentConfigMerge, ConfigError, PalettePreset, PlainUI, PlainUIBuilder,
@@ -62,14 +61,12 @@ pub use crate::icons::{
 pub use crate::interaction::{
     InteractionExt, InteractionHandlers, PressableState, SelectableState, ToggleableState,
 };
-pub use crate::metadata::{
-    ComponentMetadata, component_metadata, metadata_count, metadata_for,
-};
 pub use crate::layout::{
     Box as PlainBox, Center, Container, Flex, Grid, GridConfig, GridFlow, GridRepeat, GridRule,
     GridTemplatePart, GridTrackSize, HStack, LayoutAlignContent, LayoutAlignItems, LayoutConfig,
     LayoutDirection, LayoutJustify, Spacer, Split, Stack, VStack, Wrap,
 };
+pub use crate::metadata::{ComponentMetadata, component_metadata, metadata_count, metadata_for};
 pub use crate::motion::{
     Animated, AnimatedView, AnimationConfig, AnimationDirection, AnimationFillMode,
     AnimationHandle, AnimationPlayback, AnimationRepeat, AnimationTrigger, Easing, Interpolate,

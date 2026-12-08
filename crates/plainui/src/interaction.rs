@@ -461,9 +461,13 @@ impl SelectableState {
             Some(index) => index + 1,
             None => 0,
         };
-        self.selected = self
-            .first_enabled_from(start)
-            .or_else(|| if self.wrap { self.first_enabled_from(0) } else { None });
+        self.selected = self.first_enabled_from(start).or_else(|| {
+            if self.wrap {
+                self.first_enabled_from(0)
+            } else {
+                None
+            }
+        });
         self.selected
     }
 

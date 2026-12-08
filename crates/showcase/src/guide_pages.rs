@@ -1112,84 +1112,112 @@ impl Showcase {
             .flex_col()
             .gap(theme.tokens.spacing(8.0))
             .child(self.event_line())
-            .child(self.section(
-                "Settings card (real components, uncontrolled handles)",
-                PlainBox::new()
-                    .style(Style::new().bg_semantic(SemanticColor::Muted).rounded(12.0).p(16.0).w(420.0))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(theme.tokens.spacing(3.0))
-                            .child(Label::new("Notifications").weight(Weight::SemiBold))
-                            .child(Checkbox::uncontrolled("comp-updates", self.updates_handle.clone()).label("Product updates"))
-                            .child(Switch::uncontrolled("comp-notify", self.switch_handle.clone()).label("Push notifications"))
-                            .child(Separator::new())
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_row()
-                                    .gap(theme.tokens.spacing(2.0))
-                                    .child(
-                                        Button::new("Vazgeç")
-                                            .variant(ButtonVariant::Secondary)
-                                            .on_click(move |_event, _window, app| {
-                                                let _ = weak_reset.update(app, |this, cx| {
-                                                    this.last_event = "Vazgeç".to_string();
-                                                    cx.notify();
-                                                });
-                                            }),
+            .child(
+                self.section(
+                    "Settings card (real components, uncontrolled handles)",
+                    PlainBox::new()
+                        .style(
+                            Style::new()
+                                .bg_semantic(SemanticColor::Muted)
+                                .rounded(12.0)
+                                .p(16.0)
+                                .w(420.0),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap(theme.tokens.spacing(3.0))
+                                .child(Label::new("Notifications").weight(Weight::SemiBold))
+                                .child(
+                                    Checkbox::uncontrolled(
+                                        "comp-updates",
+                                        self.updates_handle.clone(),
                                     )
-                                    .child(
-                                        Button::new("Kaydet").on_click(move |_event, _window, app| {
-                                            let _ = weak_save.update(app, |this, cx| {
-                                                this.last_event = "Kaydet".to_string();
-                                                cx.notify();
-                                            });
-                                        }),
-                                    ),
-                            ),
-                    ),
-            ))
-            .child(self.section(
-                "Connect card (password + actions)",
-                PlainBox::new()
-                    .style(Style::new().bg_semantic(SemanticColor::Muted).rounded(12.0).p(16.0).w(420.0))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(theme.tokens.spacing(3.0))
-                            .child(Label::new("Connect").weight(Weight::SemiBold))
-                            .child(self.password_input.clone())
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_row()
-                                    .gap(theme.tokens.spacing(2.0))
-                                    .child(
-                                        Button::new("Vazgeç")
-                                            .variant(ButtonVariant::Secondary)
-                                            .on_click(move |_event, _window, app| {
-                                                let _ = weak_cancel.update(app, |this, cx| {
-                                                    this.password_input.update(cx, |state, _cx| {
-                                                        state.set_value("");
+                                    .label("Product updates"),
+                                )
+                                .child(
+                                    Switch::uncontrolled("comp-notify", self.switch_handle.clone())
+                                        .label("Push notifications"),
+                                )
+                                .child(Separator::new())
+                                .child(
+                                    div()
+                                        .flex()
+                                        .flex_row()
+                                        .gap(theme.tokens.spacing(2.0))
+                                        .child(
+                                            Button::new("Vazgeç")
+                                                .variant(ButtonVariant::Secondary)
+                                                .on_click(move |_event, _window, app| {
+                                                    let _ = weak_reset.update(app, |this, cx| {
+                                                        this.last_event = "Vazgeç".to_string();
+                                                        cx.notify();
                                                     });
-                                                    this.last_event = "Vazgeç".to_string();
+                                                }),
+                                        )
+                                        .child(Button::new("Kaydet").on_click(
+                                            move |_event, _window, app| {
+                                                let _ = weak_save.update(app, |this, cx| {
+                                                    this.last_event = "Kaydet".to_string();
                                                     cx.notify();
                                                 });
-                                            }),
-                                    )
-                                    .child(
-                                        Button::new("Bağlan").on_click(move |_event, _window, app| {
-                                            let _ = weak_connect.update(app, |this, cx| {
-                                                this.last_event = "Bağlan".to_string();
-                                                cx.notify();
-                                            });
-                                        }),
-                                    ),
-                            ),
-                    ),
-            ))
+                                            },
+                                        )),
+                                ),
+                        ),
+                ),
+            )
+            .child(
+                self.section(
+                    "Connect card (password + actions)",
+                    PlainBox::new()
+                        .style(
+                            Style::new()
+                                .bg_semantic(SemanticColor::Muted)
+                                .rounded(12.0)
+                                .p(16.0)
+                                .w(420.0),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap(theme.tokens.spacing(3.0))
+                                .child(Label::new("Connect").weight(Weight::SemiBold))
+                                .child(self.password_input.clone())
+                                .child(
+                                    div()
+                                        .flex()
+                                        .flex_row()
+                                        .gap(theme.tokens.spacing(2.0))
+                                        .child(
+                                            Button::new("Vazgeç")
+                                                .variant(ButtonVariant::Secondary)
+                                                .on_click(move |_event, _window, app| {
+                                                    let _ = weak_cancel.update(app, |this, cx| {
+                                                        this.password_input.update(
+                                                            cx,
+                                                            |state, _cx| {
+                                                                state.set_value("");
+                                                            },
+                                                        );
+                                                        this.last_event = "Vazgeç".to_string();
+                                                        cx.notify();
+                                                    });
+                                                }),
+                                        )
+                                        .child(Button::new("Bağlan").on_click(
+                                            move |_event, _window, app| {
+                                                let _ = weak_connect.update(app, |this, cx| {
+                                                    this.last_event = "Bağlan".to_string();
+                                                    cx.notify();
+                                                });
+                                            },
+                                        )),
+                                ),
+                        ),
+                ),
+            )
     }
 }

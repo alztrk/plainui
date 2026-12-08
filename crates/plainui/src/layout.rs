@@ -670,7 +670,8 @@ impl Flex {
     /// Append many children (see [`Flex::child`]).
     #[must_use]
     pub fn children(mut self, children: impl IntoIterator<Item = gpui::AnyElement>) -> Flex {
-        self.children.extend(children.into_iter().map(|child| (0, child)));
+        self.children
+            .extend(children.into_iter().map(|child| (0, child)));
         self
     }
 
@@ -1517,9 +1518,8 @@ pub fn validate_grid_areas(rows: &[Vec<String>]) -> Result<(), String> {
         }
     }
     for name in names {
-        grid_area_bounds(rows, name).ok_or_else(|| {
-            format!("grid area {name:?} must form a complete rectangle")
-        })?;
+        grid_area_bounds(rows, name)
+            .ok_or_else(|| format!("grid area {name:?} must form a complete rectangle"))?;
     }
     Ok(())
 }
@@ -2129,11 +2129,7 @@ impl Grid {
     /// the call may precede `.areas(..)` and responsive area
     /// overrides apply. An unresolved or invalid name auto-places.
     #[must_use]
-    pub fn child_in_area(
-        mut self,
-        child: impl IntoElement,
-        name: impl Into<String>,
-    ) -> Grid {
+    pub fn child_in_area(mut self, child: impl IntoElement, name: impl Into<String>) -> Grid {
         let theme = self.theme.clone();
         let config = self.scoped_config.clone();
         let converted = child_scoped(&theme, &config, || child.into_any_element());
@@ -2230,9 +2226,8 @@ impl Element for GridAreaChild {
             style.grid_location = Some(gpui::GridLocation {
                 row: gpui::GridPlacement::Line(i16::try_from(bounds.row).unwrap_or(i16::MAX))
                     ..gpui::GridPlacement::Span(bounds.row_span.max(1)),
-                column: gpui::GridPlacement::Line(
-                    i16::try_from(bounds.column).unwrap_or(i16::MAX),
-                )..gpui::GridPlacement::Span(bounds.column_span.max(1)),
+                column: gpui::GridPlacement::Line(i16::try_from(bounds.column).unwrap_or(i16::MAX))
+                    ..gpui::GridPlacement::Span(bounds.column_span.max(1)),
             });
         }
         (window.request_layout(style, [child_layout], cx), ())

@@ -70,6 +70,9 @@ pub mod interaction;
 pub mod layout;
 /// Frame-generation lifecycle sweeps for path-keyed registries.
 pub(crate) mod lifecycle;
+/// Built-in component metadata registry (roles, interactivity,
+/// focus/disabled behaviour, documentation anchors).
+pub mod metadata;
 /// Shared Motion Engine: easings, transitions, springs,
 /// keyframe animations, programmatic handles, stagger, and
 /// enter/exit presence (see module documentation).

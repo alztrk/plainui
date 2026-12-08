@@ -62,6 +62,9 @@ pub use crate::icons::{
 pub use crate::interaction::{
     InteractionExt, InteractionHandlers, PressableState, SelectableState, ToggleableState,
 };
+pub use crate::metadata::{
+    ComponentMetadata, component_metadata, metadata_count, metadata_for,
+};
 pub use crate::layout::{
     Box as PlainBox, Center, Container, Flex, Grid, GridConfig, GridFlow, GridRepeat, GridRule,
     GridTemplatePart, GridTrackSize, HStack, LayoutAlignContent, LayoutAlignItems, LayoutConfig,

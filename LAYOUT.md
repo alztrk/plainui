@@ -142,14 +142,19 @@ frame (the same deadband + oscillation-freeze model as container
 queries), so a `cqw` child can never feedback-loop its own
 container's measurement within a frame.
 
-First-frame resolution: when the container's size is definite
-at build time — px `width` + `height` in its style, equal px
-`min == max` clamps on both axes, or an explicit
-`.known_size(w, h)` — descendant container units resolve
-exactly on frame one. Otherwise the first frame uses the
-viewport fallback and the measured size applies from the next
-frame (auto-sized containers whose size the owner computes
-should call `.known_size(..)`). `Inline` mixed-content layout
+First-frame resolution: `ContainerMeasure` now layout-measures
+its child, so a definite size imposed by the parent (flex
+stretch/grow, grid track, parent min/max) is known before the
+child lays out and descendant units resolve exactly on frame
+one; px `width` + `height` styles, equal px `min == max`
+clamps, and explicit `.known_size(w, h)` behave the same.
+Only genuinely indefinite axes (auto/intrinsic sizing where
+the container's size depends on the child being measured —
+a true circular dependency) fall back to the previous frame's
+measurement, then the viewport; the deadband +
+oscillation-freeze model still prevents feedback loops, and
+normal resizes are never frozen (measurements re-publish
+whenever the laid-out size changes). `Inline` mixed-content layout
 shapes each word/space token once per line computation with a
 bounded 256-entry shaped-line cache (token + run style key),
 so repeated separators/words are not re-shaped every frame.

@@ -121,7 +121,19 @@ accessibility bridge's UTF-16 selection conversion all route
 through it, so the paths cannot drift apart. (GPUI Text
 elements in collapsing whitespace modes still use
 collapsed-text indices for selection — see the whitespace
-section; editable components never collapse.)
+section; editable components never collapse.) The map also
+covers whitespace collapsing (`whitespace_collapsed`,
+mirroring the vendored GPUI collapse for Normal/PreLine with
+leading affinity), Unicode case transforms
+(`case_transformed`, per-char expansion aware; locale-
+insensitive default casing), and ellipsis truncation
+(`ellipsis`, hidden chars resolve to the truncation
+boundary), composable via `compose`. SelectableText applies
+collapse + transform to its display while selection indices
+stay source-based through the map; TextInput applies the
+case transform (password display is unaffected). Clipboard
+always copies source text; accessibility text ranges are
+source ranges (password content is never exposed).
 
 ## Performance notes
 

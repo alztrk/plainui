@@ -116,10 +116,33 @@ tests, benchmarks or the showcase); **planned** = not started.
    presets (`BehaviorPreset`); metadata completion
    (ButtonGroup/SplitButton, honest headless flags);
    Showcase peer-styling + preset-driven demos.
-   Remaining: DropdownMenu/ContextMenu/Toast open-state
-   migration onto the trigger behaviours (overlay layer owns
-   their state today), structural/behavioural variant matrix
-   completion per component. Specialized designs remain
+   **CSS & Headless Definitive Closure subpackage — ✅
+   implementation-complete (compile-verified):** structural
+   variants (Button icon placement/alignment, Checkbox/Switch
+   label placement, Tabs orientation) and behavioural variants
+   (loading activation, tri-state/read-only policies, selection
+   wrap/typeahead, slider drag policy) wired through the
+   shared behaviours; `[variants.button.*.structure/.behavior]`
+   TOML + named variant builders; `.behavior_preset(..)` on
+   standard components; DropdownMenu/ContextMenu roots on the
+   shared trigger contract (layer keeps live open state);
+   Toast audited as manager-owned queue (trigger behaviour
+   N/A) with semantic dismiss; headless-editable public APIs
+   (`TextEditingEngine` marking/selection, public
+   `wrap_lines`/`PaintLine`) proven by a showcase custom
+   editor; `TextIndexMap` extended with whitespace-collapse,
+   case-transform, and ellipsis mapping wired into
+   TextInput/SelectableText display+selection paths;
+   parent-constrained auto containers resolve first-frame via
+   measured layout (true circular cases keep previous-frame
+   fallback, documented); negative-z regression audit (no
+   change needed); Inline cache key completed with font
+   fallbacks/features; metadata `variants` +
+   `semantic_actions` descriptors; component coverage matrix
+   in `HEADLESS.md`/`CUSTOM_VARIANTS.md`.
+   Remaining: Slider vertical orientation, menu item
+   navigation internals staying layer-owned by design.
+   Specialized designs remain
    Recipes built from these primitives (`COMPOSITION.md` /
    `RECIPES.md`), not core components.
 6. Advanced GPU Graphics — planned (shader texture/sampler

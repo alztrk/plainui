@@ -70,10 +70,46 @@ authoritative state (public APIs unchanged):
   coordinate conversion (password bullets, shaped-line
   locals, UTF-16 for IME/UIA) goes through `TextIndexMap`.
 
-Not migrated (honest): DropdownMenu/ContextMenu open state
-and Toast queueing are owned by the shared overlay layer's
-own state machine (`metadata` reports `headless: None` for
-them); menu item activation keeps its existing handler paths.
+Menus: DropdownMenu/ContextMenu roots now expose the shared
+trigger contract on their semantic path
+(`OverlayTriggerBehavior` controlled by the component's
+`open` prop, forwarding to `on_open_change` — the anchored
+layer remains the live open-state owner, and menu *item*
+activation deliberately stays command-style, not selection).
+Toast is intentionally **not** trigger-behaviour state: its
+queue lifecycle (dedup keys, max-visible, pause-on-hover,
+auto-dismiss, in-place update via `ToastHandle`) is a
+notification engine, not an anchored trigger; the queue is
+the single authoritative state, and host items gained
+semantic `Dismiss`/`Invoke` through the same handle path.
+
+### Variants (structural + behavioral)
+
+Typed, real-runtime variant axes (see `CUSTOM_VARIANTS.md`
+for the matrix): Button `ButtonStructure` (icon
+leading/trailing/above/below + content alignment) and
+`ButtonBehavior` (loading activation policy, also named in
+TOML `[variants.button.<name>.structure/.behavior]`);
+Checkbox `LabelPosition` + tri-state/read-only policy;
+Switch `LabelPosition` + read-only; Tabs orientation +
+wrap/typeahead; Slider drag policy (jump/thumb-only) +
+read-only; Select wrap/typeahead. Changing a variant never
+resets behaviour state, controlled values, focus, or slots.
+
+Named presets seed standard components via
+`.behavior_preset(name)` (Button family, Checkbox, Switch,
+Slider, Tabs, Select, RadioGroup, TextInput) — preset data
+is immutable configuration; runtime state stays with the
+component/behaviour instance.
+
+### Custom editable proof
+
+The Showcase Compositions page builds a custom editor
+entity using only public API (`TextEditingEngine` +
+`TextIndexMap` UTF-16 helpers + public `wrap_lines`/
+`PaintLine` + its own `EntityInputHandler`): typing,
+selection, clipboard, undo/redo, IME marked ranges, mouse
+placement, caret painting — no `TextInputState` embedded.
 
 ### Automatic peer publishing
 
@@ -88,6 +124,24 @@ Select (open/selected), RadioButton/RadioGroup
 scopes re-evaluate promptly. The peer registry is bounded
 (256) and generation-swept: entries neither published nor
 looked up for a frame are dropped on unmount.
+
+## Component coverage (source-verified)
+
+| Component | Behaviour | Pointer | Keyboard | Semantic | A11y state source | Peer publish |
+| --- | --- | --- | --- | --- | --- | --- |
+| Button/IconButton | pressable (+toggle for ToggleButton) | ✓ | focus handle | Invoke | core role/flags | hover/focus/loading/disabled |
+| SplitButton | overlay-trigger (chevron) | ✓ | via main/chevron buttons | Invoke | main button | open/disabled |
+| Checkbox/Switch | toggle | ✓ | focus handle | Invoke/Toggle | checked/indeterminate | checked/indeterminate/disabled |
+| RadioButton/RadioGroup | selection | ✓ | focus handle (button) | Invoke/Select | checked/selected | checked/selected |
+| Tabs | selection | ✓ | ←/→/↑/↓/Home/End/typeahead | Invoke/Select | selected | selected |
+| Select | selection + overlay-trigger | ✓ | ↑/↓/Home/End/Enter/Space/Esc/typeahead | Expand/Collapse/Dismiss/Invoke/Select | expanded/selected | open/selected/disabled |
+| Slider | range | drag (capture) | ←/→/↑/↓/Home/End | SetValue/Increment/Decrement | value now/text | hover/disabled |
+| ProgressBar | range (read-only) | — | — | SetValue → ReadOnly | value now/text | — |
+| TextInput/Textarea | text engine + editable policy | ✓ | full action set | SetText/SetTextSelection | text/selection (password-safe) | focus/disabled/invalid |
+| SelectableText | text engine (read-only) | drag/word select | selection/copy keys | — | text/selection | — |
+| Popover/Dialog/Drawer/HoverCard | expandable (semantic path) | layer | layer (Esc/trap) | Expand/Collapse/Dismiss/Invoke | expanded | — |
+| DropdownMenu/ContextMenu | overlay-trigger (semantic path) | layer + items | arrows/typeahead (layer) | Expand/Collapse/Dismiss/Invoke + item Select | expanded/checked/selected | — |
+| Toast (host items) | queue (manager-owned) | hover pause/close | — | Dismiss/Invoke | status name | — |
 
 Named presets: `[behaviors.<name>]` TOML tables (validated:
 kind, tri-state name, flags, range bounds/step) register

@@ -439,6 +439,26 @@ pub(crate) fn lookup_container_size(
     lookup_container(name, own_path)
 }
 
+/// Exact-path container size (a container measuring *itself* for
+/// unit resolution in its subtree; fresh within one generation).
+pub(crate) fn lookup_exact_container_size(
+    name: &str,
+    own_path: &[gpui::ElementId],
+) -> Option<Size<Pixels>> {
+    let generation = crate::lifecycle::current_generation();
+    CONTAINER_REGISTRY.with(|registry| {
+        let registry = registry.borrow();
+        registry
+            .values()
+            .find(|entry| {
+                entry.name == name
+                    && entry.path == own_path
+                    && generation.saturating_sub(entry.last_seen_gen) <= 1
+            })
+            .map(|entry| entry.size)
+    })
+}
+
 /// One responsive rule on a [`Responsive`] wrapper.
 #[derive(Clone, Copy)]
 pub(crate) enum ResponsiveRule {
@@ -687,7 +707,7 @@ impl Element for ContainerMeasure {
         let pushed = id
             .and_then(|global_id| {
                 let own_path: Vec<gpui::ElementId> = global_id.to_vec();
-                lookup_container_size(&self.name, &own_path)
+                lookup_exact_container_size(&self.name, &own_path)
             })
             .map(|size| {
                 window.push_container_context(size);

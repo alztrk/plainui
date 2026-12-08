@@ -47,11 +47,11 @@ pub use crate::config::{
 pub use crate::connected::{ConnectedGeometry, GroupOrientation, GroupPosition, GroupSeparator};
 pub use crate::context::{ContextConsumer, ContextKey, ContextProvider, context, with_context};
 pub use crate::effects::{
-    AdvancedGradientConfig, BlurQuality, ColorFilterConfig, Effect, EffectCapabilities,
-    BlendMode, EffectConfig, EffectExt, EffectView, GlassConfig, GradientConfig, GradientDirection,
+    AdvancedGradientConfig, BlendMode, BlurQuality, ColorFilterConfig, Effect, EffectCapabilities,
+    EffectConfig, EffectExt, EffectView, GlassConfig, GradientConfig, GradientDirection,
     GradientInterpolation, GradientMeshConfig, GradientShape, GradientStop, HueInterpolation,
-    InnerShadowConfig, ShadowConfig, TransformConfig, TransitionView,
-    apply_effect, interpolate_effect,
+    InnerShadowConfig, ShadowConfig, TransformConfig, TransitionView, apply_effect,
+    interpolate_effect,
 };
 pub use crate::focus::{
     Direction, FocusConfig, FocusTrapConfig, NavigationConfig, handle_directional_key,
@@ -109,10 +109,9 @@ pub use crate::semantic_actions::{
     has_handler as has_semantic_handler,
 };
 pub use crate::shaders::{
-    SamplerAddressMode, SamplerConfig, SamplerFilter, SamplerMipFilter, ShaderConfig, ShaderError,
-    MaskConfig, MaskMode, MaskSource, ShaderMaterial, ShaderMaterialInstance,
-    ShaderTextureBinding, ShaderUniform,
-    register_shader_texture,
+    MaskConfig, MaskMode, MaskSource, SamplerAddressMode, SamplerConfig, SamplerFilter,
+    SamplerMipFilter, ShaderConfig, ShaderError, ShaderMaterial, ShaderMaterialInstance,
+    ShaderTextureBinding, ShaderUniform, register_shader_texture,
 };
 pub use crate::slots::{Slot, SlotContext};
 pub use crate::style::{

@@ -984,14 +984,12 @@ impl DirectXRenderer {
                 (
                     capture.texture2.as_deref(),
                     capture.sampler2_packed,
-                    ((capture.texture2_hash_hi as u64) << 32)
-                        | capture.texture2_hash_lo as u64,
+                    ((capture.texture2_hash_hi as u64) << 32) | capture.texture2_hash_lo as u64,
                 ),
                 (
                     capture.texture3.as_deref(),
                     capture.sampler3_packed,
-                    ((capture.texture3_hash_hi as u64) << 32)
-                        | capture.texture3_hash_lo as u64,
+                    ((capture.texture3_hash_hi as u64) << 32) | capture.texture3_hash_lo as u64,
                 ),
             ],
         )
@@ -1150,10 +1148,7 @@ impl DirectXRenderer {
 
     /// PlainUI patch: copy a frame region into the fx blur
     /// texture (used as the blend backdrop `t_blend`).
-    fn copy_region_to_blur_bounds(
-        &mut self,
-        source_bounds: &Bounds<ScaledPixels>,
-    ) -> Result<()> {
+    fn copy_region_to_blur_bounds(&mut self, source_bounds: &Bounds<ScaledPixels>) -> Result<()> {
         let src_box = D3D11_BOX {
             left: (source_bounds.origin.x.0).max(0.0) as u32,
             top: (source_bounds.origin.y.0).max(0.0) as u32,
@@ -1179,10 +1174,9 @@ impl DirectXRenderer {
                 0,
                 Some(&src_box),
             );
-            self.devices.device_context.OMSetRenderTargets(
-                Some(&self.resources.render_target_view),
-                None,
-            );
+            self.devices
+                .device_context
+                .OMSetRenderTargets(Some(&self.resources.render_target_view), None);
         }
         Ok(())
     }

@@ -3366,10 +3366,17 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
                     }
                 };
             }
-            let address_raw = want_str(&mut values, &format!("{prefix}address"))?
-                .or_else(|| values.remove(&format!("{prefix}address_mode")).and_then(|v| {
-                    if let TomlValue::String(s) = v { Some(s) } else { None }
-                }));
+            let address_raw = want_str(&mut values, &format!("{prefix}address"))?.or_else(|| {
+                values
+                    .remove(&format!("{prefix}address_mode"))
+                    .and_then(|v| {
+                        if let TomlValue::String(s) = v {
+                            Some(s)
+                        } else {
+                            None
+                        }
+                    })
+            });
             if let Some(raw) = address_raw {
                 sampler.address = match raw.trim().to_lowercase().as_str() {
                     "clamp" => crate::shaders::SamplerAddressMode::Clamp,
@@ -3390,8 +3397,12 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
         // parameters (sorted by name, scalar uniforms).
         for name in section_names(&doc.tables, "materials.") {
             let prefix = format!("materials.{name}.");
-            let shader_name = want_str(&mut values, &format!("{prefix}shader"))?
-                .ok_or_else(|| validation(format!("{prefix}shader: required (registered shader preset name)")))?;
+            let shader_name =
+                want_str(&mut values, &format!("{prefix}shader"))?.ok_or_else(|| {
+                    validation(format!(
+                        "{prefix}shader: required (registered shader preset name)"
+                    ))
+                })?;
             let shader = config.shader_named(&shader_name).ok_or_else(|| {
                 validation(format!(
                     "{prefix}shader: unknown shader preset {shader_name:?} (no [shaders.{shader_name}] table)"
@@ -3405,10 +3416,12 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
                 .collect();
             param_keys.sort();
             for key in param_keys {
-                let value = want_f32(&mut values, &format!("{prefix}{key}"))?.ok_or_else(|| {
-                    validation(format!("{prefix}{key}: expected a number"))
-                })?;
-                material = material.param(Box::leak(key.into_boxed_str()), crate::shaders::ShaderUniform::Scalar(value));
+                let value = want_f32(&mut values, &format!("{prefix}{key}"))?
+                    .ok_or_else(|| validation(format!("{prefix}{key}: expected a number")))?;
+                material = material.param(
+                    Box::leak(key.into_boxed_str()),
+                    crate::shaders::ShaderUniform::Scalar(value),
+                );
             }
             config = config.material_preset(name, material);
         }

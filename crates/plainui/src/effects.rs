@@ -364,8 +364,18 @@ fn mix_gradient_color(
             let cb: gpui::Rgba = b.into();
             // Premultiplied interpolation (transparent stops do
             // not tint mid-gradient colours).
-            let pa = [conv(ca.r) * ca.a, conv(ca.g) * ca.a, conv(ca.b) * ca.a, ca.a];
-            let pb = [conv(cb.r) * cb.a, conv(cb.g) * cb.a, conv(cb.b) * cb.a, cb.a];
+            let pa = [
+                conv(ca.r) * ca.a,
+                conv(ca.g) * ca.a,
+                conv(ca.b) * ca.a,
+                ca.a,
+            ];
+            let pb = [
+                conv(cb.r) * cb.a,
+                conv(cb.g) * cb.a,
+                conv(cb.b) * cb.a,
+                cb.a,
+            ];
             let o = [
                 lerp(pa[0], pb[0]),
                 lerp(pa[1], pb[1]),
@@ -757,14 +767,10 @@ impl GradientMeshConfig {
                 let color = if self.cols == 1 && self.rows == 1 {
                     self.resolved(theme, 0, 0)
                 } else {
-                    let gx = (u * (self.cols.saturating_sub(1) as f32)).clamp(
-                        0.0,
-                        self.cols.saturating_sub(1) as f32,
-                    );
-                    let gy = (v * (self.rows.saturating_sub(1) as f32)).clamp(
-                        0.0,
-                        self.rows.saturating_sub(1) as f32,
-                    );
+                    let gx = (u * (self.cols.saturating_sub(1) as f32))
+                        .clamp(0.0, self.cols.saturating_sub(1) as f32);
+                    let gy = (v * (self.rows.saturating_sub(1) as f32))
+                        .clamp(0.0, self.rows.saturating_sub(1) as f32);
                     let x0 = gx.floor() as usize;
                     let y0 = gy.floor() as usize;
                     let x1 = (x0 + 1).min(self.cols - 1);
@@ -1552,26 +1558,28 @@ impl BlendMode {
     /// Parse a TOML/config name (`normal`, `multiply`, ...).
     #[must_use]
     pub fn from_name(name: &str) -> Option<BlendMode> {
-        Some(match name.trim().to_lowercase().replace('-', "_").as_str() {
-            "normal" => BlendMode::Normal,
-            "multiply" => BlendMode::Multiply,
-            "screen" => BlendMode::Screen,
-            "overlay" => BlendMode::Overlay,
-            "darken" => BlendMode::Darken,
-            "lighten" => BlendMode::Lighten,
-            "color_dodge" | "color-dodge" | "dodge" => BlendMode::ColorDodge,
-            "color_burn" | "color-burn" | "burn" => BlendMode::ColorBurn,
-            "hard_light" | "hard-light" => BlendMode::HardLight,
-            "soft_light" | "soft-light" => BlendMode::SoftLight,
-            "difference" => BlendMode::Difference,
-            "exclusion" => BlendMode::Exclusion,
-            "hue" => BlendMode::Hue,
-            "saturation" => BlendMode::Saturation,
-            "color" => BlendMode::Color,
-            "luminosity" => BlendMode::Luminosity,
-            "plus" | "add" | "additive" => BlendMode::Plus,
-            _ => return None,
-        })
+        Some(
+            match name.trim().to_lowercase().replace('-', "_").as_str() {
+                "normal" => BlendMode::Normal,
+                "multiply" => BlendMode::Multiply,
+                "screen" => BlendMode::Screen,
+                "overlay" => BlendMode::Overlay,
+                "darken" => BlendMode::Darken,
+                "lighten" => BlendMode::Lighten,
+                "color_dodge" | "color-dodge" | "dodge" => BlendMode::ColorDodge,
+                "color_burn" | "color-burn" | "burn" => BlendMode::ColorBurn,
+                "hard_light" | "hard-light" => BlendMode::HardLight,
+                "soft_light" | "soft-light" => BlendMode::SoftLight,
+                "difference" => BlendMode::Difference,
+                "exclusion" => BlendMode::Exclusion,
+                "hue" => BlendMode::Hue,
+                "saturation" => BlendMode::Saturation,
+                "color" => BlendMode::Color,
+                "luminosity" => BlendMode::Luminosity,
+                "plus" | "add" | "additive" => BlendMode::Plus,
+                _ => return None,
+            },
+        )
     }
 }
 
@@ -2551,7 +2559,9 @@ impl Element for EffectView {
                             shader.extra_textures[slot]
                                 .or(self.config.shader_textures_extra[slot])
                                 .and_then(|binding| {
-                                    binding.resolve().map(|image| (image, binding.sampler.packed()))
+                                    binding
+                                        .resolve()
+                                        .map(|image| (image, binding.sampler.packed()))
                                 })
                         }),
                     });
@@ -2636,7 +2646,9 @@ impl Element for EffectView {
                         shader.extra_textures[slot]
                             .or(self.config.shader_textures_extra[slot])
                             .and_then(|binding| {
-                                binding.resolve().map(|image| (image, binding.sampler.packed()))
+                                binding
+                                    .resolve()
+                                    .map(|image| (image, binding.sampler.packed()))
                             })
                     }),
                 );
@@ -3062,7 +3074,8 @@ pub fn interpolate_effect(
     } else {
         to.shader_texture
     };
-    out.shader_textures_extra = if transition_progress(transition, Property::Opacity, elapsed) < 0.5 {
+    out.shader_textures_extra = if transition_progress(transition, Property::Opacity, elapsed) < 0.5
+    {
         from.shader_textures_extra
     } else {
         to.shader_textures_extra

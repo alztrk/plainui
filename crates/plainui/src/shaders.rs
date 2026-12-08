@@ -1003,7 +1003,11 @@ impl MaskConfig {
         };
         let (kind, texture) = match self.source {
             MaskSource::Texture(binding) => (self.mode.code(), Some(binding)),
-            MaskSource::Linear { angle_deg, from, to } => {
+            MaskSource::Linear {
+                angle_deg,
+                from,
+                to,
+            } => {
                 let rad = crate::motion::sanitize(angle_deg).to_radians();
                 let (dx, dy) = (rad.sin(), rad.cos());
                 config = config.uniform(2, [dx, dy, 0.5, 0.5]);

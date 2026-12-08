@@ -2193,6 +2193,28 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
         config.switch.disabled = want_bool(&mut values, "components.switch.disabled")?;
         config.slider.disabled = want_bool(&mut values, "components.slider.disabled")?;
         config.slider.step = want_positive(&mut values, "components.slider.step")?;
+        if let Some(raw) = want_str(&mut values, "components.slider.orientation")? {
+            config.slider.orientation = Some(match raw.trim().to_lowercase().as_str() {
+                "horizontal" => Orientation::Horizontal,
+                "vertical" => Orientation::Vertical,
+                other => {
+                    return Err(validation(format!(
+                        "components.slider.orientation: unknown value {other:?}"
+                    )));
+                }
+            });
+        }
+        config.collapsible.disabled = want_bool(&mut values, "components.collapsible.disabled")?;
+        config.accordion.disabled = want_bool(&mut values, "components.accordion.disabled")?;
+        if let Some(raw) = want_str(&mut values, "components.accordion.mode")? {
+            config.accordion.mode = Some(
+                crate::components::collapsible::AccordionMode::from_name(&raw).ok_or_else(|| {
+                    validation(format!(
+                        "components.accordion.mode: unknown value {raw:?} (expected single|multiple)"
+                    ))
+                })?,
+            );
+        }
 
         if let Some(raw) = want_str(&mut values, "components.separator.orientation")? {
             config.separator.orientation = Some(match raw.trim().to_lowercase().as_str() {

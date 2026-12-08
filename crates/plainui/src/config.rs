@@ -358,6 +358,10 @@ pub struct PlainUIConfig {
     pub radio: crate::components::radio::RadioConfig,
     /// Text input defaults.
     pub input: crate::components::text_input::TextInputConfig,
+    /// Collapsible defaults.
+    pub collapsible: crate::components::collapsible::CollapsibleConfig,
+    /// Accordion defaults.
+    pub accordion: crate::components::collapsible::AccordionConfig,
     /// Named typography presets.
     pub typographies: Vec<(String, TypographyPreset)>,
     /// Named shadow presets.
@@ -1695,6 +1699,8 @@ impl PlainUIConfig {
         self.select = merge_component_config(self.select, overrides.select);
         self.radio = merge_component_config(self.radio, overrides.radio);
         self.input = merge_component_config(self.input, overrides.input);
+        self.collapsible = merge_component_config(self.collapsible, overrides.collapsible);
+        self.accordion = merge_component_config(self.accordion, overrides.accordion);
         self
     }
 }

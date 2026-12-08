@@ -140,8 +140,9 @@ tests, benchmarks or the showcase); **planned** = not started.
    fallbacks/features; metadata `variants` +
    `semantic_actions` descriptors; component coverage matrix
    in `HEADLESS.md`/`CUSTOM_VARIANTS.md`.
-   Remaining: Slider vertical orientation, menu item
-   navigation internals staying layer-owned by design.
+   Remaining: menu item navigation internals staying
+   layer-owned by design. (Slider vertical orientation
+   delivered with item 8 below.)
    Specialized designs remain
    Recipes built from these primitives (`.dev/docs/COMPOSITION.md` /
    `.dev/docs/RECIPES.md`), not core components.
@@ -195,9 +196,16 @@ tests, benchmarks or the showcase); **planned** = not started.
    `specular_dir`), contrast grading is fixed (not luminance-
    adaptive), OS window backdrops stay separate. See `GLASS.md`
    and `.dev/docs/GLASS_ROADMAP.md`.
-8. General-purpose Component Collection — planned (composition-first:
-   specialized editors are Recipes, not core components —
-   `.dev/docs/COMPOSITION.md`, `.dev/docs/RECIPES.md`).
+8. General-purpose Component Collection — 🚧 in progress.
+   Delivered so far: **vertical Slider** (orientation-aware
+   paint/pointer/keyboard, TOML `components.slider.orientation`),
+   **Collapsible** and **Accordion** (single/multiple, controlled
+   + uncontrolled handles, ExpandableBehavior + semantic
+   Expand/Collapse, metadata registered) — see `COMPONENTS.md`.
+   Remaining in this item: ListBox and NumberInput (next
+   package). Composition-first stands: specialized editors are
+   Recipes, not core components (`.dev/docs/COMPOSITION.md`,
+   `.dev/docs/RECIPES.md`).
 9. Reactive State & Form Engine — planned.
 10. Command & Interaction Engine — planned (builds on the
     Semantic Action Engine).

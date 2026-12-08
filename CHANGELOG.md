@@ -8,6 +8,20 @@ compile verification is reported per change in `ROADMAP.md`.
 
 ## Unreleased
 
+### Components (roadmap item 8, in progress)
+
+- Slider gained vertical orientation (`.orientation(..)`,
+  `SliderConfig::orientation`, TOML
+  `components.slider.orientation`): upward fill, axis-aware
+  pointer/drag/thumb hit-testing, same keyboard/semantic contract.
+- New `Collapsible` and `Accordion` components on the shared
+  `ExpandableBehavior` (ghost header button + chevron,
+  controlled/uncontrolled handles, single/multiple accordion
+  modes, semantic Expand/Collapse/Invoke, TOML
+  `components.collapsible` / `components.accordion` defaults,
+  metadata entries, Showcase Accordion page).
+- New `COMPONENTS.md` documentation.
+
 ### Glass Engine
 
 - New `glass` module: optical glass materials

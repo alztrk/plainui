@@ -1,10 +1,14 @@
-//! Slider: a draggable (and keyboard-adjustable) value track.
+//! Slider: a draggable (and keyboard-adjustable) value track,
+//! horizontal (default) or vertical.
 //!
 //! The track/fill/thumb are painted by a small custom element; pointer
 //! handling reads the element bounds the paint step recorded, so drag
-//! fractions are exact. Controlled `value` in `[min, max]` with
+//! fractions are exact. Vertical sliders fill upward (minimum at the
+//! bottom) and use the same keyboard contract (Up/Right increase,
+//! Down/Left decrease). Controlled `value` in `[min, max]` with
 //! optional step snapping.
 
+use super::separator::Orientation;
 use super::tooltip::{IntoTooltipSpec, TooltipSpec};
 use crate::semantic::SemanticColor;
 use crate::style::{Style as PlainStyle, StyleProps};
@@ -50,6 +54,8 @@ impl SliderHandle {
 /// only set fields are applied, later builders override the config.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct SliderConfig {
+    /// Track orientation (default horizontal).
+    pub orientation: Option<Orientation>,
     /// Disabled state.
     pub disabled: Option<bool>,
     /// Step snapping (must be > 0).
@@ -72,6 +78,7 @@ impl SliderConfig {
     /// Empty configuration (no fields set).
     pub const fn new() -> SliderConfig {
         SliderConfig {
+            orientation: None,
             disabled: None,
             step: None,
             styles: StyleProps::new(),
@@ -81,6 +88,13 @@ impl SliderConfig {
             motion_trigger: crate::motion::AnimationTrigger::Mount,
             effect: None,
         }
+    }
+
+    /// Set track orientation.
+    #[must_use]
+    pub const fn orientation(mut self, value: Orientation) -> SliderConfig {
+        self.orientation = Some(value);
+        self
     }
 
     /// Set disabled.
@@ -190,6 +204,7 @@ pub struct Slider {
     effect: Option<crate::effects::EffectConfig>,
     peer_id: Option<String>,
     read_only: bool,
+    orientation: Orientation,
     drag_policy: SliderDragPolicy,
     accessibility: crate::accessibility::AccessibilityInfo,
 }
@@ -240,9 +255,13 @@ impl Slider {
             effect: None,
             peer_id: None,
             read_only: false,
+            orientation: Orientation::Horizontal,
             drag_policy: SliderDragPolicy::JumpToPosition,
         };
         let defaults = crate::config::current().slider;
+        if let Some(v) = defaults.orientation {
+            slider.orientation = v;
+        }
         if let Some(v) = defaults.disabled {
             slider.disabled = v;
         }
@@ -297,6 +316,14 @@ impl Slider {
             behavior = behavior.with_step(step);
         }
         behavior.disabled(self.disabled).read_only(self.read_only)
+    }
+
+    /// Track orientation (vertical fills upward; keyboard and
+    /// semantic actions are orientation-independent).
+    #[must_use]
+    pub fn orientation(mut self, orientation: Orientation) -> Slider {
+        self.orientation = orientation;
+        self
     }
 
     /// Behavioral variant: read-only (drag/keyboard/semantic
@@ -453,6 +480,9 @@ impl Slider {
     /// later builders override the config.
     #[must_use]
     pub fn config(mut self, config: SliderConfig) -> Slider {
+        if let Some(v) = config.orientation {
+            self.orientation = v;
+        }
         if let Some(v) = config.disabled {
             self.disabled = v;
         }
@@ -579,16 +609,29 @@ struct SliderValueAt {
     min: f32,
     max: f32,
     step: Option<f32>,
+    orientation: Orientation,
 }
 
 impl SliderValueAt {
-    fn compute(&self, x: Pixels) -> Option<f32> {
+    fn compute(&self, position: gpui::Point<Pixels>) -> Option<f32> {
         let bounds = (*self.sink.borrow())?;
-        if bounds.size.width <= px(0.0) {
-            return None;
-        }
-        let fraction =
-            (f32::from(x - bounds.left()) / f32::from(bounds.size.width)).clamp(0.0, 1.0);
+        let fraction = match self.orientation {
+            Orientation::Horizontal => {
+                if bounds.size.width <= px(0.0) {
+                    return None;
+                }
+                (f32::from(position.x - bounds.left()) / f32::from(bounds.size.width))
+                    .clamp(0.0, 1.0)
+            }
+            Orientation::Vertical => {
+                if bounds.size.height <= px(0.0) {
+                    return None;
+                }
+                // Minimum at the bottom, maximum at the top.
+                1.0 - (f32::from(position.y - bounds.top()) / f32::from(bounds.size.height))
+                    .clamp(0.0, 1.0)
+            }
+        };
         Some(snap_value(self.min, self.max, self.step, fraction))
     }
 }
@@ -612,6 +655,7 @@ struct SliderPaint {
     theme: Theme,
     fraction: f32,
     disabled: bool,
+    orientation: Orientation,
     bounds_sink: Rc<RefCell<Option<Bounds<Pixels>>>>,
 }
 
@@ -687,29 +731,60 @@ impl GpuiElement for SliderPaint {
         } else {
             colors.primary
         };
-        let centre_y = bounds.top() + bounds.size.height * 0.5;
-        let track_h = px(4.0);
-        let track_bounds = Bounds::new(
-            point(bounds.left(), centre_y - track_h * 0.5),
-            size(bounds.size.width, track_h),
-        );
+        let thumb_d = px(16.0);
+        let (track_bounds, fill_bounds, thumb_bounds) = match self.orientation {
+            Orientation::Horizontal => {
+                let centre_y = bounds.top() + bounds.size.height * 0.5;
+                let track_h = px(4.0);
+                let track_bounds = Bounds::new(
+                    point(bounds.left(), centre_y - track_h * 0.5),
+                    size(bounds.size.width, track_h),
+                );
+                let fill_bounds = Bounds::new(
+                    track_bounds.origin,
+                    size(track_bounds.size.width * self.fraction, track_h),
+                );
+                let thumb_x =
+                    bounds.left() + track_bounds.size.width * self.fraction - thumb_d * 0.5;
+                let thumb_bounds = Bounds::new(
+                    point(
+                        thumb_x.clamp(bounds.left(), (bounds.right() - thumb_d).max(bounds.left())),
+                        centre_y - thumb_d * 0.5,
+                    ),
+                    size(thumb_d, thumb_d),
+                );
+                (track_bounds, fill_bounds, thumb_bounds)
+            }
+            Orientation::Vertical => {
+                let centre_x = bounds.left() + bounds.size.width * 0.5;
+                let track_w = px(4.0);
+                let track_bounds = Bounds::new(
+                    point(centre_x - track_w * 0.5, bounds.top()),
+                    size(track_w, bounds.size.height),
+                );
+                // Fill grows upward from the bottom edge.
+                let fill_h = track_bounds.size.height * self.fraction;
+                let fill_bounds = Bounds::new(
+                    point(track_bounds.origin.x, bounds.bottom() - fill_h),
+                    size(track_w, fill_h),
+                );
+                let thumb_cy = bounds.bottom() - track_bounds.size.height * self.fraction;
+                let thumb_bounds = Bounds::new(
+                    point(
+                        centre_x - thumb_d * 0.5,
+                        (thumb_cy - thumb_d * 0.5)
+                            .clamp(bounds.top(), (bounds.bottom() - thumb_d).max(bounds.top())),
+                    ),
+                    size(thumb_d, thumb_d),
+                );
+                (track_bounds, fill_bounds, thumb_bounds)
+            }
+        };
         window.paint_quad(gpui::fill(track_bounds, track_colour).corner_radii(px(2.0)));
-        let fill_bounds = Bounds::new(
-            track_bounds.origin,
-            size(track_bounds.size.width * self.fraction, track_h),
-        );
-        if fill_bounds.size.width > px(0.0) {
+        let fill_nonempty = fill_bounds.size.width > px(0.0) && fill_bounds.size.height > px(0.0);
+        if fill_nonempty {
             window.paint_quad(gpui::fill(fill_bounds, fill_colour).corner_radii(px(2.0)));
         }
-        let thumb_d = px(16.0);
-        let thumb_x = bounds.left() + track_bounds.size.width * self.fraction - thumb_d * 0.5;
-        let thumb_bounds = Bounds::new(
-            point(
-                thumb_x.clamp(bounds.left(), (bounds.right() - thumb_d).max(bounds.left())),
-                centre_y - thumb_d * 0.5,
-            ),
-            size(thumb_d, thumb_d),
-        );
         let mut quad = gpui::fill(thumb_bounds, thumb_bg).corner_radii(px(8.0));
         quad.border_widths = Edges::all(px(2.0));
         quad.border_color = thumb_border;
@@ -765,13 +840,14 @@ impl IntoElement for Slider {
             theme: resolve_theme(self.theme.clone()),
             fraction: self.fraction(),
             disabled: self.disabled,
+            orientation: self.orientation,
             bounds_sink: bounds_sink.clone(),
         };
-        let mut element = div()
-            .id(self.id.clone())
-            .relative()
-            .w_full()
-            .h(hit_height)
+        let mut element = match self.orientation {
+            Orientation::Horizontal => div().id(self.id.clone()).relative().w_full().h(hit_height),
+            Orientation::Vertical => div().id(self.id.clone()).relative().w(hit_height).h_full(),
+        };
+        element = element
             .cursor(match self.cursor {
                 Some(cursor) if !self.disabled => cursor,
                 _ if self.disabled => gpui::CursorStyle::OperationNotAllowed,
@@ -834,9 +910,11 @@ impl IntoElement for Slider {
                 min,
                 max,
                 step,
+                orientation: self.orientation,
             };
             let capture_owner = format!("slider:{comp_id:?}");
             let drag_policy = self.drag_policy;
+            let orientation = self.orientation;
             let thumb_fraction = self.fraction();
             element = element
                 .on_mouse_down(MouseButton::Left, {
@@ -850,13 +928,28 @@ impl IntoElement for Slider {
                         // unexpected capture loss cleans up here too
                         // (the session itself is ended by GPUI).
                         if drag_policy == SliderDragPolicy::ThumbOnly {
-                            let in_thumb = value_at.sink.borrow().map_or(false, |bounds| {
-                                if bounds.size.width <= px(0.0) {
-                                    return false;
-                                }
-                                let thumb_cx = bounds.left() + bounds.size.width * thumb_fraction;
-                                (event.position.x - thumb_cx).abs() <= px(12.0)
-                            });
+                            let in_thumb =
+                                value_at
+                                    .sink
+                                    .borrow()
+                                    .map_or(false, |bounds| match orientation {
+                                        Orientation::Horizontal => {
+                                            if bounds.size.width <= px(0.0) {
+                                                return false;
+                                            }
+                                            let thumb_cx =
+                                                bounds.left() + bounds.size.width * thumb_fraction;
+                                            (event.position.x - thumb_cx).abs() <= px(12.0)
+                                        }
+                                        Orientation::Vertical => {
+                                            if bounds.size.height <= px(0.0) {
+                                                return false;
+                                            }
+                                            let thumb_cy = bounds.bottom()
+                                                - bounds.size.height * thumb_fraction;
+                                            (event.position.y - thumb_cy).abs() <= px(12.0)
+                                        }
+                                    });
                             if !in_thumb {
                                 return;
                             }
@@ -866,7 +959,7 @@ impl IntoElement for Slider {
                             capture_owner.clone(),
                             |_window, _cx| {},
                         );
-                        if let Some(value) = value_at.compute(event.position.x) {
+                        if let Some(value) = value_at.compute(event.position) {
                             if let Some(handle) = &slider_handle {
                                 handle.set(value);
                             }
@@ -882,12 +975,24 @@ impl IntoElement for Slider {
                     let slider_handle = slider_handle.clone();
                     move |event: &DragMoveEvent<SliderDrag>, window, cx| {
                         let bounds = event.bounds;
-                        if bounds.size.width <= px(0.0) {
-                            return;
-                        }
-                        let fraction = (f32::from(event.event.position.x - bounds.left())
-                            / f32::from(bounds.size.width))
-                        .clamp(0.0, 1.0);
+                        let fraction = match orientation {
+                            Orientation::Horizontal => {
+                                if bounds.size.width <= px(0.0) {
+                                    return;
+                                }
+                                (f32::from(event.event.position.x - bounds.left())
+                                    / f32::from(bounds.size.width))
+                                .clamp(0.0, 1.0)
+                            }
+                            Orientation::Vertical => {
+                                if bounds.size.height <= px(0.0) {
+                                    return;
+                                }
+                                1.0 - (f32::from(event.event.position.y - bounds.top())
+                                    / f32::from(bounds.size.height))
+                                .clamp(0.0, 1.0)
+                            }
+                        };
                         let value = snap_value(min, max, step, fraction);
                         if let Some(handle) = &slider_handle {
                             handle.set(value);
@@ -976,6 +1081,7 @@ impl crate::accessibility::ComponentAccessibilityConfig for SliderConfig {
 impl crate::config::ComponentConfigMerge for SliderConfig {
     fn merged(self, other: SliderConfig) -> SliderConfig {
         SliderConfig {
+            orientation: other.orientation.or(self.orientation),
             disabled: other.disabled.or(self.disabled),
             step: other.step.or(self.step),
             styles: self.styles.merge(other.styles),

@@ -717,6 +717,7 @@ impl Showcase {
         let theme = self.theme.clone();
         let weak = Self::weak(cx);
         let weak_step = Self::weak(cx);
+        let weak_v = Self::weak(cx);
         div()
             .flex()
             .flex_col()
@@ -771,10 +772,126 @@ impl Showcase {
                     ),
                 ),
             )
+            .child(
+                self.section(
+                    "Vertical slider (syncs with the value slider above)",
+                    self.preview(
+                        div().h(px(180.0)).child(
+                            Slider::new("slider-vertical", 0.0, 100.0, self.slider_value)
+                                .orientation(Orientation::Vertical)
+                                .focus_handle(self.slider_focus.clone())
+                                .on_change(move |value, _w, app| {
+                                    let _ = weak_v.update(app, |this, cx| {
+                                        this.slider_value = value;
+                                        this.last_event = format!("Vertical slider: {value:.0}");
+                                        cx.notify();
+                                    });
+                                }),
+                        ),
+                    ),
+                ),
+            )
             .child(self.section(
                 "Disabled",
                 self.preview(Slider::new("slider-disabled", 0.0, 100.0, 50.0).disabled(true)),
             ))
+    }
+
+    pub(crate) fn accordion_page(&self, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme.clone();
+        let weak = Self::weak(cx);
+        let weak_col = Self::weak(cx);
+        let body = |text: &'static str| {
+            div()
+                .typography_token(
+                    &theme.tokens,
+                    TextSize::Sm,
+                    Weight::Normal,
+                    LineHeight::Snug,
+                )
+                .text_theme(&theme, SemanticColor::MutedForeground)
+                .child(text.to_string())
+        };
+        div()
+            .flex()
+            .flex_col()
+            .gap(theme.tokens.spacing(8.0))
+            .child(self.event_line())
+            .child(
+                self.section(
+                    "Accordion (single-open, uncontrolled)",
+                    self.preview(
+                        Accordion::uncontrolled("acc-main", self.accordion_handle.clone())
+                            .theme(theme.clone())
+                            .on_change(move |indices, _w, app| {
+                                let _ = weak.update(app, |this, cx| {
+                                    this.last_event = format!("Accordion open indices: {indices:?}");
+                                    cx.notify();
+                                });
+                            })
+                            .item(AccordionItem::new(
+                                "acc-shipping",
+                                "Shipping",
+                                body("Orders ship within two business days. Tracking is emailed once the parcel leaves the warehouse."),
+                            ))
+                            .item(AccordionItem::new(
+                                "acc-returns",
+                                "Returns",
+                                body("Items can be returned within 30 days. Start a return from your order page; refunds land within five business days."),
+                            ))
+                            .item(
+                                AccordionItem::new(
+                                    "acc-warranty",
+                                    "Warranty (disabled item)",
+                                    body("This section is disabled in the demo."),
+                                )
+                                .disabled(true),
+                            ),
+                    ),
+                ),
+            )
+            .child(
+                self.section(
+                    "Accordion (multiple-open, controlled first item)",
+                    self.preview(
+                        Accordion::new("acc-multi")
+                            .theme(theme.clone())
+                            .mode(AccordionMode::Multiple)
+                            .open_indices(&[0])
+                            .item(AccordionItem::new(
+                                "acc-multi-a",
+                                "First (starts open)",
+                                body("Multiple mode: this item stays open while others toggle independently."),
+                            ))
+                            .item(AccordionItem::new(
+                                "acc-multi-b",
+                                "Second",
+                                body("Open both sections at once — controlled state is owned by this page's rebuild."),
+                            )),
+                    ),
+                ),
+            )
+            .child(
+                self.section(
+                    "Collapsible (uncontrolled handle)",
+                    self.preview(
+                        Collapsible::uncontrolled(
+                            "collapsible-demo",
+                            "Delivery details",
+                            self.collapsible_handle.clone(),
+                        )
+                        .theme(theme.clone())
+                        .child(body("Delivered by courier with appointment tracking. The header is a ghost Button: focus it and press Enter/Space, or use the Expand/Collapse semantic actions."))
+                        .on_toggle(move |open, _w, app| {
+                            let _ = weak_col.update(app, |this, cx| {
+                                this.last_event =
+                                    format!("Collapsible: {}", if open { "expanded" } else { "collapsed" });
+                                cx.notify();
+                            });
+                        }),
+                    ),
+                ),
+            )
     }
 
     pub(crate) fn select_page(&self, cx: &mut Context<Self>) -> Div {

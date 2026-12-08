@@ -80,6 +80,7 @@ pub enum Page {
     Tabs,
     Tooltip,
     ScrollArea,
+    Accordion,
     Accessibility,
     Overlays,
 }
@@ -116,7 +117,7 @@ impl Page {
 
     pub const OVERLAYS: [Page; 2] = [Page::Accessibility, Page::Overlays];
 
-    pub const COMPONENTS: [Page; 23] = [
+    pub const COMPONENTS: [Page; 24] = [
         Page::Button,
         Page::IconButton,
         Page::ButtonGroup,
@@ -140,6 +141,7 @@ impl Page {
         Page::Tabs,
         Page::Tooltip,
         Page::ScrollArea,
+        Page::Accordion,
     ];
 
     #[must_use]
@@ -191,6 +193,7 @@ impl Page {
             Page::Tabs => "Tabs",
             Page::Tooltip => "Tooltip",
             Page::ScrollArea => "Scroll Area & Scrollbar",
+            Page::Accordion => "Accordion & Collapsible",
             Page::Accessibility => "Accessibility",
             Page::Overlays => "Overlays",
         }
@@ -283,6 +286,9 @@ impl Page {
             Page::ScrollArea => {
                 "Scrollable viewport with classic/overlay scrollbars: auto, always, auto-hide, horizontal and both-axis modes."
             }
+            Page::Accordion => {
+                "Expandable disclosure sections: single-open accordion and a standalone collapsible on the shared ExpandableBehavior."
+            }
             Page::Accessibility => {
                 "Semantic roles, live accessibility tree inspector, accessible names, focus-visible, high contrast, and reduced motion."
             }
@@ -340,6 +346,8 @@ pub struct Showcase {
     pub(crate) split_focus: FocusHandle,
     pub(crate) tooltip_focus: FocusHandle,
     pub(crate) slider_handle: SliderHandle,
+    pub(crate) accordion_handle: AccordionHandle,
+    pub(crate) collapsible_handle: CollapsibleHandle,
     pub(crate) motion_visible: bool,
     pub(crate) motion_handle: AnimationHandle,
     pub(crate) motion_focus: FocusHandle,
@@ -1109,6 +1117,8 @@ impl Showcase {
             split_focus: cx.focus_handle(),
             tooltip_focus: cx.focus_handle(),
             slider_handle: SliderHandle::new(35.0),
+            accordion_handle: AccordionHandle::new(),
+            collapsible_handle: CollapsibleHandle::new(false),
             motion_visible: true,
             motion_handle: AnimationHandle::new(),
             motion_focus: cx.focus_handle(),
@@ -1531,6 +1541,7 @@ impl Showcase {
             Page::Tabs => self.tabs_page(cx),
             Page::Tooltip => self.tooltip_page(),
             Page::ScrollArea => self.scroll_area_page(),
+            Page::Accordion => self.accordion_page(cx),
             Page::Accessibility => self.accessibility_page(cx),
             Page::Overlays => self.overlays_page(cx),
         }

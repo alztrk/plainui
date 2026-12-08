@@ -20,6 +20,8 @@ pub mod button;
 pub mod card;
 /// Checkbox (controlled + state helper).
 pub mod checkbox;
+/// Collapsible sections and grouped Accordion (expandable).
+pub mod collapsible;
 /// Focus transition watcher used for `on_focus`/`on_blur`.
 pub mod focus_watcher;
 /// Form label.
@@ -70,6 +72,10 @@ pub use button::{
 };
 pub use card::{Card, CardConfig};
 pub use checkbox::{Checkbox, CheckboxConfig, CheckboxHandle, CheckboxState, LabelPosition};
+pub use collapsible::{
+    Accordion, AccordionConfig, AccordionHandle, AccordionItem, AccordionMode, Collapsible,
+    CollapsibleConfig, CollapsibleHandle,
+};
 pub use focus_watcher::FocusHandler;
 pub use label::{Label, LabelConfig};
 pub use menus::{ContextMenu, DropdownMenu, MenuConfig, MenuItem};

@@ -207,6 +207,7 @@ pub struct Select<V> {
     overlay: crate::overlay::OverlayConfig,
     dismiss: crate::overlay::DismissConfig,
     disabled_values: Vec<V>,
+    peer_id: Option<String>,
 }
 
 impl<V> std::fmt::Debug for Select<V>
@@ -258,6 +259,7 @@ impl<V> Select<V> {
                 .gap_px(4.0),
             dismiss: crate::overlay::DismissConfig::new(),
             disabled_values: Vec::new(),
+            peer_id: None,
         };
         let defaults = crate::config::current().select;
         if let Some(placeholder) = defaults.placeholder {
@@ -547,6 +549,15 @@ impl<V> Select<V> {
         self
     }
 
+    /// Automatic peer-state publishing id (open/selected/
+    /// disabled published from trigger, keyboard, and option
+    /// activation paths).
+    #[must_use]
+    pub fn peer_id(mut self, id: impl Into<String>) -> Select<V> {
+        self.peer_id = Some(id.into());
+        self
+    }
+
     /// Focus handle enabling keyboard open/navigation/selection.
     #[must_use]
     pub fn focus_handle(mut self, handle: FocusHandle) -> Select<V> {
@@ -739,6 +750,7 @@ where
                 let disabled_snapshot: Vec<V> = self.disabled_values.clone();
                 let highlight_key = hi_idx;
                 let key_disabled = self.disabled;
+                let key_peer = self.peer_id.clone();
                 let selection_key = selection.clone();
                 let on_highlight_key = self.on_highlight_change.clone();
                 let on_change_key = self.on_change.clone();
@@ -773,6 +785,12 @@ where
                         if let Some(handler) = &on_open_key {
                             handler(true, window, cx);
                         }
+                        if let Some(peer) = &key_peer {
+                            crate::responsive::update_peer_state(window, peer, |peer| {
+                                peer.open = true;
+                                peer.disabled = key_disabled;
+                            });
+                        }
                     };
                     match event.keystroke.key.as_str() {
                         "down" => {
@@ -797,6 +815,12 @@ where
                         }
                         "enter" if open => {
                             let _ = selection.select(current);
+                            if let Some(peer) = &key_peer {
+                                crate::responsive::update_peer_state(window, peer, |peer| {
+                                    peer.selected = true;
+                                    peer.open = false;
+                                });
+                            }
                             if let Some(handler) = &on_change_key {
                                 handler(options_snapshot[current].clone(), window, cx);
                             }
@@ -810,6 +834,12 @@ where
                         "space" => {
                             if open {
                                 let _ = selection.select(current);
+                                if let Some(peer) = &key_peer {
+                                    crate::responsive::update_peer_state(window, peer, |peer| {
+                                        peer.selected = true;
+                                        peer.open = false;
+                                    });
+                                }
                                 if let Some(handler) = &on_change_key {
                                     handler(options_snapshot[current].clone(), window, cx);
                                 }
@@ -855,6 +885,7 @@ where
         let select_id = self.id.clone();
         let on_change_row = self.on_change.clone();
         let selection_rows = selection.clone();
+        let row_peer = self.peer_id.clone();
         let builder: crate::components::overlay_layer::OverlayContentBuilder = std::rc::Rc::new(
             move |ctx: &crate::components::overlay_layer::LayerContext| {
                 let theme = &ctx.theme;
@@ -910,6 +941,7 @@ where
                         row = row.bg(colors.get(SemanticColor::Muted));
                     }
                     if !is_disabled {
+                        let row_peer = row_peer.clone();
                         if let Some(handler) = &on_change_row {
                             let option_value = value.clone();
                             let handler = handler.clone();
@@ -925,6 +957,13 @@ where
                                     .is_ok()
                                 {
                                     handler(option_value.clone(), window, cx);
+                                }
+                                if let Some(peer) = &row_peer {
+                                    crate::responsive::update_peer_state(window, peer, |peer| {
+                                        peer.selected = true;
+                                        peer.open = false;
+                                        peer.disabled = false;
+                                    });
                                 }
                                 actions.close(
                                     window,
@@ -942,6 +981,7 @@ where
                     option_info.selected = Some(is_selected);
                     option_info.disabled = is_disabled;
                     let option_handler: crate::semantic_actions::SemanticActionHandler = {
+                        let row_peer = row_peer.clone();
                         let handler = on_change_row.clone();
                         let semantic_value = value.clone();
                         let actions = ctx.actions.clone();
@@ -954,6 +994,12 @@ where
                             };
                             let mut option_selection = option_selection.clone();
                             option_selection.handle_select(index, action)?;
+                            if let Some(peer) = &row_peer {
+                                crate::responsive::update_peer_state(window, peer, |peer| {
+                                    peer.selected = true;
+                                    peer.open = false;
+                                });
+                            }
                             let Some(handler) = &handler else {
                                 return Err(crate::semantic_actions::ActionError::Unsupported);
                             };
@@ -1047,12 +1093,18 @@ where
             let trigger_behavior =
                 crate::interaction::OverlayTriggerBehavior::controlled(self.open)
                     .disabled(self.disabled);
+            let trigger_peer = self.peer_id.clone();
             std::rc::Rc::new(move |action, _bounds, window, cx| {
                 let Some(handler) = &handler else {
                     return Err(crate::semantic_actions::ActionError::Unsupported);
                 };
                 let mut behavior = trigger_behavior;
                 let next = behavior.handle_action(action)?;
+                if let Some(peer) = &trigger_peer {
+                    crate::responsive::update_peer_state(window, peer, |peer| {
+                        peer.open = next;
+                    });
+                }
                 handler(next, window, cx);
                 Ok(())
             })

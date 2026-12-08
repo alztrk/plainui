@@ -716,6 +716,16 @@ impl IntoElement for Slider {
                 _ => gpui::CursorStyle::PointingHand,
             })
             .child(paint);
+        if let Some(peer) = &self.peer_id {
+            let peer = peer.clone();
+            let disabled = self.disabled;
+            element = element.on_hover(move |hovered, window, _cx| {
+                crate::responsive::update_peer_state(window, &peer, |peer| {
+                    peer.hovered = *hovered;
+                    peer.disabled = disabled;
+                });
+            });
+        }
         if let Some(handle) = &self.focus_handle {
             element = element.track_focus(handle).tab_stop(true);
             let ring = resolve_theme(self.theme.clone()).colors.focus_ring;

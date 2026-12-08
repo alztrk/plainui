@@ -130,6 +130,7 @@ pub struct RadioButton<V> {
         crate::motion::AnimationTrigger,
     )>,
     effect: Option<crate::effects::EffectConfig>,
+    peer_id: Option<String>,
     accessibility: crate::accessibility::AccessibilityInfo,
 }
 
@@ -167,6 +168,7 @@ impl<V> RadioButton<V> {
             on_select: None,
             motion: None,
             effect: None,
+            peer_id: None,
         };
         let defaults = crate::config::current().radio;
         if let Some(v) = defaults.disabled {
@@ -327,6 +329,14 @@ impl<V> RadioButton<V> {
         self
     }
 
+    /// Automatic peer-state publishing id (checked/selected
+    /// published on activation; disabled published with it).
+    #[must_use]
+    pub fn peer_id(mut self, id: impl Into<String>) -> RadioButton<V> {
+        self.peer_id = Some(id.into());
+        self
+    }
+
     /// Selection handler receiving this option's value.
     #[must_use]
     pub fn on_select(
@@ -392,6 +402,7 @@ where
             let handler = on_select.clone();
             let semantic_value = value.clone();
             let selection = selection.clone();
+            let semantic_peer = self.peer_id.clone();
             std::rc::Rc::new(move |action, _bounds, window, cx| {
                 use crate::semantic_actions::SemanticAction;
                 let action = match action {
@@ -400,6 +411,12 @@ where
                 };
                 let mut selection = selection.clone();
                 selection.handle_select(0, action)?;
+                if let Some(peer) = &semantic_peer {
+                    crate::responsive::update_peer_state(window, peer, |peer| {
+                        peer.checked = true;
+                        peer.selected = true;
+                    });
+                }
                 let Some(handler) = &handler else {
                     return Err(crate::semantic_actions::ActionError::Unsupported);
                 };
@@ -465,9 +482,16 @@ where
             if let Some(handler) = on_select {
                 let value = value.clone();
                 let selection = selection.clone();
+                let click_peer = self.peer_id.clone();
                 element = element.on_click(move |_event: &ClickEvent, window, cx| {
                     let mut selection = selection.clone();
                     let _ = selection.select(0);
+                    if let Some(peer) = &click_peer {
+                        crate::responsive::update_peer_state(window, peer, |peer| {
+                            peer.checked = true;
+                            peer.selected = true;
+                        });
+                    }
                     handler(value.clone(), window, cx);
                 });
             }
@@ -504,6 +528,7 @@ pub struct RadioGroup<V> {
         crate::motion::AnimationTrigger,
     )>,
     effect: Option<crate::effects::EffectConfig>,
+    peer_id: Option<String>,
     accessibility: crate::accessibility::AccessibilityInfo,
 }
 
@@ -524,6 +549,7 @@ impl<V> RadioGroup<V> {
             identity: None,
             motion: None,
             effect: None,
+            peer_id: None,
         };
         let defaults = crate::config::current().radio;
         if let Some(v) = defaults.disabled {
@@ -692,6 +718,14 @@ impl<V> RadioGroup<V> {
         self
     }
 
+    /// Automatic peer-state publishing id, forwarded to every
+    /// option and published on group selection changes.
+    #[must_use]
+    pub fn peer_id(mut self, id: impl Into<String>) -> RadioGroup<V> {
+        self.peer_id = Some(id.into());
+        self
+    }
+
     /// Disable the whole group.
     #[must_use]
     pub fn disabled(mut self, disabled: bool) -> RadioGroup<V> {
@@ -747,6 +781,9 @@ where
                 .theme(resolve_theme(self.theme.clone()))
                 .label(label)
                 .disabled(self.disabled);
+            if let Some(peer_id) = &self.peer_id {
+                radio = radio.peer_id(peer_id.clone());
+            }
             if let Some(handler) = &self.on_change {
                 let handler = handler.clone();
                 let option_selection = selection.clone();

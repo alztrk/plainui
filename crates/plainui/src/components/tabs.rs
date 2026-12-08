@@ -148,6 +148,7 @@ pub struct Tabs {
         crate::motion::AnimationTrigger,
     )>,
     effect: Option<crate::effects::EffectConfig>,
+    peer_id: Option<String>,
     accessibility: crate::accessibility::AccessibilityInfo,
 }
 
@@ -182,6 +183,7 @@ impl Tabs {
             identity: None,
             motion: None,
             effect: None,
+            peer_id: None,
         };
         let defaults = crate::config::current().tabs;
         if let Some(variant) = defaults.variant {
@@ -366,6 +368,14 @@ impl Tabs {
         self
     }
 
+    /// Automatic peer-state publishing id (selected published
+    /// on click, keyboard, and semantic tab activation).
+    #[must_use]
+    pub fn peer_id(mut self, id: impl Into<String>) -> Tabs {
+        self.peer_id = Some(id.into());
+        self
+    }
+
     /// Focus handle on the tab list enabling Left/Right/Home/End keys.
     #[must_use]
     pub fn focus_handle(mut self, handle: FocusHandle) -> Tabs {
@@ -488,6 +498,7 @@ impl IntoElement for Tabs {
             {
                 let handler = handler.clone();
                 let click_selection = selection.clone();
+                let click_peer = self.peer_id.clone();
                 tab = tab.on_click(move |_event: &ClickEvent, window, cx| {
                     let mut click_selection = click_selection.clone();
                     if click_selection
@@ -495,6 +506,11 @@ impl IntoElement for Tabs {
                         .is_ok()
                     {
                         handler(index, window, cx);
+                    }
+                    if let Some(peer) = &click_peer {
+                        crate::responsive::update_peer_state(window, peer, |peer| {
+                            peer.selected = true;
+                        });
                     }
                 });
             }
@@ -507,6 +523,7 @@ impl IntoElement for Tabs {
             let tab_handler: crate::semantic_actions::SemanticActionHandler = {
                 let handler = self.on_change.clone();
                 let tab_selection = selection.clone();
+                let tab_peer = self.peer_id.clone();
                 std::rc::Rc::new(move |action, _bounds, window, cx| {
                     use crate::semantic_actions::SemanticAction;
                     let action = match action {
@@ -517,6 +534,11 @@ impl IntoElement for Tabs {
                     };
                     let mut tab_selection = tab_selection.clone();
                     tab_selection.handle_select(index, action)?;
+                    if let Some(peer) = &tab_peer {
+                        crate::responsive::update_peer_state(window, peer, |peer| {
+                            peer.selected = true;
+                        });
+                    }
                     let Some(handler) = &handler else {
                         return Err(crate::semantic_actions::ActionError::Unsupported);
                     };
@@ -537,6 +559,7 @@ impl IntoElement for Tabs {
             header = header.track_focus(handle).tab_stop(true);
             let handler = self.on_change.clone();
             let key_selection = selection.clone();
+            let key_peer = self.peer_id.clone();
             header = header.on_key_down(move |event: &KeyDownEvent, window, cx| {
                 let Some(handler) = &handler else { return };
                 if count == 0 {
@@ -551,6 +574,11 @@ impl IntoElement for Tabs {
                     _ => None,
                 };
                 if let Some(next) = next {
+                    if let Some(peer) = &key_peer {
+                        crate::responsive::update_peer_state(window, peer, |peer| {
+                            peer.selected = true;
+                        });
+                    }
                     handler(next, window, cx);
                 }
             });

@@ -569,15 +569,12 @@ impl IntoElement for Scrollbar {
                 };
                 apply_at(along / track_len, bounds);
             })
-            .on_mouse_up(
-                MouseButton::Left,
-                {
-                    let capture_owner = capture_owner.clone();
-                    move |_event: &gpui::MouseUpEvent, window, _cx| {
-                        crate::pointer_capture::release(window, &capture_owner);
-                    }
-                },
-            );
+            .on_mouse_up(MouseButton::Left, {
+                let capture_owner = capture_owner.clone();
+                move |_event: &gpui::MouseUpEvent, window, _cx| {
+                    crate::pointer_capture::release(window, &capture_owner);
+                }
+            });
         element
     }
 }
@@ -725,7 +722,10 @@ impl ScrollArea {
     /// Accessibility semantics (the container registers scroll
     /// state for UIA Scroll/ScrollItem patterns).
     #[must_use]
-    pub fn accessibility(mut self, config: crate::accessibility::AccessibilityConfig) -> ScrollArea {
+    pub fn accessibility(
+        mut self,
+        config: crate::accessibility::AccessibilityConfig,
+    ) -> ScrollArea {
         self.accessibility.merge_config(&config);
         self
     }
@@ -778,8 +778,7 @@ impl IntoElement for ScrollArea {
                     info.scroll_offset_x = Some(f64::from(-f32::from(offset.x)));
                     info.scroll_offset_y = Some(f64::from(-f32::from(offset.y)));
                     info.scroll_viewport_width = Some(f64::from(f32::from(viewport.size.width)));
-                    info.scroll_viewport_height =
-                        Some(f64::from(f32::from(viewport.size.height)));
+                    info.scroll_viewport_height = Some(f64::from(f32::from(viewport.size.height)));
                     info.scroll_content_width = Some(
                         f64::from(f32::from(viewport.size.width))
                             + f64::from(f32::from(max_offset.width)),
@@ -801,19 +800,15 @@ impl IntoElement for ScrollArea {
                         vertical_percent,
                     } => {
                         let new_x = match horizontal_percent {
-                            Some(percent) => px(
-                                (-(percent.clamp(0.0, 100.0) / 100.0)
-                                    * f64::from(f32::from(max_offset.width)))
-                                    as f32,
-                            ),
+                            Some(percent) => px((-(percent.clamp(0.0, 100.0) / 100.0)
+                                * f64::from(f32::from(max_offset.width)))
+                                as f32),
                             None => current.x,
                         };
                         let new_y = match vertical_percent {
-                            Some(percent) => px(
-                                (-(percent.clamp(0.0, 100.0) / 100.0)
-                                    * f64::from(f32::from(max_offset.height)))
-                                    as f32,
-                            ),
+                            Some(percent) => px((-(percent.clamp(0.0, 100.0) / 100.0)
+                                * f64::from(f32::from(max_offset.height)))
+                                as f32),
                             None => current.y,
                         };
                         handle.set_offset(gpui::point(new_x, new_y));
@@ -832,9 +827,7 @@ impl IntoElement for ScrollArea {
                         let tree = crate::accessibility::accessibility_tree(window_id);
                         let Some(child) = tree
                             .iter()
-                            .find(|node| {
-                                crate::accessibility::path_key(&node.path) == target_id
-                            })
+                            .find(|node| crate::accessibility::path_key(&node.path) == target_id)
                         else {
                             return Err(ActionError::NotRegistered);
                         };
@@ -843,11 +836,9 @@ impl IntoElement for ScrollArea {
                         let mut offset_x = -f32::from(current.x);
                         let mut offset_y = -f32::from(current.y);
                         let child_left =
-                            f32::from(child_bounds.origin.x - container_bounds.origin.x)
-                                + offset_x;
+                            f32::from(child_bounds.origin.x - container_bounds.origin.x) + offset_x;
                         let child_top =
-                            f32::from(child_bounds.origin.y - container_bounds.origin.y)
-                                + offset_y;
+                            f32::from(child_bounds.origin.y - container_bounds.origin.y) + offset_y;
                         let child_right = child_left + f32::from(child_bounds.size.width);
                         let child_bottom = child_top + f32::from(child_bounds.size.height);
                         let view_w = f32::from(viewport.size.width);

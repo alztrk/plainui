@@ -508,12 +508,8 @@ impl PackIcon {
 #[must_use]
 pub fn supports_stroke(pack: IconPack, style: &str) -> bool {
     match pack {
-        IconPack::Core | IconPack::Lucide | IconPack::Tabler => {
-            pack_stroke_by_name(pack, style)
-        }
-        IconPack::Phosphor => {
-            !matches!(style, "fill" | "duotone")
-        }
+        IconPack::Core | IconPack::Lucide | IconPack::Tabler => pack_stroke_by_name(pack, style),
+        IconPack::Phosphor => !matches!(style, "fill" | "duotone"),
         IconPack::Heroicons => matches!(style, "outline"),
         IconPack::Iconoir => matches!(style, "regular"),
         IconPack::Fluent | IconPack::Material | IconPack::Bootstrap | IconPack::Radix => false,
@@ -1206,13 +1202,11 @@ pub fn pack_lookup(pack: IconPack, style: &str, name: &str) -> Option<&'static [
     macro_rules! lookup {
         ($module:ident) => {{
             let index = $module::INDEX;
-            let found = index.binary_search_by(|(key, _, _)| {
-                match key.split_once('/') {
-                    Some((entry_style, entry_name)) => {
-                        entry_style.cmp(style).then_with(|| entry_name.cmp(name))
-                    }
-                    None => std::cmp::Ordering::Less,
+            let found = index.binary_search_by(|(key, _, _)| match key.split_once('/') {
+                Some((entry_style, entry_name)) => {
+                    entry_style.cmp(style).then_with(|| entry_name.cmp(name))
                 }
+                None => std::cmp::Ordering::Less,
             });
             found.ok().map(|position| {
                 let (_, offset, length) = index[position];
@@ -1392,7 +1386,7 @@ pub fn parse_icon_reference(reference: &str) -> Result<IconSource, String> {
                 other => {
                     return Err(format!(
                         "unknown core icon {other:?} (expected a PascalCase core kind name)"
-                    ))
+                    ));
                 }
             };
             Ok(IconSource::Core(kind))
@@ -1404,9 +1398,8 @@ pub fn parse_icon_reference(reference: &str) -> Result<IconSource, String> {
                 ));
             }
             let style = style_parts.first().copied().unwrap_or("");
-            let pack = IconPack::from_name(pack_name).ok_or_else(|| {
-                format!("unknown icon pack {pack_name:?}")
-            })?;
+            let pack = IconPack::from_name(pack_name)
+                .ok_or_else(|| format!("unknown icon pack {pack_name:?}"))?;
             if pack == IconPack::Core {
                 return Err(format!(
                     "malformed icon reference {reference:?} (core references are core:<KindName>)"
@@ -1430,7 +1423,11 @@ pub fn parse_icon_reference(reference: &str) -> Result<IconSource, String> {
                     style
                 ));
             }
-            Ok(IconSource::Pack(PackIcon::new(pack, leak_icon_name(icon_name), leak_icon_name(style))))
+            Ok(IconSource::Pack(PackIcon::new(
+                pack,
+                leak_icon_name(icon_name),
+                leak_icon_name(style),
+            )))
         }
         _ => Err(format!(
             "malformed icon reference {reference:?} (expected core:<KindName> or <pack>:<icon>[:<style>])"
@@ -1748,8 +1745,7 @@ impl IntoElement for Icon {
         if needs_transform {
             let mut transformation = gpui::Transformation::default();
             if let Some(degrees) = self.config.rotation_degrees {
-                transformation =
-                    transformation.with_rotation(gpui::radians(degrees.to_radians()));
+                transformation = transformation.with_rotation(gpui::radians(degrees.to_radians()));
             }
             if self.config.flip_horizontal {
                 transformation = transformation.with_scaling(gpui::size(-1.0f32, 1.0f32));
@@ -2006,7 +2002,9 @@ impl AssetSource for PlainUiAssets {
         let (base_path, stroke) = match path.split_once("?stroke=") {
             Some((base, raw)) => (
                 base,
-                raw.parse::<f32>().ok().filter(|value| value.is_finite() && *value > 0.0),
+                raw.parse::<f32>()
+                    .ok()
+                    .filter(|value| value.is_finite() && *value > 0.0),
             ),
             None => (path, None),
         };
@@ -2018,7 +2016,8 @@ impl AssetSource for PlainUiAssets {
                 .split_at_checked(2)
                 .map(|(head, tail)| (head[0], head[1], tail.join("/")))
                 .and_then(|(pack_name, style, name)| {
-                    name.strip_suffix(".svg").map(|name| (pack_name, style, name.to_owned()))
+                    name.strip_suffix(".svg")
+                        .map(|name| (pack_name, style, name.to_owned()))
                 })
             else {
                 return Ok(None);

@@ -818,10 +818,7 @@ impl PlainUIConfig {
 
     /// Dropdown-menu defaults (merged over built-ins at construction).
     #[must_use]
-    pub fn menu_defaults(
-        mut self,
-        config: crate::components::menus::MenuConfig,
-    ) -> PlainUIConfig {
+    pub fn menu_defaults(mut self, config: crate::components::menus::MenuConfig) -> PlainUIConfig {
         self.menu = self.menu.merged(config);
         self
     }

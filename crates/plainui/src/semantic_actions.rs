@@ -99,16 +99,15 @@ impl ActionError {
             ActionError::NotRegistered => 0x8004_0201u32 as i32, // UIA_E_ELEMENTNOTAVAILABLE
             ActionError::Unsupported => 0x8004_0200u32 as i32,   // UIA_E_NOT_SUPPORTED
             ActionError::Disabled | ActionError::ReadOnly => 0x8007_0005u32 as i32, // E_ACCESSDENIED
-            ActionError::InvalidValue => 0x8007_0057u32 as i32,  // E_INVALIDARG
+            ActionError::InvalidValue => 0x8007_0057u32 as i32,                     // E_INVALIDARG
         }
     }
 }
 
 /// Handler registered per element path. Receives the element's
 /// current transformed bounds (refreshed every paint).
-pub type SemanticActionHandler = Rc<
-    dyn Fn(SemanticAction, Bounds<Pixels>, &mut Window, &mut App) -> Result<(), ActionError>,
->;
+pub type SemanticActionHandler =
+    Rc<dyn Fn(SemanticAction, Bounds<Pixels>, &mut Window, &mut App) -> Result<(), ActionError>>;
 
 struct Entry {
     generation: u64,
@@ -134,7 +133,10 @@ pub(crate) fn register(
     focus_handle: Option<FocusHandle>,
     handler: &SemanticActionHandler,
 ) {
-    let key = (window.window_handle().window_id(), crate::accessibility::path_key(path));
+    let key = (
+        window.window_handle().window_id(),
+        crate::accessibility::path_key(path),
+    );
     let generation = crate::lifecycle::current_generation();
     REGISTRY.with(|registry| {
         let mut registry = registry.borrow_mut();
@@ -176,8 +178,8 @@ pub(crate) fn sweep_semantic_actions(generation: u64) {
         // from live registry keys when it grows past a bound.
         let mut installed = installed.borrow_mut();
         if installed.len() > 64 {
-            let live: std::collections::HashSet<WindowId> = REGISTRY
-                .with(|registry| registry.borrow().keys().map(|(id, _)| *id).collect());
+            let live: std::collections::HashSet<WindowId> =
+                REGISTRY.with(|registry| registry.borrow().keys().map(|(id, _)| *id).collect());
             installed.retain(|id| live.contains(id));
         }
     });

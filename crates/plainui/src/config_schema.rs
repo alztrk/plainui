@@ -1598,12 +1598,16 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
             config.popover = config.popover.gap_px(gap);
         }
         if let Some(ms) = want_u64(&mut values, "components.popover.hover_delay_ms")? {
-            config.popover.overlay =
-                config.popover.overlay.hover_delay(std::time::Duration::from_millis(ms));
+            config.popover.overlay = config
+                .popover
+                .overlay
+                .hover_delay(std::time::Duration::from_millis(ms));
         }
         if let Some(ms) = want_u64(&mut values, "components.popover.hide_delay_ms")? {
-            config.popover.overlay =
-                config.popover.overlay.hide_delay(std::time::Duration::from_millis(ms));
+            config.popover.overlay = config
+                .popover
+                .overlay
+                .hide_delay(std::time::Duration::from_millis(ms));
         }
         if let Some(raw) = want_str(&mut values, "components.popover.trigger_mode")? {
             config.popover.trigger_mode = match raw.trim().to_lowercase().as_str() {
@@ -1614,16 +1618,14 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
                 other => {
                     return Err(validation(format!(
                         "components.popover.trigger_mode: unknown value {other:?}"
-                    )))
+                    )));
                 }
             };
         }
         if let Some(v) = want_bool(&mut values, "components.popover.dismiss_on_escape")? {
             config.popover.dismiss.on_escape = v;
         }
-        if let Some(v) =
-            want_bool(&mut values, "components.popover.dismiss_on_outside_click")?
-        {
+        if let Some(v) = want_bool(&mut values, "components.popover.dismiss_on_outside_click")? {
             config.popover.dismiss.on_outside_click = v;
         }
 
@@ -1656,9 +1658,7 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
         if let Some(v) = want_bool(&mut values, "components.dialog.dismiss_on_escape")? {
             config.dialog.dismiss.on_escape = v;
         }
-        if let Some(v) =
-            want_bool(&mut values, "components.dialog.dismiss_on_outside_click")?
-        {
+        if let Some(v) = want_bool(&mut values, "components.dialog.dismiss_on_outside_click")? {
             config.dialog.dismiss.on_outside_click = v;
         }
 
@@ -1699,8 +1699,7 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
         if let Some(v) = want_nonnegative(&mut values, "components.drawer.drag_threshold_px")? {
             config.drawer = config.drawer.drag_threshold_px(v);
         }
-        if let Some(v) =
-            want_nonnegative(&mut values, "components.drawer.drag_velocity_px_per_ms")?
+        if let Some(v) = want_nonnegative(&mut values, "components.drawer.drag_velocity_px_per_ms")?
         {
             let spec = config
                 .drawer
@@ -1734,9 +1733,7 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
         if let Some(v) = want_bool(&mut values, "components.drawer.dismiss_on_escape")? {
             config.drawer.dismiss.on_escape = v;
         }
-        if let Some(v) =
-            want_bool(&mut values, "components.drawer.dismiss_on_outside_click")?
-        {
+        if let Some(v) = want_bool(&mut values, "components.drawer.dismiss_on_outside_click")? {
             config.drawer.dismiss.on_outside_click = v;
         }
 
@@ -1755,24 +1752,29 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
         if let Some(v) = want_bool(&mut values, "components.dropdown_menu.close_on_select")? {
             config.menu.close_on_select = v;
         }
-        if let Some(ms) =
-            want_u64(&mut values, "components.dropdown_menu.submenu_open_delay_ms")?
-        {
-            config.menu =
-                config.menu.submenu_open_delay(std::time::Duration::from_millis(ms));
+        if let Some(ms) = want_u64(
+            &mut values,
+            "components.dropdown_menu.submenu_open_delay_ms",
+        )? {
+            config.menu = config
+                .menu
+                .submenu_open_delay(std::time::Duration::from_millis(ms));
         }
-        if let Some(ms) =
-            want_u64(&mut values, "components.dropdown_menu.submenu_close_delay_ms")?
-        {
-            config.menu =
-                config.menu.submenu_close_delay(std::time::Duration::from_millis(ms));
+        if let Some(ms) = want_u64(
+            &mut values,
+            "components.dropdown_menu.submenu_close_delay_ms",
+        )? {
+            config.menu = config
+                .menu
+                .submenu_close_delay(std::time::Duration::from_millis(ms));
         }
         if let Some(v) = want_bool(&mut values, "components.dropdown_menu.dismiss_on_escape")? {
             config.menu.dismiss.on_escape = v;
         }
-        if let Some(v) =
-            want_bool(&mut values, "components.dropdown_menu.dismiss_on_outside_click")?
-        {
+        if let Some(v) = want_bool(
+            &mut values,
+            "components.dropdown_menu.dismiss_on_outside_click",
+        )? {
             config.menu.dismiss.on_outside_click = v;
         }
 
@@ -1786,19 +1788,22 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
             config.hover_card.overlay = config.hover_card.overlay.gap_px(gap);
         }
         if let Some(ms) = want_u64(&mut values, "components.hover_card.show_delay_ms")? {
-            config.hover_card =
-                config.hover_card.show_delay(std::time::Duration::from_millis(ms));
+            config.hover_card = config
+                .hover_card
+                .show_delay(std::time::Duration::from_millis(ms));
         }
         if let Some(ms) = want_u64(&mut values, "components.hover_card.hide_delay_ms")? {
-            config.hover_card =
-                config.hover_card.hide_delay(std::time::Duration::from_millis(ms));
+            config.hover_card = config
+                .hover_card
+                .hide_delay(std::time::Duration::from_millis(ms));
         }
         if let Some(v) = want_bool(&mut values, "components.hover_card.dismiss_on_escape")? {
             config.hover_card.dismiss.on_escape = v;
         }
-        if let Some(v) =
-            want_bool(&mut values, "components.hover_card.dismiss_on_outside_click")?
-        {
+        if let Some(v) = want_bool(
+            &mut values,
+            "components.hover_card.dismiss_on_outside_click",
+        )? {
             config.hover_card.dismiss.on_outside_click = v;
         }
 

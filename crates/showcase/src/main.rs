@@ -202,7 +202,9 @@ impl Page {
             Page::Responsive => {
                 "Viewport breakpoints and container queries evaluated at layout time."
             }
-            Page::Icons => "Built-in icon packs (Lucide, Tabler, Phosphor, Fluent, Heroicons, Material Symbols, Iconoir, Bootstrap, Radix) with search, styles, semantic mapping, and custom SVG support.",
+            Page::Icons => {
+                "Built-in icon packs (Lucide, Tabler, Phosphor, Fluent, Heroicons, Material Symbols, Iconoir, Bootstrap, Radix) with search, styles, semantic mapping, and custom SVG support."
+            }
             Page::Interaction => {
                 "Unified pointer, keyboard, and focus events with reusable handlers."
             }

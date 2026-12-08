@@ -1581,19 +1581,16 @@ impl Element for AnchoredLayer {
                 if event.keystroke.key == "escape"
                     && crate::pointer_capture::is_owner(window, &drag_owner)
                 {
-                    window.with_element_state::<OverlayRuntime, ()>(
-                        &drag_gid,
-                        |state, _window| {
-                            let mut state = state.unwrap_or_default();
-                            state.drag_active = false;
-                            state.resizing = false;
-                            state.drag_offset = 0.0;
-                            state.drag_start = None;
-                            state.drag_last = None;
-                            state.resize_start = None;
-                            ((), state)
-                        },
-                    );
+                    window.with_element_state::<OverlayRuntime, ()>(&drag_gid, |state, _window| {
+                        let mut state = state.unwrap_or_default();
+                        state.drag_active = false;
+                        state.resizing = false;
+                        state.drag_offset = 0.0;
+                        state.drag_start = None;
+                        state.drag_last = None;
+                        state.resize_start = None;
+                        ((), state)
+                    });
                     crate::pointer_capture::release(window, &drag_owner);
                     crate::motion::request_frame_coalesced(window);
                     cx.stop_propagation();

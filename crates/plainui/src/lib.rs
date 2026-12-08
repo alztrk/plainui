@@ -77,6 +77,9 @@ pub mod motion;
 /// Shared overlay positioning engine (tooltips now; popovers,
 /// dropdowns, selects, and context menus can reuse it).
 pub mod overlay;
+/// Native pointer-capture ownership for drag interactions
+/// (drawer drags, slider/scrollbar drags, custom compositions).
+pub mod pointer_capture;
 /// Ergonomic prelude: the commonly used builders in one import line.
 pub mod prelude;
 /// Native Rendering Engine layer: renderer capabilities,
@@ -85,9 +88,6 @@ pub mod prelude;
 pub mod rendering;
 /// Responsive engine: viewport conditions and container queries.
 pub mod responsive;
-/// Native pointer-capture ownership for drag interactions
-/// (drawer drags, slider/scrollbar drags, custom compositions).
-pub mod pointer_capture;
 /// Semantic colour roles separated from the raw palette.
 pub mod semantic;
 /// Unified Semantic Action Engine: shared activation contract for

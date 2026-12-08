@@ -2688,22 +2688,20 @@ impl IntoElement for ToggleButton {
                     return Err(ActionError::Disabled);
                 }
                 match action {
-                    SemanticAction::Invoke | SemanticAction::Toggle => {
-                        match &wrapped_click {
-                            Some(handler) => {
-                                handler(
-                                    &gpui::ClickEvent::Keyboard(gpui::KeyboardClickEvent {
-                                        button: gpui::KeyboardButton::Enter,
-                                        bounds,
-                                    }),
-                                    window,
-                                    cx,
-                                );
-                                Ok(())
-                            }
-                            None => Err(ActionError::Unsupported),
+                    SemanticAction::Invoke | SemanticAction::Toggle => match &wrapped_click {
+                        Some(handler) => {
+                            handler(
+                                &gpui::ClickEvent::Keyboard(gpui::KeyboardClickEvent {
+                                    button: gpui::KeyboardButton::Enter,
+                                    bounds,
+                                }),
+                                window,
+                                cx,
+                            );
+                            Ok(())
                         }
-                    }
+                        None => Err(ActionError::Unsupported),
+                    },
                     _ => Err(ActionError::Unsupported),
                 }
             })

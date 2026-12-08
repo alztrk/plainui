@@ -859,8 +859,10 @@ pub(crate) fn register_node(
 pub(crate) fn sweep_accessibility(generation: u64) {
     ACCESSIBILITY_REGISTRY.with(|registry| {
         let mut registry = registry.borrow_mut();
-        let before: HashMap<WindowId, usize> =
-            registry.iter().map(|(id, nodes)| (*id, nodes.len())).collect();
+        let before: HashMap<WindowId, usize> = registry
+            .iter()
+            .map(|(id, nodes)| (*id, nodes.len()))
+            .collect();
         registry.retain(|_, nodes| {
             nodes.retain(|node| generation.saturating_sub(node.info.generation) <= 1);
             !nodes.is_empty()
@@ -991,8 +993,7 @@ pub(crate) fn sync_uia_snapshot(window: &mut Window) {
         // Dirty tracking: unchanged trees skip the snapshot build
         // entirely (the platform setter also compares, but avoids
         // the per-frame clone/sort/string work).
-        let already_synced =
-            UIA_SYNCED.with(|synced| synced.borrow().contains(&window_id));
+        let already_synced = UIA_SYNCED.with(|synced| synced.borrow().contains(&window_id));
         let dirty = UIA_DIRTY.with(|dirty| dirty.borrow().contains(&window_id));
         if already_synced && !dirty {
             return;
@@ -1335,12 +1336,12 @@ impl AccessibleElement {
     pub fn semantic_action(
         mut self,
         handler: impl Fn(
-                crate::semantic_actions::SemanticAction,
-                Bounds<Pixels>,
-                &mut Window,
-                &mut App,
-            ) -> Result<(), crate::semantic_actions::ActionError>
-            + 'static,
+            crate::semantic_actions::SemanticAction,
+            Bounds<Pixels>,
+            &mut Window,
+            &mut App,
+        ) -> Result<(), crate::semantic_actions::ActionError>
+        + 'static,
     ) -> AccessibleElement {
         self.semantic_action = Some(std::rc::Rc::new(handler));
         self
@@ -1540,9 +1541,7 @@ pub fn wrap_accessible_with_actions(
 ) -> AnyElement {
     if info.should_register() || info.focus_visible_style.is_some() {
         AccessibleElement::new(element, info, focus_handle)
-            .semantic_action(move |action, bounds, window, cx| {
-                handler(action, bounds, window, cx)
-            })
+            .semantic_action(move |action, bounds, window, cx| handler(action, bounds, window, cx))
             .into_any_element()
     } else {
         element

@@ -119,7 +119,10 @@ impl core::fmt::Display for ShaderError {
             }
             ShaderError::Compile(message) => write!(f, "HLSL compile failed: {message}"),
             ShaderError::TextureTooLarge { width, height } => {
-                write!(f, "shader texture {width}x{height} exceeds the 16384px budget")
+                write!(
+                    f,
+                    "shader texture {width}x{height} exceeds the 16384px budget"
+                )
             }
             ShaderError::UnsupportedTextureFormat => {
                 write!(f, "shader texture data missing or truncated")
@@ -254,9 +257,7 @@ thread_local! {
 /// Register a user texture for shader binding and return its
 /// (Copy) binding handle. The registry keeps the image alive;
 /// at most 16 images are retained (cleared wholesale beyond).
-pub fn register_shader_texture(
-    image: std::sync::Arc<gpui::RenderImage>,
-) -> ShaderTextureBinding {
+pub fn register_shader_texture(image: std::sync::Arc<gpui::RenderImage>) -> ShaderTextureBinding {
     ShaderTextureBinding::with_sampler(image, SamplerConfig::new())
 }
 

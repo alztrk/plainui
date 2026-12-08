@@ -740,6 +740,19 @@ impl<V> RadioGroup<V> {
         self
     }
 
+    /// Apply a named headless behaviour preset from the
+    /// active config (`[behaviors.<name>]`): disabled seeds
+    /// the whole group (later builders override).
+    #[must_use]
+    pub fn behavior_preset(mut self, name: &str) -> RadioGroup<V> {
+        if let Some(preset) = crate::config::current().behavior_preset_named(name) {
+            if let Some(disabled) = preset.disabled {
+                self.disabled = disabled;
+            }
+        }
+        self
+    }
+
     /// Disable the whole group.
     #[must_use]
     pub fn disabled(mut self, disabled: bool) -> RadioGroup<V> {

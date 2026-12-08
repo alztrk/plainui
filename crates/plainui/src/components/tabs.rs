@@ -14,6 +14,16 @@ use std::rc::Rc;
 /// Tab change handler receiving the new index.
 pub type TabChangeHandler = Rc<dyn Fn(usize, &mut Window, &mut App) + 'static>;
 
+/// Structural variant: tab list orientation.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum TabsOrientation {
+    /// Tabs across the top (default).
+    #[default]
+    Horizontal,
+    /// Tabs down the side; panel sits beside the list.
+    Vertical,
+}
+
 /// Tab list style.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
 pub enum TabsVariant {
@@ -149,6 +159,9 @@ pub struct Tabs {
     )>,
     effect: Option<crate::effects::EffectConfig>,
     peer_id: Option<String>,
+    orientation: TabsOrientation,
+    wrap_navigation: bool,
+    typeahead_enabled: bool,
     accessibility: crate::accessibility::AccessibilityInfo,
 }
 
@@ -184,6 +197,9 @@ impl Tabs {
             motion: None,
             effect: None,
             peer_id: None,
+            orientation: TabsOrientation::Horizontal,
+            wrap_navigation: true,
+            typeahead_enabled: true,
         };
         let defaults = crate::config::current().tabs;
         if let Some(variant) = defaults.variant {
@@ -361,6 +377,45 @@ impl Tabs {
         self
     }
 
+    /// Structural variant: horizontal (top) or vertical (side).
+    #[must_use]
+    pub fn orientation(mut self, orientation: TabsOrientation) -> Tabs {
+        self.orientation = orientation;
+        self
+    }
+
+    /// Behavioral variant: keyboard navigation wraps at the
+    /// ends (default true, shared `SelectionBehavior`).
+    #[must_use]
+    pub fn wrap_navigation(mut self, wrap: bool) -> Tabs {
+        self.wrap_navigation = wrap;
+        self
+    }
+
+    /// Behavioral variant: single-character typeahead in the
+    /// keyboard handler (default true).
+    #[must_use]
+    pub fn typeahead(mut self, enabled: bool) -> Tabs {
+        self.typeahead_enabled = enabled;
+        self
+    }
+
+    /// Apply a named headless behaviour preset from the
+    /// active config (`[behaviors.<name>]`): wrap/disabled
+    /// seed this tab list (later builders override).
+    #[must_use]
+    pub fn behavior_preset(mut self, name: &str) -> Tabs {
+        if let Some(preset) = crate::config::current().behavior_preset_named(name) {
+            if let Some(wrap) = preset.wrap {
+                self.wrap_navigation = wrap;
+            }
+            if let Some(disabled) = preset.disabled {
+                self.disabled = disabled;
+            }
+        }
+        self
+    }
+
     /// Disabled state.
     #[must_use]
     pub fn disabled(mut self, disabled: bool) -> Tabs {
@@ -411,7 +466,9 @@ impl IntoElement for Tabs {
         // Shared selection behaviour (required, wrapping):
         // rendering, clicks, semantic selects, and keyboard
         // navigation all read/decide through it.
-        let mut selection = crate::interaction::SelectionBehavior::new(count).required(true);
+        let mut selection = crate::interaction::SelectionBehavior::new(count)
+            .required(true)
+            .wrap(self.wrap_navigation);
         if count > 0 {
             selection.sync_selected(Some(selected));
         }
@@ -420,12 +477,23 @@ impl IntoElement for Tabs {
                 selection.set_disabled(index, true);
             }
         }
+        let vertical = self.orientation == TabsOrientation::Vertical;
         let mut header = div().flex().flex_row();
+        if vertical {
+            header = header.flex_col();
+        }
         if self.variant == TabsVariant::Underline {
-            header = header
-                .border_b_1()
-                .border_color(colors.get(SemanticColor::Border))
-                .gap(tokens.spacing(1.0));
+            header = if vertical {
+                header
+                    .border_r_1()
+                    .border_color(colors.get(SemanticColor::Border))
+                    .gap(tokens.spacing(1.0))
+            } else {
+                header
+                    .border_b_1()
+                    .border_color(colors.get(SemanticColor::Border))
+                    .gap(tokens.spacing(1.0))
+            };
         } else {
             header = header
                 .gap(tokens.spacing(1.0))
@@ -470,14 +538,14 @@ impl IntoElement for Tabs {
                 })
                 .child(label.clone());
             tab = match self.variant {
-                TabsVariant::Underline => tab
-                    .text_color(if is_selected && !self.disabled {
+                TabsVariant::Underline => {
+                    let tab = tab.text_color(if is_selected && !self.disabled {
                         colors.primary
                     } else {
                         background
-                    })
-                    .border_b_2()
-                    .border_color(if is_selected && !self.disabled {
+                    });
+                    let tab = if vertical { tab.border_r_2() } else { tab.border_b_2() };
+                    tab.border_color(if is_selected && !self.disabled {
                         colors.primary
                     } else {
                         Hsla {
@@ -486,7 +554,8 @@ impl IntoElement for Tabs {
                             l: 0.0,
                             a: 0.0,
                         }
-                    }),
+                    })
+                }
                 TabsVariant::Segmented => tab
                     .rounded_token(tokens, Radius::Sm)
                     .bg(background)
@@ -559,17 +628,31 @@ impl IntoElement for Tabs {
             let handler = self.on_change.clone();
             let key_selection = selection.clone();
             let key_peer = self.peer_id.clone();
+            let key_vertical = vertical;
+            let key_typeahead = self.typeahead_enabled;
+            let key_labels: Vec<String> = self
+                .entries
+                .iter()
+                .map(|(_id, label)| label.to_string())
+                .collect();
             header = header.on_key_down(move |event: &KeyDownEvent, window, cx| {
                 let Some(handler) = &handler else { return };
                 if count == 0 {
                     return;
                 }
                 let mut key_selection = key_selection.clone();
-                let next = match event.keystroke.key.as_str() {
-                    "right" => key_selection.move_next(),
-                    "left" => key_selection.move_previous(),
+                let key = event.keystroke.key.as_str();
+                let next = match key {
+                    "right" if !key_vertical => key_selection.move_next(),
+                    "down" if key_vertical => key_selection.move_next(),
+                    "left" if !key_vertical => key_selection.move_previous(),
+                    "up" if key_vertical => key_selection.move_previous(),
                     "home" => key_selection.move_first(),
                     "end" => key_selection.move_last(),
+                    _ if key_typeahead && key.chars().count() == 1 => {
+                        let refs: Vec<&str> = key_labels.iter().map(String::as_str).collect();
+                        key_selection.typeahead(&refs, key)
+                    }
                     _ => None,
                 };
                 if let Some(next) = next {
@@ -583,13 +666,18 @@ impl IntoElement for Tabs {
             });
         }
 
-        let mut root = div()
-            .flex()
-            .flex_col()
-            .gap(tokens.spacing(4.0))
-            .child(header);
+        let mut root = div().flex().gap(tokens.spacing(4.0)).child(header);
+        root = if vertical {
+            root.flex_row()
+        } else {
+            root.flex_col()
+        };
         if let Some(panel) = self.panel {
-            root = root.child(panel);
+            root = if vertical {
+                root.child(div().flex_1().child(panel))
+            } else {
+                root.child(panel)
+            };
         }
         let styled = StyleProps {
             style: self

@@ -153,6 +153,17 @@ impl SliderConfig {
         self
     }
 }
+/// Behavioral variant: where a pointer press may start a drag.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum SliderDragPolicy {
+    /// Pressing anywhere on the track jumps the value there
+    /// and drags (default).
+    #[default]
+    JumpToPosition,
+    /// Only presses on/near the thumb start a drag.
+    ThumbOnly,
+}
+
 /// Draggable slider.
 pub struct Slider {
     id: ElementId,
@@ -178,6 +189,8 @@ pub struct Slider {
     )>,
     effect: Option<crate::effects::EffectConfig>,
     peer_id: Option<String>,
+    read_only: bool,
+    drag_policy: SliderDragPolicy,
     accessibility: crate::accessibility::AccessibilityInfo,
 }
 
@@ -226,6 +239,8 @@ impl Slider {
             motion: None,
             effect: None,
             peer_id: None,
+            read_only: false,
+            drag_policy: SliderDragPolicy::JumpToPosition,
         };
         let defaults = crate::config::current().slider;
         if let Some(v) = defaults.disabled {
@@ -281,7 +296,55 @@ impl Slider {
         if let Some(step) = self.step {
             behavior = behavior.with_step(step);
         }
-        behavior.disabled(self.disabled)
+        behavior.disabled(self.disabled).read_only(self.read_only)
+    }
+
+    /// Behavioral variant: read-only (drag/keyboard/semantic
+    /// value changes blocked; focus preserved).
+    #[must_use]
+    pub fn read_only(mut self, read_only: bool) -> Slider {
+        self.read_only = read_only;
+        self
+    }
+
+    /// Behavioral variant: pointer press policy on the track.
+    #[must_use]
+    pub fn drag_policy(mut self, policy: SliderDragPolicy) -> Slider {
+        self.drag_policy = policy;
+        self
+    }
+
+    /// Apply a named headless behaviour preset from the
+    /// active config (`[behaviors.<name>]`): range bounds /
+    /// value / step / disabled / read-only seed this slider
+    /// (later builders override; the shared `RangeBehavior`
+    /// normalization applies on every path regardless).
+    #[must_use]
+    pub fn behavior_preset(mut self, name: &str) -> Slider {
+        if let Some(preset) = crate::config::current().behavior_preset_named(name) {
+            if let Some(min) = preset.min {
+                self.min = min;
+            }
+            if let Some(max) = preset.max {
+                self.max = max;
+            }
+            if let Some(value) = preset.value {
+                self.value = value;
+                if let Some(handle) = &self.handle {
+                    handle.set(value);
+                }
+            }
+            if let Some(step) = preset.step.filter(|step| *step > 0.0) {
+                self.step = Some(step);
+            }
+            if let Some(disabled) = preset.disabled {
+                self.disabled = disabled;
+            }
+            if let Some(read_only) = preset.read_only {
+                self.read_only = read_only;
+            }
+        }
+        self
     }
 
     /// Automatic peer-state publishing id.
@@ -759,6 +822,7 @@ impl IntoElement for Slider {
             }
         }
         if !self.disabled
+            && !self.read_only
             && let Some(handler) = &self.on_change
         {
             let handler = handler.clone();
@@ -772,6 +836,8 @@ impl IntoElement for Slider {
                 step,
             };
             let capture_owner = format!("slider:{comp_id:?}");
+            let drag_policy = self.drag_policy;
+            let thumb_fraction = self.fraction();
             element = element
                 .on_mouse_down(MouseButton::Left, {
                     let handler = handler.clone();
@@ -783,6 +849,19 @@ impl IntoElement for Slider {
                         // the capture engine tracks ownership so
                         // unexpected capture loss cleans up here too
                         // (the session itself is ended by GPUI).
+                        if drag_policy == SliderDragPolicy::ThumbOnly {
+                            let in_thumb = value_at.sink.borrow().map_or(false, |bounds| {
+                                if bounds.size.width <= px(0.0) {
+                                    return false;
+                                }
+                                let thumb_cx = bounds.left()
+                                    + bounds.size.width * thumb_fraction;
+                                (event.position.x - thumb_cx).abs() <= px(12.0)
+                            });
+                            if !in_thumb {
+                                return;
+                            }
+                        }
                         crate::pointer_capture::acquire(
                             window,
                             capture_owner.clone(),

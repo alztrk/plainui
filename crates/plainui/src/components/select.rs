@@ -208,6 +208,8 @@ pub struct Select<V> {
     dismiss: crate::overlay::DismissConfig,
     disabled_values: Vec<V>,
     peer_id: Option<String>,
+    wrap_navigation: bool,
+    typeahead_enabled: bool,
 }
 
 impl<V> std::fmt::Debug for Select<V>
@@ -260,6 +262,8 @@ impl<V> Select<V> {
             dismiss: crate::overlay::DismissConfig::new(),
             disabled_values: Vec::new(),
             peer_id: None,
+            wrap_navigation: true,
+            typeahead_enabled: true,
         };
         let defaults = crate::config::current().select;
         if let Some(placeholder) = defaults.placeholder {
@@ -549,6 +553,38 @@ impl<V> Select<V> {
         self
     }
 
+    /// Behavioral variant: keyboard navigation wraps at the
+    /// ends (default true, shared `SelectionBehavior`).
+    #[must_use]
+    pub fn wrap_navigation(mut self, wrap: bool) -> Select<V> {
+        self.wrap_navigation = wrap;
+        self
+    }
+
+    /// Behavioral variant: single-character typeahead
+    /// (default true).
+    #[must_use]
+    pub fn typeahead(mut self, enabled: bool) -> Select<V> {
+        self.typeahead_enabled = enabled;
+        self
+    }
+
+    /// Apply a named headless behaviour preset from the
+    /// active config (`[behaviors.<name>]`): wrap/disabled
+    /// seed this select (later builders override).
+    #[must_use]
+    pub fn behavior_preset(mut self, name: &str) -> Select<V> {
+        if let Some(preset) = crate::config::current().behavior_preset_named(name) {
+            if let Some(wrap) = preset.wrap {
+                self.wrap_navigation = wrap;
+            }
+            if let Some(disabled) = preset.disabled {
+                self.disabled = disabled;
+            }
+        }
+        self
+    }
+
     /// Automatic peer-state publishing id (open/selected/
     /// disabled published from trigger, keyboard, and option
     /// activation paths).
@@ -661,7 +697,8 @@ where
             .options
             .iter()
             .position(|(value, _label)| Some(value) == self.value.as_ref());
-        let mut selection = crate::interaction::SelectionBehavior::new(self.options.len());
+        let mut selection = crate::interaction::SelectionBehavior::new(self.options.len())
+            .wrap(self.wrap_navigation);
         for (index, (value, _label)) in self.options.iter().enumerate() {
             if self.disabled_values.contains(value) {
                 selection.set_disabled(index, true);
@@ -749,6 +786,7 @@ where
                 let disabled_snapshot: Vec<V> = self.disabled_values.clone();
                 let highlight_key = hi_idx;
                 let key_disabled = self.disabled;
+                let key_typeahead = self.typeahead_enabled;
                 let key_peer = self.peer_id.clone();
                 let selection_key = selection.clone();
                 let on_highlight_key = self.on_highlight_change.clone();
@@ -863,7 +901,7 @@ where
                                 }
                             }
                         }
-                        key if key.chars().count() == 1 => {
+                        key if key_typeahead && key.chars().count() == 1 => {
                             if let Some(idx) = selection.typeahead(&label_refs, &key.to_string()) {
                                 highlight(idx, window, cx);
                             }

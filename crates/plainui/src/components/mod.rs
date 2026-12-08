@@ -89,10 +89,10 @@ pub use select::{Select, SelectConfig};
 pub use selectable_text::SelectableTextState;
 pub use separator::{Orientation, Separator, SeparatorConfig};
 pub use skeleton::{Skeleton, SkeletonConfig, SkeletonShape};
-pub use slider::{Slider, SliderConfig, SliderHandle};
+pub use slider::{Slider, SliderConfig, SliderDragPolicy, SliderHandle};
 pub use spinner::{Spinner, SpinnerConfig, SpinnerElement};
 pub use switch::{Switch, SwitchConfig, SwitchHandle};
-pub use tabs::{Tabs, TabsConfig, TabsVariant};
+pub use tabs::{Tabs, TabsConfig, TabsOrientation, TabsVariant};
 pub use text_input::{
     Input, TextInputConfig, TextInputState, Textarea, ValidationState,
     bind_keys as bind_text_input_keys,

@@ -769,6 +769,18 @@ impl TextInputState {
         self.disabled = disabled;
     }
 
+    /// Apply a named headless behaviour preset from the
+    /// active config (`[behaviors.<name>]`) as editable
+    /// policy (read-only/disabled/password/invalid via the
+    /// shared `EditableConfig`); later builders override.
+    #[must_use]
+    pub fn behavior_preset(mut self, name: &str) -> TextInputState {
+        if let Some(preset) = crate::config::current().behavior_preset_named(name) {
+            preset.editable_config().apply(&mut self);
+        }
+        self
+    }
+
     /// Automatic peer-state publishing id (focus/focus-visible
     /// from the focus subscriptions; disabled/invalid refreshed
     /// on every edit path).

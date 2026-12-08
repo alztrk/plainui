@@ -1099,6 +1099,186 @@ impl Showcase {
                             ),
                     ),
             ))
+            .child(self.section(
+                "Fixed positioning (window corner badge)",
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme.tokens.spacing(3.0))
+                    .child(note(theme, "The small badge at the window's bottom-right corner is viewport-fixed: scroll this page — it stays. It is the Fixed element rendered from this section."))
+                    .child(
+                        Fixed::wrapped(
+                            PlainBox::new()
+                                .style(Style::new().bg_semantic(SemanticColor::Primary).text_semantic(SemanticColor::PrimaryForeground).rounded(999.0).px(12.0).py(6.0))
+                                .child(div().child("fixed")),
+                        )
+                        .right(24.0)
+                        .bottom(24.0)
+                        .z_index(50),
+                    ),
+            ))
+            .child(self.section(
+                "Sticky positioning (scroll the box)",
+                ScrollArea::new("util-sticky")
+                    .max_height(px(200.0))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .child(Sticky::wrapped(div().p(px(8.0)).bg(theme.colors.get(SemanticColor::Primary)).text_theme(theme, SemanticColor::PrimaryForeground).child("Sticky header A")).top(0.0))
+                                    .children((0..5).map(|i| div().h(px(70.0)).flex().items_center().child(format!("Section A item {i}")).into_any_element()).collect::<Vec<_>>()),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .child(Sticky::wrapped(div().p(px(8.0)).bg(theme.colors.get(SemanticColor::Muted)).child("Sticky header B")).top(0.0))
+                                    .children((0..5).map(|i| div().h(px(70.0)).flex().items_center().child(format!("Section B item {i}")).into_any_element()).collect::<Vec<_>>()),
+                            ),
+                    ),
+            ))
+            .child(self.section(
+                "Stacking (z-index overlap; click the top box)",
+                div()
+                    .relative()
+                    .w(px(320.0))
+                    .h(px(110.0))
+                    .child(
+                        Button::new("z=-1")
+                            .style(Style::new().absolute().top(8.0).left(8.0).z_index(-1))
+                            .on_click({
+                                let weak = Self::weak(cx);
+                                move |_e, _w, app| {
+                                    let _ = weak.update(app, |this, cx| {
+                                        this.last_event = "Stacking: z=-1".to_string();
+                                        cx.notify();
+                                    });
+                                }
+                            }),
+                    )
+                    .child(
+                        Button::new("z=0")
+                            .style(Style::new().absolute().top(40.0).left(90.0))
+                            .on_click({
+                                let weak = Self::weak(cx);
+                                move |_e, _w, app| {
+                                    let _ = weak.update(app, |this, cx| {
+                                        this.last_event = "Stacking: z=0".to_string();
+                                        cx.notify();
+                                    });
+                                }
+                            }),
+                    )
+                    .child(
+                        Button::new("z=10")
+                            .style(Style::new().absolute().top(72.0).left(170.0).layer(StackingLayer::Raised))
+                            .on_click({
+                                let weak = Self::weak(cx);
+                                move |_e, _w, app| {
+                                    let _ = weak.update(app, |this, cx| {
+                                        this.last_event = "Stacking: z=10 (top)".to_string();
+                                        cx.notify();
+                                    });
+                                }
+                            }),
+                    ),
+            ))
+            .child(self.section(
+                "Viewport + container units",
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme.tokens.spacing(3.0))
+                    .child(
+                        PlainBox::new()
+                            .style(Style::new().w_vw(18.0).h_vh(6.0).bg_semantic(SemanticColor::Muted).rounded(8.0).p(8.0))
+                            .child(div().child("18vw × 6vh")),
+                    )
+                    .child(note(theme, "50cqw of the named container below (resize the window):"))
+                    .child(
+                        Container::new()
+                            .query_container("util-units")
+                            .id("util-units-box")
+                            .style(Style::new().w(320.0).bg_semantic(SemanticColor::Background).rounded(8.0))
+                            .child(
+                                PlainBox::new()
+                                    .style(Style::new().w_cqw(50.0).h_cqh(100.0).bg_semantic(SemanticColor::Primary).rounded(8.0).p(8.0))
+                                    .child(div().child("50cqw")),
+                            ),
+                    ),
+            ))
+            .child(self.section(
+                "Intrinsic sizing",
+                div()
+                    .flex()
+                    .flex_row()
+                    .gap(theme.tokens.spacing(3.0))
+                    .items_start()
+                    .child(
+                        Intrinsic::new(div().child("max-content"))
+                            .w_max_content()
+                            .style(Style::new().bg_semantic(SemanticColor::Muted).rounded(8.0).p(8.0)),
+                    )
+                    .child(
+                        Intrinsic::new(div().child("min-content wraps"))
+                            .w_min_content()
+                            .h_max_content()
+                            .style(Style::new().bg_semantic(SemanticColor::Muted).rounded(8.0).p(8.0)),
+                    )
+                    .child(
+                        PlainBox::new()
+                            .style(Style::new().w_fit_content(120.0).bg_semantic(SemanticColor::Muted).rounded(8.0).p(8.0))
+                            .child(div().child("fit-content(120px) box text wraps here")),
+                    ),
+            ))
+            .child(self.section(
+                "Logical properties (RTL scope)",
+                Container::new()
+                    .direction(StyleDirection::Rtl)
+                    .child(
+                        Flex::new()
+                            .row()
+                            .gap(8.0)
+                            .child(Button::new("First").variant(ButtonVariant::Secondary))
+                            .child(Button::new("Second").variant(ButtonVariant::Secondary))
+                            .child(
+                                PlainBox::new()
+                                    .style(Style::new().ms(16.0).ps(12.0).bg_semantic(SemanticColor::Muted).rounded(8.0))
+                                    .child(div().child("ms/ps (inline-start = right under RTL)")),
+                            ),
+                    ),
+            ))
+            .child(self.section(
+                "Grid dense flow (hole backfilled only in dense)",
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme.tokens.spacing(4.0))
+                    .child(note(theme, "X at (1,1), Y at (1,3); auto items A/B: normal row flow continues at row 2, row-dense backfills the (1,2) hole with A."))
+                    .child(
+                        Grid::new()
+                            .cols(3)
+                            .gap(8.0)
+                            .child_at(div().flex().items_center().justify_center().h(px(36.0)).child("X"), 1, 1, 1, 1)
+                            .child_at(div().flex().items_center().justify_center().h(px(36.0)).child("Y"), 1, 3, 1, 1)
+                            .child(div().flex().items_center().justify_center().h(px(36.0)).child("A"))
+                            .child(div().flex().items_center().justify_center().h(px(36.0)).child("B")),
+                    )
+                    .child(
+                        Grid::new()
+                            .cols(3)
+                            .auto_flow(GridFlow::RowDense)
+                            .gap(8.0)
+                            .child_at(div().flex().items_center().justify_center().h(px(36.0)).child("X"), 1, 1, 1, 1)
+                            .child_at(div().flex().items_center().justify_center().h(px(36.0)).child("Y"), 1, 3, 1, 1)
+                            .child(div().flex().items_center().justify_center().h(px(36.0)).child("A"))
+                            .child(div().flex().items_center().justify_center().h(px(36.0)).child("B")),
+                    ),
+            ))
     }
 
     pub(crate) fn compositions_page(&self, cx: &mut Context<Self>) -> Div {

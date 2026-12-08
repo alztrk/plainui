@@ -1640,6 +1640,13 @@ impl Fixed {
         self.top(value).right(value).bottom(value).left(value)
     }
 
+    /// Stacking level among siblings.
+    #[must_use]
+    pub fn z_index(mut self, value: i32) -> Fixed {
+        self.style = self.style.z_index(value);
+        self
+    }
+
     /// Logical inline-start inset (resolved at call time).
     #[must_use]
     pub fn inset_inline_start(mut self, value: f32) -> Fixed {
@@ -1892,6 +1899,13 @@ impl Sticky {
     #[must_use]
     pub fn left(mut self, value: f32) -> Sticky {
         self.left = Some(StyleLength::Px(px(value)));
+        self
+    }
+
+    /// Stacking level among siblings.
+    #[must_use]
+    pub fn z_index(mut self, value: i32) -> Sticky {
+        self.style = self.style.z_index(value);
         self
     }
 

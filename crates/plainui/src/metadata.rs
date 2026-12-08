@@ -31,6 +31,12 @@ pub struct ComponentMetadata {
     pub slots: &'static [&'static str],
     /// Shared headless behaviour name, when applicable.
     pub headless: Option<&'static str>,
+    /// Supported variant axis values (visual/structural/
+    /// behavioral), using the component's real public names.
+    pub variants: &'static [&'static str],
+    /// Semantic actions the component actually handles
+    /// (verified against its semantic-action handler).
+    pub semantic_actions: &'static [&'static str],
 }
 
 const fn entry(
@@ -45,6 +51,8 @@ const fn entry(
     description: &'static str,
     slots: &'static [&'static str],
     headless: Option<&'static str>,
+    variants: &'static [&'static str],
+    semantic_actions: &'static [&'static str],
 ) -> ComponentMetadata {
     ComponentMetadata {
         name,
@@ -58,6 +66,8 @@ const fn entry(
         description,
         slots,
         headless,
+        variants,
+        semantic_actions,
     }
 }
 
@@ -75,6 +85,8 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         "Modal confirmation dialog with destructive emphasis.",
         &["content", "actions"],
         Some("overlay-trigger"),
+        &["modal"],
+        &["Expand", "Collapse", "Dismiss", "Invoke"],
     ),
     entry(
         "Avatar",
@@ -88,6 +100,8 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         "Circular avatar with initials or custom content.",
         &["content"],
         None,
+        &["size"],
+        &[],
     ),
     entry(
         "Badge",
@@ -101,6 +115,8 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         "Small status pill or dot.",
         &["content"],
         None,
+        &["solid", "secondary", "soft", "outline", "ghost", "link", "destructive", "dot"],
+        &[],
     ),
     entry(
         "Button",
@@ -114,6 +130,8 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         "Primary text button with variants, sizes, icons, and loading state.",
         &["leading", "trailing", "label"],
         Some("pressable"),
+        &["solid", "secondary", "soft", "outline", "ghost", "link", "destructive", "elevated", "gradient", "custom (TOML)"],
+        &["Invoke"],
     ),
     entry(
         "ButtonGroup",
@@ -127,6 +145,8 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         "Joined button row/column sharing borders and corners.",
         &["content"],
         None,
+        &["joined (orientation)"],
+        &[],
     ),
     entry(
         "Card",
@@ -140,6 +160,8 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         "Surface container with header, body, and footer slots.",
         &["header", "content", "footer"],
         None,
+        &["elevated"],
+        &[],
     ),
     entry(
         "Checkbox",
@@ -153,6 +175,8 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         "Tri-state capable checkbox (controlled or uncontrolled).",
         &["label"],
         Some("toggle"),
+        &["tri-state (allow_indeterminate)", "label leading/trailing"],
+        &["Invoke", "Toggle"],
     ),
     entry(
         "ContextMenu",
@@ -166,6 +190,8 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         "Right-click anchored menu with keyboard navigation.",
         &["content"],
         Some("overlay-trigger"),
+        &["trigger_mode=context"],
+        &["Expand", "Collapse", "Dismiss", "Invoke", "Select (items)"],
     ),
     entry(
         "Dialog",
@@ -179,6 +205,8 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         "Modal dialog surface with focus trap and dismissal.",
         &["content", "actions"],
         Some("overlay-trigger"),
+        &["modal"],
+        &["Expand", "Collapse", "Dismiss", "Invoke"],
     ),
     entry(
         "Drawer",
@@ -192,6 +220,8 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         "Edge-anchored sliding panel (sheet).",
         &["content", "header"],
         Some("overlay-trigger"),
+        &["side"],
+        &["Expand", "Collapse", "Dismiss", "Invoke"],
     ),
     entry(
         "DropdownMenu",
@@ -205,6 +235,8 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         "Anchored dropdown menu with hover intent submenus.",
         &["content"],
         Some("overlay-trigger"),
+        &["trigger_mode"],
+        &["Expand", "Collapse", "Dismiss", "Invoke", "Select (items)"],
     ),
     entry(
         "HoverCard",
@@ -218,6 +250,8 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         "Hover-intent rich preview anchored to a trigger.",
         &["content"],
         Some("overlay-trigger"),
+        &["trigger_mode=hover"],
+        &["Expand", "Collapse", "Dismiss", "Invoke"],
     ),
     entry(
         "IconButton",
@@ -231,6 +265,8 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         "Square icon-only button.",
         &["icon"],
         Some("pressable"),
+        &["solid", "secondary", "soft", "outline", "ghost", "link", "destructive", "elevated", "gradient", "custom (TOML)"],
+        &["Invoke"],
     ),
     entry(
         "Input",
@@ -244,6 +280,8 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         "Single-line text editing with slots, IME, and validation.",
         &["leading", "trailing"],
         Some("editable"),
+        &["password", "validation states"],
+        &["SetText", "SetTextSelection"],
     ),
     entry(
         "Label",
@@ -257,6 +295,8 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         "Form label text with required marker and optional selectable backing.",
         &[],
         None,
+        &["size", "weight"],
+        &[],
     ),
     entry(
         "Popover",
@@ -270,6 +310,8 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         "Anchored popover surface with placement and dismissal.",
         &["content"],
         Some("overlay-trigger"),
+        &["trigger_mode: click/hover/focus"],
+        &["Expand", "Collapse", "Dismiss", "Invoke"],
     ),
     entry(
         "ProgressBar",
@@ -283,6 +325,8 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         "Determinate/indeterminate progress indicator.",
         &[],
         Some("range"),
+        &["determinate", "indeterminate"],
+        &["SetValue (read-only)"],
     ),
     entry(
         "RadioButton",
@@ -296,6 +340,8 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         "Exclusive-choice radio option.",
         &["leading", "label", "trailing"],
         Some("selection"),
+        &["leading/trailing slots"],
+        &["Invoke", "Select"],
     ),
     entry(
         "RadioGroup",
@@ -309,6 +355,8 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         "Single-choice radio group with roving focus.",
         &["content"],
         Some("selection"),
+        &["group"],
+        &["Invoke", "Select (via options)"],
     ),
     entry(
         "ScrollArea",
@@ -322,6 +370,8 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         "Scrollable viewport with classic or overlay scrollbars.",
         &["content"],
         None,
+        &["classic/overlay scrollbars"],
+        &["ScrollTo", "ScrollIntoView"],
     ),
     entry(
         "Scrollbar",
@@ -335,6 +385,8 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         "Standalone draggable scrollbar bound to a ScrollHandle.",
         &[],
         None,
+        &["orientation"],
+        &["SetValue", "ScrollTo"],
     ),
     entry(
         "Select",
@@ -348,6 +400,8 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         "Controlled dropdown select with typeahead and disabled options.",
         &["leading", "trailing"],
         Some("selection"),
+        &["leading/trailing slots"],
+        &["Expand", "Collapse", "Dismiss", "Invoke", "Select (options)"],
     ),
     entry(
         "SelectableText",
@@ -361,6 +415,8 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         "Read-only selectable text with drag/word selection.",
         &[],
         Some("editable"),
+        &["white-space modes", "text-transform"],
+        &[],
     ),
     entry(
         "Separator",
@@ -374,6 +430,8 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         "Horizontal or vertical divider.",
         &[],
         None,
+        &["orientation"],
+        &[],
     ),
     entry(
         "Sheet",
@@ -387,6 +445,8 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         "Modal edge panel (drawer variant).",
         &["content"],
         Some("overlay-trigger"),
+        &["side"],
+        &["Expand", "Collapse", "Dismiss", "Invoke"],
     ),
     entry(
         "Skeleton",
@@ -400,6 +460,8 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         "Shimmering placeholder loading surface.",
         &[],
         None,
+        &["shape"],
+        &[],
     ),
     entry(
         "Slider",
@@ -413,6 +475,8 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         "Draggable stepped range slider with pointer capture.",
         &[],
         Some("range"),
+        &["drag_policy: jump/thumb-only", "read_only"],
+        &["SetValue", "Increment", "Decrement"],
     ),
     entry(
         "Spinner",
@@ -426,6 +490,8 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         "Rotating eight-spoke loading indicator.",
         &[],
         None,
+        &["size"],
+        &[],
     ),
     entry(
         "SplitButton",
@@ -439,6 +505,8 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         "Main-action plus chevron dropdown button (controlled open).",
         &["menu"],
         Some("overlay-trigger"),
+        &["connected geometry"],
+        &["Invoke (main)", "Expand/Collapse (chevron)"],
     ),
     entry(
         "Switch",
@@ -452,6 +520,8 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         "On/off switch (controlled or uncontrolled).",
         &["label"],
         Some("toggle"),
+        &["label leading/trailing"],
+        &["Toggle", "Invoke"],
     ),
     entry(
         "Tabs",
@@ -465,6 +535,8 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         "Tab list with roving focus and keyboard navigation.",
         &["content"],
         Some("selection"),
+        &["underline", "segmented", "orientation: horizontal/vertical"],
+        &["Invoke", "Select"],
     ),
     entry(
         "Textarea",
@@ -478,6 +550,8 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         "Multi-line text editing with caret-line scrolling.",
         &["leading", "trailing"],
         Some("editable"),
+        &["rows", "validation states"],
+        &["SetText", "SetTextSelection"],
     ),
     entry(
         "Toast",
@@ -491,6 +565,8 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         "Notification toast with manager-hosted queue.",
         &["content", "actions"],
         None,
+        &["variant: default/success/warning/error/info/loading"],
+        &["Dismiss", "Invoke (host items)"],
     ),
     entry(
         "ToggleButton",
@@ -504,6 +580,8 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         "Pressed/unpressed toggle button.",
         &["leading", "trailing", "label"],
         Some("toggle"),
+        &["solid", "secondary", "soft", "outline", "ghost", "link", "destructive", "elevated", "gradient", "custom (TOML)"],
+        &["Invoke", "Toggle"],
     ),
     entry(
         "Tooltip",
@@ -517,6 +595,8 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         "Hover/focus tooltip with adaptive placement.",
         &["content"],
         Some("overlay-trigger"),
+        &["placement (13 anchors)"],
+        &[],
     ),
 ];
 

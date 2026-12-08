@@ -1120,9 +1120,10 @@ impl DirectXRenderer {
         // Horizontal: capture -> blur.
         self.unbind_sprite_srv();
         unsafe {
-            self.devices
-                .device_context
-                .ClearRenderTargetView(self.resources.fx_blur_view[level][0].as_ref().unwrap(), &[0.0; 4]);
+            self.devices.device_context.ClearRenderTargetView(
+                self.resources.fx_blur_view[level][0].as_ref().unwrap(),
+                &[0.0; 4],
+            );
             self.devices
                 .device_context
                 .OMSetRenderTargets(Some(&self.resources.fx_blur_view[level]), None);

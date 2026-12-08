@@ -1555,8 +1555,50 @@ impl IntoElement for ScrollArea {
                 }
             }
         }
+        // Config scroll-padding/overscroll defaults fill in
+        // builder-unset (zero/auto) fields.
+        let mut effective_padding = self.scroll_padding;
+        {
+            let defaults = crate::config::current().scrollbar;
+            if effective_padding.top == 0.0 {
+                if let Some(v) = defaults.scroll_padding_top {
+                    effective_padding.top = v;
+                }
+            }
+            if effective_padding.right == 0.0 {
+                if let Some(v) = defaults.scroll_padding_right {
+                    effective_padding.right = v;
+                }
+            }
+            if effective_padding.bottom == 0.0 {
+                if let Some(v) = defaults.scroll_padding_bottom {
+                    effective_padding.bottom = v;
+                }
+            }
+            if effective_padding.left == 0.0 {
+                if let Some(v) = defaults.scroll_padding_left {
+                    effective_padding.left = v;
+                }
+            }
+        }
+        let effective_overscroll_x = if self.overscroll_x == OverscrollBehavior::Auto {
+            crate::config::current()
+                .scrollbar
+                .overscroll_x
+                .unwrap_or(OverscrollBehavior::Auto)
+        } else {
+            self.overscroll_x
+        };
+        let effective_overscroll_y = if self.overscroll_y == OverscrollBehavior::Auto {
+            crate::config::current()
+                .scrollbar
+                .overscroll_y
+                .unwrap_or(OverscrollBehavior::Auto)
+        } else {
+            self.overscroll_y
+        };
         let scroll_behavior = effective_behavior;
-        let scroll_padding = self.scroll_padding;
+        let scroll_padding = effective_padding;
         let scroll_area_id = self.id.clone();
         let scroll_orientation = self.orientation;
         let wrap_root = move |root: Div| -> AnyElement {
@@ -1706,12 +1748,12 @@ impl IntoElement for ScrollArea {
             ScrollOrientation::Vertical => viewport,
         };
         viewport = viewport.track_scroll(&self.handle).child(content);
-        if self.overscroll_x != OverscrollBehavior::Auto
-            || self.overscroll_y != OverscrollBehavior::Auto
+        if effective_overscroll_x != OverscrollBehavior::Auto
+            || effective_overscroll_y != OverscrollBehavior::Auto
         {
             let wheel_handle = self.handle.clone();
-            let overscroll_x = self.overscroll_x;
-            let overscroll_y = self.overscroll_y;
+            let overscroll_x = effective_overscroll_x;
+            let overscroll_y = effective_overscroll_y;
             viewport = viewport.on_scroll_wheel(move |event, window, cx| {
                 let delta = event.delta.pixel_delta(window.line_height());
                 let offset = wheel_handle.offset();
@@ -1761,7 +1803,7 @@ impl IntoElement for ScrollArea {
             handle: self.handle.clone(),
             behavior: effective_behavior,
             orientation: self.orientation,
-            padding: self.scroll_padding,
+            padding: effective_padding,
         }
         .into_any_element();
         let vbar = |id: ElementId, theme: &Theme, thickness: Option<Pixels>| {

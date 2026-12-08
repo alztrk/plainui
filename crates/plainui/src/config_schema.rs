@@ -422,6 +422,143 @@ fn style_from_keys(values: &mut HashMap<String, TomlValue>, prefix: &str) -> Res
                     }
                 });
             }
+            "letter_spacing" => style = style.letter_spacing(num_signed(&value, &path)?),
+            "word_spacing" => style = style.word_spacing(num_signed(&value, &path)?),
+            "font_fallbacks" => {
+                let TomlValue::Array(entries) = &value else {
+                    return Err(validation(format!("{path}: expected an array of strings")));
+                };
+                let mut names: Vec<&'static str> = Vec::new();
+                for entry in entries {
+                    let TomlValue::String(s) = entry else {
+                        return Err(validation(format!(
+                            "{path}: every fallback must be a string"
+                        )));
+                    };
+                    // Static storage for a config-load-time name
+                    // (same bounded leak rationale as font_family).
+                    names.push(Box::leak(s.clone().into_boxed_str()));
+                }
+                style = style.font_fallbacks(Box::leak(names.into_boxed_slice()));
+            }
+            "word_break" => {
+                let TomlValue::String(s) = &value else {
+                    return Err(validation(format!("{path}: expected a string")));
+                };
+                style = style.word_break(match s.trim().to_lowercase().as_str() {
+                    "normal" => crate::style::StyleWordBreak::Normal,
+                    "break-all" | "break_all" => crate::style::StyleWordBreak::BreakAll,
+                    "keep-all" | "keep_all" => crate::style::StyleWordBreak::KeepAll,
+                    "break-word" | "break_word" => crate::style::StyleWordBreak::BreakWord,
+                    other => {
+                        return Err(validation(format!(
+                            "{path}: unknown word_break {other:?}"
+                        )))
+                    }
+                });
+            }
+            "text_shadow_offset_x" => {
+                style.text_shadow = Some(
+                    style
+                        .text_shadow
+                        .unwrap_or_default()
+                        .offset_x(num_signed(&value, &path)?),
+                );
+            }
+            "text_shadow_offset_y" => {
+                style.text_shadow = Some(
+                    style
+                        .text_shadow
+                        .unwrap_or_default()
+                        .offset_y(num_signed(&value, &path)?),
+                );
+            }
+            "text_shadow_blur" => {
+                style.text_shadow = Some(
+                    style
+                        .text_shadow
+                        .unwrap_or_default()
+                        .blur(num(&value, &path)?),
+                );
+            }
+            "text_shadow_color" => {
+                style.text_shadow = Some(
+                    style
+                        .text_shadow
+                        .unwrap_or_default()
+                        .color(want_color(&value, &path)?),
+                );
+            }
+            "overline_thickness" => {
+                style.overline = Some(
+                    style
+                        .overline
+                        .unwrap_or_default()
+                        .thickness(num(&value, &path)?),
+                );
+            }
+            "overline_color" => {
+                style.overline = Some(
+                    style
+                        .overline
+                        .unwrap_or_default()
+                        .color(want_color(&value, &path)?),
+                );
+            }
+            "overline_kind" => {
+                let TomlValue::String(s) = &value else {
+                    return Err(validation(format!("{path}: expected a string")));
+                };
+                style.overline = Some(
+                    style
+                        .overline
+                        .unwrap_or_default()
+                        .kind(line_kind_from_name(s, &path)?),
+                );
+            }
+            "underline_thickness" => {
+                style.underline_style = Some(
+                    style
+                        .underline_style
+                        .unwrap_or_default()
+                        .thickness(num(&value, &path)?),
+                );
+            }
+            "underline_color" => {
+                style.underline_style = Some(
+                    style
+                        .underline_style
+                        .unwrap_or_default()
+                        .color(want_color(&value, &path)?),
+                );
+            }
+            "underline_kind" => {
+                let TomlValue::String(s) = &value else {
+                    return Err(validation(format!("{path}: expected a string")));
+                };
+                style.underline_style = Some(
+                    style
+                        .underline_style
+                        .unwrap_or_default()
+                        .kind(line_kind_from_name(s, &path)?),
+                );
+            }
+            "strikethrough_thickness" => {
+                style.strikethrough_style = Some(
+                    style
+                        .strikethrough_style
+                        .unwrap_or_default()
+                        .thickness(num(&value, &path)?),
+                );
+            }
+            "strikethrough_color" => {
+                style.strikethrough_style = Some(
+                    style
+                        .strikethrough_style
+                        .unwrap_or_default()
+                        .color(want_color(&value, &path)?),
+                );
+            }
             "white_space" => {
                 let TomlValue::String(s) = &value else {
                     return Err(validation(format!("{path}: expected a string")));
@@ -429,6 +566,10 @@ fn style_from_keys(values: &mut HashMap<String, TomlValue>, prefix: &str) -> Res
                 style = style.white_space(match s.trim().to_lowercase().as_str() {
                     "normal" => crate::style::StyleWhiteSpace::Normal,
                     "nowrap" | "no-wrap" => crate::style::StyleWhiteSpace::NoWrap,
+                    "pre" => crate::style::StyleWhiteSpace::Pre,
+                    "pre-wrap" | "pre_wrap" => crate::style::StyleWhiteSpace::PreWrap,
+                    "pre-line" | "pre_line" => crate::style::StyleWhiteSpace::PreLine,
+                    "break-spaces" | "break_spaces" => crate::style::StyleWhiteSpace::BreakSpaces,
                     other => {
                         return Err(validation(format!(
                             "{path}: unknown white_space {other:?} (expected normal or nowrap)"
@@ -544,6 +685,21 @@ fn negate_style_length(len: crate::style::StyleLength) -> Option<crate::style::S
 
 /// Signed length (insets may be negative): a TOML number (px) or a
 /// length string with an optional leading `-`.
+fn line_kind_from_name(name: &str, path: &str) -> Result<crate::style::StyleLineKind> {
+    Ok(match name.trim().to_lowercase().as_str() {
+        "solid" => crate::style::StyleLineKind::Solid,
+        "double" => crate::style::StyleLineKind::Double,
+        "dotted" => crate::style::StyleLineKind::Dotted,
+        "dashed" => crate::style::StyleLineKind::Dashed,
+        "wavy" => crate::style::StyleLineKind::Wavy,
+        other => {
+            return Err(validation(format!(
+                "{path}: unknown decoration line style {other:?}"
+            )))
+        }
+    })
+}
+
 fn style_length_signed_from_value(
     value: &TomlValue,
     path: &str,
@@ -1198,6 +1354,36 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
     scrollbar.smooth_scroll = want_bool(&mut values, "scrollbar.smooth_scroll")?;
     if let Some(duration) = want_u64(&mut values, "scrollbar.scroll_duration_ms")? {
         scrollbar.scroll_duration_ms = Some(duration);
+    }
+    scrollbar.scroll_padding_top = want_nonnegative(&mut values, "scrollbar.scroll_padding_top")?;
+    scrollbar.scroll_padding_right =
+        want_nonnegative(&mut values, "scrollbar.scroll_padding_right")?;
+    scrollbar.scroll_padding_bottom =
+        want_nonnegative(&mut values, "scrollbar.scroll_padding_bottom")?;
+    scrollbar.scroll_padding_left =
+        want_nonnegative(&mut values, "scrollbar.scroll_padding_left")?;
+    for (key, target) in [
+        (
+            "scrollbar.overscroll_x",
+            &mut scrollbar.overscroll_x,
+        ),
+        (
+            "scrollbar.overscroll_y",
+            &mut scrollbar.overscroll_y,
+        ),
+    ] {
+        if let Some(raw) = want_str(&mut values, key)? {
+            *target = Some(match raw.trim().to_lowercase().as_str() {
+                "auto" => crate::components::scrollbar::OverscrollBehavior::Auto,
+                "contain" => crate::components::scrollbar::OverscrollBehavior::Contain,
+                "none" => crate::components::scrollbar::OverscrollBehavior::None,
+                other => {
+                    return Err(validation(format!(
+                        "{key}: unknown overscroll behavior {other:?} (expected auto, contain, or none)"
+                    )));
+                }
+            });
+        }
     }
     config.scrollbar = scrollbar;
 

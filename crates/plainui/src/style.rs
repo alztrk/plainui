@@ -1136,7 +1136,7 @@ impl StyleLineKind {
 }
 
 /// Explicit underline/overline style (theme-resolved colour).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct StyleUnderline {
     /// Thickness (logical px).
     pub thickness: f32,
@@ -1164,6 +1164,13 @@ impl StyleUnderline {
         self
     }
 
+    /// Thickness override (logical px).
+    #[must_use]
+    pub const fn thickness(mut self, value: f32) -> StyleUnderline {
+        self.thickness = value.max(0.0);
+        self
+    }
+
     /// Line-kind override.
     #[must_use]
     pub const fn kind(mut self, kind: StyleLineKind) -> StyleUnderline {
@@ -1186,7 +1193,7 @@ impl StyleUnderline {
 }
 
 /// Explicit strikethrough style.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct StyleStrikethrough {
     /// Thickness (logical px).
     pub thickness: f32,
@@ -1211,6 +1218,13 @@ impl StyleStrikethrough {
         self
     }
 
+    /// Thickness override (logical px).
+    #[must_use]
+    pub const fn thickness(mut self, value: f32) -> StyleStrikethrough {
+        self.thickness = value.max(0.0);
+        self
+    }
+
     fn to_gpui(self, theme: &Theme, fallback: Hsla) -> gpui::StrikethroughStyle {
         gpui::StrikethroughStyle {
             thickness: px(self.thickness.max(0.0)),
@@ -1224,7 +1238,7 @@ impl StyleStrikethrough {
 }
 
 /// Offset text shadow (theme-resolved colour).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct StyleTextShadow {
     /// Colour (`None` = text colour).
     pub color: Option<StyleColor>,
@@ -1252,6 +1266,20 @@ impl StyleTextShadow {
     #[must_use]
     pub const fn color(mut self, color: StyleColor) -> StyleTextShadow {
         self.color = Some(color);
+        self
+    }
+
+    /// Horizontal offset override (logical px).
+    #[must_use]
+    pub const fn offset_x(mut self, value: f32) -> StyleTextShadow {
+        self.offset_x = value;
+        self
+    }
+
+    /// Vertical offset override (logical px).
+    #[must_use]
+    pub const fn offset_y(mut self, value: f32) -> StyleTextShadow {
+        self.offset_y = value;
         self
     }
 

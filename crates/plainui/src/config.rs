@@ -21,7 +21,9 @@
 //! programmatic overrides → scoped config → scoped/explicit theme
 //! and per-component builders.
 
-use crate::components::scrollbar::{ScrollSnapAlign, ScrollbarStyle, ScrollbarVisibility};
+use crate::components::scrollbar::{
+    OverscrollBehavior, ScrollSnapAlign, ScrollbarStyle, ScrollbarVisibility,
+};
 use crate::components::tooltip::TooltipConfig;
 use crate::overlay::OverlayPlacement;
 use crate::semantic::SemanticColor;
@@ -120,6 +122,18 @@ pub struct ScrollbarDefaults {
     pub smooth_scroll: Option<bool>,
     /// Smooth-scroll duration (milliseconds).
     pub scroll_duration_ms: Option<u64>,
+    /// Scrollport inset top (logical px).
+    pub scroll_padding_top: Option<f32>,
+    /// Scrollport inset right (logical px).
+    pub scroll_padding_right: Option<f32>,
+    /// Scrollport inset bottom (logical px).
+    pub scroll_padding_bottom: Option<f32>,
+    /// Scrollport inset left (logical px).
+    pub scroll_padding_left: Option<f32>,
+    /// Horizontal overscroll policy.
+    pub overscroll_x: Option<OverscrollBehavior>,
+    /// Vertical overscroll policy.
+    pub overscroll_y: Option<OverscrollBehavior>,
 }
 
 /// Button component defaults from config.
@@ -1453,6 +1467,24 @@ impl PlainUIConfig {
         }
         if scrollbar.scroll_duration_ms.is_some() {
             self.scrollbar.scroll_duration_ms = scrollbar.scroll_duration_ms;
+        }
+        if scrollbar.scroll_padding_top.is_some() {
+            self.scrollbar.scroll_padding_top = scrollbar.scroll_padding_top;
+        }
+        if scrollbar.scroll_padding_right.is_some() {
+            self.scrollbar.scroll_padding_right = scrollbar.scroll_padding_right;
+        }
+        if scrollbar.scroll_padding_bottom.is_some() {
+            self.scrollbar.scroll_padding_bottom = scrollbar.scroll_padding_bottom;
+        }
+        if scrollbar.scroll_padding_left.is_some() {
+            self.scrollbar.scroll_padding_left = scrollbar.scroll_padding_left;
+        }
+        if scrollbar.overscroll_x.is_some() {
+            self.scrollbar.overscroll_x = scrollbar.overscroll_x;
+        }
+        if scrollbar.overscroll_y.is_some() {
+            self.scrollbar.overscroll_y = scrollbar.overscroll_y;
         }
         let button = &overrides.button;
         if button.variant.is_some() {

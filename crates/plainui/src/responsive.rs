@@ -30,8 +30,9 @@
 use crate::style::Style;
 use crate::theme::{Theme, resolve_theme};
 use gpui::{
-    AnyElement, App, Bounds, Element, GlobalElementId, InspectorElementId, IntoElement, LayoutId,
-    Pixels, Refineable, Size, Style as GpuiStyle, Window, px,
+    AnyElement, App, Bounds, Element, FocusHandle, GlobalElementId, InspectorElementId,
+    InteractiveElement, IntoElement, LayoutId, ParentElement, Pixels, Refineable, Size,
+    StatefulInteractiveElement, Style as GpuiStyle, Window, px,
 };
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -961,6 +962,371 @@ impl IntoElement for Observed {
 
     fn into_element(self) -> Observed {
         self
+    }
+}
+
+/// Condition evaluated against a [`StyleScope`] snapshot.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ScopeCondition {
+    /// Always applies.
+    Always,
+    /// The scope subtree is hovered.
+    Hover,
+    /// The scope's focus handle (if provided) is focused.
+    Focus,
+    /// Owner-supplied checked state.
+    Checked,
+    /// Owner-supplied selected state.
+    Selected,
+    /// Owner-supplied open state.
+    Open,
+    /// Owner-supplied disabled state.
+    Disabled,
+    /// Owner-supplied invalid state.
+    Invalid,
+    /// Data attribute equals a value.
+    DataEquals(&'static str, &'static str),
+    /// Data attribute is present.
+    DataPresent(&'static str),
+}
+
+/// Runtime snapshot a [`ScopeCondition`] matches against.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ScopeSnapshot {
+    /// Scope hovered.
+    pub hovered: bool,
+    /// Scope focus handle focused.
+    pub focused: bool,
+    /// Checked state supplied by the owner.
+    pub checked: bool,
+    /// Selected state supplied by the owner.
+    pub selected: bool,
+    /// Open state supplied by the owner.
+    pub open: bool,
+    /// Disabled state supplied by the owner.
+    pub disabled: bool,
+    /// Invalid state supplied by the owner.
+    pub invalid: bool,
+    /// Data attributes supplied by the owner.
+    pub data: Vec<(String, String)>,
+}
+
+impl ScopeCondition {
+    /// Whether this condition matches `snapshot`.
+    #[must_use]
+    pub fn matches(&self, snapshot: &ScopeSnapshot) -> bool {
+        match self {
+            ScopeCondition::Always => true,
+            ScopeCondition::Hover => snapshot.hovered,
+            ScopeCondition::Focus => snapshot.focused,
+            ScopeCondition::Checked => snapshot.checked,
+            ScopeCondition::Selected => snapshot.selected,
+            ScopeCondition::Open => snapshot.open,
+            ScopeCondition::Disabled => snapshot.disabled,
+            ScopeCondition::Invalid => snapshot.invalid,
+            ScopeCondition::DataEquals(key, value) => snapshot
+                .data
+                .iter()
+                .any(|(k, v)| k == key && v == value),
+            ScopeCondition::DataPresent(key) => {
+                snapshot.data.iter().any(|(k, _)| k == key)
+            }
+        }
+    }
+}
+
+const SCOPE_REGISTRY_CAP: usize = 256;
+
+thread_local! {
+    static SCOPE_HOVER: RefCell<(HashMap<String, bool>, std::collections::VecDeque<String>)> =
+        RefCell::new((HashMap::new(), std::collections::VecDeque::new()));
+}
+
+fn scope_key(window: &Window, id: &str) -> String {
+    format!("{:?}:{id}", window.window_handle().window_id())
+}
+
+fn set_scope_hover(key: String, hovered: bool) {
+    SCOPE_HOVER.with(|registry| {
+        let mut registry = registry.borrow_mut();
+        let is_new = !registry.0.contains_key(&key);
+        registry.0.insert(key.clone(), hovered);
+        if is_new {
+            registry.1.push_back(key);
+            while registry.0.len() > SCOPE_REGISTRY_CAP {
+                match registry.1.pop_front() {
+                    Some(evict) => {
+                        registry.0.remove(&evict);
+                    }
+                    None => break,
+                }
+            }
+        }
+    });
+}
+
+fn scope_hovered(key: &str) -> bool {
+    SCOPE_HOVER.with(|registry| registry.borrow().0.get(key).copied().unwrap_or(false))
+}
+
+/// Parent/group conditional styling: styles applied to the scope
+/// root when conditions match. Hover is tracked live (pointer
+/// over the subtree); focus uses the optional handle; checked/
+/// selected/open/disabled/invalid and data attributes are
+/// owner-supplied values re-read every frame (the owner rebuilds
+/// the scope when they change). Sibling ("peer") styling is not
+/// provided — compose scopes explicitly instead.
+pub struct StyleScope {
+    id: String,
+    child: Option<AnyElement>,
+    theme: Option<Theme>,
+    base: Style,
+    rules: Vec<(ScopeCondition, Style)>,
+    data: Vec<(String, String)>,
+    checked: bool,
+    selected: bool,
+    open: bool,
+    disabled: bool,
+    invalid: bool,
+    focus_handle: Option<FocusHandle>,
+}
+
+impl StyleScope {
+    /// New scope with a stable registry id.
+    #[must_use]
+    pub fn new(id: impl Into<String>) -> StyleScope {
+        StyleScope {
+            id: id.into(),
+            child: None,
+            theme: None,
+            base: Style::new(),
+            rules: Vec::new(),
+            data: Vec::new(),
+            checked: false,
+            selected: false,
+            open: false,
+            disabled: false,
+            invalid: false,
+            focus_handle: None,
+        }
+    }
+
+    /// Scoped child content.
+    #[must_use]
+    pub fn child(mut self, child: impl IntoElement) -> StyleScope {
+        self.child = Some(child.into_any_element());
+        self
+    }
+
+    /// Explicit theme for resolving rule styles.
+    #[must_use]
+    pub fn theme(mut self, theme: Theme) -> StyleScope {
+        self.theme = Some(theme);
+        self
+    }
+
+    /// Unconditional base style for the scope root.
+    #[must_use]
+    pub fn style(mut self, style: Style) -> StyleScope {
+        self.base = self.base.merge(style);
+        self
+    }
+
+    /// Add a conditional style (later rules win per field).
+    #[must_use]
+    pub fn when(mut self, condition: ScopeCondition, style: Style) -> StyleScope {
+        self.rules.push((condition, style));
+        self
+    }
+
+    /// Hover style shorthand.
+    #[must_use]
+    pub fn hover_style(self, style: Style) -> StyleScope {
+        self.when(ScopeCondition::Hover, style)
+    }
+
+    /// Focus style shorthand (needs [`StyleScope::focus_handle`]).
+    #[must_use]
+    pub fn focus_style(self, style: Style) -> StyleScope {
+        self.when(ScopeCondition::Focus, style)
+    }
+
+    /// Focus handle read for the `Focus` condition.
+    #[must_use]
+    pub fn focus_handle(mut self, handle: FocusHandle) -> StyleScope {
+        self.focus_handle = Some(handle);
+        self
+    }
+
+    /// Data attribute for `DataEquals`/`DataPresent` conditions.
+    #[must_use]
+    pub fn data(mut self, key: impl Into<String>, value: impl Into<String>) -> StyleScope {
+        self.data.push((key.into(), value.into()));
+        self
+    }
+
+    /// Owner-supplied checked state.
+    #[must_use]
+    pub const fn checked(mut self, value: bool) -> StyleScope {
+        self.checked = value;
+        self
+    }
+
+    /// Owner-supplied selected state.
+    #[must_use]
+    pub const fn selected(mut self, value: bool) -> StyleScope {
+        self.selected = value;
+        self
+    }
+
+    /// Owner-supplied open state.
+    #[must_use]
+    pub const fn open(mut self, value: bool) -> StyleScope {
+        self.open = value;
+        self
+    }
+
+    /// Owner-supplied disabled state.
+    #[must_use]
+    pub const fn disabled(mut self, value: bool) -> StyleScope {
+        self.disabled = value;
+        self
+    }
+
+    /// Owner-supplied invalid state.
+    #[must_use]
+    pub const fn invalid(mut self, value: bool) -> StyleScope {
+        self.invalid = value;
+        self
+    }
+}
+
+struct ScopedStyleElement {
+    id: String,
+    child: Option<AnyElement>,
+    theme: Option<Theme>,
+    base: Style,
+    rules: Vec<(ScopeCondition, Style)>,
+    snapshot: ScopeSnapshot,
+    focus_handle: Option<FocusHandle>,
+}
+
+impl IntoElement for ScopedStyleElement {
+    type Element = ScopedStyleElement;
+
+    fn into_element(self) -> ScopedStyleElement {
+        self
+    }
+}
+
+impl Element for ScopedStyleElement {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<gpui::ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        let mut snapshot = self.snapshot.clone();
+        snapshot.hovered = scope_hovered(&scope_key(window, &self.id));
+        snapshot.focused = self
+            .focus_handle
+            .as_ref()
+            .is_some_and(|handle| handle.is_focused(window));
+        let mut merged = self.base;
+        for (condition, style) in &self.rules {
+            if condition.matches(&snapshot) {
+                merged = merged.merge(*style);
+            }
+        }
+        let theme = resolve_theme(self.theme.clone());
+        let refinement = merged.to_refinement(&theme);
+        let mut style = GpuiStyle::default();
+        style.refine(&refinement);
+        match &mut self.child {
+            Some(child) => {
+                let child_layout = child.request_layout(window, cx);
+                (window.request_layout(style, [child_layout], cx), ())
+            }
+            None => (window.request_layout(style, [], cx), ()),
+        }
+    }
+
+    fn prepaint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        _bounds: Bounds<Pixels>,
+        _request_layout: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        if let Some(child) = &mut self.child {
+            child.prepaint(window, cx);
+        }
+    }
+
+    fn paint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        _bounds: Bounds<Pixels>,
+        _request_layout: &mut (),
+        _prepaint: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        if let Some(child) = &mut self.child {
+            child.paint(window, cx);
+        }
+    }
+}
+
+impl IntoElement for StyleScope {
+    type Element = AnyElement;
+
+    fn into_element(self) -> AnyElement {
+        let snapshot = ScopeSnapshot {
+            hovered: false,
+            focused: false,
+            checked: self.checked,
+            selected: self.selected,
+            open: self.open,
+            disabled: self.disabled,
+            invalid: self.invalid,
+            data: self.data.clone(),
+        };
+        let inner = ScopedStyleElement {
+            id: self.id.clone(),
+            child: self.child,
+            theme: self.theme,
+            base: self.base,
+            rules: self.rules,
+            snapshot,
+            focus_handle: self.focus_handle,
+        };
+        let scope_id = self.id.clone();
+        <gpui::Div as InteractiveElement>::id(
+            gpui::div().child(inner),
+            gpui::ElementId::Name(format!("plainui-style-scope-{scope_id}").into()),
+        )
+        .on_hover(move |hovered, window, cx| {
+            set_scope_hover(scope_key(window, &scope_id), *hovered);
+            crate::motion::request_frame_coalesced(window);
+            let _ = cx;
+        })
+        .into_any_element()
     }
 }
 

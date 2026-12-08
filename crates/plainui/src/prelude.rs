@@ -59,7 +59,9 @@ pub use crate::icons::{
     IconSource, MaterialIcon, PackIcon, PhosphorIcon, PlainUiAssets, SemanticIcon, pack_icon_names,
     pack_lookup, supports_stroke,
 };
-pub use crate::interaction::{InteractionExt, InteractionHandlers};
+pub use crate::interaction::{
+    InteractionExt, InteractionHandlers, PressableState, SelectableState, ToggleableState,
+};
 pub use crate::layout::{
     Box as PlainBox, Center, Container, Flex, Grid, GridConfig, GridFlow, GridRepeat, GridRule,
     GridTemplatePart, GridTrackSize, HStack, LayoutAlignContent, LayoutAlignItems, LayoutConfig,
@@ -86,7 +88,8 @@ pub use crate::pointer_capture::{
 pub use crate::rendering::{RendererCapabilities, RenderingConfig, Transform2D};
 pub use crate::responsive::{
     ContainerCondition, Observed, ObservedEntry, ObservedHandler, ResizeObserver, Responsive,
-    ResponsiveCondition, ResponsiveOrientation, VisibilityObserver,
+    ResponsiveCondition, ResponsiveOrientation, ScopeCondition, ScopeSnapshot, StyleScope,
+    VisibilityObserver,
 };
 pub use crate::semantic::SemanticColor;
 pub use crate::semantic_actions::{

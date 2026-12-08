@@ -73,6 +73,13 @@ impl SelectableTextState {
         self
     }
 
+    /// Enable/disable selection gestures (`user-select`).
+    #[must_use]
+    pub fn user_select(mut self, enabled: bool) -> SelectableTextState {
+        self.styles.style = self.styles.style.user_select(enabled);
+        self
+    }
+
     /// Hover-state style overrides.
     #[must_use]
     pub fn hover_style(mut self, style: PlainStyle) -> SelectableTextState {
@@ -194,7 +201,15 @@ impl SelectableTextState {
         cx.notify();
     }
 
+    /// Whether selection gestures are enabled (`user_select`).
+    fn selection_enabled(&self) -> bool {
+        self.styles.style.user_select.unwrap_or(true)
+    }
+
     fn select_to(&mut self, offset: usize, cx: &mut Context<Self>) {
+        if !self.selection_enabled() {
+            return;
+        }
         if self.selection_reversed {
             self.selected_range.start = offset;
         } else {
@@ -261,7 +276,7 @@ impl SelectableTextState {
     ) {
         self.focus_handle.focus(window);
         self.is_selecting = true;
-        if event.click_count >= 2 {
+        if event.click_count >= 2 && self.selection_enabled() {
             let at = self.index_for_mouse_position(self.localize_point(window.mouse_position()));
             let start = prev_word_boundary(&self.text, at);
             let end = next_word_boundary(&self.text, start);
@@ -488,6 +503,9 @@ impl Render for SelectableTextState {
             .on_action(cx.listener(Self::act_copy))
             .on_action(
                 cx.listener(|this: &mut Self, _event: &SelectAll, _window, cx| {
+                    if !this.selection_enabled() {
+                        return;
+                    }
                     this.selected_range = 0..this.text.len();
                     this.selection_reversed = false;
                     cx.notify();

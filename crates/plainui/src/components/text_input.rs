@@ -583,6 +583,14 @@ impl TextInputState {
         self
     }
 
+    /// Enable/disable selection gestures (`user-select`); caret
+    /// movement and editing are unaffected.
+    #[must_use]
+    pub fn user_select(mut self, enabled: bool) -> TextInputState {
+        self.styles.style = self.styles.style.user_select(enabled);
+        self
+    }
+
     /// Hover-state style overrides.
     #[must_use]
     pub fn hover_style(mut self, style: PlainStyle) -> TextInputState {
@@ -856,7 +864,15 @@ impl TextInputState {
         cx.notify();
     }
 
+    /// Whether selection gestures are enabled (`user_select`).
+    fn selection_enabled(&self) -> bool {
+        self.styles.style.user_select.unwrap_or(true)
+    }
+
     fn select_to(&mut self, offset: usize, cx: &mut Context<Self>) {
+        if !self.selection_enabled() {
+            return;
+        }
         if self.selection_reversed {
             self.selected_range.start = offset;
         } else {
@@ -1138,6 +1154,9 @@ impl TextInputState {
     }
 
     fn act_select_all(&mut self, _a: &SelectAll, _window: &mut Window, cx: &mut Context<Self>) {
+        if !self.selection_enabled() {
+            return;
+        }
         self.selected_range = 0..self.content.len();
         self.selection_reversed = false;
         cx.notify();
@@ -1264,7 +1283,7 @@ impl TextInputState {
         self.focus_handle.focus(window);
         self.is_selecting = true;
         self.reset_blink();
-        if event.click_count >= 2 {
+        if event.click_count >= 2 && self.selection_enabled() {
             let at = self.index_for_mouse_position(self.localize_point(window.mouse_position()));
             let word = self.word_range_at(at);
             self.selected_range = word;

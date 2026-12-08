@@ -399,12 +399,24 @@ impl IntoElement for Label {
         if let Some(state) = self.selectable {
             row = row.child(state);
         } else {
-            row = row.child(
-                div()
-                    .typography_token(&theme.tokens, self.size, self.weight, self.line_height)
-                    .text_theme(&theme, SemanticColor::Foreground)
-                    .child(self.text.clone()),
-            );
+            // `text_transform` affects display text only (the
+            // accessibility name above keeps the original).
+            // `text_indent` becomes leading padding on the label
+            // block (GPUI has no first-line indent; labels are
+            // normally single-line).
+            let display_text = self
+                .styles
+                .style
+                .text_transform
+                .unwrap_or_default()
+                .apply(&self.text);
+            let mut text_div = div()
+                .typography_token(&theme.tokens, self.size, self.weight, self.line_height)
+                .text_theme(&theme, SemanticColor::Foreground);
+            if let Some(indent) = self.styles.style.text_indent {
+                text_div = text_div.pl(indent);
+            }
+            row = row.child(text_div.child(display_text));
         }
         if self.required {
             row = row.child(

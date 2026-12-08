@@ -604,6 +604,34 @@ pub enum StyleLength {
     /// inherited definite size at apply time; leave the field
     /// unset (`None`) to inherit instead.
     Auto,
+    /// Fraction of the window viewport width (1.0 = 100vw).
+    ViewportWidth(f32),
+    /// Fraction of the window viewport height.
+    ViewportHeight(f32),
+    /// Fraction of the smaller viewport axis.
+    ViewportMin(f32),
+    /// Fraction of the larger viewport axis.
+    ViewportMax(f32),
+    /// Fraction of the nearest container's width (viewport width
+    /// fallback when no container context is active).
+    ContainerWidth(f32),
+    /// Fraction of the nearest container's height.
+    ContainerHeight(f32),
+    /// Fraction of the smaller container axis.
+    ContainerMin(f32),
+    /// Fraction of the larger container axis.
+    ContainerMax(f32),
+    /// Minimum-content intrinsic sizing. Exact measurement is
+    /// performed by the `Intrinsic` wrapper / intrinsically-sized
+    /// `Box`es; on plain GPUI elements it degrades to auto
+    /// (content-based) because Taffy 0.9 `Dimension` has no
+    /// min-content keyword.
+    MinContent,
+    /// Maximum-content intrinsic sizing (see `MinContent`).
+    MaxContent,
+    /// Fit-content with a definite limit: content size clamped
+    /// to at most the limit.
+    FitContent(DefiniteLength),
 }
 
 impl StyleLength {
@@ -614,7 +642,18 @@ impl StyleLength {
             StyleLength::Px(value) => Some(DefiniteLength::Absolute(AbsoluteLength::Pixels(value))),
             StyleLength::Rems(value) => Some(DefiniteLength::Absolute(AbsoluteLength::Rems(value))),
             StyleLength::Percent(fraction) => Some(DefiniteLength::Fraction(fraction)),
-            StyleLength::Auto => None,
+            StyleLength::ViewportWidth(f) => Some(DefiniteLength::ViewportWidth(f)),
+            StyleLength::ViewportHeight(f) => Some(DefiniteLength::ViewportHeight(f)),
+            StyleLength::ViewportMin(f) => Some(DefiniteLength::ViewportMin(f)),
+            StyleLength::ViewportMax(f) => Some(DefiniteLength::ViewportMax(f)),
+            StyleLength::ContainerWidth(f) => Some(DefiniteLength::ContainerWidth(f)),
+            StyleLength::ContainerHeight(f) => Some(DefiniteLength::ContainerHeight(f)),
+            StyleLength::ContainerMin(f) => Some(DefiniteLength::ContainerMin(f)),
+            StyleLength::ContainerMax(f) => Some(DefiniteLength::ContainerMax(f)),
+            StyleLength::Auto
+            | StyleLength::MinContent
+            | StyleLength::MaxContent
+            | StyleLength::FitContent(_) => None,
         }
     }
 
@@ -637,6 +676,43 @@ impl StyleLength {
         let value = value.trim();
         if value.eq_ignore_ascii_case("auto") {
             return Some(StyleLength::Auto);
+        }
+        if value.eq_ignore_ascii_case("min-content") {
+            return Some(StyleLength::MinContent);
+        }
+        if value.eq_ignore_ascii_case("max-content") {
+            return Some(StyleLength::MaxContent);
+        }
+        if let Some(inner) = value
+            .strip_prefix("fit-content(")
+            .and_then(|rest| rest.strip_suffix(')'))
+        {
+            return StyleLength::parse(inner.trim())
+                .and_then(|limit| limit.resolve())
+                .map(StyleLength::FitContent);
+        }
+        if value.eq_ignore_ascii_case("fit-content") {
+            return Some(StyleLength::FitContent(DefiniteLength::Fraction(1.0)));
+        }
+        let unit_variants: [(&str, fn(f32) -> StyleLength); 8] = [
+            ("vmin", StyleLength::ViewportMin),
+            ("vmax", StyleLength::ViewportMax),
+            ("vw", StyleLength::ViewportWidth),
+            ("vh", StyleLength::ViewportHeight),
+            ("cqmin", StyleLength::ContainerMin),
+            ("cqmax", StyleLength::ContainerMax),
+            ("cqw", StyleLength::ContainerWidth),
+            ("cqh", StyleLength::ContainerHeight),
+        ];
+        for (suffix, make) in unit_variants {
+            if let Some(number) = value.strip_suffix(suffix) {
+                return number
+                    .trim()
+                    .parse::<f32>()
+                    .ok()
+                    .filter(|value| value.is_finite() && *value >= 0.0)
+                    .map(|value| make(value / 100.0));
+            }
         }
         if let Some(percent) = value.strip_suffix('%') {
             return percent
@@ -861,6 +937,56 @@ pub struct Style {
     /// transparent for the subtree root). Disabled state is a
     /// different concept and is not affected by this.
     pub pointer_events: Option<StylePointerEvents>,
+    /// Stacking level among siblings (`None` = auto/source
+    /// order). Negative values paint below auto siblings.
+    pub z_index: Option<i32>,
+    /// Layout writing direction for logical-property resolution
+    /// in this subtree. Consumed by PlainUI containers (which
+    /// scope it over children); ignored when applying to a raw
+    /// GPUI element.
+    pub direction: Option<StyleDirection>,
+    /// Logical block-start margin (top in horizontal writing).
+    pub margin_block_start: Option<Pixels>,
+    /// Logical block-end margin (bottom).
+    pub margin_block_end: Option<Pixels>,
+    /// Logical block-start padding (top).
+    pub padding_block_start: Option<Pixels>,
+    /// Logical block-end padding (bottom).
+    pub padding_block_end: Option<Pixels>,
+    /// Logical inline-start border width (physical wins).
+    pub border_inline_start: Option<Pixels>,
+    /// Logical inline-end border width.
+    pub border_inline_end: Option<Pixels>,
+    /// Logical block-start border width (top).
+    pub border_block_start: Option<Pixels>,
+    /// Logical block-end border width (bottom).
+    pub border_block_end: Option<Pixels>,
+    /// Logical start-start corner radius.
+    pub radius_ss: Option<Pixels>,
+    /// Logical start-end corner radius.
+    pub radius_se: Option<Pixels>,
+    /// Logical end-start corner radius.
+    pub radius_es: Option<Pixels>,
+    /// Logical end-end corner radius.
+    pub radius_ee: Option<Pixels>,
+    /// Logical inline-start inset.
+    pub inset_inline_start: Option<StyleLength>,
+    /// Logical inline-end inset.
+    pub inset_inline_end: Option<StyleLength>,
+    /// Logical block-start inset (top).
+    pub inset_block_start: Option<StyleLength>,
+    /// Logical block-end inset (bottom).
+    pub inset_block_end: Option<StyleLength>,
+    /// Auto left margin (absorbs free space in flex layout).
+    pub margin_left_auto: Option<bool>,
+    /// Auto right margin.
+    pub margin_right_auto: Option<bool>,
+    /// Auto top margin.
+    pub margin_top_auto: Option<bool>,
+    /// Auto bottom margin.
+    pub margin_bottom_auto: Option<bool>,
+    /// Cross-axis self alignment within a flex/grid parent.
+    pub align_self: Option<StyleAlignSelf>,
 }
 
 /// CSS-like visibility.
@@ -886,6 +1012,18 @@ pub enum StylePosition {
     /// Removed from flow; placed against the nearest positioned
     /// ancestor (or the root).
     Absolute,
+    /// Removed from flow; pinned to the window viewport.
+    /// True viewport pinning is performed by PlainUI's fixed
+    /// positioning elements; on a raw GPUI element this lays out
+    /// as absolute.
+    Fixed,
+    /// In flow normally; pinned within its scroll container when
+    /// the inset threshold is reached. True pinning is performed
+    /// by PlainUI's sticky elements; on a raw GPUI element this
+    /// lays out as relative.
+    Sticky,
+    /// Normal flow; insets are ignored.
+    Static,
 }
 
 /// Whitespace handling supported by GPUI's text layout.
@@ -962,6 +1100,145 @@ pub enum StylePointerEvents {
     None,
 }
 
+/// Cross-axis self alignment (flex/grid item).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+pub enum StyleAlignSelf {
+    /// Inherit the parent's alignment (default).
+    #[default]
+    Auto,
+    /// Cross-axis start.
+    Start,
+    /// Cross-axis end.
+    End,
+    /// Centered.
+    Center,
+    /// Stretched to fill.
+    Stretch,
+    /// Text baseline.
+    Baseline,
+}
+
+impl StyleAlignSelf {
+    fn to_gpui(self) -> Option<gpui::AlignItems> {
+        match self {
+            StyleAlignSelf::Auto => None,
+            StyleAlignSelf::Start => Some(gpui::AlignItems::Start),
+            StyleAlignSelf::End => Some(gpui::AlignItems::End),
+            StyleAlignSelf::Center => Some(gpui::AlignItems::Center),
+            StyleAlignSelf::Stretch => Some(gpui::AlignItems::Stretch),
+            StyleAlignSelf::Baseline => Some(gpui::AlignItems::Baseline),
+        }
+    }
+}
+
+/// Layout writing direction for logical-property resolution.
+/// Horizontal writing mode is assumed: block axis = vertical
+/// (top/bottom), inline axis flips with direction.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+pub enum StyleDirection {
+    /// Left-to-right inline progression (default).
+    #[default]
+    Ltr,
+    /// Right-to-left inline progression.
+    Rtl,
+}
+
+thread_local! {
+    static DIRECTION_STACK: std::cell::RefCell<Vec<StyleDirection>> =
+        std::cell::RefCell::new(Vec::new());
+}
+
+/// Run `f` with `direction` as the current logical direction
+/// (used by PlainUI containers while converting children).
+pub fn with_direction<R>(direction: StyleDirection, f: impl FnOnce() -> R) -> R {
+    DIRECTION_STACK.with(|stack| stack.borrow_mut().push(direction));
+    let result = f();
+    DIRECTION_STACK.with(|stack| {
+        stack.borrow_mut().pop();
+    });
+    result
+}
+
+/// The currently scoped layout direction (LTR outside scopes).
+#[must_use]
+pub fn current_direction() -> StyleDirection {
+    DIRECTION_STACK.with(|stack| {
+        stack
+            .borrow()
+            .last()
+            .copied()
+            .unwrap_or(StyleDirection::Ltr)
+    })
+}
+
+fn inline_start_is_left() -> bool {
+    current_direction() == StyleDirection::Ltr
+}
+
+/// Named stacking levels for `Style::layer` (shared policy —
+/// components must not invent private z constants).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+pub enum StackingLayer {
+    /// Normal content flow in source order.
+    #[default]
+    Content,
+    /// Slightly raised content (cards, sticky headers).
+    Raised,
+    /// Floating chrome (docks, floating actions).
+    Floating,
+    /// Popovers and anchored panels.
+    Popover,
+    /// Dropdown menus.
+    Dropdown,
+    /// Tooltips (above popovers, below modal surfaces).
+    Tooltip,
+    /// Modal backdrop.
+    ModalBackdrop,
+    /// Modal content.
+    Modal,
+    /// Toasts / notifications.
+    Toast,
+    /// Above everything managed (top-level alerts).
+    Top,
+}
+
+impl StackingLayer {
+    /// The z-index value for this layer.
+    #[must_use]
+    pub const fn z(self) -> i32 {
+        match self {
+            StackingLayer::Content => 0,
+            StackingLayer::Raised => 10,
+            StackingLayer::Floating => 100,
+            StackingLayer::Popover => 200,
+            StackingLayer::Dropdown => 210,
+            StackingLayer::Tooltip => 300,
+            StackingLayer::ModalBackdrop => 400,
+            StackingLayer::Modal => 410,
+            StackingLayer::Toast => 500,
+            StackingLayer::Top => 1000,
+        }
+    }
+
+    /// Parse a TOML layer name.
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<StackingLayer> {
+        Some(match name.trim().to_lowercase().replace('-', "_").as_str() {
+            "content" | "auto" => StackingLayer::Content,
+            "raised" => StackingLayer::Raised,
+            "floating" => StackingLayer::Floating,
+            "popover" => StackingLayer::Popover,
+            "dropdown" => StackingLayer::Dropdown,
+            "tooltip" => StackingLayer::Tooltip,
+            "modal_backdrop" | "backdrop" => StackingLayer::ModalBackdrop,
+            "modal" => StackingLayer::Modal,
+            "toast" => StackingLayer::Toast,
+            "top" => StackingLayer::Top,
+            _ => return None,
+        })
+    }
+}
+
 impl Style {
     /// Empty style (no overrides).
     pub const fn new() -> Style {
@@ -1034,6 +1311,29 @@ impl Style {
             text_indent: None,
             user_select: None,
             pointer_events: None,
+            z_index: None,
+            direction: None,
+            margin_block_start: None,
+            margin_block_end: None,
+            padding_block_start: None,
+            padding_block_end: None,
+            border_inline_start: None,
+            border_inline_end: None,
+            border_block_start: None,
+            border_block_end: None,
+            radius_ss: None,
+            radius_se: None,
+            radius_es: None,
+            radius_ee: None,
+            inset_inline_start: None,
+            inset_inline_end: None,
+            inset_block_start: None,
+            inset_block_end: None,
+            margin_left_auto: None,
+            margin_right_auto: None,
+            margin_top_auto: None,
+            margin_bottom_auto: None,
+            align_self: None,
         }
     }
 
@@ -1313,6 +1613,98 @@ impl Style {
             pointer_events: match other.pointer_events {
                 Some(v) => Some(v),
                 None => self.pointer_events,
+            },
+            z_index: match other.z_index {
+                Some(v) => Some(v),
+                None => self.z_index,
+            },
+            direction: match other.direction {
+                Some(v) => Some(v),
+                None => self.direction,
+            },
+            margin_block_start: match other.margin_block_start {
+                Some(v) => Some(v),
+                None => self.margin_block_start,
+            },
+            margin_block_end: match other.margin_block_end {
+                Some(v) => Some(v),
+                None => self.margin_block_end,
+            },
+            padding_block_start: match other.padding_block_start {
+                Some(v) => Some(v),
+                None => self.padding_block_start,
+            },
+            padding_block_end: match other.padding_block_end {
+                Some(v) => Some(v),
+                None => self.padding_block_end,
+            },
+            border_inline_start: match other.border_inline_start {
+                Some(v) => Some(v),
+                None => self.border_inline_start,
+            },
+            border_inline_end: match other.border_inline_end {
+                Some(v) => Some(v),
+                None => self.border_inline_end,
+            },
+            border_block_start: match other.border_block_start {
+                Some(v) => Some(v),
+                None => self.border_block_start,
+            },
+            border_block_end: match other.border_block_end {
+                Some(v) => Some(v),
+                None => self.border_block_end,
+            },
+            radius_ss: match other.radius_ss {
+                Some(v) => Some(v),
+                None => self.radius_ss,
+            },
+            radius_se: match other.radius_se {
+                Some(v) => Some(v),
+                None => self.radius_se,
+            },
+            radius_es: match other.radius_es {
+                Some(v) => Some(v),
+                None => self.radius_es,
+            },
+            radius_ee: match other.radius_ee {
+                Some(v) => Some(v),
+                None => self.radius_ee,
+            },
+            inset_inline_start: match other.inset_inline_start {
+                Some(v) => Some(v),
+                None => self.inset_inline_start,
+            },
+            inset_inline_end: match other.inset_inline_end {
+                Some(v) => Some(v),
+                None => self.inset_inline_end,
+            },
+            inset_block_start: match other.inset_block_start {
+                Some(v) => Some(v),
+                None => self.inset_block_start,
+            },
+            inset_block_end: match other.inset_block_end {
+                Some(v) => Some(v),
+                None => self.inset_block_end,
+            },
+            margin_left_auto: match other.margin_left_auto {
+                Some(v) => Some(v),
+                None => self.margin_left_auto,
+            },
+            margin_right_auto: match other.margin_right_auto {
+                Some(v) => Some(v),
+                None => self.margin_right_auto,
+            },
+            margin_top_auto: match other.margin_top_auto {
+                Some(v) => Some(v),
+                None => self.margin_top_auto,
+            },
+            margin_bottom_auto: match other.margin_bottom_auto {
+                Some(v) => Some(v),
+                None => self.margin_bottom_auto,
+            },
+            align_self: match other.align_self {
+                Some(v) => Some(v),
+                None => self.align_self,
             },
         }
     }
@@ -2003,6 +2395,466 @@ impl Style {
         self
     }
 
+    /// Fixed positioning (viewport-pinned via PlainUI's fixed
+    /// elements; absolute fallback on raw GPUI elements).
+    #[must_use]
+    pub const fn fixed(mut self) -> Style {
+        self.position = Some(StylePosition::Fixed);
+        self
+    }
+
+    /// Sticky positioning (scroll-pinned via PlainUI's sticky
+    /// elements; relative fallback on raw GPUI elements).
+    #[must_use]
+    pub const fn sticky(mut self) -> Style {
+        self.position = Some(StylePosition::Sticky);
+        self
+    }
+
+    /// Static positioning (in flow; insets ignored).
+    #[must_use]
+    pub const fn position_static(mut self) -> Style {
+        self.position = Some(StylePosition::Static);
+        self
+    }
+
+    /// Explicit stacking level (negative allowed).
+    #[must_use]
+    pub const fn z_index(mut self, value: i32) -> Style {
+        self.z_index = Some(value);
+        self
+    }
+
+    /// Automatic stacking (source order).
+    #[must_use]
+    pub const fn z_auto(mut self) -> Style {
+        self.z_index = None;
+        self
+    }
+
+    /// Named stacking layer (shared layer policy).
+    #[must_use]
+    pub const fn layer(mut self, layer: StackingLayer) -> Style {
+        self.z_index = Some(layer.z());
+        self
+    }
+
+    /// Layout direction for logical-property resolution in this
+    /// subtree (consumed by PlainUI containers).
+    #[must_use]
+    pub const fn direction(mut self, direction: StyleDirection) -> Style {
+        self.direction = Some(direction);
+        self
+    }
+
+    /// Logical inline-start inset (left under LTR, right under RTL).
+    #[must_use]
+    pub const fn inset_inline_start(mut self, value: f32) -> Style {
+        self.inset_inline_start = Some(StyleLength::Px(px(value)));
+        self
+    }
+
+    /// Logical inline-end inset.
+    #[must_use]
+    pub const fn inset_inline_end(mut self, value: f32) -> Style {
+        self.inset_inline_end = Some(StyleLength::Px(px(value)));
+        self
+    }
+
+    /// Both logical inline insets.
+    #[must_use]
+    pub const fn inset_inline(self, value: f32) -> Style {
+        self.inset_inline_start(value).inset_inline_end(value)
+    }
+
+    /// Logical block-start inset (top).
+    #[must_use]
+    pub const fn inset_block_start(mut self, value: f32) -> Style {
+        self.inset_block_start = Some(StyleLength::Px(px(value)));
+        self
+    }
+
+    /// Logical block-end inset (bottom).
+    #[must_use]
+    pub const fn inset_block_end(mut self, value: f32) -> Style {
+        self.inset_block_end = Some(StyleLength::Px(px(value)));
+        self
+    }
+
+    /// Both logical block insets.
+    #[must_use]
+    pub const fn inset_block(self, value: f32) -> Style {
+        self.inset_block_start(value).inset_block_end(value)
+    }
+
+    /// Logical block-start margin (top).
+    #[must_use]
+    pub const fn mtb(mut self, value: f32) -> Style {
+        self.margin_block_start = Some(px(value));
+        self
+    }
+
+    /// Logical block-end margin (bottom).
+    #[must_use]
+    pub const fn mbb(mut self, value: f32) -> Style {
+        self.margin_block_end = Some(px(value));
+        self
+    }
+
+    /// Logical block margins (both ends).
+    #[must_use]
+    pub const fn margin_block(self, value: f32) -> Style {
+        self.mtb(value).mbb(value)
+    }
+
+    /// Logical inline margins (both ends).
+    #[must_use]
+    pub const fn margin_inline(self, value: f32) -> Style {
+        self.ms(value).me(value)
+    }
+
+    /// Logical block-start padding (top; negatives clamp to 0).
+    #[must_use]
+    pub const fn ptb(mut self, value: f32) -> Style {
+        self.padding_block_start = Some(px(value.max(0.0)));
+        self
+    }
+
+    /// Logical block-end padding (bottom).
+    #[must_use]
+    pub const fn pbk(mut self, value: f32) -> Style {
+        self.padding_block_end = Some(px(value.max(0.0)));
+        self
+    }
+
+    /// Logical block paddings (both ends).
+    #[must_use]
+    pub const fn padding_block(self, value: f32) -> Style {
+        self.ptb(value).pbk(value)
+    }
+
+    /// Logical inline paddings (both ends).
+    #[must_use]
+    pub const fn padding_inline(self, value: f32) -> Style {
+        self.ps(value).pe(value)
+    }
+
+    /// Logical inline-start border width.
+    #[must_use]
+    pub const fn border_inline_start(mut self, value: f32) -> Style {
+        self.border_inline_start = Some(px(value.max(0.0)));
+        self
+    }
+
+    /// Logical inline-end border width.
+    #[must_use]
+    pub const fn border_inline_end(mut self, value: f32) -> Style {
+        self.border_inline_end = Some(px(value.max(0.0)));
+        self
+    }
+
+    /// Logical block-start border width (top).
+    #[must_use]
+    pub const fn border_block_start(mut self, value: f32) -> Style {
+        self.border_block_start = Some(px(value.max(0.0)));
+        self
+    }
+
+    /// Logical block-end border width (bottom).
+    #[must_use]
+    pub const fn border_block_end(mut self, value: f32) -> Style {
+        self.border_block_end = Some(px(value.max(0.0)));
+        self
+    }
+
+    /// Start-start corner radius (top-left under LTR).
+    #[must_use]
+    pub const fn radius_ss(mut self, value: f32) -> Style {
+        self.radius_ss = Some(px(value.max(0.0)));
+        self
+    }
+
+    /// Start-end corner radius (top-right under LTR).
+    #[must_use]
+    pub const fn radius_se(mut self, value: f32) -> Style {
+        self.radius_se = Some(px(value.max(0.0)));
+        self
+    }
+
+    /// End-start corner radius (bottom-left under LTR).
+    #[must_use]
+    pub const fn radius_es(mut self, value: f32) -> Style {
+        self.radius_es = Some(px(value.max(0.0)));
+        self
+    }
+
+    /// End-end corner radius (bottom-right under LTR).
+    #[must_use]
+    pub const fn radius_ee(mut self, value: f32) -> Style {
+        self.radius_ee = Some(px(value.max(0.0)));
+        self
+    }
+
+    /// Automatic left margin (absorbs free space).
+    #[must_use]
+    pub const fn ml_auto(mut self) -> Style {
+        self.margin_left_auto = Some(true);
+        self
+    }
+
+    /// Automatic right margin.
+    #[must_use]
+    pub const fn mr_auto(mut self) -> Style {
+        self.margin_right_auto = Some(true);
+        self
+    }
+
+    /// Automatic horizontal margins (centering in rows).
+    #[must_use]
+    pub const fn mx_auto(self) -> Style {
+        self.ml_auto().mr_auto()
+    }
+
+    /// Automatic top margin.
+    #[must_use]
+    pub const fn mt_auto(mut self) -> Style {
+        self.margin_top_auto = Some(true);
+        self
+    }
+
+    /// Automatic bottom margin.
+    #[must_use]
+    pub const fn mb_auto(mut self) -> Style {
+        self.margin_bottom_auto = Some(true);
+        self
+    }
+
+    /// Automatic vertical margins.
+    #[must_use]
+    pub const fn my_auto(self) -> Style {
+        self.mt_auto().mb_auto()
+    }
+
+    /// Automatic margins on all sides.
+    #[must_use]
+    pub const fn margin_auto(self) -> Style {
+        self.mx_auto().my_auto()
+    }
+
+    /// Width as a percentage of the viewport width (`50` = 50vw).
+    #[must_use]
+    pub const fn w_vw(mut self, percent: f32) -> Style {
+        self.width = Some(StyleLength::ViewportWidth(percent / 100.0));
+        self
+    }
+
+    /// Height as a percentage of the viewport height.
+    #[must_use]
+    pub const fn h_vh(mut self, percent: f32) -> Style {
+        self.height = Some(StyleLength::ViewportHeight(percent / 100.0));
+        self
+    }
+
+    /// Width as a percentage of the smaller viewport axis.
+    #[must_use]
+    pub const fn w_vmin(mut self, percent: f32) -> Style {
+        self.width = Some(StyleLength::ViewportMin(percent / 100.0));
+        self
+    }
+
+    /// Height as a percentage of the smaller viewport axis.
+    #[must_use]
+    pub const fn h_vmin(mut self, percent: f32) -> Style {
+        self.height = Some(StyleLength::ViewportMin(percent / 100.0));
+        self
+    }
+
+    /// Width as a percentage of the larger viewport axis.
+    #[must_use]
+    pub const fn w_vmax(mut self, percent: f32) -> Style {
+        self.width = Some(StyleLength::ViewportMax(percent / 100.0));
+        self
+    }
+
+    /// Height as a percentage of the larger viewport axis.
+    #[must_use]
+    pub const fn h_vmax(mut self, percent: f32) -> Style {
+        self.height = Some(StyleLength::ViewportMax(percent / 100.0));
+        self
+    }
+
+    /// Width as a percentage of the nearest container's width.
+    #[must_use]
+    pub const fn w_cqw(mut self, percent: f32) -> Style {
+        self.width = Some(StyleLength::ContainerWidth(percent / 100.0));
+        self
+    }
+
+    /// Height as a percentage of the nearest container's height.
+    #[must_use]
+    pub const fn h_cqh(mut self, percent: f32) -> Style {
+        self.height = Some(StyleLength::ContainerHeight(percent / 100.0));
+        self
+    }
+
+    /// Width as a percentage of the smaller container axis.
+    #[must_use]
+    pub const fn w_cqmin(mut self, percent: f32) -> Style {
+        self.width = Some(StyleLength::ContainerMin(percent / 100.0));
+        self
+    }
+
+    /// Height as a percentage of the smaller container axis.
+    #[must_use]
+    pub const fn h_cqmin(mut self, percent: f32) -> Style {
+        self.height = Some(StyleLength::ContainerMin(percent / 100.0));
+        self
+    }
+
+    /// Width as a percentage of the larger container axis.
+    #[must_use]
+    pub const fn w_cqmax(mut self, percent: f32) -> Style {
+        self.width = Some(StyleLength::ContainerMax(percent / 100.0));
+        self
+    }
+
+    /// Height as a percentage of the larger container axis.
+    #[must_use]
+    pub const fn h_cqmax(mut self, percent: f32) -> Style {
+        self.height = Some(StyleLength::ContainerMax(percent / 100.0));
+        self
+    }
+
+    /// Minimum-content intrinsic width.
+    #[must_use]
+    pub const fn w_min_content(mut self) -> Style {
+        self.width = Some(StyleLength::MinContent);
+        self
+    }
+
+    /// Minimum-content intrinsic height.
+    #[must_use]
+    pub const fn h_min_content(mut self) -> Style {
+        self.height = Some(StyleLength::MinContent);
+        self
+    }
+
+    /// Maximum-content intrinsic width.
+    #[must_use]
+    pub const fn w_max_content(mut self) -> Style {
+        self.width = Some(StyleLength::MaxContent);
+        self
+    }
+
+    /// Maximum-content intrinsic height.
+    #[must_use]
+    pub const fn h_max_content(mut self) -> Style {
+        self.height = Some(StyleLength::MaxContent);
+        self
+    }
+
+    /// Fit-content width clamped to `limit_px`.
+    #[must_use]
+    pub const fn w_fit_content(mut self, limit_px: f32) -> Style {
+        self.width = Some(StyleLength::FitContent(DefiniteLength::Absolute(
+            AbsoluteLength::Pixels(px(limit_px.max(0.0))),
+        )));
+        self
+    }
+
+    /// Fit-content height clamped to `limit_px`.
+    #[must_use]
+    pub const fn h_fit_content(mut self, limit_px: f32) -> Style {
+        self.height = Some(StyleLength::FitContent(DefiniteLength::Absolute(
+            AbsoluteLength::Pixels(px(limit_px.max(0.0))),
+        )));
+        self
+    }
+
+    /// Logical inline size (width in horizontal writing).
+    #[must_use]
+    pub const fn inline_size(mut self, value: StyleLength) -> Style {
+        self.width = Some(value);
+        self
+    }
+
+    /// Logical block size (height in horizontal writing).
+    #[must_use]
+    pub const fn block_size(mut self, value: StyleLength) -> Style {
+        self.height = Some(value);
+        self
+    }
+
+    /// Minimum logical inline size.
+    #[must_use]
+    pub const fn min_inline_size(mut self, value: StyleLength) -> Style {
+        self.min_width = Some(value);
+        self
+    }
+
+    /// Maximum logical inline size.
+    #[must_use]
+    pub const fn max_inline_size(mut self, value: StyleLength) -> Style {
+        self.max_width = Some(value);
+        self
+    }
+
+    /// Minimum logical block size.
+    #[must_use]
+    pub const fn min_block_size(mut self, value: StyleLength) -> Style {
+        self.min_height = Some(value);
+        self
+    }
+
+    /// Maximum logical block size.
+    #[must_use]
+    pub const fn max_block_size(mut self, value: StyleLength) -> Style {
+        self.max_height = Some(value);
+        self
+    }
+
+    /// Cross-axis self alignment.
+    #[must_use]
+    pub const fn align_self(mut self, value: StyleAlignSelf) -> Style {
+        self.align_self = Some(value);
+        self
+    }
+
+    /// Align self to cross-axis start.
+    #[must_use]
+    pub const fn align_self_start(mut self) -> Style {
+        self.align_self = Some(StyleAlignSelf::Start);
+        self
+    }
+
+    /// Align self to cross-axis end.
+    #[must_use]
+    pub const fn align_self_end(mut self) -> Style {
+        self.align_self = Some(StyleAlignSelf::End);
+        self
+    }
+
+    /// Align self centered on the cross axis.
+    #[must_use]
+    pub const fn align_self_center(mut self) -> Style {
+        self.align_self = Some(StyleAlignSelf::Center);
+        self
+    }
+
+    /// Align self stretched on the cross axis.
+    #[must_use]
+    pub const fn align_self_stretch(mut self) -> Style {
+        self.align_self = Some(StyleAlignSelf::Stretch);
+        self
+    }
+
+    /// Align self on the text baseline.
+    #[must_use]
+    pub const fn align_self_baseline(mut self) -> Style {
+        self.align_self = Some(StyleAlignSelf::Baseline);
+        self
+    }
+
     /// Overflow on both axes.
     #[must_use]
     pub const fn overflow(self, overflow: StyleOverflow) -> Style {
@@ -2086,9 +2938,16 @@ impl Style {
             None => {}
         }
         match self.position {
-            Some(StylePosition::Relative) => element = element.relative(),
+            Some(StylePosition::Relative) | Some(StylePosition::Static) => {
+                element = element.relative()
+            }
             Some(StylePosition::Absolute) => element = element.absolute(),
+            Some(StylePosition::Fixed) => element = element.fixed(),
+            Some(StylePosition::Sticky) => element = element.sticky(),
             None => {}
+        }
+        if let Some(z_index) = self.z_index {
+            element.style().z_index = Some(z_index);
         }
         if self.white_space.is_some() || self.line_clamp.is_some() || self.text_overflow.is_some() {
             let text_style = element.text_style().get_or_insert_default();
@@ -2113,38 +2972,74 @@ impl Style {
         // Corner radii, border widths, padding, margins, gaps, sizes:
         // set refinement fields directly (side-specific wins over
         // axis wins over uniform).
+        // Logical-to-physical mapping for this application
+        // (physical properties win over logical ones per corner/side).
+        let ltr = inline_start_is_left();
+        let (radius_ss_phys, radius_se_phys, radius_es_phys, radius_ee_phys) = if ltr {
+            (
+                self.radius_ss,
+                self.radius_se,
+                self.radius_es,
+                self.radius_ee,
+            )
+        } else {
+            (
+                self.radius_se,
+                self.radius_ss,
+                self.radius_ee,
+                self.radius_es,
+            )
+        };
         if self.radius.is_some()
             || self.radius_tl.is_some()
             || self.radius_tr.is_some()
             || self.radius_br.is_some()
             || self.radius_bl.is_some()
+            || self.radius_ss.is_some()
+            || self.radius_se.is_some()
+            || self.radius_es.is_some()
+            || self.radius_ee.is_some()
         {
             let pick =
                 |specific: Option<Pixels>| specific.or(self.radius).map(AbsoluteLength::Pixels);
-            style.corner_radii.top_left = pick(self.radius_tl);
-            style.corner_radii.top_right = pick(self.radius_tr);
-            style.corner_radii.bottom_right = pick(self.radius_br);
-            style.corner_radii.bottom_left = pick(self.radius_bl);
+            style.corner_radii.top_left = pick(self.radius_tl.or(radius_ss_phys));
+            style.corner_radii.top_right = pick(self.radius_tr.or(radius_se_phys));
+            style.corner_radii.bottom_right = pick(self.radius_br.or(radius_ee_phys));
+            style.corner_radii.bottom_left = pick(self.radius_bl.or(radius_es_phys));
         }
+        let (border_inline_start_phys, border_inline_end_phys) = if ltr {
+            (self.border_inline_start, self.border_inline_end)
+        } else {
+            (self.border_inline_end, self.border_inline_start)
+        };
         if self.border_width.is_some()
             || self.border_top.is_some()
             || self.border_right.is_some()
             || self.border_bottom.is_some()
             || self.border_left.is_some()
+            || self.border_inline_start.is_some()
+            || self.border_inline_end.is_some()
+            || self.border_block_start.is_some()
+            || self.border_block_end.is_some()
         {
             let pick = |specific: Option<Pixels>| {
                 specific.or(self.border_width).map(AbsoluteLength::Pixels)
             };
-            style.border_widths.top = pick(self.border_top);
-            style.border_widths.right = pick(self.border_right);
-            style.border_widths.bottom = pick(self.border_bottom);
-            style.border_widths.left = pick(self.border_left);
+            style.border_widths.top = pick(self.border_top.or(self.border_block_start));
+            style.border_widths.right = pick(self.border_right.or(border_inline_end_phys));
+            style.border_widths.bottom = pick(self.border_bottom.or(self.border_block_end));
+            style.border_widths.left = pick(self.border_left.or(border_inline_start_phys));
         }
         let padding_pick = |specific: Option<Pixels>, axis: Option<Pixels>| {
             specific
                 .or(axis)
                 .or(self.padding)
                 .map(|value| DefiniteLength::Absolute(AbsoluteLength::Pixels(value)))
+        };
+        let (padding_inline_start_phys, padding_inline_end_phys) = if ltr {
+            (self.padding_inline_start, self.padding_inline_end)
+        } else {
+            (self.padding_inline_end, self.padding_inline_start)
         };
         if self.padding.is_some()
             || self.padding_x.is_some()
@@ -2155,18 +3050,17 @@ impl Style {
             || self.padding_left.is_some()
             || self.padding_inline_start.is_some()
             || self.padding_inline_end.is_some()
+            || self.padding_block_start.is_some()
+            || self.padding_block_end.is_some()
         {
             style.padding = gpui::EdgesRefinement {
-                top: padding_pick(self.padding_top, self.padding_y),
-                right: padding_pick(
-                    self.padding_right.or(self.padding_inline_end),
-                    self.padding_x,
+                top: padding_pick(self.padding_top.or(self.padding_block_start), self.padding_y),
+                right: padding_pick(self.padding_right.or(padding_inline_end_phys), self.padding_x),
+                bottom: padding_pick(
+                    self.padding_bottom.or(self.padding_block_end),
+                    self.padding_y,
                 ),
-                bottom: padding_pick(self.padding_bottom, self.padding_y),
-                left: padding_pick(
-                    self.padding_left.or(self.padding_inline_start),
-                    self.padding_x,
-                ),
+                left: padding_pick(self.padding_left.or(padding_inline_start_phys), self.padding_x),
             };
         }
         let margin_pick = |specific: Option<Pixels>, axis: Option<Pixels>| {
@@ -2174,6 +3068,11 @@ impl Style {
                 .or(axis)
                 .or(self.margin)
                 .map(|value| DefiniteLength::Absolute(AbsoluteLength::Pixels(value)).into())
+        };
+        let (margin_inline_start_phys, margin_inline_end_phys) = if ltr {
+            (self.margin_inline_start, self.margin_inline_end)
+        } else {
+            (self.margin_inline_end, self.margin_inline_start)
         };
         if self.margin.is_some()
             || self.margin_x.is_some()
@@ -2184,24 +3083,64 @@ impl Style {
             || self.margin_left.is_some()
             || self.margin_inline_start.is_some()
             || self.margin_inline_end.is_some()
+            || self.margin_block_start.is_some()
+            || self.margin_block_end.is_some()
+            || self.margin_left_auto == Some(true)
+            || self.margin_right_auto == Some(true)
+            || self.margin_top_auto == Some(true)
+            || self.margin_bottom_auto == Some(true)
         {
             style.margin = gpui::EdgesRefinement {
-                top: margin_pick(self.margin_top, self.margin_y),
-                right: margin_pick(self.margin_right.or(self.margin_inline_end), self.margin_x),
-                bottom: margin_pick(self.margin_bottom, self.margin_y),
-                left: margin_pick(self.margin_left.or(self.margin_inline_start), self.margin_x),
+                top: margin_pick(self.margin_top.or(self.margin_block_start), self.margin_y),
+                right: margin_pick(self.margin_right.or(margin_inline_end_phys), self.margin_x),
+                bottom: margin_pick(self.margin_bottom.or(self.margin_block_end), self.margin_y),
+                left: margin_pick(self.margin_left.or(margin_inline_start_phys), self.margin_x),
             };
+            if self.margin_left_auto == Some(true) {
+                style.margin.left = Some(gpui::Length::Auto);
+            }
+            if self.margin_right_auto == Some(true) {
+                style.margin.right = Some(gpui::Length::Auto);
+            }
+            if self.margin_top_auto == Some(true) {
+                style.margin.top = Some(gpui::Length::Auto);
+            }
+            if self.margin_bottom_auto == Some(true) {
+                style.margin.bottom = Some(gpui::Length::Auto);
+            }
         }
-        if self.inset_top.is_some()
-            || self.inset_right.is_some()
-            || self.inset_bottom.is_some()
-            || self.inset_left.is_some()
+        if self.position != Some(StylePosition::Static)
+            && (self.inset_top.is_some()
+                || self.inset_right.is_some()
+                || self.inset_bottom.is_some()
+                || self.inset_left.is_some()
+                || self.inset_inline_start.is_some()
+                || self.inset_inline_end.is_some()
+                || self.inset_block_start.is_some()
+                || self.inset_block_end.is_some())
         {
+            let (inset_inline_start_phys, inset_inline_end_phys) = if ltr {
+                (self.inset_inline_start, self.inset_inline_end)
+            } else {
+                (self.inset_inline_end, self.inset_inline_start)
+            };
             style.inset = gpui::EdgesRefinement {
-                top: self.inset_top.map(StyleLength::to_gpui_length),
-                right: self.inset_right.map(StyleLength::to_gpui_length),
-                bottom: self.inset_bottom.map(StyleLength::to_gpui_length),
-                left: self.inset_left.map(StyleLength::to_gpui_length),
+                top: self
+                    .inset_top
+                    .or(self.inset_block_start)
+                    .map(StyleLength::to_gpui_length),
+                right: self
+                    .inset_right
+                    .or(inset_inline_end_phys)
+                    .map(StyleLength::to_gpui_length),
+                bottom: self
+                    .inset_bottom
+                    .or(self.inset_block_end)
+                    .map(StyleLength::to_gpui_length),
+                left: self
+                    .inset_left
+                    .or(inset_inline_start_phys)
+                    .map(StyleLength::to_gpui_length),
             };
         }
         if self.gap.is_some() || self.row_gap.is_some() || self.column_gap.is_some() {
@@ -2236,6 +3175,9 @@ impl Style {
         }
         if let Some(ratio) = self.aspect_ratio {
             style.aspect_ratio = Some(ratio);
+        }
+        if let Some(align_self) = self.align_self.and_then(StyleAlignSelf::to_gpui) {
+            style.align_self = Some(align_self);
         }
         if self.overflow_x.is_some() || self.overflow_y.is_some() {
             style.overflow = gpui::PointRefinement {

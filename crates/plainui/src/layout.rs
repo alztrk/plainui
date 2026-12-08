@@ -22,13 +22,13 @@
 
 use crate::config::PlainUIConfig;
 use crate::responsive::{ContainerCondition, ContainerMeasure, ResponsiveCondition};
-use crate::style::Style;
+use crate::style::{Style, StyleDirection, StyleLength};
 use crate::theme::{Theme, resolve_theme};
 use gpui::{
     AlignContent, AlignItems, AlignSelf, App, Bounds, DefiniteLength, Display, Div, Element,
     ElementId, FlexDirection, FlexWrap, GlobalElementId, InspectorElementId, InteractiveElement,
-    IntoElement, JustifyContent, LayoutId, ParentElement, Pixels, Refineable, Style as GpuiStyle,
-    StyleRefinement, Styled, Window, div, px,
+    IntoElement, JustifyContent, LayoutId, ParentElement, Pixels, Refineable, Size,
+    Style as GpuiStyle, StyleRefinement, Styled, Window, div, px,
 };
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -342,14 +342,51 @@ fn child_scoped<R>(
     config: &Option<Rc<PlainUIConfig>>,
     f: impl FnOnce() -> R,
 ) -> R {
-    match (theme, config) {
-        (Some(theme), Some(config)) => {
-            crate::theme::with_scoped_theme(theme, || crate::config::with_scoped_config(config, f))
-        }
-        (Some(theme), None) => crate::theme::with_scoped_theme(theme, f),
-        (None, Some(config)) => crate::config::with_scoped_config(config, f),
-        (None, None) => f(),
+    child_scoped_dir(theme, config, None, f)
+}
+
+/// Like [`child_scoped`] plus an optional layout-direction scope
+/// for logical-property resolution during conversion.
+fn child_scoped_dir<R>(
+    theme: &Option<Theme>,
+    config: &Option<Rc<PlainUIConfig>>,
+    direction: Option<StyleDirection>,
+    f: impl FnOnce() -> R,
+) -> R {
+    match direction {
+        Some(direction) => crate::style::with_direction(direction, || {
+            child_scoped(theme, config, f)
+        }),
+        None => match (theme, config) {
+            (Some(theme), Some(config)) => crate::theme::with_scoped_theme(theme, || {
+                crate::config::with_scoped_config(config, f)
+            }),
+            (Some(theme), None) => crate::theme::with_scoped_theme(theme, f),
+            (None, Some(config)) => crate::config::with_scoped_config(config, f),
+            (None, None) => f(),
+        },
     }
+}
+
+/// PlainUI stacking order over layout ids: stable ascending by
+/// recorded z-index, or `None` when every child is auto.
+fn stacking_layout_order(
+    layout_ids: &[LayoutId],
+    window: &mut Window,
+) -> Option<Vec<usize>> {
+    let mut any_nonzero = false;
+    let mut levels = Vec::with_capacity(layout_ids.len());
+    for layout_id in layout_ids {
+        let level = window.z_index_for_layout(*layout_id);
+        any_nonzero |= level != 0;
+        levels.push(level);
+    }
+    if !any_nonzero {
+        return None;
+    }
+    let mut order: Vec<usize> = (0..levels.len()).collect();
+    order.sort_by_key(|&index| levels[index]);
+    Some(order)
 }
 
 /// A responsive layout rule for [`Flex`]: when the viewport
@@ -375,6 +412,8 @@ pub struct Flex {
     shrink: Option<f32>,
     basis_px: Option<f32>,
     basis_percent: Option<f32>,
+    basis_length: Option<StyleLength>,
+    direction: Option<StyleDirection>,
     align_self: Option<AlignSelf>,
     rules: Vec<FlexRule>,
     on_scroll: Option<ScrollHandler>,
@@ -399,6 +438,8 @@ impl Flex {
             shrink: None,
             basis_px: None,
             basis_percent: None,
+            basis_length: None,
+            direction: None,
             align_self: None,
             rules: Vec::new(),
             on_scroll: None,
@@ -567,6 +608,20 @@ impl Flex {
         self
     }
 
+    /// Flex basis from any [`StyleLength`] (px/rem/percent/units).
+    #[must_use]
+    pub fn basis_length(mut self, value: StyleLength) -> Flex {
+        self.basis_length = Some(value);
+        self
+    }
+
+    /// Automatic flex basis (content-based).
+    #[must_use]
+    pub fn basis_auto(mut self) -> Flex {
+        self.basis_length = Some(StyleLength::Auto);
+        self
+    }
+
     /// Apply a reusable layout config.
     #[must_use]
     pub fn config(mut self, config: LayoutConfig) -> Flex {
@@ -595,6 +650,74 @@ impl Flex {
     #[must_use]
     pub fn theme(mut self, theme: Theme) -> Flex {
         self.theme = Some(theme);
+        self
+    }
+
+    /// Layout writing direction for this subtree: scopes logical
+    /// property resolution for children built afterwards and
+    /// flips row direction under RTL.
+    #[must_use]
+    pub fn direction(mut self, direction: StyleDirection) -> Flex {
+        self.direction = Some(direction);
+        self.style = self.style.direction(direction);
+        self
+    }
+
+    /// Align multi-line content to the cross-axis start.
+    #[must_use]
+    pub fn content_start(mut self) -> Flex {
+        self.config.align_content = Some(LayoutAlignContent::Start);
+        self
+    }
+
+    /// Align multi-line content centered on the cross axis.
+    #[must_use]
+    pub fn content_center(mut self) -> Flex {
+        self.config.align_content = Some(LayoutAlignContent::Center);
+        self
+    }
+
+    /// Align multi-line content to the cross-axis end.
+    #[must_use]
+    pub fn content_end(mut self) -> Flex {
+        self.config.align_content = Some(LayoutAlignContent::End);
+        self
+    }
+
+    /// Space multi-line content evenly apart.
+    #[must_use]
+    pub fn content_between(mut self) -> Flex {
+        self.config.align_content = Some(LayoutAlignContent::Between);
+        self
+    }
+
+    /// Stretch multi-line content.
+    #[must_use]
+    pub fn content_stretch(mut self) -> Flex {
+        self.config.align_content = Some(LayoutAlignContent::Stretch);
+        self
+    }
+
+    /// Align items to inline-start (cross axis in columns:
+    /// left under LTR, right under RTL).
+    #[must_use]
+    pub fn items_inline_start(mut self) -> Flex {
+        self.config.align_items = Some(if self.direction == Some(StyleDirection::Rtl) {
+            LayoutAlignItems::End
+        } else {
+            LayoutAlignItems::Start
+        });
+        self
+    }
+
+    /// Align items to inline-end.
+    #[must_use]
+    pub fn items_inline_end(mut self) -> Flex {
+        self.config.align_items = Some(if self.direction == Some(StyleDirection::Rtl) {
+            LayoutAlignItems::Start
+        } else {
+            LayoutAlignItems::End
+        });
         self
     }
 
@@ -649,7 +772,10 @@ impl Flex {
     pub fn child(mut self, child: impl IntoElement) -> Flex {
         let theme = self.theme.clone();
         let config = self.scoped_config.clone();
-        let converted = child_scoped(&theme, &config, || child.into_any_element());
+        let direction = self.direction;
+        let converted = child_scoped_dir(&theme, &config, direction, || {
+            child.into_any_element()
+        });
         self.children.push((0, converted));
         self
     }
@@ -662,8 +788,41 @@ impl Flex {
     pub fn child_ordered(mut self, order: i32, child: impl IntoElement) -> Flex {
         let theme = self.theme.clone();
         let config = self.scoped_config.clone();
-        let converted = child_scoped(&theme, &config, || child.into_any_element());
+        let direction = self.direction;
+        let converted = child_scoped_dir(&theme, &config, direction, || {
+            child.into_any_element()
+        });
         self.children.push((order, converted));
+        self
+    }
+
+    /// Append a child at an explicit stacking level (higher paints
+    /// and hit-tests above; stable for ties). Implemented by
+    /// wrapping the child in a z-indexed div.
+    #[must_use]
+    pub fn child_z(mut self, z_index: i32, child: impl IntoElement) -> Flex {
+        let theme = self.theme.clone();
+        let config = self.scoped_config.clone();
+        let direction = self.direction;
+        let converted = child_scoped_dir(&theme, &config, direction, || {
+            div().z_index(z_index).child(child).into_any_element()
+        });
+        self.children.push((0, converted));
+        self
+    }
+
+    /// Append a viewport-fixed child (removed from flow).
+    #[must_use]
+    pub fn child_fixed(mut self, child: Fixed) -> Flex {
+        self.children.push((0, child.into_any_element()));
+        self
+    }
+
+    /// Append a scroll-sticky child (in flow; pins in its scroll
+    /// container).
+    #[must_use]
+    pub fn child_sticky(mut self, child: Sticky) -> Flex {
+        self.children.push((0, child.into_any_element()));
         self
     }
 
@@ -714,13 +873,24 @@ impl Flex {
     fn refinement(&self, config: LayoutConfig, theme: &Theme) -> StyleRefinement {
         let mut refinement = self.style.to_refinement(theme);
         config.apply_to(&mut refinement);
+        // RTL: mirror the row axis (justify start/end follow via
+        // the reversed direction, matching CSS behaviour).
+        if self.direction == Some(StyleDirection::Rtl) {
+            refinement.flex_direction = Some(match config.effective_direction() {
+                LayoutDirection::Row => FlexDirection::RowReverse,
+                LayoutDirection::RowReverse => FlexDirection::Row,
+                other => other.to_gpui(),
+            });
+        }
         if let Some(grow) = self.grow {
             refinement.flex_grow = Some(grow);
         }
         if let Some(shrink) = self.shrink {
             refinement.flex_shrink = Some(shrink);
         }
-        if let Some(basis) = self.basis_px {
+        if let Some(basis) = self.basis_length {
+            refinement.flex_basis = Some(basis.to_gpui_length());
+        } else if let Some(basis) = self.basis_px {
             refinement.flex_basis =
                 Some(DefiniteLength::Absolute(gpui::AbsoluteLength::Pixels(px(basis))).into());
         } else if let Some(fraction) = self.basis_percent {
@@ -755,7 +925,7 @@ pub(crate) struct FlexElement {
 }
 
 impl Element for FlexElement {
-    type RequestLayoutState = ();
+    type RequestLayoutState = Vec<LayoutId>;
     type PrepaintState = ();
 
     fn id(&self) -> Option<ElementId> {
@@ -772,7 +942,7 @@ impl Element for FlexElement {
         _inspector_id: Option<&InspectorElementId>,
         window: &mut Window,
         cx: &mut App,
-    ) -> (LayoutId, ()) {
+    ) -> (LayoutId, Vec<LayoutId>) {
         let own_path: Vec<ElementId> = id.map_or_else(Vec::new, |gid| gid.to_vec());
         let config = self.flex.effective_config(window, &own_path);
         let theme = resolve_theme(self.flex.theme.clone());
@@ -786,7 +956,7 @@ impl Element for FlexElement {
         let mut style = GpuiStyle::default();
         style.refine(&refinement);
         let layout_id = window.request_layout(style, child_layouts.iter().copied(), cx);
-        (layout_id, ())
+        (layout_id, child_layouts)
     }
 
     fn prepaint(
@@ -794,12 +964,21 @@ impl Element for FlexElement {
         _id: Option<&GlobalElementId>,
         _inspector_id: Option<&InspectorElementId>,
         _bounds: Bounds<Pixels>,
-        _request_layout: &mut (),
+        request_layout: &mut Vec<LayoutId>,
         window: &mut Window,
         cx: &mut App,
     ) {
-        for child in &mut self.flex.children {
-            child.1.prepaint(window, cx);
+        match stacking_layout_order(request_layout, window) {
+            Some(order) => {
+                for index in order {
+                    self.flex.children[index].1.prepaint(window, cx);
+                }
+            }
+            None => {
+                for child in &mut self.flex.children {
+                    child.1.prepaint(window, cx);
+                }
+            }
         }
     }
 
@@ -808,13 +987,22 @@ impl Element for FlexElement {
         _id: Option<&GlobalElementId>,
         _inspector_id: Option<&InspectorElementId>,
         _bounds: Bounds<Pixels>,
-        _request_layout: &mut (),
+        request_layout: &mut Vec<LayoutId>,
         _prepaint: &mut (),
         window: &mut Window,
         cx: &mut App,
     ) {
-        for child in &mut self.flex.children {
-            child.1.paint(window, cx);
+        match stacking_layout_order(request_layout, window) {
+            Some(order) => {
+                for index in order {
+                    self.flex.children[index].1.paint(window, cx);
+                }
+            }
+            None => {
+                for child in &mut self.flex.children {
+                    child.1.paint(window, cx);
+                }
+            }
         }
     }
 }
@@ -1105,6 +1293,7 @@ pub struct Box {
     style: Style,
     theme: Option<Theme>,
     scoped_config: Option<Rc<PlainUIConfig>>,
+    direction: Option<StyleDirection>,
     children: Vec<gpui::AnyElement>,
 }
 
@@ -1116,8 +1305,31 @@ impl Box {
             style: Style::new(),
             theme: None,
             scoped_config: None,
+            direction: None,
             children: Vec::new(),
         }
+    }
+
+    /// Viewport-fixed positioning (see [`Fixed`]).
+    #[must_use]
+    pub fn fixed(mut self) -> Box {
+        self.style = self.style.fixed();
+        self
+    }
+
+    /// Scroll-sticky positioning (see [`Sticky`]).
+    #[must_use]
+    pub fn sticky(mut self) -> Box {
+        self.style = self.style.sticky();
+        self
+    }
+
+    /// Layout direction scoped over children built afterwards.
+    #[must_use]
+    pub fn direction(mut self, direction: StyleDirection) -> Box {
+        self.direction = Some(direction);
+        self.style = self.style.direction(direction);
+        self
     }
 
     /// Unified style overrides.
@@ -1146,7 +1358,10 @@ impl Box {
     pub fn child(mut self, child: impl IntoElement) -> Box {
         let theme = self.theme.clone();
         let config = self.scoped_config.clone();
-        let converted = child_scoped(&theme, &config, || child.into_any_element());
+        let direction = self.direction;
+        let converted = child_scoped_dir(&theme, &config, direction, || {
+            child.into_any_element()
+        });
         self.children.push(converted);
         self
     }
@@ -1166,17 +1381,916 @@ impl Default for Box {
 }
 
 impl IntoElement for Box {
-    type Element = Div;
+    type Element = gpui::AnyElement;
 
-    fn into_element(self) -> Div {
+    fn into_element(self) -> gpui::AnyElement {
         let theme = resolve_theme(self.theme.clone());
         let mut element = div().flex().flex_col();
         element = self.style.apply(element, &theme);
-        // (scroll handler applied via stateful wrapper below)
         for child in self.children {
             element = element.child(child);
         }
-        element
+        let mut el = element.into_any_element();
+        let intrinsic = |mode: Option<StyleLength>| {
+            matches!(
+                mode,
+                Some(
+                    StyleLength::MinContent
+                        | StyleLength::MaxContent
+                        | StyleLength::FitContent(_)
+                )
+            )
+        };
+        if intrinsic(self.style.width) || intrinsic(self.style.height) {
+            el = Intrinsic::wrap(
+                el,
+                if intrinsic(self.style.width) {
+                    self.style.width
+                } else {
+                    None
+                },
+                if intrinsic(self.style.height) {
+                    self.style.height
+                } else {
+                    None
+                },
+                self.theme.clone(),
+            )
+            .into_any_element();
+        }
+        match self.style.position {
+            Some(crate::style::StylePosition::Fixed) => {
+                el = Fixed::from_style(self.style, el).into_any_element();
+            }
+            Some(crate::style::StylePosition::Sticky) => {
+                el = Sticky::from_style(self.style, el).into_any_element();
+            }
+            _ => {}
+        }
+        el
+    }
+}
+
+/// Resolve a positioning inset to logical px. Percentages and
+/// container units resolve against the given bases (viewport for
+/// fixed, scrollport for sticky); viewport units against the
+/// window; intrinsic/auto insets resolve to `None`.
+fn resolve_position_inset(
+    value: StyleLength,
+    base_width: f32,
+    base_height: f32,
+    window: &Window,
+) -> Option<f32> {
+    let viewport = window.viewport_size();
+    let vw = f32::from(viewport.width);
+    let vh = f32::from(viewport.height);
+    Some(match value {
+        StyleLength::Px(p) => f32::from(p),
+        StyleLength::Rems(r) => f32::from(r * window.rem_size()),
+        StyleLength::Percent(f) => f * base_width,
+        StyleLength::ViewportWidth(f) => f * vw,
+        StyleLength::ViewportHeight(f) => f * vh,
+        StyleLength::ViewportMin(f) => f * vw.min(vh),
+        StyleLength::ViewportMax(f) => f * vw.max(vh),
+        StyleLength::ContainerWidth(f) => f * base_width,
+        StyleLength::ContainerHeight(f) => f * base_height,
+        StyleLength::ContainerMin(f) => f * base_width.min(base_height),
+        StyleLength::ContainerMax(f) => f * base_width.max(base_height),
+        StyleLength::Auto
+        | StyleLength::MinContent
+        | StyleLength::MaxContent
+        | StyleLength::FitContent(_) => return None,
+    })
+}
+
+fn resolve_position_inset_y(
+    value: StyleLength,
+    percent_base: f32,
+    window: &Window,
+) -> Option<f32> {
+    // Percent insets on the block axis resolve against height;
+    // reuse the width resolver with swapped bases via direct match.
+    let viewport = window.viewport_size();
+    let vw = f32::from(viewport.width);
+    let vh = f32::from(viewport.height);
+    Some(match value {
+        StyleLength::Px(p) => f32::from(p),
+        StyleLength::Rems(r) => f32::from(r * window.rem_size()),
+        StyleLength::Percent(f) => f * percent_base,
+        StyleLength::ViewportWidth(f) => f * vw,
+        StyleLength::ViewportHeight(f) => f * vh,
+        StyleLength::ViewportMin(f) => f * vw.min(vh),
+        StyleLength::ViewportMax(f) => f * vw.max(vh),
+        StyleLength::ContainerWidth(f) => f * percent_base,
+        StyleLength::ContainerHeight(f) => f * percent_base,
+        StyleLength::ContainerMin(f) => f * percent_base.min(vw),
+        StyleLength::ContainerMax(f) => f * percent_base.max(vw),
+        StyleLength::Auto
+        | StyleLength::MinContent
+        | StyleLength::MaxContent
+        | StyleLength::FitContent(_) => return None,
+    })
+}
+
+fn position_insets_from_style(
+    style: &Style,
+) -> (
+    Option<StyleLength>,
+    Option<StyleLength>,
+    Option<StyleLength>,
+    Option<StyleLength>,
+) {
+    let ltr = crate::style::current_direction() == StyleDirection::Ltr;
+    let inline_start = if ltr {
+        style.inset_inline_start
+    } else {
+        style.inset_inline_end
+    };
+    let inline_end = if ltr {
+        style.inset_inline_end
+    } else {
+        style.inset_inline_start
+    };
+    (
+        style.inset_top.or(style.inset_block_start),
+        style.inset_right.or(inline_end),
+        style.inset_bottom.or(style.inset_block_end),
+        style.inset_left.or(inline_start),
+    )
+}
+
+/// Viewport-fixed positioning element: removed from flow, pinned
+/// to the window viewport regardless of ancestor scrolling (the
+/// prepaint shift cancels ancestor scroll offsets and clears
+/// ancestor content masks, so hit-testing, paint, and semantics
+/// all use the fixed bounds). Percentage insets resolve against
+/// the viewport.
+pub struct Fixed {
+    child: Option<gpui::AnyElement>,
+    style: Style,
+    theme: Option<Theme>,
+    top: Option<StyleLength>,
+    right: Option<StyleLength>,
+    bottom: Option<StyleLength>,
+    left: Option<StyleLength>,
+}
+
+impl Fixed {
+    /// New empty fixed element.
+    #[must_use]
+    pub fn new() -> Fixed {
+        Fixed {
+            child: None,
+            style: Style::new(),
+            theme: None,
+            top: None,
+            right: None,
+            bottom: None,
+            left: None,
+        }
+    }
+
+    /// Wrap `child` as fixed content.
+    #[must_use]
+    pub fn wrapped(child: impl IntoElement) -> Fixed {
+        Fixed::new().child(child)
+    }
+
+    pub(crate) fn from_style(style: Style, child: gpui::AnyElement) -> Fixed {
+        let (top, right, bottom, left) = position_insets_from_style(&style);
+        Fixed {
+            child: Some(child),
+            style,
+            theme: None,
+            top,
+            right,
+            bottom,
+            left,
+        }
+    }
+
+    /// Child content.
+    #[must_use]
+    pub fn child(mut self, child: impl IntoElement) -> Fixed {
+        let theme = self.theme.clone();
+        self.child = Some(child_scoped(&theme, &None, || child.into_any_element()));
+        self
+    }
+
+    /// Unified style for the fixed element's own box (its size,
+    /// padding, background, …). Insets come from the inset
+    /// builders or the style's inset fields.
+    #[must_use]
+    pub fn style(mut self, style: Style) -> Fixed {
+        self.style = self.style.merge(style);
+        let (top, right, bottom, left) = position_insets_from_style(&self.style);
+        if self.top.is_none() {
+            self.top = top;
+        }
+        if self.right.is_none() {
+            self.right = right;
+        }
+        if self.bottom.is_none() {
+            self.bottom = bottom;
+        }
+        if self.left.is_none() {
+            self.left = left;
+        }
+        self
+    }
+
+    /// Explicit theme.
+    #[must_use]
+    pub fn theme(mut self, theme: Theme) -> Fixed {
+        self.theme = Some(theme);
+        self
+    }
+
+    /// Top inset (logical px).
+    #[must_use]
+    pub fn top(mut self, value: f32) -> Fixed {
+        self.top = Some(StyleLength::Px(px(value)));
+        self
+    }
+
+    /// Right inset (logical px).
+    #[must_use]
+    pub fn right(mut self, value: f32) -> Fixed {
+        self.right = Some(StyleLength::Px(px(value)));
+        self
+    }
+
+    /// Bottom inset (logical px).
+    #[must_use]
+    pub fn bottom(mut self, value: f32) -> Fixed {
+        self.bottom = Some(StyleLength::Px(px(value)));
+        self
+    }
+
+    /// Left inset (logical px).
+    #[must_use]
+    pub fn left(mut self, value: f32) -> Fixed {
+        self.left = Some(StyleLength::Px(px(value)));
+        self
+    }
+
+    /// All insets (logical px).
+    #[must_use]
+    pub fn inset(self, value: f32) -> Fixed {
+        self.top(value).right(value).bottom(value).left(value)
+    }
+
+    /// Logical inline-start inset (resolved at call time).
+    #[must_use]
+    pub fn inset_inline_start(mut self, value: f32) -> Fixed {
+        if crate::style::current_direction() == StyleDirection::Ltr {
+            self.left = Some(StyleLength::Px(px(value)));
+        } else {
+            self.right = Some(StyleLength::Px(px(value)));
+        }
+        self
+    }
+
+    /// Logical inline-end inset.
+    #[must_use]
+    pub fn inset_inline_end(mut self, value: f32) -> Fixed {
+        if crate::style::current_direction() == StyleDirection::Ltr {
+            self.right = Some(StyleLength::Px(px(value)));
+        } else {
+            self.left = Some(StyleLength::Px(px(value)));
+        }
+        self
+    }
+}
+
+impl Default for Fixed {
+    fn default() -> Fixed {
+        Fixed::new()
+    }
+}
+
+impl Element for Fixed {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        let theme = resolve_theme(self.theme.clone());
+        let child_layout = self
+            .child
+            .as_mut()
+            .map(|child| child.request_layout(window, cx));
+        let mut refinement = self.style.to_refinement(&theme);
+        refinement.display = Some(Display::Flex);
+        refinement.position = Some(gpui::Position::Absolute);
+        let mut style = GpuiStyle::default();
+        style.refine(&refinement);
+        let layout_id = match child_layout {
+            Some(child_layout) => window.request_layout(style, [child_layout], cx),
+            None => window.request_layout(style, [], cx),
+        };
+        (layout_id, ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _request_layout: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let Some(child) = &mut self.child else {
+            return;
+        };
+        let viewport = window.viewport_size();
+        let vw = f32::from(viewport.width);
+        let vh = f32::from(viewport.height);
+        let mut desired = bounds.origin;
+        if let Some(left) = self
+            .left
+            .and_then(|v| resolve_position_inset(v, vw, vh, window))
+        {
+            desired.x = px(left);
+        } else if let Some(right) = self
+            .right
+            .and_then(|v| resolve_position_inset(v, vw, vh, window))
+        {
+            desired.x = px(vw - f32::from(bounds.size.width) - right);
+        }
+        if let Some(top) = self
+            .top
+            .and_then(|v| resolve_position_inset_y(v, vh, window))
+        {
+            desired.y = px(top);
+        } else if let Some(bottom) = self
+            .bottom
+            .and_then(|v| resolve_position_inset_y(v, vh, window))
+        {
+            desired.y = px(vh - f32::from(bounds.size.height) - bottom);
+        }
+        let shift = desired - bounds.origin;
+        if shift.x == px(0.0) && shift.y == px(0.0) {
+            child.prepaint(window, cx);
+        } else {
+            window.with_cleared_content_mask(|window| {
+                window.with_element_offset(shift, |window| {
+                    child.prepaint(window, cx);
+                });
+            });
+        }
+    }
+
+    fn paint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        _bounds: Bounds<Pixels>,
+        _request_layout: &mut (),
+        _prepaint: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        if let Some(child) = &mut self.child {
+            window.with_cleared_content_mask(|window| {
+                child.paint(window, cx);
+            });
+        }
+    }
+}
+
+impl IntoElement for Fixed {
+    type Element = Fixed;
+
+    fn into_element(self) -> Fixed {
+        self
+    }
+}
+
+/// Scroll-sticky positioning element: in flow normally; when
+/// scrolling would move it past its inset inside the nearest
+/// ancestor `ScrollArea`, it pins to the inset, releasing at its
+/// parent's bounds. Outside a scroll container it behaves as
+/// relative content. Elements larger than the scrollport pin
+/// their start edge (the far edge is unreachable by scrolling,
+/// as in CSS).
+pub struct Sticky {
+    child: Option<gpui::AnyElement>,
+    style: Style,
+    theme: Option<Theme>,
+    top: Option<StyleLength>,
+    right: Option<StyleLength>,
+    bottom: Option<StyleLength>,
+    left: Option<StyleLength>,
+}
+
+impl Sticky {
+    /// New empty sticky element.
+    #[must_use]
+    pub fn new() -> Sticky {
+        Sticky {
+            child: None,
+            style: Style::new(),
+            theme: None,
+            top: None,
+            right: None,
+            bottom: None,
+            left: None,
+        }
+    }
+
+    /// Wrap `child` as sticky content.
+    #[must_use]
+    pub fn wrapped(child: impl IntoElement) -> Sticky {
+        Sticky::new().child(child)
+    }
+
+    pub(crate) fn from_style(style: Style, child: gpui::AnyElement) -> Sticky {
+        let (top, right, bottom, left) = position_insets_from_style(&style);
+        Sticky {
+            child: Some(child),
+            style,
+            theme: None,
+            top,
+            right,
+            bottom,
+            left,
+        }
+    }
+
+    /// Child content.
+    #[must_use]
+    pub fn child(mut self, child: impl IntoElement) -> Sticky {
+        let theme = self.theme.clone();
+        self.child = Some(child_scoped(&theme, &None, || child.into_any_element()));
+        self
+    }
+
+    /// Unified style for the sticky element's own box.
+    #[must_use]
+    pub fn style(mut self, style: Style) -> Sticky {
+        self.style = self.style.merge(style);
+        let (top, right, bottom, left) = position_insets_from_style(&self.style);
+        if self.top.is_none() {
+            self.top = top;
+        }
+        if self.right.is_none() {
+            self.right = right;
+        }
+        if self.bottom.is_none() {
+            self.bottom = bottom;
+        }
+        if self.left.is_none() {
+            self.left = left;
+        }
+        self
+    }
+
+    /// Explicit theme.
+    #[must_use]
+    pub fn theme(mut self, theme: Theme) -> Sticky {
+        self.theme = Some(theme);
+        self
+    }
+
+    /// Top inset (logical px) at which the element pins.
+    #[must_use]
+    pub fn top(mut self, value: f32) -> Sticky {
+        self.top = Some(StyleLength::Px(px(value)));
+        self
+    }
+
+    /// Right inset (logical px).
+    #[must_use]
+    pub fn right(mut self, value: f32) -> Sticky {
+        self.right = Some(StyleLength::Px(px(value)));
+        self
+    }
+
+    /// Bottom inset (logical px).
+    #[must_use]
+    pub fn bottom(mut self, value: f32) -> Sticky {
+        self.bottom = Some(StyleLength::Px(px(value)));
+        self
+    }
+
+    /// Left inset (logical px).
+    #[must_use]
+    pub fn left(mut self, value: f32) -> Sticky {
+        self.left = Some(StyleLength::Px(px(value)));
+        self
+    }
+
+    /// Logical inline-start inset (resolved at call time).
+    #[must_use]
+    pub fn inset_inline_start(mut self, value: f32) -> Sticky {
+        if crate::style::current_direction() == StyleDirection::Ltr {
+            self.left = Some(StyleLength::Px(px(value)));
+        } else {
+            self.right = Some(StyleLength::Px(px(value)));
+        }
+        self
+    }
+
+    /// Logical inline-end inset.
+    #[must_use]
+    pub fn inset_inline_end(mut self, value: f32) -> Sticky {
+        if crate::style::current_direction() == StyleDirection::Ltr {
+            self.right = Some(StyleLength::Px(px(value)));
+        } else {
+            self.left = Some(StyleLength::Px(px(value)));
+        }
+        self
+    }
+
+    /// Logical block-start inset (= top).
+    #[must_use]
+    pub fn inset_block_start(mut self, value: f32) -> Sticky {
+        self.top = Some(StyleLength::Px(px(value)));
+        self
+    }
+
+    /// Logical block-end inset (= bottom).
+    #[must_use]
+    pub fn inset_block_end(mut self, value: f32) -> Sticky {
+        self.bottom = Some(StyleLength::Px(px(value)));
+        self
+    }
+}
+
+impl Default for Sticky {
+    fn default() -> Sticky {
+        Sticky::new()
+    }
+}
+
+impl Element for Sticky {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        let theme = resolve_theme(self.theme.clone());
+        let child_layout = self
+            .child
+            .as_mut()
+            .map(|child| child.request_layout(window, cx));
+        let mut refinement = self.style.to_refinement(&theme);
+        refinement.display = Some(Display::Flex);
+        refinement.position = Some(gpui::Position::Relative);
+        let mut style = GpuiStyle::default();
+        style.refine(&refinement);
+        let layout_id = match child_layout {
+            Some(child_layout) => window.request_layout(style, [child_layout], cx),
+            None => window.request_layout(style, [], cx),
+        };
+        (layout_id, ())
+    }
+
+    fn prepaint(
+        &mut self,
+        id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _request_layout: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let Some(child) = &mut self.child else {
+            return;
+        };
+        let mut shift = gpui::Point::default();
+        let own_path: Vec<ElementId> = id.map_or_else(Vec::new, |gid| gid.to_vec());
+        if let Some(scroll) =
+            crate::components::scrollbar::lookup_scroll_for_path(window, &own_path)
+        {
+            let parent = window.parent_layout_bounds();
+            let base_w = f32::from(scroll.bounds.size.width);
+            let base_h = f32::from(scroll.bounds.size.height);
+            // Vertical pinning.
+            if let Some(top) = self
+                .top
+                .and_then(|v| resolve_position_inset_y(v, base_h, window))
+            {
+                let limit = f32::from(scroll.bounds.origin.y) + top;
+                let natural = f32::from(bounds.origin.y);
+                if natural < limit {
+                    let mut desired = limit;
+                    if let Some(parent) = parent {
+                        desired = desired.min(
+                            f32::from(parent.bottom()) - f32::from(bounds.size.height),
+                        );
+                    }
+                    desired = desired.max(natural);
+                    shift.y = px(desired - natural);
+                }
+            } else if let Some(bottom) = self
+                .bottom
+                .and_then(|v| resolve_position_inset_y(v, base_h, window))
+            {
+                let limit = f32::from(scroll.bounds.bottom()) - bottom;
+                let natural = f32::from(bounds.bottom());
+                if natural > limit {
+                    let mut desired = limit;
+                    if let Some(parent) = parent {
+                        desired = desired.max(
+                            f32::from(parent.origin.y) + f32::from(bounds.size.height),
+                        );
+                    }
+                    desired = desired.min(natural);
+                    shift.y = px(desired - natural);
+                }
+            }
+            // Horizontal pinning.
+            if let Some(left) = self
+                .left
+                .and_then(|v| resolve_position_inset(v, base_w, base_h, window))
+            {
+                let limit = f32::from(scroll.bounds.origin.x) + left;
+                let natural = f32::from(bounds.origin.x);
+                if natural < limit {
+                    let mut desired = limit;
+                    if let Some(parent) = parent {
+                        desired = desired.min(
+                            f32::from(parent.bottom_right().x) - f32::from(bounds.size.width),
+                        );
+                    }
+                    desired = desired.max(natural);
+                    shift.x = px(desired - natural);
+                }
+            } else if let Some(right) = self
+                .right
+                .and_then(|v| resolve_position_inset(v, base_w, base_h, window))
+            {
+                let limit = f32::from(scroll.bounds.bottom_right().x) - right;
+                let natural = f32::from(bounds.bottom_right().x);
+                if natural > limit {
+                    let mut desired = limit;
+                    if let Some(parent) = parent {
+                        desired = desired.max(
+                            f32::from(parent.origin.x) + f32::from(bounds.size.width),
+                        );
+                    }
+                    desired = desired.min(natural);
+                    shift.x = px(desired - natural);
+                }
+            }
+        }
+        if shift.x == px(0.0) && shift.y == px(0.0) {
+            child.prepaint(window, cx);
+        } else {
+            window.with_element_offset(shift, |window| {
+                child.prepaint(window, cx);
+            });
+        }
+    }
+
+    fn paint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        _bounds: Bounds<Pixels>,
+        _request_layout: &mut (),
+        _prepaint: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        if let Some(child) = &mut self.child {
+            child.paint(window, cx);
+        }
+    }
+}
+
+impl IntoElement for Sticky {
+    type Element = Sticky;
+
+    fn into_element(self) -> Sticky {
+        self
+    }
+}
+
+/// Intrinsic-sizing wrapper: measures its child under
+/// min-content / max-content / fit-content available space (via
+/// GPUI's root measurement, so text shaping is reused exactly
+/// once) and sizes itself to the result. Percent-sized children
+/// inside an intrinsic wrapper resolve against the measured
+/// available space (indefinite for min/max-content).
+pub struct Intrinsic {
+    child: Option<gpui::AnyElement>,
+    width_mode: Option<StyleLength>,
+    height_mode: Option<StyleLength>,
+    style: Style,
+    theme: Option<Theme>,
+}
+
+impl Intrinsic {
+    /// Wrap `child` with max-content intrinsic sizing on both axes.
+    #[must_use]
+    pub fn new(child: impl IntoElement) -> Intrinsic {
+        Intrinsic {
+            child: Some(child.into_any_element()),
+            width_mode: Some(StyleLength::MaxContent),
+            height_mode: Some(StyleLength::MaxContent),
+            style: Style::new(),
+            theme: None,
+        }
+    }
+
+    pub(crate) fn wrap(
+        child: gpui::AnyElement,
+        width_mode: Option<StyleLength>,
+        height_mode: Option<StyleLength>,
+        theme: Option<Theme>,
+    ) -> Intrinsic {
+        Intrinsic {
+            child: Some(child),
+            width_mode,
+            height_mode,
+            style: Style::new(),
+            theme,
+        }
+    }
+
+    /// Width intrinsic mode.
+    #[must_use]
+    pub fn width(mut self, mode: StyleLength) -> Intrinsic {
+        self.width_mode = Some(mode);
+        self
+    }
+
+    /// Height intrinsic mode.
+    #[must_use]
+    pub fn height(mut self, mode: StyleLength) -> Intrinsic {
+        self.height_mode = Some(mode);
+        self
+    }
+
+    /// Minimum-content width.
+    #[must_use]
+    pub fn w_min_content(mut self) -> Intrinsic {
+        self.width_mode = Some(StyleLength::MinContent);
+        self
+    }
+
+    /// Maximum-content width.
+    #[must_use]
+    pub fn w_max_content(mut self) -> Intrinsic {
+        self.width_mode = Some(StyleLength::MaxContent);
+        self
+    }
+
+    /// Minimum-content height.
+    #[must_use]
+    pub fn h_min_content(mut self) -> Intrinsic {
+        self.height_mode = Some(StyleLength::MinContent);
+        self
+    }
+
+    /// Maximum-content height.
+    #[must_use]
+    pub fn h_max_content(mut self) -> Intrinsic {
+        self.height_mode = Some(StyleLength::MaxContent);
+        self
+    }
+
+    /// Unified style for the wrapper box.
+    #[must_use]
+    pub fn style(mut self, style: Style) -> Intrinsic {
+        self.style = self.style.merge(style);
+        self
+    }
+
+    /// Explicit theme.
+    #[must_use]
+    pub fn theme(mut self, theme: Theme) -> Intrinsic {
+        self.theme = Some(theme);
+        self
+    }
+}
+
+fn intrinsic_available(mode: Option<StyleLength>, rem_size: Pixels) -> gpui::AvailableSpace {
+    match mode {
+        Some(StyleLength::MinContent) => gpui::AvailableSpace::MinContent,
+        Some(StyleLength::FitContent(limit)) => match limit {
+            DefiniteLength::Absolute(abs) => {
+                gpui::AvailableSpace::Definite(abs.to_pixels(rem_size).into())
+            }
+            _ => gpui::AvailableSpace::MaxContent,
+        },
+        _ => gpui::AvailableSpace::MaxContent,
+    }
+}
+
+impl Element for Intrinsic {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        let theme = resolve_theme(self.theme.clone());
+        let mut refinement = self.style.to_refinement(&theme);
+        refinement.display = Some(Display::Flex);
+        if let Some(child) = &mut self.child {
+            let rem_size = window.rem_size();
+            let available = Size {
+                width: intrinsic_available(self.width_mode, rem_size),
+                height: intrinsic_available(self.height_mode, rem_size),
+            };
+            let measured = child.layout_as_root(available, window, cx);
+            refinement.size.width = Some(
+                DefiniteLength::Absolute(gpui::AbsoluteLength::Pixels(measured.width)).into(),
+            );
+            refinement.size.height = Some(
+                DefiniteLength::Absolute(gpui::AbsoluteLength::Pixels(measured.height)).into(),
+            );
+        }
+        let mut style = GpuiStyle::default();
+        style.refine(&refinement);
+        (window.request_layout(style, [], cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _request_layout: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        if let Some(child) = &mut self.child {
+            let shift = bounds.origin - window.element_offset();
+            if shift.x == px(0.0) && shift.y == px(0.0) {
+                child.prepaint(window, cx);
+            } else {
+                window.with_element_offset(shift, |window| {
+                    child.prepaint(window, cx);
+                });
+            }
+        }
+    }
+
+    fn paint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        _bounds: Bounds<Pixels>,
+        _request_layout: &mut (),
+        _prepaint: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        if let Some(child) = &mut self.child {
+            child.paint(window, cx);
+        }
+    }
+}
+
+impl IntoElement for Intrinsic {
+    type Element = Intrinsic;
+
+    fn into_element(self) -> Intrinsic {
+        self
     }
 }
 
@@ -1876,6 +2990,7 @@ pub struct Grid {
     style: Style,
     theme: Option<Theme>,
     scoped_config: Option<Rc<PlainUIConfig>>,
+    direction: Option<StyleDirection>,
     /// Effective areas shared with `GridAreaChild` wrappers so
     /// responsive area overrides resolve at layout time.
     areas: Rc<RefCell<Vec<Vec<String>>>>,
@@ -1892,6 +3007,7 @@ impl Grid {
             style: Style::new(),
             theme: None,
             scoped_config: None,
+            direction: None,
             areas: Rc::new(RefCell::new(Vec::new())),
             children: Vec::new(),
         }
@@ -2097,6 +3213,16 @@ impl Grid {
         self
     }
 
+    /// Layout direction scoped over children built afterwards
+    /// (logical spacing resolution; grid placement lines stay
+    /// physical).
+    #[must_use]
+    pub fn direction(mut self, direction: StyleDirection) -> Grid {
+        self.direction = Some(direction);
+        self.style = self.style.direction(direction);
+        self
+    }
+
     /// Append a child at an explicit grid placement (1-based
     /// row/column lines) with optional spans. GPUI 0.2.2 maps
     /// placements to Taffy grid lines directly.
@@ -2111,7 +3237,10 @@ impl Grid {
     ) -> Grid {
         let theme = self.theme.clone();
         let config = self.scoped_config.clone();
-        let converted = child_scoped(&theme, &config, || child.into_any_element());
+        let direction = self.direction;
+        let converted = child_scoped_dir(&theme, &config, direction, || {
+            child.into_any_element()
+        });
         let mut wrapper = div();
         wrapper.style().grid_location = Some(gpui::GridLocation {
             row: gpui::GridPlacement::Line(row.max(1) as i16)
@@ -2132,7 +3261,10 @@ impl Grid {
     pub fn child_in_area(mut self, child: impl IntoElement, name: impl Into<String>) -> Grid {
         let theme = self.theme.clone();
         let config = self.scoped_config.clone();
-        let converted = child_scoped(&theme, &config, || child.into_any_element());
+        let direction = self.direction;
+        let converted = child_scoped_dir(&theme, &config, direction, || {
+            child.into_any_element()
+        });
         self.children.push(
             GridAreaChild {
                 name: name.into(),
@@ -2156,8 +3288,38 @@ impl Grid {
     pub fn child(mut self, child: impl IntoElement) -> Grid {
         let theme = self.theme.clone();
         let config = self.scoped_config.clone();
-        let converted = child_scoped(&theme, &config, || child.into_any_element());
+        let direction = self.direction;
+        let converted = child_scoped_dir(&theme, &config, direction, || {
+            child.into_any_element()
+        });
         self.children.push(converted);
+        self
+    }
+
+    /// Append an auto-placed child at an explicit stacking level.
+    #[must_use]
+    pub fn child_z(mut self, z_index: i32, child: impl IntoElement) -> Grid {
+        let theme = self.theme.clone();
+        let config = self.scoped_config.clone();
+        let direction = self.direction;
+        let converted = child_scoped_dir(&theme, &config, direction, || {
+            div().z_index(z_index).child(child).into_any_element()
+        });
+        self.children.push(converted);
+        self
+    }
+
+    /// Append a viewport-fixed child (removed from grid flow).
+    #[must_use]
+    pub fn child_fixed(mut self, child: Fixed) -> Grid {
+        self.children.push(child.into_any_element());
+        self
+    }
+
+    /// Append a scroll-sticky child.
+    #[must_use]
+    pub fn child_sticky(mut self, child: Sticky) -> Grid {
+        self.children.push(child.into_any_element());
         self
     }
 
@@ -2275,7 +3437,7 @@ pub(crate) struct GridElement {
 }
 
 impl crate::gpui::Element for GridElement {
-    type RequestLayoutState = ();
+    type RequestLayoutState = Vec<LayoutId>;
     type PrepaintState = ();
 
     fn id(&self) -> Option<ElementId> {
@@ -2292,7 +3454,7 @@ impl crate::gpui::Element for GridElement {
         _inspector_id: Option<&InspectorElementId>,
         window: &mut Window,
         cx: &mut App,
-    ) -> (LayoutId, ()) {
+    ) -> (LayoutId, Vec<LayoutId>) {
         let own_path: Vec<ElementId> = id.map_or_else(Vec::new, |gid| gid.to_vec());
         let config = self.grid.effective_config(window, &own_path);
         *self.grid.areas.borrow_mut() = config.areas.clone();
@@ -2309,7 +3471,7 @@ impl crate::gpui::Element for GridElement {
         let mut style = GpuiStyle::default();
         style.refine(&refinement);
         let layout_id = window.request_layout(style, child_layouts.iter().copied(), cx);
-        (layout_id, ())
+        (layout_id, child_layouts)
     }
 
     fn prepaint(
@@ -2317,12 +3479,21 @@ impl crate::gpui::Element for GridElement {
         _id: Option<&GlobalElementId>,
         _inspector_id: Option<&InspectorElementId>,
         _bounds: Bounds<Pixels>,
-        _request_layout: &mut (),
+        request_layout: &mut Vec<LayoutId>,
         window: &mut Window,
         cx: &mut App,
     ) {
-        for child in &mut self.grid.children {
-            child.prepaint(window, cx);
+        match stacking_layout_order(request_layout, window) {
+            Some(order) => {
+                for index in order {
+                    self.grid.children[index].prepaint(window, cx);
+                }
+            }
+            None => {
+                for child in &mut self.grid.children {
+                    child.prepaint(window, cx);
+                }
+            }
         }
     }
 
@@ -2331,13 +3502,22 @@ impl crate::gpui::Element for GridElement {
         _id: Option<&GlobalElementId>,
         _inspector_id: Option<&InspectorElementId>,
         _bounds: Bounds<Pixels>,
-        _request_layout: &mut (),
+        request_layout: &mut Vec<LayoutId>,
         _prepaint: &mut (),
         window: &mut Window,
         cx: &mut App,
     ) {
-        for child in &mut self.grid.children {
-            child.paint(window, cx);
+        match stacking_layout_order(request_layout, window) {
+            Some(order) => {
+                for index in order {
+                    self.grid.children[index].paint(window, cx);
+                }
+            }
+            None => {
+                for child in &mut self.grid.children {
+                    child.paint(window, cx);
+                }
+            }
         }
     }
 }
@@ -2366,6 +3546,7 @@ pub struct Container {
     theme: Option<Theme>,
     scoped_config: Option<Rc<PlainUIConfig>>,
     style: Style,
+    direction: Option<StyleDirection>,
     query_name: Option<String>,
     on_scroll: Option<ScrollHandler>,
     id_hint: Option<ElementId>,
@@ -2380,6 +3561,7 @@ impl Container {
             theme: None,
             scoped_config: None,
             style: Style::new(),
+            direction: None,
             query_name: None,
             on_scroll: None,
             id_hint: None,
@@ -2434,12 +3616,23 @@ impl Container {
         self
     }
 
+    /// Layout direction scoped over the child built afterwards.
+    #[must_use]
+    pub fn direction(mut self, direction: StyleDirection) -> Container {
+        self.direction = Some(direction);
+        self.style = self.style.direction(direction);
+        self
+    }
+
     /// Child content (converted under this container's scope).
     #[must_use]
     pub fn child(mut self, child: impl IntoElement) -> Container {
         let theme = self.theme.clone();
         let config = self.scoped_config.clone();
-        self.child = Some(child_scoped(&theme, &config, || child.into_any_element()));
+        let direction = self.direction;
+        self.child = Some(child_scoped_dir(&theme, &config, direction, || {
+            child.into_any_element()
+        }));
         self
     }
 }

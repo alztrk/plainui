@@ -675,12 +675,29 @@ impl Element for ContainerMeasure {
 
     fn request_layout(
         &mut self,
-        _id: Option<&GlobalElementId>,
+        id: Option<&GlobalElementId>,
         _inspector_id: Option<&InspectorElementId>,
         window: &mut Window,
         cx: &mut App,
     ) -> (LayoutId, ()) {
+        // Container-relative units in descendants resolve against
+        // this container's previous-frame measured size (same lag
+        // model as container queries; falls back to the viewport
+        // on the first frame / when unmeasured).
+        let pushed = id
+            .and_then(|global_id| {
+                let own_path: Vec<gpui::ElementId> = global_id.to_vec();
+                lookup_container_size(&self.name, &own_path)
+            })
+            .map(|size| {
+                window.push_container_context(size);
+                true
+            })
+            .unwrap_or(false);
         let child_layout = self.child.request_layout(window, cx);
+        if pushed {
+            window.pop_container_context();
+        }
         let style = GpuiStyle {
             position: gpui::Position::Relative,
             display: gpui::Display::Flex,

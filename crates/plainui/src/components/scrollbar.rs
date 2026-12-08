@@ -1087,6 +1087,94 @@ fn scroll_driver_key(window: &Window, id: &ElementId) -> String {
     format!("{:?}:{}", window.window_handle().window_id(), id)
 }
 
+/// Latest published scroll-viewport state for one window path
+/// (consumed by sticky positioning to find its nearest scroll
+/// ancestor). Bounded; entries expire after one frame generation.
+#[derive(Clone, Debug)]
+pub(crate) struct ScrollPublish {
+    pub(crate) window_key: String,
+    pub(crate) path: Vec<ElementId>,
+    pub(crate) bounds: Bounds<Pixels>,
+    generation: u64,
+}
+
+thread_local! {
+    static SCROLL_PUBLISH: RefCell<(HashMap<String, ScrollPublish>, VecDeque<String>)> =
+        RefCell::new((HashMap::new(), VecDeque::new()));
+}
+
+fn path_key(path: &[ElementId]) -> String {
+    path.iter()
+        .map(|id| id.to_string())
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+fn publish_scroll_state(
+    window: &Window,
+    path: &[ElementId],
+    bounds: Bounds<Pixels>,
+    handle: &ScrollHandle,
+) {
+    if path.is_empty() {
+        return;
+    }
+    let window_key = format!("{:?}", window.window_handle().window_id());
+    let key = format!("{window_key}:{}", path_key(path));
+    let _ = handle;
+    let entry = ScrollPublish {
+        window_key,
+        path: path.to_vec(),
+        bounds,
+        generation: crate::lifecycle::current_generation(),
+    };
+    SCROLL_PUBLISH.with(|registry| {
+        let mut registry = registry.borrow_mut();
+        let is_new = !registry.0.contains_key(&key);
+        registry.0.insert(key.clone(), entry);
+        if is_new {
+            registry.1.push_back(key);
+            while registry.0.len() > SCROLL_DRIVER_CAP {
+                match registry.1.pop_front() {
+                    Some(evict) => {
+                        registry.0.remove(&evict);
+                    }
+                    None => break,
+                }
+            }
+        }
+    });
+}
+
+/// Nearest ancestor scroll viewport for an element at `own_path`
+/// (longest proper prefix published this frame generation).
+#[must_use]
+pub(crate) fn lookup_scroll_for_path(
+    window: &Window,
+    own_path: &[ElementId],
+) -> Option<ScrollPublish> {
+    let window_key = format!("{:?}", window.window_handle().window_id());
+    let generation = crate::lifecycle::current_generation();
+    SCROLL_PUBLISH.with(|registry| {
+        let registry = registry.borrow();
+        let mut best: Option<&ScrollPublish> = None;
+        for entry in registry.0.values() {
+            if entry.window_key != window_key
+                || generation.saturating_sub(entry.generation) > 1
+                || entry.path.len() >= own_path.len()
+            {
+                continue;
+            }
+            if own_path[..entry.path.len()] == entry.path[..]
+                && best.is_none_or(|current| entry.path.len() > current.path.len())
+            {
+                best = Some(entry);
+            }
+        }
+        best.cloned()
+    })
+}
+
 fn scroll_driver_state(
     key: &str,
     behavior: ScrollBehaviorConfig,
@@ -1181,9 +1269,9 @@ impl GpuiElement for ScrollDriver {
 
     fn prepaint(
         &mut self,
-        _id: Option<&GlobalElementId>,
+        id: Option<&GlobalElementId>,
         _inspector_id: Option<&InspectorElementId>,
-        _bounds: Bounds<Pixels>,
+        bounds: Bounds<Pixels>,
         _request_layout: &mut (),
         window: &mut Window,
         _cx: &mut App,
@@ -1191,10 +1279,18 @@ impl GpuiElement for ScrollDriver {
         let key = scroll_driver_key(window, &self.id);
         let state = scroll_driver_state(&key, self.behavior, self.orientation);
         let handle = self.handle.clone();
-        let mut state = state.borrow_mut();
-        state.behavior = self.behavior;
-        state.orientation = self.orientation;
-        state.tick(&handle, window);
+        {
+            let mut state = state.borrow_mut();
+            state.behavior = self.behavior;
+            state.orientation = self.orientation;
+            state.tick(&handle, window);
+        }
+        // Publish viewport state for sticky positioning lookups
+        // (path-prefix = nearest scroll ancestor).
+        if let Some(global_id) = id {
+            let path: Vec<ElementId> = global_id.iter().cloned().collect();
+            publish_scroll_state(window, &path, bounds, &handle);
+        }
         self.child.prepaint(window, _cx);
     }
 
@@ -1395,22 +1491,17 @@ impl IntoElement for ScrollArea {
             ScrollOrientation::Vertical => viewport,
         };
         viewport = viewport.track_scroll(&self.handle).child(content);
-        let viewport_el: AnyElement = if effective_behavior.smooth
-            || effective_behavior
-                .snap
-                .is_some_and(|snap| snap.is_enabled())
-        {
-            ScrollDriver {
-                child: viewport.into_any_element(),
-                id: self.id.clone(),
-                handle: self.handle.clone(),
-                behavior: effective_behavior,
-                orientation: self.orientation,
-            }
-            .into_any_element()
-        } else {
-            viewport.into_any_element()
-        };
+        // The driver always wraps the viewport: with behaviour
+        // defaults it only tracks/publishes scroll state (used by
+        // sticky positioning); smooth/snap tick only when enabled.
+        let viewport_el: AnyElement = ScrollDriver {
+            child: viewport.into_any_element(),
+            id: self.id.clone(),
+            handle: self.handle.clone(),
+            behavior: effective_behavior,
+            orientation: self.orientation,
+        }
+        .into_any_element();
         let vbar = |id: ElementId, theme: &Theme, thickness: Option<Pixels>| {
             let mut bar = Scrollbar::vertical(id, self.handle.clone())
                 .theme(theme.clone())

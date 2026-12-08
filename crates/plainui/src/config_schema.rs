@@ -301,8 +301,7 @@ fn style_from_keys(values: &mut HashMap<String, TomlValue>, prefix: &str) -> Res
             }
             "left" => style.inset_left = Some(style_length_signed_from_value(&value, &path)?),
             "inset_inline_start" => {
-                style.inset_inline_start =
-                    Some(style_length_signed_from_value(&value, &path)?);
+                style.inset_inline_start = Some(style_length_signed_from_value(&value, &path)?);
             }
             "inset_inline_end" => {
                 style.inset_inline_end = Some(style_length_signed_from_value(&value, &path)?);
@@ -389,9 +388,7 @@ fn style_from_keys(values: &mut HashMap<String, TomlValue>, prefix: &str) -> Res
                     "stretch" => crate::style::StyleAlignSelf::Stretch,
                     "baseline" => crate::style::StyleAlignSelf::Baseline,
                     other => {
-                        return Err(validation(format!(
-                            "{path}: unknown align_self {other:?}"
-                        )))
+                        return Err(validation(format!("{path}: unknown align_self {other:?}")));
                     }
                 });
             }
@@ -407,9 +404,8 @@ fn style_from_keys(values: &mut HashMap<String, TomlValue>, prefix: &str) -> Res
                 let TomlValue::String(s) = &value else {
                     return Err(validation(format!("{path}: expected a string")));
                 };
-                let layer = crate::style::StackingLayer::from_name(s).ok_or_else(|| {
-                    validation(format!("{path}: unknown stacking layer {s:?}"))
-                })?;
+                let layer = crate::style::StackingLayer::from_name(s)
+                    .ok_or_else(|| validation(format!("{path}: unknown stacking layer {s:?}")))?;
                 style = style.layer(layer);
             }
             "direction" => {
@@ -422,7 +418,7 @@ fn style_from_keys(values: &mut HashMap<String, TomlValue>, prefix: &str) -> Res
                     other => {
                         return Err(validation(format!(
                             "{path}: unknown direction {other:?} (expected ltr or rtl)"
-                        )))
+                        )));
                     }
                 });
             }
@@ -553,16 +549,13 @@ fn style_length_signed_from_value(
     if let TomlValue::String(s) = value {
         let trimmed = s.trim();
         if let Some(rest) = trimmed.strip_prefix('-') {
-            let parsed = crate::style::StyleLength::parse(rest.trim()).ok_or_else(|| {
-                validation(format!("{path}: expected a signed length"))
-            })?;
-            return negate_style_length(parsed).ok_or_else(|| {
-                validation(format!("{path}: negative length not allowed here"))
-            });
+            let parsed = crate::style::StyleLength::parse(rest.trim())
+                .ok_or_else(|| validation(format!("{path}: expected a signed length")))?;
+            return negate_style_length(parsed)
+                .ok_or_else(|| validation(format!("{path}: negative length not allowed here")));
         }
-        return crate::style::StyleLength::parse(trimmed).ok_or_else(|| {
-            validation(format!("{path}: expected a signed length"))
-        });
+        return crate::style::StyleLength::parse(trimmed)
+            .ok_or_else(|| validation(format!("{path}: expected a signed length")));
     }
     Ok(crate::style::StyleLength::Px(gpui::px(num_signed(
         value, path,

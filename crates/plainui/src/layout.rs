@@ -354,9 +354,9 @@ fn child_scoped_dir<R>(
     f: impl FnOnce() -> R,
 ) -> R {
     match direction {
-        Some(direction) => crate::style::with_direction(direction, || {
-            child_scoped(theme, config, f)
-        }),
+        Some(direction) => {
+            crate::style::with_direction(direction, || child_scoped(theme, config, f))
+        }
         None => match (theme, config) {
             (Some(theme), Some(config)) => crate::theme::with_scoped_theme(theme, || {
                 crate::config::with_scoped_config(config, f)
@@ -370,10 +370,7 @@ fn child_scoped_dir<R>(
 
 /// PlainUI stacking order over layout ids: stable ascending by
 /// recorded z-index, or `None` when every child is auto.
-fn stacking_layout_order(
-    layout_ids: &[LayoutId],
-    window: &mut Window,
-) -> Option<Vec<usize>> {
+fn stacking_layout_order(layout_ids: &[LayoutId], window: &mut Window) -> Option<Vec<usize>> {
     let mut any_nonzero = false;
     let mut levels = Vec::with_capacity(layout_ids.len());
     for layout_id in layout_ids {
@@ -773,9 +770,7 @@ impl Flex {
         let theme = self.theme.clone();
         let config = self.scoped_config.clone();
         let direction = self.direction;
-        let converted = child_scoped_dir(&theme, &config, direction, || {
-            child.into_any_element()
-        });
+        let converted = child_scoped_dir(&theme, &config, direction, || child.into_any_element());
         self.children.push((0, converted));
         self
     }
@@ -789,9 +784,7 @@ impl Flex {
         let theme = self.theme.clone();
         let config = self.scoped_config.clone();
         let direction = self.direction;
-        let converted = child_scoped_dir(&theme, &config, direction, || {
-            child.into_any_element()
-        });
+        let converted = child_scoped_dir(&theme, &config, direction, || child.into_any_element());
         self.children.push((order, converted));
         self
     }
@@ -1359,9 +1352,7 @@ impl Box {
         let theme = self.theme.clone();
         let config = self.scoped_config.clone();
         let direction = self.direction;
-        let converted = child_scoped_dir(&theme, &config, direction, || {
-            child.into_any_element()
-        });
+        let converted = child_scoped_dir(&theme, &config, direction, || child.into_any_element());
         self.children.push(converted);
         self
     }
@@ -1395,9 +1386,7 @@ impl IntoElement for Box {
             matches!(
                 mode,
                 Some(
-                    StyleLength::MinContent
-                        | StyleLength::MaxContent
-                        | StyleLength::FitContent(_)
+                    StyleLength::MinContent | StyleLength::MaxContent | StyleLength::FitContent(_)
                 )
             )
         };
@@ -1463,11 +1452,7 @@ fn resolve_position_inset(
     })
 }
 
-fn resolve_position_inset_y(
-    value: StyleLength,
-    percent_base: f32,
-    window: &Window,
-) -> Option<f32> {
+fn resolve_position_inset_y(value: StyleLength, percent_base: f32, window: &Window) -> Option<f32> {
     // Percent insets on the block axis resolve against height;
     // reuse the width resolver with swapped bases via direct match.
     let viewport = window.viewport_size();
@@ -2018,9 +2003,8 @@ impl Element for Sticky {
                 if natural < limit {
                     let mut desired = limit;
                     if let Some(parent) = parent {
-                        desired = desired.min(
-                            f32::from(parent.bottom()) - f32::from(bounds.size.height),
-                        );
+                        desired =
+                            desired.min(f32::from(parent.bottom()) - f32::from(bounds.size.height));
                     }
                     desired = desired.max(natural);
                     shift.y = px(desired - natural);
@@ -2034,9 +2018,8 @@ impl Element for Sticky {
                 if natural > limit {
                     let mut desired = limit;
                     if let Some(parent) = parent {
-                        desired = desired.max(
-                            f32::from(parent.origin.y) + f32::from(bounds.size.height),
-                        );
+                        desired =
+                            desired.max(f32::from(parent.origin.y) + f32::from(bounds.size.height));
                     }
                     desired = desired.min(natural);
                     shift.y = px(desired - natural);
@@ -2052,9 +2035,8 @@ impl Element for Sticky {
                 if natural < limit {
                     let mut desired = limit;
                     if let Some(parent) = parent {
-                        desired = desired.min(
-                            f32::from(parent.bottom_right().x) - f32::from(bounds.size.width),
-                        );
+                        desired = desired
+                            .min(f32::from(parent.bottom_right().x) - f32::from(bounds.size.width));
                     }
                     desired = desired.max(natural);
                     shift.x = px(desired - natural);
@@ -2068,9 +2050,8 @@ impl Element for Sticky {
                 if natural > limit {
                     let mut desired = limit;
                     if let Some(parent) = parent {
-                        desired = desired.max(
-                            f32::from(parent.origin.x) + f32::from(bounds.size.width),
-                        );
+                        desired =
+                            desired.max(f32::from(parent.origin.x) + f32::from(bounds.size.width));
                     }
                     desired = desired.min(natural);
                     shift.x = px(desired - natural);
@@ -2251,9 +2232,8 @@ impl Element for Intrinsic {
                 height: intrinsic_available(self.height_mode, rem_size),
             };
             let measured = child.layout_as_root(available, window, cx);
-            refinement.size.width = Some(
-                DefiniteLength::Absolute(gpui::AbsoluteLength::Pixels(measured.width)).into(),
-            );
+            refinement.size.width =
+                Some(DefiniteLength::Absolute(gpui::AbsoluteLength::Pixels(measured.width)).into());
             refinement.size.height = Some(
                 DefiniteLength::Absolute(gpui::AbsoluteLength::Pixels(measured.height)).into(),
             );
@@ -3252,9 +3232,7 @@ impl Grid {
         let theme = self.theme.clone();
         let config = self.scoped_config.clone();
         let direction = self.direction;
-        let converted = child_scoped_dir(&theme, &config, direction, || {
-            child.into_any_element()
-        });
+        let converted = child_scoped_dir(&theme, &config, direction, || child.into_any_element());
         let mut wrapper = div();
         wrapper.style().grid_location = Some(gpui::GridLocation {
             row: gpui::GridPlacement::Line(row.max(1) as i16)
@@ -3276,9 +3254,7 @@ impl Grid {
         let theme = self.theme.clone();
         let config = self.scoped_config.clone();
         let direction = self.direction;
-        let converted = child_scoped_dir(&theme, &config, direction, || {
-            child.into_any_element()
-        });
+        let converted = child_scoped_dir(&theme, &config, direction, || child.into_any_element());
         self.children.push(
             GridAreaChild {
                 name: name.into(),
@@ -3303,9 +3279,7 @@ impl Grid {
         let theme = self.theme.clone();
         let config = self.scoped_config.clone();
         let direction = self.direction;
-        let converted = child_scoped_dir(&theme, &config, direction, || {
-            child.into_any_element()
-        });
+        let converted = child_scoped_dir(&theme, &config, direction, || child.into_any_element());
         self.children.push(converted);
         self
     }

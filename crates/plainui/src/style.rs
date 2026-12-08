@@ -1223,19 +1223,21 @@ impl StackingLayer {
     /// Parse a TOML layer name.
     #[must_use]
     pub fn from_name(name: &str) -> Option<StackingLayer> {
-        Some(match name.trim().to_lowercase().replace('-', "_").as_str() {
-            "content" | "auto" => StackingLayer::Content,
-            "raised" => StackingLayer::Raised,
-            "floating" => StackingLayer::Floating,
-            "popover" => StackingLayer::Popover,
-            "dropdown" => StackingLayer::Dropdown,
-            "tooltip" => StackingLayer::Tooltip,
-            "modal_backdrop" | "backdrop" => StackingLayer::ModalBackdrop,
-            "modal" => StackingLayer::Modal,
-            "toast" => StackingLayer::Toast,
-            "top" => StackingLayer::Top,
-            _ => return None,
-        })
+        Some(
+            match name.trim().to_lowercase().replace('-', "_").as_str() {
+                "content" | "auto" => StackingLayer::Content,
+                "raised" => StackingLayer::Raised,
+                "floating" => StackingLayer::Floating,
+                "popover" => StackingLayer::Popover,
+                "dropdown" => StackingLayer::Dropdown,
+                "tooltip" => StackingLayer::Tooltip,
+                "modal_backdrop" | "backdrop" => StackingLayer::ModalBackdrop,
+                "modal" => StackingLayer::Modal,
+                "toast" => StackingLayer::Toast,
+                "top" => StackingLayer::Top,
+                _ => return None,
+            },
+        )
     }
 }
 
@@ -3054,13 +3056,22 @@ impl Style {
             || self.padding_block_end.is_some()
         {
             style.padding = gpui::EdgesRefinement {
-                top: padding_pick(self.padding_top.or(self.padding_block_start), self.padding_y),
-                right: padding_pick(self.padding_right.or(padding_inline_end_phys), self.padding_x),
+                top: padding_pick(
+                    self.padding_top.or(self.padding_block_start),
+                    self.padding_y,
+                ),
+                right: padding_pick(
+                    self.padding_right.or(padding_inline_end_phys),
+                    self.padding_x,
+                ),
                 bottom: padding_pick(
                     self.padding_bottom.or(self.padding_block_end),
                     self.padding_y,
                 ),
-                left: padding_pick(self.padding_left.or(padding_inline_start_phys), self.padding_x),
+                left: padding_pick(
+                    self.padding_left.or(padding_inline_start_phys),
+                    self.padding_x,
+                ),
             };
         }
         let margin_pick = |specific: Option<Pixels>, axis: Option<Pixels>| {

@@ -3441,9 +3441,7 @@ impl TryFrom<&'_ str> for DefiniteLength {
         for (suffix, make) in unit_variants {
             if let Some(number) = value.strip_suffix(suffix) {
                 let fraction = number.trim().parse::<f32>().with_context(|| {
-                    format!(
-                        "invalid DefiniteLength '{value}', expected {EXPECTED_DEFINITE_LENGTH}"
-                    )
+                    format!("invalid DefiniteLength '{value}', expected {EXPECTED_DEFINITE_LENGTH}")
                 })?;
                 return Ok(make(fraction / 100.0));
             }

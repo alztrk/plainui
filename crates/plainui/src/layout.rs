@@ -4372,6 +4372,7 @@ pub struct Container {
     style: Style,
     direction: Option<StyleDirection>,
     query_name: Option<String>,
+    known_size: Option<Size<Pixels>>,
     on_scroll: Option<ScrollHandler>,
     id_hint: Option<ElementId>,
     child: Option<gpui::AnyElement>,
@@ -4387,6 +4388,7 @@ impl Container {
             style: Style::new(),
             direction: None,
             query_name: None,
+            known_size: None,
             on_scroll: None,
             id_hint: None,
             child: None,
@@ -4427,6 +4429,22 @@ impl Container {
     #[must_use]
     pub fn query_container(mut self, name: impl Into<String>) -> Container {
         self.query_name = Some(name.into());
+        self
+    }
+
+    /// Definite size known at build time for first-frame
+    /// container-unit resolution (descendant `cqw/cqh/...`
+    /// units resolve exactly on frame one instead of falling
+    /// back to the viewport until the first measurement).
+    /// Use for auto-sized containers whose size the owner
+    /// controls (e.g. a sidebar with a fixed computed size).
+    /// Overrides any size derived from `.style(..)`.
+    #[must_use]
+    pub fn known_size(mut self, width_px: f32, height_px: f32) -> Container {
+        self.known_size = Some(gpui::size(
+            gpui::px(width_px.max(0.0)),
+            gpui::px(height_px.max(0.0)),
+        ));
         self
     }
 
@@ -4500,16 +4518,40 @@ impl IntoElement for Container {
                     .id_hint
                     .clone()
                     .or_else(|| Some(ElementId::Name(name.clone().into())));
-                // First-frame container-unit resolution: when the
-                // container style has definite px width+height the
-                // size is known at build time (no fallback frame).
-                let known = match (self.style.width, self.style.height) {
-                    (
-                        Some(crate::style::StyleLength::Px(w)),
-                        Some(crate::style::StyleLength::Px(h)),
-                    ) => Some(gpui::size(w, h)),
-                    _ => None,
-                };
+                // First-frame container-unit resolution: an
+                // explicit `.known_size(..)` wins; otherwise a
+                // definite style size (px width+height, or
+                // min==max px clamps on an axis) is known at
+                // build time -- no viewport-fallback frame.
+                let known = self.known_size.or_else(|| {
+                    fn definite(
+                        value: Option<crate::style::StyleLength>,
+                        min: Option<crate::style::StyleLength>,
+                        max: Option<crate::style::StyleLength>,
+                    ) -> Option<f32> {
+                        use crate::style::StyleLength;
+                        if let Some(StyleLength::Px(px)) = value {
+                            return Some(f32::from(px));
+                        }
+                        if let (Some(StyleLength::Px(lo)), Some(StyleLength::Px(hi))) = (min, max)
+                        {
+                            if lo == hi {
+                                return Some(f32::from(lo));
+                            }
+                        }
+                        None
+                    }
+                    let width = definite(self.style.width, self.style.min_width, self.style.max_width);
+                    let height = definite(
+                        self.style.height,
+                        self.style.min_height,
+                        self.style.max_height,
+                    );
+                    match (width, height) {
+                        (Some(w), Some(h)) => Some(gpui::size(gpui::px(w), gpui::px(h))),
+                        _ => None,
+                    }
+                });
                 let measure = ContainerMeasure::new(name, hint, inner);
                 let measure = match known {
                     Some(size) => measure.known_size(size),

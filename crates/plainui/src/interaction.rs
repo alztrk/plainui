@@ -1022,12 +1022,8 @@ impl RangeBehavior {
             SemanticAction::SetValue(value) => Ok(self
                 .request_set(value as f32)
                 .unwrap_or_else(|| self.value())),
-            SemanticAction::Increment => {
-                Ok(self.increment().unwrap_or_else(|| self.value()))
-            }
-            SemanticAction::Decrement => {
-                Ok(self.decrement().unwrap_or_else(|| self.value()))
-            }
+            SemanticAction::Increment => Ok(self.increment().unwrap_or_else(|| self.value())),
+            SemanticAction::Decrement => Ok(self.decrement().unwrap_or_else(|| self.value())),
             _ => Err(ActionError::Unsupported),
         }
     }

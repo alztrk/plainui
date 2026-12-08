@@ -216,8 +216,8 @@ impl LineWrapper {
                 buffer,
                 self.font_size,
                 &[FontRun {
-                        letter_spacing: Default::default(),
-                        word_spacing: Default::default(),
+                    letter_spacing: Default::default(),
+                    word_spacing: Default::default(),
                     len: buffer.len(),
                     font_id: self.font_id,
                 }],

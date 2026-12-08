@@ -717,8 +717,8 @@ mod tests {
         let font_id = fonts.font_id(&font("Helvetica")).unwrap();
         let line = "\u{feff}";
         let mut style = FontRun {
-                        letter_spacing: Default::default(),
-                        word_spacing: Default::default(),
+            letter_spacing: Default::default(),
+            word_spacing: Default::default(),
             font_id,
             len: line.len(),
         };
@@ -740,14 +740,14 @@ mod tests {
         let line = "\u{feff}ab";
         let font_runs = &[
             FontRun {
-                        letter_spacing: Default::default(),
-                        word_spacing: Default::default(),
+                letter_spacing: Default::default(),
+                word_spacing: Default::default(),
                 len: "\u{feff}".len(),
                 font_id,
             },
             FontRun {
-                        letter_spacing: Default::default(),
-                        word_spacing: Default::default(),
+                letter_spacing: Default::default(),
+                word_spacing: Default::default(),
                 len: "ab".len(),
                 font_id,
             },
@@ -769,11 +769,17 @@ mod tests {
         let text = "hello world";
         let font_runs = &[
             FontRun {
-                        letter_spacing: Default::default(),
-                        word_spacing: Default::default(), font_id, len: 5 }, // "hello"
+                letter_spacing: Default::default(),
+                word_spacing: Default::default(),
+                font_id,
+                len: 5,
+            }, // "hello"
             FontRun {
-                        letter_spacing: Default::default(),
-                        word_spacing: Default::default(), font_id, len: 6 }, // " world"
+                letter_spacing: Default::default(),
+                word_spacing: Default::default(),
+                font_id,
+                len: 6,
+            }, // " world"
         ];
 
         let layout = fonts.layout_line(text, px(16.), font_runs);
@@ -794,12 +800,15 @@ mod tests {
         let font_id2 = fonts.font_id(&font("Times")).unwrap_or(font_id);
         let font_runs_different = &[
             FontRun {
-                        letter_spacing: Default::default(),
-                        word_spacing: Default::default(), font_id, len: 5 }, // "hello"
+                letter_spacing: Default::default(),
+                word_spacing: Default::default(),
+                font_id,
+                len: 5,
+            }, // "hello"
             // " world"
             FontRun {
-                        letter_spacing: Default::default(),
-                        word_spacing: Default::default(),
+                letter_spacing: Default::default(),
+                word_spacing: Default::default(),
                 font_id: font_id2,
                 len: 6,
             },
@@ -827,22 +836,34 @@ mod tests {
 
         let text = "hello";
         let font_runs = &[FontRun {
-                        letter_spacing: Default::default(),
-                        word_spacing: Default::default(), font_id, len: 5 }];
+            letter_spacing: Default::default(),
+            word_spacing: Default::default(),
+            font_id,
+            len: 5,
+        }];
         let layout = fonts.layout_line(text, px(16.), font_runs);
         assert_eq!(layout.len, text.len());
 
         let text = "abc";
         let font_runs = &[
             FontRun {
-                        letter_spacing: Default::default(),
-                        word_spacing: Default::default(), font_id, len: 1 }, // "a"
+                letter_spacing: Default::default(),
+                word_spacing: Default::default(),
+                font_id,
+                len: 1,
+            }, // "a"
             FontRun {
-                        letter_spacing: Default::default(),
-                        word_spacing: Default::default(), font_id, len: 1 }, // "b"
+                letter_spacing: Default::default(),
+                word_spacing: Default::default(),
+                font_id,
+                len: 1,
+            }, // "b"
             FontRun {
-                        letter_spacing: Default::default(),
-                        word_spacing: Default::default(), font_id, len: 1 }, // "c"
+                letter_spacing: Default::default(),
+                word_spacing: Default::default(),
+                font_id,
+                len: 1,
+            }, // "c"
         ];
         let layout = fonts.layout_line(text, px(16.), font_runs);
         assert_eq!(layout.len, text.len());

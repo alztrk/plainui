@@ -1494,9 +1494,7 @@ fn nearest_scroll_state(
     own_path: &[ElementId],
 ) -> Option<(Bounds<Pixels>, gpui::Point<Pixels>, Size<Pixels>)> {
     let mut best: Option<(usize, Bounds<Pixels>, gpui::Point<Pixels>, Size<Pixels>)> = None;
-    if let Some(publish) =
-        crate::components::scrollbar::lookup_scroll_for_path(window, own_path)
-    {
+    if let Some(publish) = crate::components::scrollbar::lookup_scroll_for_path(window, own_path) {
         best = Some((
             publish.path.len(),
             publish.bounds,
@@ -2286,9 +2284,8 @@ impl Element for ScrollLinked {
             })
             .unwrap_or(0.0)
             .max(0.0);
-        let reduced =
-            crate::config::current().motion.preference.effective()
-                != crate::motion::MotionPreference::Full;
+        let reduced = crate::config::current().motion.preference.effective()
+            != crate::motion::MotionPreference::Full;
         let progress = if reduced {
             1.0
         } else {
@@ -2303,15 +2300,13 @@ impl Element for ScrollLinked {
         refinement.position = Some(gpui::Position::Relative);
         if let Some((from, to)) = self.translate_y {
             let value = from + (to - from) * progress;
-            refinement.inset.top = Some(
-                DefiniteLength::Absolute(gpui::AbsoluteLength::Pixels(px(value))).into(),
-            );
+            refinement.inset.top =
+                Some(DefiniteLength::Absolute(gpui::AbsoluteLength::Pixels(px(value))).into());
         }
         if let Some((from, to)) = self.translate_x {
             let value = from + (to - from) * progress;
-            refinement.inset.left = Some(
-                DefiniteLength::Absolute(gpui::AbsoluteLength::Pixels(px(value))).into(),
-            );
+            refinement.inset.left =
+                Some(DefiniteLength::Absolute(gpui::AbsoluteLength::Pixels(px(value))).into());
         }
         let mut gpui_style = GpuiStyle::default();
         gpui_style.refine(&refinement);
@@ -2635,14 +2630,18 @@ impl Inline {
     /// Plain text with the ambient text style.
     #[must_use]
     pub fn text(self, text: impl Into<String>) -> Inline {
-        self.items.borrow_mut().push(InlineItem::Text(text.into(), Style::new()));
+        self.items
+            .borrow_mut()
+            .push(InlineItem::Text(text.into(), Style::new()));
         self
     }
 
     /// Styled text run (font, size, colour, spacing from `style`).
     #[must_use]
     pub fn styled_text(self, text: impl Into<String>, style: Style) -> Inline {
-        self.items.borrow_mut().push(InlineItem::Text(text.into(), style));
+        self.items
+            .borrow_mut()
+            .push(InlineItem::Text(text.into(), style));
         self
     }
 
@@ -2685,7 +2684,10 @@ fn inline_tokenize(state: &mut Vec<(bool, String)>, text: &str) {
     for ch in text.chars() {
         if ch == '\n' {
             if !current.is_empty() {
-                state.push((current_is_space.unwrap_or(false), std::mem::take(&mut current)));
+                state.push((
+                    current_is_space.unwrap_or(false),
+                    std::mem::take(&mut current),
+                ));
             }
             current_is_space = None;
             state.push((false, "\n".to_string()));
@@ -2771,10 +2773,7 @@ impl Element for Inline {
                     match item {
                         InlineItem::Text(text, style) => {
                             let font_size = style.font_size.unwrap_or_else(|| {
-                                window
-                                    .text_style()
-                                    .font_size
-                                    .to_pixels(window.rem_size())
+                                window.text_style().font_size.to_pixels(window.rem_size())
                             });
                             let mut base_font = window.text_style().font();
                             if let Some(family) = style.font_family {
@@ -2814,13 +2813,13 @@ impl Element for Inline {
                                     overline: None,
                                     text_shadow: None,
                                 };
-                                let shaped =
-                                    window.text_system().shape_line(token.into(), font_size, &[run], None);
-                                let (w, asc, desc) = (
-                                    shaped.width,
-                                    shaped.ascent,
-                                    shaped.descent,
+                                let shaped = window.text_system().shape_line(
+                                    token.into(),
+                                    font_size,
+                                    &[run],
+                                    None,
                                 );
+                                let (w, asc, desc) = (shaped.width, shaped.ascent, shaped.descent);
                                 pieces.push(InlinePiece {
                                     kind: InlinePieceKind::Text(shaped),
                                     width: w,
@@ -2863,13 +2862,8 @@ impl Element for Inline {
                     }
                 }
                 drop(items);
-                let computed_inline = layout_inline_pieces(
-                    pieces,
-                    avail_width,
-                    min_content_width,
-                    pad_left,
-                    pad_top,
-                );
+                let computed_inline =
+                    layout_inline_pieces(pieces, avail_width, min_content_width, pad_left, pad_top);
                 let size = Size {
                     width: px(f32::from(computed_inline.width) + pad_left + pad_right),
                     height: px(f32::from(computed_inline.height) + pad_top + pad_bottom),

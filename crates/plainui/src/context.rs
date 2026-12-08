@@ -40,17 +40,16 @@ thread_local! {
 
 fn push_context<K: ContextKey>(value: K::Value) {
     CONTEXT_STACK.with(|stack| {
-        stack.borrow_mut().push((TypeId::of::<K>(), Box::new(value)));
+        stack
+            .borrow_mut()
+            .push((TypeId::of::<K>(), Box::new(value)));
     });
 }
 
 fn pop_context<K: ContextKey>() {
     CONTEXT_STACK.with(|stack| {
         let mut stack = stack.borrow_mut();
-        if let Some(position) = stack
-            .iter()
-            .rposition(|(ty, _)| *ty == TypeId::of::<K>())
-        {
+        if let Some(position) = stack.iter().rposition(|(ty, _)| *ty == TypeId::of::<K>()) {
             stack.remove(position);
         }
     });

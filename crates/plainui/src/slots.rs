@@ -174,9 +174,7 @@ impl Slot {
     /// Component-state factory content (receives the owner's
     /// [`SlotContext`] snapshot plus the theme at resolve time).
     #[must_use]
-    pub fn state_factory(
-        factory: impl Fn(&SlotContext, &Theme) -> AnyElement + 'static,
-    ) -> Slot {
+    pub fn state_factory(factory: impl Fn(&SlotContext, &Theme) -> AnyElement + 'static) -> Slot {
         Slot::StateFactory(Rc::new(factory))
     }
 

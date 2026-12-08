@@ -1446,14 +1446,20 @@ impl Element for Div {
                         let max_height = (content_size.height - bounds.size.height).max(px(0.0));
                         (offset, crate::size(max_width, max_height))
                     } else {
-                        (crate::point(px(0.0), px(0.0)), crate::size(px(0.0), px(0.0)))
+                        (
+                            crate::point(px(0.0), px(0.0)),
+                            crate::size(px(0.0), px(0.0)),
+                        )
                     };
-                window.next_frame.scroll_contexts.push(crate::ScrollContext {
-                    path: global_id.0.to_vec(),
-                    bounds,
-                    offset,
-                    max_offset,
-                });
+                window
+                    .next_frame
+                    .scroll_contexts
+                    .push(crate::ScrollContext {
+                        path: global_id.0.to_vec(),
+                        bounds,
+                        offset,
+                        max_offset,
+                    });
             }
         }
 

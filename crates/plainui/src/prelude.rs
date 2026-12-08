@@ -26,16 +26,16 @@ pub use crate::components::{
     CardConfig, Checkbox, CheckboxConfig, CheckboxHandle, CheckboxState, ContextMenu, Dialog,
     DialogConfig, DragSpec, Drawer, DrawerConfig, DropdownMenu, EdgeSide, HoverCard,
     HoverCardConfig, IconButton, Input, Label, LabelConfig, MenuConfig, MenuItem, Orientation,
-    Popover, PopoverConfig, ProgressBar, ProgressBarConfig, RadioButton, RadioConfig, RadioGroup,
-    OverscrollBehavior, ScrollArea, ScrollBehaviorConfig, ScrollMargin, ScrollOrientation,
+    OverscrollBehavior, Popover, PopoverConfig, ProgressBar, ProgressBarConfig, RadioButton,
+    RadioConfig, RadioGroup, ScrollArea, ScrollBehaviorConfig, ScrollMargin, ScrollOrientation,
     ScrollPadding, ScrollSnapAlign, ScrollSnapConfig, ScrollSnapStrictness, Scrollbar,
-    ScrollbarStyle, ScrollbarVisibility, Select, scroll_item_into_view, SelectConfig,
-    SelectableTextState, Separator, SeparatorConfig, Sheet, SheetConfig, Skeleton, SkeletonConfig,
-    SkeletonShape, Slider, SliderConfig, SliderHandle, Spinner, SpinnerConfig, SplitButton, Switch,
-    SwitchConfig, SwitchHandle, Tabs, TabsConfig, TabsVariant, TextInputConfig, TextInputState,
-    Textarea, Toast, ToastConfig, ToastData, ToastHandle, ToastHost, ToastPosition, ToastVariant,
-    ToggleButton, ToggleHandle, Tooltip, TooltipConfig, TooltipExt, TooltipLayer, TooltipPlacement,
-    TriggerMode, ValidationState, WithTooltip, notify_toast,
+    ScrollbarStyle, ScrollbarVisibility, Select, SelectConfig, SelectableTextState, Separator,
+    SeparatorConfig, Sheet, SheetConfig, Skeleton, SkeletonConfig, SkeletonShape, Slider,
+    SliderConfig, SliderHandle, Spinner, SpinnerConfig, SplitButton, Switch, SwitchConfig,
+    SwitchHandle, Tabs, TabsConfig, TabsVariant, TextInputConfig, TextInputState, Textarea, Toast,
+    ToastConfig, ToastData, ToastHandle, ToastHost, ToastPosition, ToastVariant, ToggleButton,
+    ToggleHandle, Tooltip, TooltipConfig, TooltipExt, TooltipLayer, TooltipPlacement, TriggerMode,
+    ValidationState, WithTooltip, notify_toast, scroll_item_into_view,
 };
 pub use crate::config::{
     ButtonDefaults, ComponentConfigMerge, ConfigError, PalettePreset, PlainUI, PlainUIBuilder,
@@ -43,9 +43,7 @@ pub use crate::config::{
     TypographyPreset,
 };
 pub use crate::connected::{ConnectedGeometry, GroupOrientation, GroupPosition, GroupSeparator};
-pub use crate::context::{
-    ContextConsumer, ContextKey, ContextProvider, context, with_context,
-};
+pub use crate::context::{ContextConsumer, ContextKey, ContextProvider, context, with_context};
 pub use crate::effects::{
     AdvancedGradientConfig, BlurQuality, ColorFilterConfig, Effect, EffectCapabilities,
     EffectConfig, EffectExt, EffectView, GlassConfig, GradientConfig, GradientDirection,
@@ -63,9 +61,9 @@ pub use crate::icons::{
     pack_lookup, supports_stroke,
 };
 pub use crate::interaction::{
-    EditableConfig, ExpandableBehavior, InteractionExt, InteractionHandlers, OverlayTriggerBehavior,
-    PressableBehavior, PressableState, RangeBehavior, SelectableState, SelectionBehavior,
-    ToggleBehavior, ToggleBehaviorConfig, ToggleableState, TriState,
+    EditableConfig, ExpandableBehavior, InteractionExt, InteractionHandlers,
+    OverlayTriggerBehavior, PressableBehavior, PressableState, RangeBehavior, SelectableState,
+    SelectionBehavior, ToggleBehavior, ToggleBehaviorConfig, ToggleableState, TriState,
 };
 pub use crate::layout::{
     Box as PlainBox, Center, Container, Fixed, Flex, Grid, GridAreaPlacement, GridConfig, GridFlow,
@@ -79,8 +77,7 @@ pub use crate::motion::{
     AnimationHandle, AnimationPlayback, AnimationRepeat, AnimationTrigger, Easing, Interpolate,
     Keyframe, MotionConfig, MotionExt, MotionPreference, PresenceView, Property,
     PropertyTransition, ScrollMotion, SpringConfig, StaggerConfig, StaggerOrder, Transition,
-    TransitionDriver,
-    interpolate_style, sanitize, staggered_animation,
+    TransitionDriver, interpolate_style, sanitize, staggered_animation,
 };
 pub use crate::overlay::{
     DismissConfig, DismissReason, OverlayDefaults, OverlayKind, ScrollBehavior,
@@ -95,10 +92,10 @@ pub use crate::pointer_capture::{
 };
 pub use crate::rendering::{RendererCapabilities, RenderingConfig, Transform2D};
 pub use crate::responsive::{
-    ContainerCondition, Observed, ObservedEntry, ObservedHandler, ObservedVisibility,
-    PeerSnapshot, PeerState, ResizeObserver, Responsive, ResponsiveCondition,
-    ResponsiveOrientation, ScopeCondition, ScopeSnapshot, StyleScope, VisibilityObserver,
-    clear_peer_state, publish_peer_state,
+    ContainerCondition, Observed, ObservedEntry, ObservedHandler, ObservedVisibility, PeerSnapshot,
+    PeerState, ResizeObserver, Responsive, ResponsiveCondition, ResponsiveOrientation,
+    ScopeCondition, ScopeSnapshot, StyleScope, VisibilityObserver, clear_peer_state,
+    publish_peer_state,
 };
 pub use crate::semantic::SemanticColor;
 pub use crate::semantic_actions::{

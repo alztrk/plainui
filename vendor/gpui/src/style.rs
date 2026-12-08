@@ -431,9 +431,7 @@ pub enum WhiteSpace {
 }
 
 /// PlainUI patch: word-breaking behaviour for line wrapping.
-#[derive(
-    Copy, Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema,
-)]
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 pub enum WordBreak {
     /// Break at normal UAX #14 opportunities; overlong words break.
     #[default]
@@ -465,8 +463,7 @@ pub enum DecorationLineStyle {
 
 /// PlainUI patch: offset text shadow.
 #[derive(
-    Refineable, Copy, Clone, Default, Debug, PartialEq, Eq, Hash, Serialize, Deserialize,
-    JsonSchema,
+    Refineable, Copy, Clone, Default, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema,
 )]
 pub struct TextShadowStyle {
     /// Shadow colour (`None` = text colour).

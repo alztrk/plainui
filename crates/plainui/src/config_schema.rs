@@ -451,9 +451,7 @@ fn style_from_keys(values: &mut HashMap<String, TomlValue>, prefix: &str) -> Res
                     "keep-all" | "keep_all" => crate::style::StyleWordBreak::KeepAll,
                     "break-word" | "break_word" => crate::style::StyleWordBreak::BreakWord,
                     other => {
-                        return Err(validation(format!(
-                            "{path}: unknown word_break {other:?}"
-                        )))
+                        return Err(validation(format!("{path}: unknown word_break {other:?}")));
                     }
                 });
             }
@@ -695,7 +693,7 @@ fn line_kind_from_name(name: &str, path: &str) -> Result<crate::style::StyleLine
         other => {
             return Err(validation(format!(
                 "{path}: unknown decoration line style {other:?}"
-            )))
+            )));
         }
     })
 }
@@ -1360,17 +1358,10 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
         want_nonnegative(&mut values, "scrollbar.scroll_padding_right")?;
     scrollbar.scroll_padding_bottom =
         want_nonnegative(&mut values, "scrollbar.scroll_padding_bottom")?;
-    scrollbar.scroll_padding_left =
-        want_nonnegative(&mut values, "scrollbar.scroll_padding_left")?;
+    scrollbar.scroll_padding_left = want_nonnegative(&mut values, "scrollbar.scroll_padding_left")?;
     for (key, target) in [
-        (
-            "scrollbar.overscroll_x",
-            &mut scrollbar.overscroll_x,
-        ),
-        (
-            "scrollbar.overscroll_y",
-            &mut scrollbar.overscroll_y,
-        ),
+        ("scrollbar.overscroll_x", &mut scrollbar.overscroll_x),
+        ("scrollbar.overscroll_y", &mut scrollbar.overscroll_y),
     ] {
         if let Some(raw) = want_str(&mut values, key)? {
             *target = Some(match raw.trim().to_lowercase().as_str() {

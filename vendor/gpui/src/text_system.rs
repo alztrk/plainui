@@ -498,16 +498,18 @@ impl WindowTextSystem {
         // first space). Glyph indices then refer to the collapsed
         // text for GPUI Text elements; editable PlainUI text uses
         // `layout_line` directly and is unaffected.
-        let collapsed: Option<(SharedString, Vec<TextRun>)> =
-            if matches!(white_space, crate::WhiteSpace::Normal | crate::WhiteSpace::PreLine) {
-                Some(collapse_whitespace_runs(
-                    &text,
-                    runs,
-                    white_space == crate::WhiteSpace::PreLine,
-                ))
-            } else {
-                None
-            };
+        let collapsed: Option<(SharedString, Vec<TextRun>)> = if matches!(
+            white_space,
+            crate::WhiteSpace::Normal | crate::WhiteSpace::PreLine
+        ) {
+            Some(collapse_whitespace_runs(
+                &text,
+                runs,
+                white_space == crate::WhiteSpace::PreLine,
+            ))
+        } else {
+            None
+        };
         let (text, runs): (SharedString, &[TextRun]) = match &collapsed {
             Some((collapsed_text, collapsed_runs)) => (collapsed_text.clone(), collapsed_runs),
             None => (text, runs),

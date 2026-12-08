@@ -3594,9 +3594,10 @@ impl TryFrom<&'_ str> for Length {
             .strip_prefix("fit-content(")
             .and_then(|rest| rest.strip_suffix(')'))
         {
-            let limit: DefiniteLength = inner.trim().try_into().map_err(|_| {
-                anyhow!("invalid Length '{value}', expected {EXPECTED_LENGTH}")
-            })?;
+            let limit: DefiniteLength = inner
+                .trim()
+                .try_into()
+                .map_err(|_| anyhow!("invalid Length '{value}', expected {EXPECTED_LENGTH}"))?;
             Ok(Length::FitContent(limit))
         } else if let Ok(definite_length) = value.try_into() {
             Ok(Length::Definite(definite_length))

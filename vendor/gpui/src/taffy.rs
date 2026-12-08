@@ -111,11 +111,7 @@ enum IntrinsicAxis {
     FitContent(f32),
 }
 
-fn intrinsic_axis(
-    length: &Length,
-    rem_size: Pixels,
-    scale_factor: f32,
-) -> Option<IntrinsicAxis> {
+fn intrinsic_axis(length: &Length, rem_size: Pixels, scale_factor: f32) -> Option<IntrinsicAxis> {
     match length {
         Length::MinContent => Some(IntrinsicAxis::MinContent),
         Length::MaxContent => Some(IntrinsicAxis::MaxContent),
@@ -217,7 +213,8 @@ impl TaffyLayoutEngine {
         let width_mode = intrinsic_axis(&style.size.width, rem_size, scale_factor);
         let height_mode = intrinsic_axis(&style.size.height, rem_size, scale_factor);
         if width_mode.is_some() || height_mode.is_some() {
-            self.intrinsic_modes.insert(layout_id, (width_mode, height_mode));
+            self.intrinsic_modes
+                .insert(layout_id, (width_mode, height_mode));
         }
         layout_id
     }
@@ -256,7 +253,8 @@ impl TaffyLayoutEngine {
         let width_mode = intrinsic_axis(&style.size.width, rem_size, scale_factor);
         let height_mode = intrinsic_axis(&style.size.height, rem_size, scale_factor);
         if width_mode.is_some() || height_mode.is_some() {
-            self.intrinsic_modes.insert(layout_id, (width_mode, height_mode));
+            self.intrinsic_modes
+                .insert(layout_id, (width_mode, height_mode));
         }
         layout_id
     }
@@ -430,20 +428,17 @@ impl TaffyLayoutEngine {
         nodes.sort_by_key(|node| std::cmp::Reverse(depth_of(self, *node)));
         let scale_factor = window.scale_factor();
         for node in nodes {
-            let Some((width_mode, height_mode)) = self.intrinsic_modes.get(&node).copied()
-            else {
+            let Some((width_mode, height_mode)) = self.intrinsic_modes.get(&node).copied() else {
                 continue;
             };
             let current = self.taffy.layout(node.into()).expect(EXPECT_MESSAGE).size;
-            let to_available = |mode: Option<IntrinsicAxis>, current_scaled: f32| {
-                match mode {
-                    Some(IntrinsicAxis::MinContent) => AvailableSpace::MinContent,
-                    Some(IntrinsicAxis::MaxContent) => AvailableSpace::MaxContent,
-                    Some(IntrinsicAxis::FitContent(limit)) => {
-                        AvailableSpace::Definite(Pixels(limit / scale_factor))
-                    }
-                    None => AvailableSpace::Definite(Pixels(current_scaled / scale_factor)),
+            let to_available = |mode: Option<IntrinsicAxis>, current_scaled: f32| match mode {
+                Some(IntrinsicAxis::MinContent) => AvailableSpace::MinContent,
+                Some(IntrinsicAxis::MaxContent) => AvailableSpace::MaxContent,
+                Some(IntrinsicAxis::FitContent(limit)) => {
+                    AvailableSpace::Definite(Pixels(limit / scale_factor))
                 }
+                None => AvailableSpace::Definite(Pixels(current_scaled / scale_factor)),
             };
             let available = Size {
                 width: to_available(width_mode, current.width),

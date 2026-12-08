@@ -953,9 +953,7 @@ impl Element for Observed {
         let mut clip = Bounds::new(gpui::Point::default(), viewport);
         if let Some(global) = id {
             let own_path: Vec<gpui::ElementId> = global.to_vec();
-            if let Some(scroll_bounds) =
-                crate::layout::nearest_scroll_bounds(window, &own_path)
-            {
+            if let Some(scroll_bounds) = crate::layout::nearest_scroll_bounds(window, &own_path) {
                 clip = clip.intersect(&scroll_bounds);
             }
         }
@@ -1011,8 +1009,7 @@ impl Element for Observed {
                 size_differs(entry.size.width, prev.size.width)
                     || size_differs(entry.size.height, prev.size.height)
             });
-            let visibility =
-                previous.is_none_or(|prev| prev.visibility != entry.visibility);
+            let visibility = previous.is_none_or(|prev| prev.visibility != entry.visibility);
             let is_new = !registry.0.contains_key(&key);
             registry.0.insert(key.clone(), (entry, generation));
             if is_new {
@@ -1423,17 +1420,15 @@ impl ScopeCondition {
             ScopeCondition::OddChild => snapshot.index.is_some_and(|ix| ix % 2 == 0),
             ScopeCondition::EvenChild => snapshot.index.is_some_and(|ix| ix % 2 == 1),
             ScopeCondition::NthChild(n) => snapshot.index.is_some_and(|ix| ix + 1 == *n),
-            ScopeCondition::NthChildAnB { a, b } => {
-                snapshot.index.is_some_and(|ix| {
-                    let position = (ix + 1) as i32;
-                    if *a == 0 {
-                        position == *b
-                    } else {
-                        let k = position - *b;
-                        k % *a == 0 && k / *a >= 0
-                    }
-                })
-            }
+            ScopeCondition::NthChildAnB { a, b } => snapshot.index.is_some_and(|ix| {
+                let position = (ix + 1) as i32;
+                if *a == 0 {
+                    position == *b
+                } else {
+                    let k = position - *b;
+                    k % *a == 0 && k / *a >= 0
+                }
+            }),
         }
     }
 }
@@ -1641,12 +1636,7 @@ impl StyleScope {
 
     /// Peer-state style shorthand (see [`ScopeCondition::Peer`]).
     #[must_use]
-    pub fn when_peer(
-        self,
-        peer_id: &'static str,
-        state: PeerState,
-        style: Style,
-    ) -> StyleScope {
+    pub fn when_peer(self, peer_id: &'static str, state: PeerState, style: Style) -> StyleScope {
         self.when(ScopeCondition::Peer { id: peer_id, state }, style)
     }
 }

@@ -1539,150 +1539,167 @@ impl Showcase {
                                 ),
                         ),
                 ),
-
             )
-            .child(self.section(
-                "Custom toggle (ToggleBehavior + custom rendering)",
-                div()
-                    .flex()
-                    .flex_row()
-                    .gap(theme.tokens.spacing(3.0))
-                    .items_center()
-                    .child(
-                        div()
-                            .id("custom-toggle")
-                            .w(px(56.0))
-                            .h(px(28.0))
-                            .rounded(px(999.0))
-                            .bg(if self.custom_toggle.state() == TriState::Checked {
-                                theme.colors.get(SemanticColor::Primary)
+            .child(
+                self.section(
+                    "Custom toggle (ToggleBehavior + custom rendering)",
+                    div()
+                        .flex()
+                        .flex_row()
+                        .gap(theme.tokens.spacing(3.0))
+                        .items_center()
+                        .child(
+                            div()
+                                .id("custom-toggle")
+                                .w(px(56.0))
+                                .h(px(28.0))
+                                .rounded(px(999.0))
+                                .bg(if self.custom_toggle.state() == TriState::Checked {
+                                    theme.colors.get(SemanticColor::Primary)
+                                } else {
+                                    theme.colors.get(SemanticColor::Muted)
+                                })
+                                .tab_stop(false)
+                                .on_click({
+                                    let weak = Self::weak(cx);
+                                    move |_event, _window, app| {
+                                        let _ = weak.update(app, |this, cx| {
+                                            let next = this.custom_toggle.toggle();
+                                            this.last_event = format!("Toggle: {next:?}");
+                                            cx.notify();
+                                        });
+                                    }
+                                })
+                                .child(
+                                    div()
+                                        .w(px(22.0))
+                                        .h(px(22.0))
+                                        .mt(px(3.0))
+                                        .ml(if self.custom_toggle.state() == TriState::Checked {
+                                            px(31.0)
+                                        } else {
+                                            px(3.0)
+                                        })
+                                        .rounded(px(999.0))
+                                        .bg(theme.colors.get(SemanticColor::Background)),
+                                ),
+                        )
+                        .child(Label::new("Click the switch")),
+                ),
+            )
+            .child(
+                self.section(
+                    "Custom selection group (SelectionBehavior)",
+                    div()
+                        .flex()
+                        .flex_row()
+                        .gap(theme.tokens.spacing(2.0))
+                        .children(
+                            ["Alpha", "Beta", "Gamma"]
+                                .into_iter()
+                                .enumerate()
+                                .map(|(ix, label)| {
+                                    let weak = Self::weak(cx);
+                                    let selected = self.selection_behavior.is_selected(ix);
+                                    PlainBox::new()
+                                        .style(
+                                            Style::new().rounded(8.0).px(12.0).py(8.0).bg_semantic(
+                                                if selected {
+                                                    SemanticColor::Primary
+                                                } else {
+                                                    SemanticColor::Muted
+                                                },
+                                            ),
+                                        )
+                                        .child(
+                                            Button::new(label)
+                                                .style(Style::new().bg_semantic(if selected {
+                                                    SemanticColor::Primary
+                                                } else {
+                                                    SemanticColor::Muted
+                                                }))
+                                                .on_click(move |_event, _window, app| {
+                                                    let _ = weak.update(app, |this, cx| {
+                                                        this.selection_behavior.select(ix);
+                                                        this.last_event =
+                                                            format!("Selected: {label}");
+                                                        cx.notify();
+                                                    });
+                                                }),
+                                        )
+                                        .into_any_element()
+                                })
+                                .collect::<Vec<_>>(),
+                        ),
+                ),
+            )
+            .child(
+                self.section(
+                    "Expandable panel (ExpandableBehavior)",
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(theme.tokens.spacing(2.0))
+                        .child(
+                            Button::new(if self.expandable_behavior.is_open() {
+                                "Collapse"
                             } else {
-                                theme.colors.get(SemanticColor::Muted)
+                                "Expand"
                             })
-                            .tab_stop(false)
                             .on_click({
                                 let weak = Self::weak(cx);
                                 move |_event, _window, app| {
                                     let _ = weak.update(app, |this, cx| {
-                                        let next = this.custom_toggle.toggle();
-                                        this.last_event = format!("Toggle: {next:?}");
-                                        cx.notify();
-                                    });
-                                }
-                            })
-                            .child(
-                                div()
-                                    .w(px(22.0))
-                                    .h(px(22.0))
-                                    .mt(px(3.0))
-                                    .ml(if self.custom_toggle.state() == TriState::Checked {
-                                        px(31.0)
-                                    } else {
-                                        px(3.0)
-                                    })
-                                    .rounded(px(999.0))
-                                    .bg(theme.colors.get(SemanticColor::Background)),
-                            ),
-                    )
-                    .child(Label::new("Click the switch")),
-            ))
-            .child(self.section(
-                "Custom selection group (SelectionBehavior)",
-                div()
-                    .flex()
-                    .flex_row()
-                    .gap(theme.tokens.spacing(2.0))
-                    .children(
-                        ["Alpha", "Beta", "Gamma"]
-                            .into_iter()
-                            .enumerate()
-                            .map(|(ix, label)| {
-                                let weak = Self::weak(cx);
-                                let selected = self.selection_behavior.is_selected(ix);
-                                PlainBox::new()
-                                    .style(
-                                        Style::new()
-                                            .rounded(8.0)
-                                            .px(12.0)
-                                            .py(8.0)
-                                            .bg_semantic(if selected {
-                                                SemanticColor::Primary
-                                            } else {
-                                                SemanticColor::Muted
-                                            }),
-                                    )
-                                    .child(
-                                        Button::new(label)
-                                            .style(Style::new().bg_semantic(if selected {
-                                                SemanticColor::Primary
-                                            } else {
-                                                SemanticColor::Muted
-                                            }))
-                                            .on_click(move |_event, _window, app| {
-                                                let _ = weak.update(app, |this, cx| {
-                                                    this.selection_behavior.select(ix);
-                                                    this.last_event = format!("Selected: {label}");
-                                                    cx.notify();
-                                                });
-                                            }),
-                                    )
-                                    .into_any_element()
-                            })
-                            .collect::<Vec<_>>(),
-                    ),
-            ))
-            .child(self.section(
-                "Expandable panel (ExpandableBehavior)",
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(theme.tokens.spacing(2.0))
-                    .child(
-                        Button::new(if self.expandable_behavior.is_open() {
-                            "Collapse"
-                        } else {
-                            "Expand"
-                        })
-                        .on_click({
-                            let weak = Self::weak(cx);
-                            move |_event, _window, app| {
-                                let _ = weak.update(app, |this, cx| {
-                                    let open = this.expandable_behavior.toggle_open();
-                                    this.last_event = format!("Expandable: {open:?}");
-                                    cx.notify();
-                                });
-                            }
-                        }),
-                    )
-                    .child(if self.expandable_behavior.is_open() {
-                        PlainBox::new()
-                            .style(Style::new().bg_semantic(SemanticColor::Muted).rounded(8.0).p(12.0))
-                            .child(div().child("Expanded content"))
-                            .into_any_element()
-                    } else {
-                        div().into_any_element()
-                    }),
-            ))
-            .child(self.section(
-                "Custom range (RangeBehavior + Slider)",
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(theme.tokens.spacing(2.0))
-                    .child(
-                        Slider::new("comp-range", 0.0, 100.0, self.range_behavior.value())
-                            .on_change({
-                                let weak = Self::weak(cx);
-                                move |value, _window, app| {
-                                    let _ = weak.update(app, |this, cx| {
-                                        this.range_behavior.request_set(value);
-                                        this.last_event = format!("Range: {:.0}", this.range_behavior.value());
+                                        let open = this.expandable_behavior.toggle_open();
+                                        this.last_event = format!("Expandable: {open:?}");
                                         cx.notify();
                                     });
                                 }
                             }),
-                    )
-                    .child(note(theme, "Slider reports through RangeBehavior (step 5, clamped).")),
-            ))
+                        )
+                        .child(if self.expandable_behavior.is_open() {
+                            PlainBox::new()
+                                .style(
+                                    Style::new()
+                                        .bg_semantic(SemanticColor::Muted)
+                                        .rounded(8.0)
+                                        .p(12.0),
+                                )
+                                .child(div().child("Expanded content"))
+                                .into_any_element()
+                        } else {
+                            div().into_any_element()
+                        }),
+                ),
+            )
+            .child(
+                self.section(
+                    "Custom range (RangeBehavior + Slider)",
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(theme.tokens.spacing(2.0))
+                        .child(
+                            Slider::new("comp-range", 0.0, 100.0, self.range_behavior.value())
+                                .on_change({
+                                    let weak = Self::weak(cx);
+                                    move |value, _window, app| {
+                                        let _ = weak.update(app, |this, cx| {
+                                            this.range_behavior.request_set(value);
+                                            this.last_event = format!(
+                                                "Range: {:.0}",
+                                                this.range_behavior.value()
+                                            );
+                                            cx.notify();
+                                        });
+                                    }
+                                }),
+                        )
+                        .child(note(
+                            theme,
+                            "Slider reports through RangeBehavior (step 5, clamped).",
+                        )),
+                ),
+            )
     }
 }

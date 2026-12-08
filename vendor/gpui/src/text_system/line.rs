@@ -303,7 +303,8 @@ fn paint_line(
                         if glyph_origin.x == underline_origin.x {
                             underline_origin.x -= max_glyph_size.width.half();
                         };
-                        paint_decoration_line(window, 
+                        paint_decoration_line(
+                            window,
                             *underline_origin,
                             glyph_origin.x - underline_origin.x,
                             underline_style,
@@ -439,7 +440,8 @@ fn paint_line(
                     if underline_origin.x == glyph_origin.x {
                         underline_origin.x -= max_glyph_size.width.half();
                     };
-                    paint_decoration_line(window, 
+                    paint_decoration_line(
+                        window,
                         underline_origin,
                         glyph_origin.x - underline_origin.x,
                         &underline_style,
@@ -555,7 +557,8 @@ fn paint_line(
             if last_line_end_x == underline_start.x {
                 underline_start.x -= max_glyph_size.width.half()
             };
-            paint_decoration_line(window, 
+            paint_decoration_line(
+                window,
                 underline_start,
                 last_line_end_x - underline_start.x,
                 &underline_style,

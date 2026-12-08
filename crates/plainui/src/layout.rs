@@ -2733,6 +2733,12 @@ fn inline_shape_key(
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     token.hash(&mut hasher);
     font.family.hash(&mut hasher);
+    // Font fallbacks + OpenType features participate in
+    // shaping (script fallback, ligatures/features), so they
+    // must participate in the key: the same family with a
+    // different fallback chain shapes differently.
+    format!("{:?}", font.features).hash(&mut hasher);
+    format!("{:?}", font.fallbacks).hash(&mut hasher);
     format!(
         "{:?}|{:?}|{:.4}|{:?}|{}|{}|{}",
         font.weight,

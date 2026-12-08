@@ -121,17 +121,23 @@ pub fn bind_keys(cx: &mut App) {
 }
 
 /// One shaped line together with its content byte-range and bounds.
+/// Public so custom editable compositions can reuse the same
+/// wrapping/shaping path as `TextInputState`.
 #[derive(Clone)]
-pub(crate) struct PaintLine {
-    pub(crate) range: Range<usize>,
-    pub(crate) line: ShapedLine,
-    pub(crate) bounds: Bounds<Pixels>,
+pub struct PaintLine {
+    /// Byte range of this line in the shaped text.
+    pub range: Range<usize>,
+    /// The shaped line.
+    pub line: ShapedLine,
+    /// Painted bounds (updated per frame).
+    pub bounds: Bounds<Pixels>,
 }
 
 /// Wrap `text` into shaped lines of at most `max_width` (word-aware),
 /// or one line when `multiline` is false. `runs_for` builds the text
-/// runs for a byte range of the display text.
-pub(crate) fn wrap_lines<F>(
+/// runs for a byte range of the display text. Public for custom
+/// editable compositions.
+pub fn wrap_lines<F>(
     window: &mut Window,
     text: &str,
     max_width: Pixels,
@@ -1412,7 +1418,7 @@ impl EntityInputHandler for TextInputState {
     }
 
     fn unmark_text(&mut self, _window: &mut Window, _cx: &mut Context<Self>) {
-        self.engine.marked_range = None;
+        self.engine.set_marked_range(None);
     }
 
     fn replace_text_in_range(
@@ -1448,11 +1454,11 @@ impl EntityInputHandler for TextInputState {
         if self.readonly || self.disabled {
             return;
         }
-        self.engine.marked_range = if new_text.is_empty() {
+        self.engine.set_marked_range(if new_text.is_empty() {
             None
         } else {
             Some(start..start + new_text.len())
-        };
+        });
         if let Some(selected) = new_selected_range_utf16 {
             let name_start = start + self.offset_from_utf16(selected.start);
             let name_end = start + self.offset_from_utf16(selected.end);

@@ -335,6 +335,29 @@ impl TextEditingEngine {
         }
     }
 
+    /// Set the IME marked (composing) range (clamped to the
+    /// buffer; `None` clears it). Public for custom editor
+    /// entities implementing their own IME handler on top of
+    /// this engine.
+    pub fn set_marked_range(&mut self, range: Option<Range<usize>>) {
+        self.marked_range = range.map(|range| {
+            let start = range.start.min(self.content.len());
+            let end = range.end.min(self.content.len()).max(start);
+            start..end
+        });
+    }
+
+    /// Set the selection directly (clamped, ordered; the
+    /// caret edge follows `reversed`). For custom editors
+    /// whose hit-testing/selection gestures compute ranges
+    /// themselves.
+    pub fn set_selection(&mut self, range: Range<usize>, reversed: bool) {
+        let start = range.start.min(self.content.len());
+        let end = range.end.min(self.content.len()).max(start);
+        self.selected_range = start..end;
+        self.selection_reversed = reversed;
+    }
+
     /// Whether undo is available.
     #[must_use]
     pub fn can_undo(&self) -> bool {

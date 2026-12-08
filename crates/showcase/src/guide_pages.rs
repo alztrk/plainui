@@ -1790,5 +1790,90 @@ impl Showcase {
                         ))),
                 ),
             )
+            .child(
+                self.section(
+                    "Custom editable (TextEditingEngine + public IME, no TextInput inside)",
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(theme.tokens.spacing(2.0))
+                        .child(self.custom_editor.clone())
+                        .child(note(
+                            theme,
+                            "Showcase-local entity on the public TextEditingEngine: typing, caret/selection, clipboard, undo/redo, IME, and mouse placement all run on the shared engine with a fully custom presentation.",
+                        )),
+                ),
+            )
+            .child(
+                self.section(
+                    "Same behaviour, different presentations",
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(theme.tokens.spacing(3.0))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .gap(theme.tokens.spacing(3.0))
+                                .items_center()
+                                .child(Switch::uncontrolled(
+                                    "comp-notify-alt",
+                                    self.switch_handle.clone(),
+                                ))
+                                .child(Label::new("Standard Switch (shared ToggleBehavior)")),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .gap(theme.tokens.spacing(3.0))
+                                .items_center()
+                                .child(
+                                    div()
+                                        .id("alt-toggle")
+                                        .w(px(56.0))
+                                        .h(px(28.0))
+                                        .rounded(px(999.0))
+                                        .bg(if self.custom_toggle.state() == TriState::Checked {
+                                            theme.colors.get(SemanticColor::Primary)
+                                        } else {
+                                            theme.colors.get(SemanticColor::Muted)
+                                        })
+                                        .on_click({
+                                            let weak = Self::weak(cx);
+                                            move |_event, _window, app| {
+                                                let _ = weak.update(app, |this, cx| {
+                                                    let next = this.custom_toggle.toggle();
+                                                    this.last_event =
+                                                        format!("Toggle: {next:?}");
+                                                    cx.notify();
+                                                });
+                                            }
+                                        })
+                                        .child(
+                                            div()
+                                                .w(px(22.0))
+                                                .h(px(22.0))
+                                                .mt(px(3.0))
+                                                .ml(
+                                                    if self.custom_toggle.state()
+                                                        == TriState::Checked
+                                                    {
+                                                        px(31.0)
+                                                    } else {
+                                                        px(3.0)
+                                                    },
+                                                )
+                                                .rounded(px(999.0))
+                                                .bg(theme.colors.get(SemanticColor::Background)),
+                                        ),
+                                )
+                                .child(Label::new(
+                                    "Custom surface (same ToggleBehavior, own rendering)",
+                                )),
+                        ),
+                ),
+            )
     }
 }

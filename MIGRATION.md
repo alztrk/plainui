@@ -124,6 +124,14 @@ to a git dependency first; until then the crate is consumed from
 this repository. Upstream GPUI remains Apache-2.0 (see
 `vendor/gpui/LICENSE-APACHE`); PlainUI stays MIT.
 
+## EffectConfig per-edge border widths (additive fields)
+
+`EffectConfig` gained `border_width_top/right/bottom/left`
+(`Option<f32>`, default `None`) plus the `border_widths(..)`
+builder. Code constructing `EffectConfig` with a struct literal
+must add the new fields (or use `EffectConfig::new()` +
+builders, which is the recommended form).
+
 ## Style colours
 
 `Style::bg(..)` takes a `StyleColor` (semantic role, palette entry,

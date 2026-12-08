@@ -2028,5 +2028,38 @@ impl Showcase {
                     material_effect,
                 ),
             ))
+            .child(self.section(
+                "Per-edge borders + interpolation routing",
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme.tokens.spacing(3.0))
+                    .child(note(theme, "border_widths(top, right, bottom, left) overrides the uniform width per edge on both effect paths."))
+                    .child(EffectView::new(
+                        "gpu-edge-borders",
+                        div()
+                            .w(px(220.0))
+                            .h(px(56.0))
+                            .rounded(px(8.0))
+                            .bg(theme.colors.get(SemanticColor::Surface))
+                            .into_any_element(),
+                        EffectConfig::new()
+                            .border(StyleColor::Semantic(SemanticColor::Primary), 1.0)
+                            .border_widths(1.0, 6.0, 1.0, 6.0),
+                    ))
+                    .child(note(theme, "Non-default gradient interpolation (here linear RGB) routes to the texture rasterizer that honours the setting; the GPU shader path stays OKLCH (gpu_exact())."))
+                    .child(EffectView::new(
+                        "gpu-interp-routing",
+                        div().w(px(220.0)).h(px(40.0)).rounded(px(8.0)).into_any_element(),
+                        EffectConfig::new().advanced_gradient(
+                            AdvancedGradientConfig::linear(
+                                90.0,
+                                StyleColor::Semantic(SemanticColor::Primary),
+                                StyleColor::Semantic(SemanticColor::Accent),
+                            )
+                            .interpolation(plainui::effects::GradientInterpolation::LinearRgb),
+                        ),
+                    )),
+            ))
     }
 }

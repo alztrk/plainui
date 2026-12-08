@@ -3459,6 +3459,26 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
             if let Some(width) = want_nonnegative(&mut values, &format!("{prefix}border_width"))? {
                 effect.border_width = Some(width);
             }
+            if let Some(width) =
+                want_nonnegative(&mut values, &format!("{prefix}border_width_top"))?
+            {
+                effect.border_width_top = Some(width);
+            }
+            if let Some(width) =
+                want_nonnegative(&mut values, &format!("{prefix}border_width_right"))?
+            {
+                effect.border_width_right = Some(width);
+            }
+            if let Some(width) =
+                want_nonnegative(&mut values, &format!("{prefix}border_width_bottom"))?
+            {
+                effect.border_width_bottom = Some(width);
+            }
+            if let Some(width) =
+                want_nonnegative(&mut values, &format!("{prefix}border_width_left"))?
+            {
+                effect.border_width_left = Some(width);
+            }
             if let Some(v) = want_f32(&mut values, &format!("{prefix}translate_x"))? {
                 if !v.is_finite() {
                     return Err(validation(format!(

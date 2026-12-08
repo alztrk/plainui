@@ -8,6 +8,25 @@ compile verification is reported per change in `ROADMAP.md`.
 
 ## Unreleased
 
+### GPU closure
+
+- Vendor: fixed W3C Color/Luminosity blend-mode formulas
+  (modes 14/15 were identical).
+- Vendor: depth-indexed (2-level) fx capture/blur targets —
+  nested captures no longer clear the outer target; parent
+  render-target restore fixes; sprite-SRV hazard unbinds;
+  separable blur now rasterizes only a viewport clamped to the
+  tapped region instead of the whole window.
+- Advanced gradients with non-default interpolation/hue
+  settings now take the texture rasterizer path that honours
+  them (`AdvancedGradientConfig::gpu_exact()`), instead of
+  silently using the GPU shader's OKLCH interpolation.
+- `EffectConfig` gained per-edge border widths
+  (`border_widths(..)`, TOML `border_width_top/right/bottom/left`).
+- Gradient meshes now rasterize only their ≤9x9 control colours;
+  bilinear interpolation between control points is GPU texture
+  filtering.
+
 ### Repository organization
 
 - Internal technical documents (architecture, policies, capability

@@ -90,7 +90,9 @@ AdvancedGradientConfig::new(GradientShape::Conic {
 Shapes: `Linear { angle_deg }`, `Radial { center, radius }`,
 `Elliptical { center, radius_x, radius_y }`,
 `Conic { center, start_angle_deg }`; up to 8 stops, positions
-0..1, interpolated in OKLCH (shortest-path hue).
+0..1. The default interpolation is OKLCH (shortest-path hue);
+`GradientInterpolation` / `HueInterpolation` settings select
+other spaces/policies (see the routing note below).
 
 Rendering has two real paths:
 
@@ -98,7 +100,13 @@ Rendering has two real paths:
   OKLCH on the CPU and evaluated in the fragment shader from
   per-instance data (`Window::paint_gradient_quad`) — no
   texture upload, exact at any size, corner-radius SDF clipping.
-- **Texture fallback** (Metal/test): the Native Rendering
+  The shader implements OKLCH + shortest hue arc only, so a
+  config whose `interpolation`/`hue` differ from those defaults
+  (`AdvancedGradientConfig::gpu_exact() == false`) is routed to
+  the texture fallback below instead of silently changing its
+  interpolation.
+- **Texture fallback** (Metal/test, or non-default interpolation
+  settings): the Native Rendering
   Engine rasterizes once per (definition, size bucket) into a
   bounded thread-local LRU cache
   (`rendering.gradient_cache_entries` /
@@ -111,6 +119,28 @@ Animated gradient parameters re-evaluate per frame *while
 animating* on the GPU path (no cache churn); on the fallback
 path they re-rasterize per frame within the same cache bounds.
 See `TransitionView` below.
+
+## Gradient meshes
+
+`GradientMeshConfig::new(cols, rows).point(col, row, color)`
+builds a regular control-point grid (at most 9x9) painted as
+the surface under the child (`EffectConfig::mesh_gradient`).
+Only the control colours are rasterized (<=81 texels, through
+the same bounded cache); GPU texture filtering interpolates
+between them at paint time, so animated meshes cost a tiny
+control texture per frame rather than a per-pixel CPU
+rasterization. Interpolation therefore happens in texture
+space; `GradientMeshConfig::rasterize_rgba` remains available
+for exact OKLCH CPU rasterization by callers who need it.
+
+## Per-edge borders
+
+`EffectConfig::border(color, width)` sets a uniform border.
+`border_widths(top, right, bottom, left)` overrides individual
+edges (each set edge wins over the uniform width) on both the
+`Styled` (`apply_effect`) and wrapper (`EffectView`) paths;
+the TOML equivalents are `border_width_top/right/bottom/left`
+in `[effects.*]`.
 
 ## Animated effects: TransitionView
 

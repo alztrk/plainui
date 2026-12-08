@@ -162,7 +162,22 @@ tests, benchmarks or the showcase); **planned** = not started.
    (GPU gradient shader stays OKLCH), no dirty-region
    rendering (GPUI full-frame present), DirectX-only shader/
    blend paths (capability-gated elsewhere). See
-   `GPU_.dev/docs/ARCHITECTURE.md`.
+   `.dev/docs/GPU_ARCHITECTURE.md`.
+   **GPU closure follow-up — ✅ implementation-complete
+   (compile-verified):** W3C Color/Luminosity blend formulas
+   fixed in the vendor HLSL; depth-indexed (2-level) fx capture
+   targets so nested captures no longer clear the outer target,
+   parent-target restore, sprite-SRV hazard unbinds, and
+   region-clamped separable blur viewports (vendor patches);
+   non-default gradient interpolation/hue settings route to the
+   honoring texture rasterizer instead of silently using the
+   GPU shader's OKLCH (`gpu_exact()`); per-edge border widths on
+   both effect paths + TOML; gradient meshes rasterize only
+   their ≤9x9 control colours with GPU bilinear filtering.
+   Remaining by design: capture nesting deeper than 2 aliases
+   the deepest level, no cross-frame capture retention or
+   dirty-region rendering (GPUI full-frame present), Blade
+   blend modes composite as normal.
 7. **Independent Glass Engine** — planned as its own package
    (`.dev/docs/GLASS_ROADMAP.md`); builds on Effects + GPU renderer, never
    a blur+opacity fake.

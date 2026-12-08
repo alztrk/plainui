@@ -244,10 +244,11 @@ pub enum HueInterpolation {
 
 /// Multi-stop / radial / elliptical / conic gradient. On
 /// fx-supported renderers this is a procedural GPU gradient
-/// (stops evaluated in-shader, no texture upload); elsewhere it
-/// falls back to the Native Rendering Engine's cached texture
-/// rasterizer. Interpolation is in OKLCH colour space. Up to
-/// 8 stops.
+/// (stops evaluated in-shader, no texture upload) — but the GPU
+/// shader interpolates only in OKLCH with the shortest hue arc,
+/// so configs with non-default `interpolation`/`hue` settings
+/// take the cached texture rasterizer path instead, which
+/// honours exactly those settings. Up to 8 stops.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AdvancedGradientConfig {
     /// Gradient shape.
@@ -260,6 +261,20 @@ pub struct AdvancedGradientConfig {
     pub interpolation: GradientInterpolation,
     /// Hue interpolation policy (polar spaces).
     pub hue: HueInterpolation,
+}
+
+impl AdvancedGradientConfig {
+    /// Whether the procedural GPU gradient shader renders this
+    /// config exactly (OKLCH + shortest hue arc are the only
+    /// settings the shader implements). When `false`, painting
+    /// uses the cached texture rasterizer, which honours the
+    /// configured interpolation space and hue policy instead of
+    /// silently substituting OKLCH.
+    #[must_use]
+    pub const fn gpu_exact(self) -> bool {
+        matches!(self.interpolation, GradientInterpolation::Oklch)
+            && matches!(self.hue, HueInterpolation::Shorter)
+    }
 }
 
 /// Mix two gradient stop colours in the configured space
@@ -681,13 +696,16 @@ impl AdvancedGradientConfig {
     }
 }
 
-/// Bounded gradient-mesh foundation: a regular control-point
-/// grid (at most 9x9) with per-point colours, bilinearly
-/// interpolated per cell (real mesh interpolation, not stacked
-/// radial gradients). Rasterizes through the existing bounded
-/// gradient-texture cache and composites as a textured quad.
-/// Topology is static data; animated meshes rebuild textures
-/// through the cache (bounded by the rendering config).
+/// Bounded gradient mesh: a regular control-point grid (at
+/// most 9x9) with per-point colours (real mesh interpolation,
+/// not stacked radial gradients). Painting rasterizes only the
+/// control colours through the bounded gradient-texture cache
+/// and lets GPU texture filtering interpolate bilinearly
+/// between them when the sprite stretches to the bounds.
+/// Topology is static data; animated meshes rebuild the tiny
+/// control texture through the cache (bounded by the rendering
+/// config). Callers who need exact OKLCH CPU interpolation can
+/// use [`Self::rasterize_rgba`] directly.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GradientMeshConfig {
     /// Control-point columns (1..=9).
@@ -1650,6 +1668,19 @@ pub struct EffectConfig {
     pub border_color: Option<StyleColor>,
     /// Border width (logical px, uniform).
     pub border_width: Option<f32>,
+    /// Per-edge border width overrides (logical px); each edge
+    /// set here wins over `border_width` for that edge in both
+    /// the `Styled` and wrapper paint paths.
+    pub border_width_top: Option<f32>,
+    /// Right per-edge border width override (see
+    /// `border_width_top`).
+    pub border_width_right: Option<f32>,
+    /// Bottom per-edge border width override (see
+    /// `border_width_top`).
+    pub border_width_bottom: Option<f32>,
+    /// Left per-edge border width override (see
+    /// `border_width_top`).
+    pub border_width_left: Option<f32>,
     /// Paint translation (logical px).
     pub translate_x: f32,
     /// Paint translation (logical px).
@@ -1687,6 +1718,10 @@ impl EffectConfig {
             radius: None,
             border_color: None,
             border_width: None,
+            border_width_top: None,
+            border_width_right: None,
+            border_width_bottom: None,
+            border_width_left: None,
             translate_x: 0.0,
             translate_y: 0.0,
         }
@@ -1898,6 +1933,24 @@ impl EffectConfig {
         self
     }
 
+    /// Per-edge border widths (logical px, clockwise from top).
+    /// Each edge overrides the uniform `border_width` for that
+    /// edge; pair with [`Self::border`] or set `border_color`.
+    #[must_use]
+    pub const fn border_widths(
+        mut self,
+        top: f32,
+        right: f32,
+        bottom: f32,
+        left: f32,
+    ) -> EffectConfig {
+        self.border_width_top = Some(top);
+        self.border_width_right = Some(right);
+        self.border_width_bottom = Some(bottom);
+        self.border_width_left = Some(left);
+        self
+    }
+
     /// Paint translation (logical px).
     #[must_use]
     pub const fn translate(mut self, x: f32, y: f32) -> EffectConfig {
@@ -2044,6 +2097,18 @@ impl EffectConfig {
         if other.border_width.is_some() {
             out.border_width = other.border_width;
         }
+        if other.border_width_top.is_some() {
+            out.border_width_top = other.border_width_top;
+        }
+        if other.border_width_right.is_some() {
+            out.border_width_right = other.border_width_right;
+        }
+        if other.border_width_bottom.is_some() {
+            out.border_width_bottom = other.border_width_bottom;
+        }
+        if other.border_width_left.is_some() {
+            out.border_width_left = other.border_width_left;
+        }
         if other.translate_x != 0.0 {
             out.translate_x = other.translate_x;
         }
@@ -2077,6 +2142,10 @@ impl EffectConfig {
             && self.radius.is_none()
             && self.border_color.is_none()
             && self.border_width.is_none()
+            && self.border_width_top.is_none()
+            && self.border_width_right.is_none()
+            && self.border_width_bottom.is_none()
+            && self.border_width_left.is_none()
             && self.translate_x == 0.0
             && self.translate_y == 0.0
     }
@@ -2148,6 +2217,19 @@ pub fn apply_effect<E: Styled>(element: E, config: &EffectConfig, theme: &Theme)
         style.border_widths.right = Some(w);
         style.border_widths.bottom = Some(w);
         style.border_widths.left = Some(w);
+    }
+    // Per-edge overrides win over the uniform width.
+    if let Some(width) = config.border_width_top {
+        style.border_widths.top = Some(AbsoluteLength::Pixels(px(sanitize(width).max(0.0))));
+    }
+    if let Some(width) = config.border_width_right {
+        style.border_widths.right = Some(AbsoluteLength::Pixels(px(sanitize(width).max(0.0))));
+    }
+    if let Some(width) = config.border_width_bottom {
+        style.border_widths.bottom = Some(AbsoluteLength::Pixels(px(sanitize(width).max(0.0))));
+    }
+    if let Some(width) = config.border_width_left {
+        style.border_widths.left = Some(AbsoluteLength::Pixels(px(sanitize(width).max(0.0))));
     }
     element
 }
@@ -2350,6 +2432,23 @@ impl Element for EffectView {
             refinement.border_widths.bottom = Some(w);
             refinement.border_widths.left = Some(w);
         }
+        // Per-edge overrides win over the uniform width.
+        if let Some(width) = self.config.border_width_top {
+            refinement.border_widths.top =
+                Some(AbsoluteLength::Pixels(px(sanitize(width).max(0.0))));
+        }
+        if let Some(width) = self.config.border_width_right {
+            refinement.border_widths.right =
+                Some(AbsoluteLength::Pixels(px(sanitize(width).max(0.0))));
+        }
+        if let Some(width) = self.config.border_width_bottom {
+            refinement.border_widths.bottom =
+                Some(AbsoluteLength::Pixels(px(sanitize(width).max(0.0))));
+        }
+        if let Some(width) = self.config.border_width_left {
+            refinement.border_widths.left =
+                Some(AbsoluteLength::Pixels(px(sanitize(width).max(0.0))));
+        }
         let mut style = GpuiStyle {
             position: Position::Relative,
             display: Display::Flex,
@@ -2411,16 +2510,17 @@ impl Element for EffectView {
             }
         };
         // Gradient mesh painted under the child (wins over the
-        // advanced gradient): bilinear mesh texture through
-        // the bounded gradient cache, GPU-scaled by the atlas.
+        // advanced gradient): only the <=9x9 control colours are
+        // rasterized (through the bounded gradient cache); the
+        // bilinear interpolation between control points is done
+        // by GPU texture filtering when the atlas sprite is
+        // scaled to the element bounds — no per-pixel CPU
+        // rasterization. (Interpolation therefore happens in
+        // texture space, not OKLCH; `rasterize_rgba` remains the
+        // exact-CPU-interpolation API for callers who need it.)
         if let Some(mesh) = &self.config.mesh_gradient {
             if bounds.size.width > px(0.0) && bounds.size.height > px(0.0) {
-                let limits = crate::rendering::rendering_config();
-                let (bw, bh) = crate::rendering::bucket_size(
-                    f32::from(bounds.size.width),
-                    f32::from(bounds.size.height),
-                    limits.gradient_texture_max_px,
-                );
+                let (bw, bh) = (mesh.cols.max(1) as u32, mesh.rows.max(1) as u32);
                 let key = mesh.cache_key(&theme, bw, bh);
                 let mesh_ref = mesh;
                 let theme_ref = &theme;
@@ -2438,7 +2538,10 @@ impl Element for EffectView {
             // fallback (GPU-scaled by GPUI's sprite atlas; first
             // frames may miss while GPUI decodes/uploads, after
             // which the cached Arc is a single atlas lookup).
-            if window.fx_supported() && bounds.size.width > px(0.0) && bounds.size.height > px(0.0)
+            if window.fx_supported()
+                && advanced.gpu_exact()
+                && bounds.size.width > px(0.0)
+                && bounds.size.height > px(0.0)
             {
                 // Procedural GPU gradient (no texture upload; stops
                 // resolved to OKLCH here, interpolated in-shader).
@@ -3015,6 +3118,30 @@ pub fn interpolate_effect(
         Property::BorderWidth,
         from.border_width,
         to.border_width,
+        0.0,
+    );
+    out.border_width_top = opt_f32(
+        Property::BorderWidth,
+        from.border_width_top,
+        to.border_width_top,
+        0.0,
+    );
+    out.border_width_right = opt_f32(
+        Property::BorderWidth,
+        from.border_width_right,
+        to.border_width_right,
+        0.0,
+    );
+    out.border_width_bottom = opt_f32(
+        Property::BorderWidth,
+        from.border_width_bottom,
+        to.border_width_bottom,
+        0.0,
+    );
+    out.border_width_left = opt_f32(
+        Property::BorderWidth,
+        from.border_width_left,
+        to.border_width_left,
         0.0,
     );
     out.border_color = opt_color(Property::BorderColor, from.border_color, to.border_color);

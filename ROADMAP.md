@@ -29,8 +29,29 @@ tests, benchmarks or the showcase); **planned** = not started.
    nine pinned packs behind independent Cargo features, typed
    consts, pack styles, `svg!` macro, semantic mapping + TOML
    `[icons]` (`ICONS.md`, `THIRD_PARTY_ICONS.md`).
-4. CSS & Utility Feature Completion — planned (next).
-5. Headless UI & Component Composition — planned.
+4. CSS & Utility Feature Completion — ✅ delivered: typed lengths
+   (px/percent/rem/explicit-auto), logical properties, visibility
+   modes, insets/positioning, flex completion (wrap-reverse,
+   baseline, PlainUI-level `child_ordered`), grid named areas
+   (validated, translated to GPUI lines, responsive), typography
+   fields (white-space/clamp/overflow/transform/indent),
+   user-select gating, group/data conditional styles
+   (`StyleScope`), scroll snap + smooth-scroll driver,
+   resize/visibility observers, TOML keys + grid/scroll presets,
+   Showcase Utilities page, `CSS_COVERAGE.md` / `UTILITIES.md` /
+   `LAYOUT.md`. Honest gaps (GPUI 0.2.2): no fixed/sticky, no
+   z-index property, no letter/word-spacing, no viewport/container
+   units, no pointer-events hit-test opt-out — see the coverage
+   matrix.
+5. Headless UI & Component Composition — ✅ delivered: shared
+   pressable/toggleable/selectable state machines
+   (`PressableState`, `ToggleableState`, `SelectableState`),
+   `InteractionHandlers`, slots, `StyleScope` conditions, a
+   static component metadata registry (`metadata` module),
+   `DesignSystem` theme bundles, and Showcase Compositions
+   examples. Specialized designs remain Recipes built from these
+   primitives (`COMPOSITION.md` / `RECIPES.md`), not core
+   components.
 6. Advanced GPU Graphics — planned (shader texture/sampler
    binding delivered in step 2's closure; canvas/vector next).
 7. **Independent Glass Engine** — planned as its own package

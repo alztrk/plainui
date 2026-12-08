@@ -8,6 +8,16 @@ compile verification is reported per change in `ROADMAP.md`.
 
 ## Unreleased
 
+### Visual Refinement
+
+- Token-consistency pass: `CodeBlock`/`Callout` corner radii
+  resolve via radius tokens; `DataGrid` gained config-level
+  motion/effect wrapping matching the other components;
+  focus-visible rings audited present on all new interactive
+  components; new surfaces style through semantic
+  colors/tokens throughout (documented constants only for
+  the drag ghost chip).
+
 ### Multi-Design Systems
 
 - New `design_systems` module: seven built-in design-system

@@ -350,8 +350,19 @@ tests, benchmarks or the showcase); **planned** = not started.
     `DesignSystem::preset`/`preset_dark`/`preset_named`/
     `all_presets` and scoped application. Community systems
     use the same public extension points. See `DESIGN_SYSTEMS.md`.
-24. Complete Visual Refinement — planned (deliberately last among
-    functional work).
+24. **Complete Visual Refinement — ✅ implementation-complete
+    (compile-verified; visual runtime owner-verified).**
+    Token-consistency pass over the new surfaces: CodeBlock/
+    Callout radii now resolve via radius tokens (accent-bar
+    micro-radius intentionally stays literal), DataGrid gained
+    config-level motion/effect wrapping like every other
+    component, focus-visible rings verified present on all new
+    interactive components (ListBox, DataGrid, TextLink,
+    MenuBar triggers via Button), and all new components style
+    exclusively through semantic colors/tokens (no hardcoded
+    theme colors outside documented drag-ghost/chip constants).
+    Deliberately kept last among functional work; further
+    pixel tuning is owner review in the showcase.
 25. Recipes & Composition Gallery — planned (`.dev/docs/RECIPES.md`).
 26. Native Showcase & GitHub Pages — planned
     (`.dev/docs/DOCUMENTATION_ROADMAP.md`; Pages is static docs hosting, the

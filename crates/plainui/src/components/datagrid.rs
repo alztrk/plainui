@@ -141,6 +141,11 @@ pub struct DataGrid {
     focus_handle: Option<FocusHandle>,
     theme: Option<Theme>,
     styles: StyleProps,
+    motion: Option<(
+        crate::motion::AnimationConfig,
+        crate::motion::AnimationTrigger,
+    )>,
+    effect: Option<crate::effects::EffectConfig>,
     accessibility: crate::accessibility::AccessibilityInfo,
 }
 
@@ -175,6 +180,8 @@ impl DataGrid {
             focus_handle: None,
             theme: None,
             styles: StyleProps::default(),
+            motion: None,
+            effect: None,
             accessibility: crate::accessibility::AccessibilityInfo::for_role(
                 crate::accessibility::SemanticRole::Grid,
             ),
@@ -250,6 +257,31 @@ impl DataGrid {
     #[must_use]
     pub fn theme(mut self, theme: Theme) -> DataGrid {
         self.theme = Some(theme);
+        self
+    }
+
+    /// Motion with explicit trigger (whole-grid config-level motion).
+    #[must_use]
+    pub fn motion(
+        mut self,
+        config: crate::motion::AnimationConfig,
+        trigger: crate::motion::AnimationTrigger,
+    ) -> DataGrid {
+        self.motion = Some((config, trigger));
+        self
+    }
+
+    /// Enter (mount) motion.
+    #[must_use]
+    pub fn enter_animation(mut self, config: crate::motion::AnimationConfig) -> DataGrid {
+        self.motion = Some((config, crate::motion::AnimationTrigger::Mount));
+        self
+    }
+
+    /// Surface effect for the whole grid.
+    #[must_use]
+    pub fn effect(mut self, effect: crate::effects::EffectConfig) -> DataGrid {
+        self.effect = Some(effect);
         self
     }
 
@@ -516,7 +548,13 @@ impl IntoElement for DataGrid {
             .apply_all(sized, &theme, false)
             .into_any_element();
         crate::accessibility::wrap_accessible(
-            element,
+            crate::motion::wrap_config_motion_effect(
+                element,
+                Some(&comp_id),
+                self.motion,
+                self.effect,
+                self.theme.clone(),
+            ),
             self.accessibility.clone(),
             self.focus_handle.clone(),
         )

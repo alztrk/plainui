@@ -14,6 +14,7 @@
 use crate::icons::{Icon, IconKind};
 use crate::semantic::SemanticColor;
 use crate::style::{Style, StyleColor, StyleProps};
+use crate::styling::TokenStyleExt;
 use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{LineHeight, TextSize, Weight};
 use gpui::{
@@ -616,7 +617,7 @@ impl IntoElement for CodeBlock {
             .flex_col()
             .gap(tokens.spacing(2.0))
             .p(tokens.spacing(3.0))
-            .rounded(px(8.0))
+            .rounded_token(&tokens, crate::tokens::Radius::Md)
             .bg(theme.colors.get(SemanticColor::Muted))
             .overflow_x_scroll();
         if self.language.is_some() || self.show_copy {
@@ -799,7 +800,7 @@ impl IntoElement for Callout {
             .flex_row()
             .gap(tokens.spacing(3.0))
             .p(tokens.spacing(3.0))
-            .rounded(px(8.0))
+            .rounded_token(&tokens, crate::tokens::Radius::Md)
             .bg(bg);
         row = row.child(div().w(px(3.0)).flex_none().rounded(px(2.0)).bg(accent));
         let mut body = div().flex().flex_col().gap(tokens.spacing(1.0)).flex_1();

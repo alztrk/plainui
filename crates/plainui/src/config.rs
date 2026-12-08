@@ -1871,6 +1871,7 @@ pub(crate) fn border_from_name(raw: &str) -> Option<BorderWidth> {
 /// Shadow level by config name.
 #[cfg(feature = "toml-config")]
 pub(crate) fn shadow_from_name(raw: &str) -> Option<crate::tokens::ShadowLevel> {
+    use crate::tokens::ShadowLevel;
     Some(match raw.trim().to_lowercase().as_str() {
         "none" => ShadowLevel::None,
         "xs" => ShadowLevel::Xs,

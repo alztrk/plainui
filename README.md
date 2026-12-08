@@ -14,20 +14,28 @@ layout, text, and event systems. There is:
 - **no runtime CSS parser,**
 - **no dependency on any other UI component library.**
 
-## Status: Phase 2 — Core components ✅ complete
+## Status: v1.0 (API stabilized)
 
-> **PlainUI now ships working components** — Button family, Input, Textarea,
-> Label, Checkbox, Radio, Switch, Slider, Select, Badge, Avatar, Card,
-> Separator, Progress, Spinner, Skeleton, Tabs, Tooltip, Scrollbar/
-> ScrollArea, and selectable text — built on the Phase 1 design system
-> (OKLCH colours, tokens, semantic themes, GPUI styling bridge) and
-> exercised live in the native showcase gallery below. Layout/responsive/
-> container-query/utility engines remain deferred to later phases
-> (see [`ROADMAP.md`](ROADMAP.md)); GPUI's own layout is used directly.
-> The shared Motion and Visual Effects engines have since shipped
-> (see below, [`MOTION.md`](MOTION.md) / [`EFFECTS.md`](EFFECTS.md)).
+> **PlainUI 1.0 is API-stabilized** — the full roadmap through
+> multi-design systems, recipes gallery and local Pages
+> preparation is delivered (compile-verified; runtime behaviour
+> is owner-verified manually in the native showcase — agents
+> never run tests or the showcase). Foundation & core components,
+> CSS/layout/typography completion, headless behaviours, the
+> advanced GPU renderer (fx capture/composite, custom shaders,
+> masks/blend/refraction), the independent Glass Engine, reactive
+> state & forms, commands, routing/persistence, drag & drop,
+> virtualization + DataGrid, charts, rich text, canvas/vector,
+> assets/fonts/i18n, DevTools, seven built-in design systems and
+> the recipes gallery all ship behind the one published crate.
+> Documented remaining limits are platform-bound (Linux/macOS
+> bridges are metadata-only until verified hosts exist; full UIA
+> Grid pattern and Blade capture parity are foundation-only) —
+> see [`ROADMAP.md`](ROADMAP.md) and `.dev/docs/PLATFORM_SUPPORT.md`.
+> The crate is not yet published to crates.io (owner gate);
+> consume it from this repository.
 
-Implemented today (Phase 0 foundation + Phase 1):
+Implemented today (foundation + core, summarised):
 
 - A Cargo workspace whose only published crate is `plainui`, depending only
   on GPUI (`plainui-showcase` is a non-published binary that uses it as a user).

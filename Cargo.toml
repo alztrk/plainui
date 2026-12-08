@@ -7,7 +7,7 @@ members = ["crates/plainui", "crates/showcase"]
 exclude = ["vendor/gpui"]
 
 [workspace.package]
-version = "0.1.0"
+version = "1.0.0"
 edition = "2024"
 # Phase 0 baseline tested with rustc 1.95.0. Lower MSRVs are not claimed
 # until they are actually verified in CI (see .dev/docs/ARCHITECTURE.md).

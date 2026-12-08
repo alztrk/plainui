@@ -2,10 +2,10 @@
 //! with a small vector-path vocabulary on GPUI's native
 //! `canvas`/`paint_path`/`paint_quad` APIs.
 //!
-//! [`CanvasView`] sizes to its parent width and a builder-set
-//! height; the paint closure receives a [`CanvasPainter`]
+//! [`CanvasView`](crate::canvas::CanvasView) sizes to its parent width and a builder-set
+//! height; the paint closure receives a [`CanvasPainter`](crate::canvas::CanvasPainter)
 //! (local-coordinate helpers: rects, circles, arcs, polylines,
-//! [`VectorPath`] fills/strokes) plus the canvas bounds. The
+//! [`VectorPath`](crate::canvas::VectorPath) fills/strokes) plus the canvas bounds. The
 //! canvas paints only — it has no hitboxes; overlay interactive
 //! divs for interaction (the standard GPUI composition).
 //! [`Chart`](crate::charts::Chart) is the batteries-included
@@ -118,16 +118,16 @@ impl VectorPath {
     #[must_use]
     pub fn cubic_to(
         mut self,
-        control_ax: f32,
-        control_ay: f32,
-        control_bx: f32,
-        control_by: f32,
+        ca_x: f32,
+        ca_y: f32,
+        cb_x: f32,
+        cb_y: f32,
         x: f32,
         y: f32,
     ) -> VectorPath {
         self.commands.push(PathCmd::CubicTo {
-            control_a: Vec2::new(control_ax, control_ay),
-            control_b: Vec2::new(control_bx, control_by),
+            control_a: Vec2::new(ca_x, ca_y),
+            control_b: Vec2::new(cb_x, cb_y),
             end: Vec2::new(x, y),
         });
         self
@@ -468,7 +468,7 @@ impl CanvasView {
         self
     }
 
-    /// Paint closure: draw with [`CanvasPainter`] local helpers.
+    /// Paint closure: draw with [`CanvasPainter`](crate::canvas::CanvasPainter) local helpers.
     #[must_use]
     pub fn paint(
         mut self,

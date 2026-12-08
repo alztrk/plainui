@@ -73,7 +73,7 @@ impl MemoryAssets {
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, Vec<u8>>> {
         self.entries
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// Insert/replace an asset.
@@ -82,6 +82,7 @@ impl MemoryAssets {
     }
 
     /// Remove an asset. Returns whether it existed.
+    #[must_use]
     pub fn remove(&self, path: &str) -> bool {
         self.lock().remove(path).is_some()
     }
@@ -108,8 +109,7 @@ fn guarded_join(root: &Path, path: &str) -> Option<PathBuf> {
     let relative = Path::new(path);
     for component in relative.components() {
         match component {
-            Component::Normal(_) => {}
-            Component::CurDir => {}
+            Component::Normal(_) | Component::CurDir => {}
             _ => return None,
         }
     }

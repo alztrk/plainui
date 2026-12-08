@@ -383,7 +383,16 @@ tests, benchmarks or the showcase); **planned** = not started.
     deployment procedure and honesty rules. No remote, push
     or Pages deployment was performed. The native Showcase
     remains the rendering reference. See `.dev/docs/DOCUMENTATION_ROADMAP.md`.
-27. API Stabilization & PlainUI v1.0 — planned.
+27. **API Stabilization & PlainUI v1.0 — ✅ delivered
+    (workspace version 1.0.0, 2026-12-08).** Public API audited
+    (prelude completeness, metadata registry parity, doc-link
+    hygiene in new modules), crate version bumped to 1.0.0 with
+    lockfile, README/lib status rewritten to the v1.0 reality,
+    CHANGELOG carries the 1.0.0 record. Remaining documented
+    limits (items 4/5 remainders, item 22 platform bridges,
+    UIA Grid pattern) are explicit in their items above — v1.0
+    freezes the API surface, not those future capabilities.
+    crates.io publication remains a separate owner gate.
 28. PlainUI Studio — separate future project (`.dev/docs/STUDIO_ROADMAP.md`),
     not part of the library.
 

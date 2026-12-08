@@ -8,6 +8,16 @@ compile verification is reported per change in `ROADMAP.md`.
 
 ## Unreleased
 
+## 1.0.0 — 2026-12-08
+
+First API-stabilized release. The complete roadmap (items 1–27)
+is delivered except documented platform-bound limits: items 4/5
+remainders are GPUI-boundary behaviors (full bidi embedding,
+menu navigation internals), item 22 (Linux/macOS bridges)
+remains MetadataOnly pending verification hosts, and the full
+UIA Grid pattern / Blade capture parity are foundation-only.
+See `ROADMAP.md` for per-item delivery notes.
+
 ### Documentation site preparation
 
 - Prepared local GitHub Pages sources under `docs/`: landing

@@ -4,14 +4,21 @@
 //! [GPUI](https://gpui.rs), the GPU-accelerated UI framework developed
 //! for the Zed editor.
 //!
-//! **Status: Phase 2 — Core components (complete).** Phase 1 delivered:
-//! the OKLCH colour system ([`colors`]), design tokens and semantic
-//! colours ([`tokens`], [`semantic`]), the theme engine ([`theme`]), and
-//! the GPUI styling bridge ([`styling`]). Phase 2 adds the core
-//! components (`components` module) and the docs-style showcase gallery
-//! (`crates/showcase`). The shared Motion and Effects engines
-//! ([`motion`] / [`effects`] modules; see `MOTION.md` /
-//! `EFFECTS.md`) ship on top of the same systems.
+//! **Status: v1.0 (API stabilized).** The OKLCH colour system
+//! ([`colors`]), design tokens and semantic colours ([`tokens`],
+//! [`semantic`]), the theme engine ([`theme`]) and GPUI styling
+//! bridge ([`styling`]) carry the full component set
+//! (`components` module) plus the shared engines: Motion/Effects,
+//! the advanced GPU renderer layer ([`rendering`]/[`shaders`]),
+//! the independent Glass Engine ([`glass`]), reactive state and
+//! forms ([`reactive`]/[`forms`]), commands ([`command`]),
+//! routing/persistence ([`routing`]/[`persistence`]), drag & drop
+//! ([`dragdrop`]), virtualization and data ([`virtualization`]),
+//! charts ([`charts`]), rich text ([`richtext`]), canvas/vector
+//! ([`canvas`]), assets/fonts/i18n ([`assets`]/[`fonts`]/[`i18n`]),
+//! application shell ([`shell`]), DevTools ([`devtools`]) and
+//! multi-design-system presets ([`design_systems`]). See
+//! `ROADMAP.md` for the delivery record and documented limits.
 //!
 //! ## Why GPUI types are re-exported
 //!

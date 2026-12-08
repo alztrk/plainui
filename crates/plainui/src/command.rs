@@ -5,13 +5,13 @@
 //! Commands are registered once (`register`, upsert semantics)
 //! with metadata (id/title/category/keybinding/enabled) and a
 //! handler. Dispatch is one code path for every input kind —
-//! menu/button clicks ([`command_button`]), keyboard (each
+//! menu/button clicks ([`command_button`](crate::command::command_button)), keyboard (each
 //! keybinding binds the single payload action
-//! [`InvokePlainUiCommand`]; `bind_keys` wires them), programmatic
+//! [`InvokePlainUiCommand`](crate::command::InvokePlainUiCommand); `bind_keys` wires them), programmatic
 //! `dispatch(..)`, and semantic invocation on command buttons.
 //! Enablement is runtime state (`set_enabled` overrides the
 //! registered default); disabled or unknown commands return
-//! typed [`CommandError`]s, never panics. TOML `[commands.<id>]`
+//! typed [`CommandError`](crate::command::CommandError)s, never panics. TOML `[commands.<id>]`
 //! overrides (title/enabled/keybinding) apply at registration
 //! against the active config.
 //!
@@ -348,7 +348,7 @@ impl CommandRegistry {
     }
 
     /// Bind every command keybinding into the GPUI keymap as
-    /// [`InvokePlainUiCommand`] payloads. Invalid keystroke
+    /// [`InvokePlainUiCommand`](crate::command::InvokePlainUiCommand) payloads. Invalid keystroke
     /// specs are skipped and returned (sorted) instead of
     /// panicking. Call once after registration: GPUI 0.2.2 has
     /// no keybinding-removal API, so re-registering a changed
@@ -493,7 +493,7 @@ pub struct InvokePlainUiCommand {
 }
 
 /// Install the global app-level listener forwarding
-/// [`InvokePlainUiCommand`] actions to the global registry
+/// [`InvokePlainUiCommand`](crate::command::InvokePlainUiCommand) actions to the global registry
 /// (dispatching in the active window). Call once at app init.
 pub fn install_global_listener(cx: &mut App) {
     cx.on_action(|action: &InvokePlainUiCommand, app: &mut App| {

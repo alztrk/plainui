@@ -1,6 +1,6 @@
 //! Charts & Visualization: bar/line/area/pie charts painted
 //! on GPUI's canvas with `paint_path`/`paint_quad`, driven by
-//! pure scale math ([`LinearScale`], [`nice_ticks`]) that
+//! pure scale math ([`LinearScale`](crate::charts::LinearScale), [`nice_ticks`](crate::charts::nice_ticks)) that
 //! callers can reuse for custom renderers.
 //!
 //! Axis tick labels and legends are ordinary divs (crisp text
@@ -47,6 +47,7 @@ impl LinearScale {
 
     /// Map a domain value into the range (clamped).
     #[must_use]
+    #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)] // f64 domain → f32 px range is the intended precision bound
     pub fn map(&self, value: f64) -> f32 {
         let span = self.domain_max - self.domain_min;
         if !span.is_finite() || span <= 0.0 {
@@ -61,6 +62,7 @@ impl LinearScale {
 /// intervals (1/2/5×10^k steps). Non-finite/degenerate inputs
 /// return an empty vec safely.
 #[must_use]
+#[allow(clippy::cast_precision_loss, clippy::float_cmp)] // tick counts are small; exact degenerate-range check is intentional
 pub fn nice_ticks(min: f64, max: f64, count: usize) -> Vec<f64> {
     if count == 0 || !min.is_finite() || !max.is_finite() {
         return Vec::new();
@@ -690,6 +692,7 @@ fn paint_lines(
     }
 }
 
+#[allow(clippy::cast_precision_loss)] // segment counts are small by construction
 fn paint_pie(plot: &PlotData, bounds: Bounds<Pixels>, window: &mut Window) {
     let Some(values) = plot.series_values.first() else {
         return;

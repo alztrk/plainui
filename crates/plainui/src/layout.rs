@@ -2595,7 +2595,10 @@ pub struct ComputedInline {
 /// Text is tokenized into words/spaces (kerning within words is
 /// preserved by GPUI shaping; spaces between tokens are measured
 /// as their own pieces), each piece is shaped/measured once per
-/// line computation, and lines break greedily at the available
+/// line computation (repeated tokens hit a bounded
+/// 256-entry shaped-line cache keyed by token + run style, so
+/// common separators/words are not re-shaped every frame), and
+/// lines break greedily at the available
 /// width (min-content = one word per line). Element pieces are
 /// measured as roots once per available-space signature and
 /// prepainted at their inline position, so their hit-testing,
@@ -2604,6 +2607,9 @@ pub struct Inline {
     items: Rc<std::cell::RefCell<Vec<InlineItem>>>,
     computed: Rc<std::cell::RefCell<Option<ComputedInline>>>,
     element_sizes: Rc<std::cell::RefCell<std::collections::HashMap<(usize, u64), Size<Pixels>>>>,
+    shaped_cache: Rc<
+        std::cell::RefCell<std::collections::HashMap<u64, (String, gpui::ShapedLine)>>,
+    >,
     theme: Option<Theme>,
     padding_top: f32,
     padding_right: f32,
@@ -2619,6 +2625,7 @@ impl Inline {
             items: Rc::new(std::cell::RefCell::new(Vec::new())),
             computed: Rc::new(std::cell::RefCell::new(None)),
             element_sizes: Rc::new(std::cell::RefCell::new(std::collections::HashMap::new())),
+            shaped_cache: Rc::new(std::cell::RefCell::new(std::collections::HashMap::new())),
             theme: None,
             padding_top: 0.0,
             padding_right: 0.0,
@@ -2712,6 +2719,25 @@ fn inline_tokenize(state: &mut Vec<(bool, String)>, text: &str) {
     }
 }
 
+/// Cache key for one shaped inline token: token text plus
+/// the full run style (font family/weight/style, size bits,
+/// colour, letter/word spacing).
+fn inline_shape_key(
+    token: &str,
+    font: &gpui::Font,
+    font_size: Pixels,
+    color: gpui::Hsla,
+    letter_spacing: Pixels,
+    word_spacing: Pixels,
+) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    token.hash(&mut hasher);
+    font.family.hash(&mut hasher);
+    format!("{:?}|{:?}|{:.4}|{:?}|{}|{}|{}", font.weight, font.style, f32::from(font_size), color, f32::from(letter_spacing).to_bits(), f32::from(word_spacing).to_bits(), token.len()).hash(&mut hasher);
+    hasher.finish()
+}
+
 fn inline_avail_key(available: Size<gpui::AvailableSpace>) -> u64 {
     fn axis_key(space: gpui::AvailableSpace) -> u64 {
         match space {
@@ -2745,6 +2771,7 @@ impl Element for Inline {
         let items = Rc::clone(&self.items);
         let computed = Rc::clone(&self.computed);
         let element_sizes = Rc::clone(&self.element_sizes);
+        let shaped_cache = Rc::clone(&self.shaped_cache);
         let theme = resolve_theme(self.theme.clone());
         let (pad_top, pad_right, pad_bottom, pad_left) = (
             self.padding_top,
@@ -2801,24 +2828,62 @@ impl Element for Inline {
                                     });
                                     continue;
                                 }
-                                let run = gpui::TextRun {
-                                    len: token.len(),
-                                    font: base_font.clone(),
-                                    color,
-                                    background_color: None,
-                                    underline: None,
-                                    strikethrough: None,
-                                    letter_spacing: style.letter_spacing.unwrap_or_default(),
-                                    word_spacing: style.word_spacing.unwrap_or_default(),
-                                    overline: None,
-                                    text_shadow: None,
-                                };
-                                let shaped = window.text_system().shape_line(
-                                    token.into(),
+                                // Bounded shaped-line cache: token
+                                // shaping is the hot path (every
+                                // word/space piece), and separators
+                                // repeat constantly. Key covers the
+                                // token text + full run style; the
+                                // stored token string guards hash
+                                // collisions. Cleared wholesale at
+                                // the cap (bounded memory).
+                                let cache_key = inline_shape_key(
+                                    &token,
+                                    &base_font,
                                     font_size,
-                                    &[run],
-                                    None,
+                                    color,
+                                    style.letter_spacing.unwrap_or_default(),
+                                    style.word_spacing.unwrap_or_default(),
                                 );
+                                let shaped = {
+                                    let mut cache = shaped_cache.borrow_mut();
+                                    match cache.get(&cache_key) {
+                                        Some((cached_token, cached_line))
+                                            if *cached_token == token =>
+                                        {
+                                            cached_line.clone()
+                                        }
+                                        _ => {
+                                            let run = gpui::TextRun {
+                                                len: token.len(),
+                                                font: base_font.clone(),
+                                                color,
+                                                background_color: None,
+                                                underline: None,
+                                                strikethrough: None,
+                                                letter_spacing: style
+                                                    .letter_spacing
+                                                    .unwrap_or_default(),
+                                                word_spacing: style.word_spacing.unwrap_or_default(),
+                                                overline: None,
+                                                text_shadow: None,
+                                            };
+                                            let shaped_line = window.text_system().shape_line(
+                                                token.clone().into(),
+                                                font_size,
+                                                &[run],
+                                                None,
+                                            );
+                                            if cache.len() >= 256 {
+                                                cache.clear();
+                                            }
+                                            cache.insert(
+                                                cache_key,
+                                                (token.clone(), shaped_line.clone()),
+                                            );
+                                            shaped_line
+                                        }
+                                    }
+                                };
                                 let (w, asc, desc) = (shaped.width, shaped.ascent, shaped.descent);
                                 pieces.push(InlinePiece {
                                     kind: InlinePieceKind::Text(shaped),

@@ -22,7 +22,8 @@ pub use crate::accessibility::{
 };
 pub use crate::components::{
     AlertDialog, Avatar, AvatarConfig, AvatarSize, Badge, BadgeConfig, BadgeSize, BadgeVariant,
-    Button, ButtonConfig, ButtonGroup, ButtonSize, ButtonStyleOverride, ButtonVariant, Card,
+    Button, ButtonBehavior, ButtonConfig, ButtonGroup, ButtonSize, ButtonStructure,
+    ButtonStyleOverride, ButtonVariant, Card, ContentAlignment, IconPosition,
     CardConfig, Checkbox, CheckboxConfig, CheckboxHandle, CheckboxState, ContextMenu, Dialog,
     DialogConfig, DragSpec, Drawer, DrawerConfig, DropdownMenu, EdgeSide, HoverCard,
     HoverCardConfig, IconButton, Input, Label, LabelConfig, MenuConfig, MenuItem, Orientation,

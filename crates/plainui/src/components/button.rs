@@ -85,6 +85,145 @@ impl ButtonVariant {
     pub const PRIMARY: ButtonVariant = ButtonVariant::Solid;
 }
 
+/// Structural variant: where the leading icon content sits
+/// relative to the main label/content. A real composition
+/// change (see [`ButtonStructure`]); TOML:
+/// `[variants.button.<name>.structure] icon_position = "leading"`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum IconPosition {
+    /// Icon before the label (default row arrangement).
+    #[default]
+    Leading,
+    /// Icon after the label.
+    Trailing,
+    /// Icon above the label (column arrangement).
+    Above,
+    /// Icon below the label (column arrangement).
+    Below,
+}
+
+impl IconPosition {
+    /// Parse a TOML/config name (`leading`/`trailing`/`above`/`below`).
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<IconPosition> {
+        Some(match name.trim().to_lowercase().as_str() {
+            "leading" | "left" | "start" => IconPosition::Leading,
+            "trailing" | "right" | "end" => IconPosition::Trailing,
+            "above" | "top" => IconPosition::Above,
+            "below" | "bottom" => IconPosition::Below,
+            _ => return None,
+        })
+    }
+
+    /// Short config name for diagnostics.
+    #[must_use]
+    pub const fn as_name(self) -> &'static str {
+        match self {
+            IconPosition::Leading => "leading",
+            IconPosition::Trailing => "trailing",
+            IconPosition::Above => "above",
+            IconPosition::Below => "below",
+        }
+    }
+}
+
+/// Structural variant: horizontal alignment of the button
+/// content row/column within the button surface.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum ContentAlignment {
+    /// Content hugs the start edge.
+    Start,
+    /// Content centered (default).
+    #[default]
+    Center,
+    /// Content hugs the end edge.
+    End,
+}
+
+impl ContentAlignment {
+    /// Parse a TOML/config name (`start`/`center`/`end`).
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<ContentAlignment> {
+        Some(match name.trim().to_lowercase().as_str() {
+            "start" => ContentAlignment::Start,
+            "center" | "centre" => ContentAlignment::Center,
+            "end" => ContentAlignment::End,
+            _ => return None,
+        })
+    }
+}
+
+/// Structural variant configuration for the button family
+/// (immutable config; runtime state is untouched when changed).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct ButtonStructure {
+    /// Leading-icon placement.
+    pub icon_position: IconPosition,
+    /// Content alignment.
+    pub content_alignment: ContentAlignment,
+}
+
+impl ButtonStructure {
+    /// Default structure (leading icon, centered content).
+    #[must_use]
+    pub const fn new() -> ButtonStructure {
+        ButtonStructure {
+            icon_position: IconPosition::Leading,
+            content_alignment: ContentAlignment::Center,
+        }
+    }
+
+    /// Leading-icon placement override.
+    #[must_use]
+    pub const fn icon_position(mut self, position: IconPosition) -> ButtonStructure {
+        self.icon_position = position;
+        self
+    }
+
+    /// Content alignment override.
+    #[must_use]
+    pub const fn content_alignment(mut self, alignment: ContentAlignment) -> ButtonStructure {
+        self.content_alignment = alignment;
+        self
+    }
+}
+
+/// Behavioral variant configuration for the button family:
+/// immutable flags feeding the shared `PressableBehavior`
+/// gate. Named variants register in config
+/// (`[variants.button.<name>.behavior]` in TOML).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ButtonBehavior {
+    /// While loading, block activation like disabled
+    /// (default) or allow clicks/semantic invokes through.
+    pub loading_blocks_activation: bool,
+}
+
+impl Default for ButtonBehavior {
+    fn default() -> ButtonBehavior {
+        ButtonBehavior {
+            loading_blocks_activation: true,
+        }
+    }
+}
+
+impl ButtonBehavior {
+    /// Default behaviour (loading blocks activation).
+    #[must_use]
+    pub const fn new() -> ButtonBehavior {
+        ButtonBehavior {
+            loading_blocks_activation: true,
+        }
+    }
+
+    /// Whether loading blocks activation.
+    #[must_use]
+    pub const fn loading_blocks(mut self, blocks: bool) -> ButtonBehavior {
+        self.loading_blocks_activation = blocks;
+        self
+    }
+}
+
 /// Dimensional size of a button.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum ButtonSize {
@@ -285,6 +424,8 @@ struct CoreParams {
     on_key_up: Option<KeyUpHandler>,
     on_mouse_move: Option<MouseMoveHandler>,
     peer_id: Option<String>,
+    structure: ButtonStructure,
+    behavior: ButtonBehavior,
     plain_style: Style,
     radius_override: Option<crate::tokens::Radius>,
     hover_plain_style: Style,
@@ -348,6 +489,12 @@ fn render_button_core(params: CoreParams) -> Stateful<Div> {
         .map_or_else(|| tokens.radius(params.size.radius()), |r| tokens.radius(r));
     let icon_px = button_icon_px(params.size, tokens);
 
+    // Structural variant: icon placement + alignment are
+    // real composition changes (row vs column, child order).
+    let columnar = matches!(
+        params.structure.icon_position,
+        IconPosition::Above | IconPosition::Below
+    );
     let mut row = div()
         .flex()
         .items_center()
@@ -357,53 +504,63 @@ fn render_button_core(params: CoreParams) -> Stateful<Div> {
         } else {
             2.0
         }));
-
-    if params.loading {
-        let spinner_element: AnyElement = match params.loading_indicator {
+    if columnar {
+        row = row.flex_col();
+    }
+    let icon_slot = |content: AnyElement| {
+        div()
+            .size(icon_px)
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(content)
+            .into_any_element()
+    };
+    let leading_content: Option<AnyElement> = if params.loading {
+        Some(match params.loading_indicator {
             Some(indicator) => indicator,
             None => Spinner::with_element_id((params.id.clone(), "loading").into())
                 .theme(theme.clone())
                 .size(icon_px)
                 .color(resolved.foreground)
                 .into_any_element(),
-        };
-        let spinner = spinner_element;
-        row = row.child(
-            div()
-                .size(icon_px)
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(spinner),
-        );
-    } else if let Some(leading) = params.leading {
-        row = row.child(
-            div()
-                .size(icon_px)
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(leading),
-        );
-    }
-    row = row.child(params.main);
-    if let Some(trailing) = params.trailing {
-        row = row.child(
-            div()
-                .size(icon_px)
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(trailing),
-        );
+        })
+    } else {
+        params.leading
+    };
+    let leading_el = leading_content.map(icon_slot);
+    let trailing_el = params.trailing.map(icon_slot);
+    match params.structure.icon_position {
+        IconPosition::Leading => {
+            row = row
+                .children(leading_el.into_iter())
+                .child(params.main)
+                .children(trailing_el.into_iter());
+        }
+        IconPosition::Trailing => {
+            row = row
+                .child(params.main)
+                .children(leading_el.into_iter())
+                .children(trailing_el.into_iter());
+        }
+        IconPosition::Above => {
+            row = row
+                .children(leading_el.into_iter())
+                .child(params.main)
+                .children(trailing_el.into_iter());
+        }
+        IconPosition::Below => {
+            row = row
+                .child(params.main)
+                .children(leading_el.into_iter())
+                .children(trailing_el.into_iter());
+        }
     }
 
     let mut element = div()
         .id(params.id.clone())
         .flex()
         .items_center()
-        .justify_center()
-        .h(height)
         .px(tokens.spacing(
             params
                 .padding_steps_override
@@ -420,6 +577,16 @@ fn render_button_core(params: CoreParams) -> Stateful<Div> {
             _ => CursorStyle::PointingHand,
         })
         .child(row);
+    element = if columnar {
+        element.min_h(height)
+    } else {
+        element.h(height)
+    };
+    element = match params.structure.content_alignment {
+        ContentAlignment::Start => element.justify_start(),
+        ContentAlignment::Center => element.justify_center(),
+        ContentAlignment::End => element.justify_end(),
+    };
 
     // Background: gradient, solid, or elevation shadow.
     if let Some(to) = resolved.gradient_from {
@@ -579,7 +746,7 @@ fn render_button_core(params: CoreParams) -> Stateful<Div> {
             // activation path through one decision.
             let mut pressable = crate::interaction::PressableBehavior::new();
             pressable.set_disabled(params.disabled);
-            pressable.set_loading(params.loading);
+            pressable.set_loading(params.loading && params.behavior.loading_blocks_activation);
             if let (Some(single), Some(double)) = (&params.on_click, &params.on_double_click) {
                 let single = single.clone();
                 let double = double.clone();
@@ -1218,6 +1385,8 @@ pub struct Button {
     motion: Option<(AnimationConfig, AnimationTrigger)>,
     effect: Option<EffectConfig>,
     peer_id: Option<String>,
+    structure: ButtonStructure,
+    behavior: ButtonBehavior,
     accessibility: crate::accessibility::AccessibilityInfo,
 }
 
@@ -1274,6 +1443,8 @@ impl Button {
             tooltip: None,
             styles: StyleProps::default(),
             peer_id: None,
+            structure: ButtonStructure::new(),
+            behavior: ButtonBehavior::new(),
             accessibility: crate::accessibility::AccessibilityInfo::for_role(
                 crate::accessibility::SemanticRole::Button,
             ),
@@ -1647,6 +1818,82 @@ impl Button {
         self
     }
 
+    /// Structural variant (icon placement + content alignment).
+    #[must_use]
+    pub fn structure(mut self, structure: ButtonStructure) -> Self {
+        self.structure = structure;
+        self
+    }
+
+    /// Icon placement (leading/trailing/above/below the label).
+    #[must_use]
+    pub fn icon_position(mut self, position: IconPosition) -> Self {
+        self.structure.icon_position = position;
+        self
+    }
+
+    /// Content alignment within the button surface.
+    #[must_use]
+    pub fn content_alignment(mut self, alignment: ContentAlignment) -> Self {
+        self.structure.content_alignment = alignment;
+        self
+    }
+
+    /// Behavioral variant (loading activation policy).
+    #[must_use]
+    pub fn behavior(mut self, behavior: ButtonBehavior) -> Self {
+        self.behavior = behavior;
+        self
+    }
+
+    /// Whether activation is blocked while loading (default
+    /// true). When false, clicks/semantic invokes run during
+    /// loading (visual loading state unchanged).
+    #[must_use]
+    pub fn loading_blocks_activation(mut self, blocks: bool) -> Self {
+        self.behavior.loading_blocks_activation = blocks;
+        self
+    }
+
+    /// Named structural variant from the active config
+    /// (`[variants.button.<name>.structure]`); unknown names
+    /// leave the structure unchanged.
+    #[must_use]
+    pub fn structure_variant(mut self, name: &str) -> Self {
+        if let Some(structure) = crate::config::current().button_structure_named(name) {
+            self.structure = structure;
+        }
+        self
+    }
+
+    /// Named behavioral variant from the active config
+    /// (`[variants.button.<name>.behavior]`); unknown names
+    /// leave the behaviour unchanged.
+    #[must_use]
+    pub fn behavior_variant(mut self, name: &str) -> Self {
+        if let Some(behavior) = crate::config::current().button_behavior_named(name) {
+            self.behavior = behavior;
+        }
+        self
+    }
+
+    /// Apply a named headless behaviour preset from the
+    /// active config (`[behaviors.<name>]`): its disabled /
+    /// loading flags seed this button's state (later builders
+    /// override). Unknown names leave the button unchanged.
+    #[must_use]
+    pub fn behavior_preset(mut self, name: &str) -> Self {
+        if let Some(preset) = crate::config::current().behavior_preset_named(name) {
+            if let Some(disabled) = preset.disabled {
+                self.disabled = disabled;
+            }
+            if let Some(loading) = preset.loading {
+                self.loading = loading;
+            }
+        }
+        self
+    }
+
     /// Dimensional size.
     #[must_use]
     pub fn size(mut self, size: ButtonSize) -> Button {
@@ -1810,6 +2057,7 @@ fn button_semantic_handler(
     on_click: Option<ClickHandler>,
     disabled: bool,
     loading: bool,
+    loading_blocks_activation: bool,
 ) -> crate::semantic_actions::SemanticActionHandler {
     std::rc::Rc::new(move |action, bounds, window, cx| {
         use crate::semantic_actions::{ActionError, SemanticAction};
@@ -1822,7 +2070,7 @@ fn button_semantic_handler(
                 // disabled, on every activation path).
                 let mut pressable = crate::interaction::PressableBehavior::new();
                 pressable.set_disabled(disabled);
-                pressable.set_loading(loading);
+                pressable.set_loading(loading && loading_blocks_activation);
                 pressable.handle_action(action)?;
                 match &on_click {
                     Some(handler) => {
@@ -1880,7 +2128,7 @@ impl IntoElement for Button {
             }
         }
         let semantic_handler =
-            button_semantic_handler(self.on_click.clone(), self.disabled, self.loading);
+            button_semantic_handler(self.on_click.clone(), self.disabled, self.loading, self.behavior.loading_blocks_activation);
         let core = render_button_core(CoreParams {
             id: self.id.clone(),
             theme: resolve_theme(self.theme.clone()),
@@ -1914,6 +2162,8 @@ impl IntoElement for Button {
             on_key_up: self.on_key_up.clone(),
             on_mouse_move: self.on_mouse_move.clone(),
             peer_id: self.peer_id.clone(),
+            structure: self.structure,
+            behavior: self.behavior,
             plain_style: self
                 .custom_variant_style
                 .unwrap_or_default()
@@ -1993,6 +2243,8 @@ pub struct IconButton {
     on_key_up: Option<KeyUpHandler>,
     on_mouse_move: Option<MouseMoveHandler>,
     peer_id: Option<String>,
+    structure: ButtonStructure,
+    behavior: ButtonBehavior,
     accessibility: crate::accessibility::AccessibilityInfo,
 }
 
@@ -2027,6 +2279,8 @@ impl IconButton {
             tooltip: None,
             styles: StyleProps::default(),
             peer_id: None,
+            structure: ButtonStructure::new(),
+            behavior: ButtonBehavior::new(),
             accessibility: crate::accessibility::AccessibilityInfo::for_role(
                 crate::accessibility::SemanticRole::Button,
             ),
@@ -2254,6 +2508,82 @@ impl IconButton {
         self
     }
 
+    /// Structural variant (icon placement + content alignment).
+    #[must_use]
+    pub fn structure(mut self, structure: ButtonStructure) -> Self {
+        self.structure = structure;
+        self
+    }
+
+    /// Icon placement (leading/trailing/above/below the label).
+    #[must_use]
+    pub fn icon_position(mut self, position: IconPosition) -> Self {
+        self.structure.icon_position = position;
+        self
+    }
+
+    /// Content alignment within the button surface.
+    #[must_use]
+    pub fn content_alignment(mut self, alignment: ContentAlignment) -> Self {
+        self.structure.content_alignment = alignment;
+        self
+    }
+
+    /// Behavioral variant (loading activation policy).
+    #[must_use]
+    pub fn behavior(mut self, behavior: ButtonBehavior) -> Self {
+        self.behavior = behavior;
+        self
+    }
+
+    /// Whether activation is blocked while loading (default
+    /// true). When false, clicks/semantic invokes run during
+    /// loading (visual loading state unchanged).
+    #[must_use]
+    pub fn loading_blocks_activation(mut self, blocks: bool) -> Self {
+        self.behavior.loading_blocks_activation = blocks;
+        self
+    }
+
+    /// Named structural variant from the active config
+    /// (`[variants.button.<name>.structure]`); unknown names
+    /// leave the structure unchanged.
+    #[must_use]
+    pub fn structure_variant(mut self, name: &str) -> Self {
+        if let Some(structure) = crate::config::current().button_structure_named(name) {
+            self.structure = structure;
+        }
+        self
+    }
+
+    /// Named behavioral variant from the active config
+    /// (`[variants.button.<name>.behavior]`); unknown names
+    /// leave the behaviour unchanged.
+    #[must_use]
+    pub fn behavior_variant(mut self, name: &str) -> Self {
+        if let Some(behavior) = crate::config::current().button_behavior_named(name) {
+            self.behavior = behavior;
+        }
+        self
+    }
+
+    /// Apply a named headless behaviour preset from the
+    /// active config (`[behaviors.<name>]`): its disabled /
+    /// loading flags seed this button's state (later builders
+    /// override). Unknown names leave the button unchanged.
+    #[must_use]
+    pub fn behavior_preset(mut self, name: &str) -> Self {
+        if let Some(preset) = crate::config::current().behavior_preset_named(name) {
+            if let Some(disabled) = preset.disabled {
+                self.disabled = disabled;
+            }
+            if let Some(loading) = preset.loading {
+                self.loading = loading;
+            }
+        }
+        self
+    }
+
     /// Dimensional size (square: control height = width).
     #[must_use]
     pub fn size(mut self, size: ButtonSize) -> IconButton {
@@ -2319,7 +2649,7 @@ impl IntoElement for IconButton {
         a11y_info.disabled = self.disabled;
         let a11y_focus = self.focus_handle.clone();
         let semantic_handler =
-            button_semantic_handler(self.on_click.clone(), self.disabled, self.loading);
+            button_semantic_handler(self.on_click.clone(), self.disabled, self.loading, self.behavior.loading_blocks_activation);
         let params = CoreParams {
             id: self.id.clone(),
             theme: resolve_theme(self.theme.clone()),
@@ -2346,6 +2676,8 @@ impl IntoElement for IconButton {
             on_mouse_up: None,
             on_hover: None,
             peer_id: self.peer_id.clone(),
+            structure: self.structure,
+            behavior: self.behavior,
             plain_style: self.styles.effective(self.disabled),
             radius_override: None,
             on_focus: self.on_focus.clone(),
@@ -2484,6 +2816,7 @@ pub struct ToggleButton {
     tooltip: Option<TooltipSpec>,
     styles: StyleProps,
     loading_indicator: Option<AnyElement>,
+    loading: bool,
     on_focus: Option<crate::components::focus_watcher::FocusHandler>,
     on_blur: Option<crate::components::focus_watcher::FocusHandler>,
     on_mouse_enter: Option<crate::components::focus_watcher::FocusHandler>,
@@ -2493,6 +2826,8 @@ pub struct ToggleButton {
     on_mouse_move: Option<MouseMoveHandler>,
     handle: Option<ToggleHandle>,
     peer_id: Option<String>,
+    structure: ButtonStructure,
+    behavior: ButtonBehavior,
 }
 
 impl std::fmt::Debug for ToggleButton {
@@ -2529,7 +2864,10 @@ impl ToggleButton {
             tooltip: None,
             styles: StyleProps::default(),
             peer_id: None,
+            structure: ButtonStructure::new(),
+            behavior: ButtonBehavior::new(),
             loading_indicator: None,
+            loading: false,
             on_focus: None,
             on_blur: None,
             on_mouse_enter: None,
@@ -2538,6 +2876,14 @@ impl ToggleButton {
             on_key_up: None,
             on_mouse_move: None,
         }
+    }
+
+    /// Loading state (spinner replaces the leading slot;
+    /// activation gating follows the behavioral variant).
+    #[must_use]
+    pub fn loading(mut self, loading: bool) -> ToggleButton {
+        self.loading = loading;
+        self
     }
 
     /// Uncontrolled toggle backed by a shared [`ToggleHandle`].
@@ -2716,6 +3062,82 @@ impl ToggleButton {
         self
     }
 
+    /// Structural variant (icon placement + content alignment).
+    #[must_use]
+    pub fn structure(mut self, structure: ButtonStructure) -> Self {
+        self.structure = structure;
+        self
+    }
+
+    /// Icon placement (leading/trailing/above/below the label).
+    #[must_use]
+    pub fn icon_position(mut self, position: IconPosition) -> Self {
+        self.structure.icon_position = position;
+        self
+    }
+
+    /// Content alignment within the button surface.
+    #[must_use]
+    pub fn content_alignment(mut self, alignment: ContentAlignment) -> Self {
+        self.structure.content_alignment = alignment;
+        self
+    }
+
+    /// Behavioral variant (loading activation policy).
+    #[must_use]
+    pub fn behavior(mut self, behavior: ButtonBehavior) -> Self {
+        self.behavior = behavior;
+        self
+    }
+
+    /// Whether activation is blocked while loading (default
+    /// true). When false, clicks/semantic invokes run during
+    /// loading (visual loading state unchanged).
+    #[must_use]
+    pub fn loading_blocks_activation(mut self, blocks: bool) -> Self {
+        self.behavior.loading_blocks_activation = blocks;
+        self
+    }
+
+    /// Named structural variant from the active config
+    /// (`[variants.button.<name>.structure]`); unknown names
+    /// leave the structure unchanged.
+    #[must_use]
+    pub fn structure_variant(mut self, name: &str) -> Self {
+        if let Some(structure) = crate::config::current().button_structure_named(name) {
+            self.structure = structure;
+        }
+        self
+    }
+
+    /// Named behavioral variant from the active config
+    /// (`[variants.button.<name>.behavior]`); unknown names
+    /// leave the behaviour unchanged.
+    #[must_use]
+    pub fn behavior_variant(mut self, name: &str) -> Self {
+        if let Some(behavior) = crate::config::current().button_behavior_named(name) {
+            self.behavior = behavior;
+        }
+        self
+    }
+
+    /// Apply a named headless behaviour preset from the
+    /// active config (`[behaviors.<name>]`): its disabled /
+    /// loading flags seed this button's state (later builders
+    /// override). Unknown names leave the button unchanged.
+    #[must_use]
+    pub fn behavior_preset(mut self, name: &str) -> Self {
+        if let Some(preset) = crate::config::current().behavior_preset_named(name) {
+            if let Some(disabled) = preset.disabled {
+                self.disabled = disabled;
+            }
+            if let Some(loading) = preset.loading {
+                self.loading = loading;
+            }
+        }
+        self
+    }
+
     /// Dimensional size.
     #[must_use]
     pub fn size(mut self, size: ButtonSize) -> ToggleButton {
@@ -2869,7 +3291,7 @@ impl IntoElement for ToggleButton {
             variant: self.variant,
             size: self.size,
             disabled: self.disabled,
-            loading: false,
+            loading: self.loading,
             loading_indicator: self.loading_indicator,
             full_width: false,
             join: Join::None,
@@ -2893,6 +3315,8 @@ impl IntoElement for ToggleButton {
             on_mouse_up: None,
             on_hover: None,
             peer_id: self.peer_id.clone(),
+            structure: self.structure,
+            behavior: self.behavior,
             plain_style: self.styles.effective(self.disabled),
             radius_override: None,
             on_focus: self.on_focus.clone(),

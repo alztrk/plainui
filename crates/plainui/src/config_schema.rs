@@ -3687,6 +3687,45 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
             &mut button_variant_memo,
         )?;
         config.button_variants.push((name.clone(), style));
+        // Structural + behavioral variant subtables (typed,
+        // validated at load; unknown values are errors).
+        let prefix = format!("variants.button.{name}.");
+        let mut structure = crate::components::button::ButtonStructure::new();
+        let mut has_structure = false;
+        if let Some(raw) = want_str(&mut values, &format!("{prefix}structure.icon_position"))? {
+            structure.icon_position =
+                crate::components::button::IconPosition::from_name(&raw).ok_or_else(|| {
+                    validation(format!(
+                        "{prefix}structure.icon_position: unknown position {raw:?} (expected leading, trailing, above, or below)"
+                    ))
+                })?;
+            has_structure = true;
+        }
+        if let Some(raw) =
+            want_str(&mut values, &format!("{prefix}structure.content_alignment"))?
+        {
+            structure.content_alignment =
+                crate::components::button::ContentAlignment::from_name(&raw).ok_or_else(|| {
+                    validation(format!(
+                        "{prefix}structure.content_alignment: unknown alignment {raw:?} (expected start, center, or end)"
+                    ))
+                })?;
+            has_structure = true;
+        }
+        if has_structure {
+            config = config.button_structure(name.clone(), structure);
+        }
+        let mut behavior = crate::components::button::ButtonBehavior::new();
+        let mut has_behavior = false;
+        if let Some(blocks) =
+            want_bool(&mut values, &format!("{prefix}behavior.loading_blocks_activation"))?
+        {
+            behavior.loading_blocks_activation = blocks;
+            has_behavior = true;
+        }
+        if has_behavior {
+            config = config.button_behavior(name.clone(), behavior);
+        }
     }
 
     // Validate button variant reference.

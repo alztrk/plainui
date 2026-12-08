@@ -315,6 +315,10 @@ pub struct PlainUIConfig {
     pub styles: Vec<(String, StylePreset)>,
     /// Named headless behaviour presets.
     pub behavior_presets: Vec<(String, crate::interaction::BehaviorPreset)>,
+    /// Named button structural variants.
+    pub button_structures: Vec<(String, crate::components::button::ButtonStructure)>,
+    /// Named button behavioral variants.
+    pub button_behaviors: Vec<(String, crate::components::button::ButtonBehavior)>,
     /// Named tooltip definitions.
     pub tooltips: Vec<(String, TooltipConfig)>,
     /// Named custom themes.
@@ -604,6 +608,52 @@ impl PlainUIConfig {
     ) -> PlainUIConfig {
         upsert(&mut self.behavior_presets, name.into(), preset);
         self
+    }
+
+    /// Register/replace a named button structural variant.
+    #[must_use]
+    pub fn button_structure(
+        mut self,
+        name: impl Into<String>,
+        structure: crate::components::button::ButtonStructure,
+    ) -> PlainUIConfig {
+        upsert(&mut self.button_structures, name.into(), structure);
+        self
+    }
+
+    /// Look up a named button structural variant.
+    #[must_use]
+    pub fn button_structure_named(
+        &self,
+        name: &str,
+    ) -> Option<crate::components::button::ButtonStructure> {
+        self.button_structures
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| *v)
+    }
+
+    /// Register/replace a named button behavioral variant.
+    #[must_use]
+    pub fn button_behavior(
+        mut self,
+        name: impl Into<String>,
+        behavior: crate::components::button::ButtonBehavior,
+    ) -> PlainUIConfig {
+        upsert(&mut self.button_behaviors, name.into(), behavior);
+        self
+    }
+
+    /// Look up a named button behavioral variant.
+    #[must_use]
+    pub fn button_behavior_named(
+        &self,
+        name: &str,
+    ) -> Option<crate::components::button::ButtonBehavior> {
+        self.button_behaviors
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| *v)
     }
 
     /// Look up a named headless behaviour preset.
@@ -1351,6 +1401,8 @@ impl PlainUIConfig {
         merge_vec(&mut self.border_overrides, overrides.border_overrides);
         merge_vec(&mut self.styles, overrides.styles);
         merge_vec(&mut self.behavior_presets, overrides.behavior_presets);
+        merge_vec(&mut self.button_structures, overrides.button_structures);
+        merge_vec(&mut self.button_behaviors, overrides.button_behaviors);
         merge_vec(&mut self.tooltips, overrides.tooltips);
         merge_vec(&mut self.themes, overrides.themes);
         merge_vec(&mut self.button_variants, overrides.button_variants);

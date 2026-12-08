@@ -112,8 +112,9 @@ pub use crate::shaders::{
 pub use crate::slots::{Slot, SlotContext};
 pub use crate::style::{
     Color, PlainStyleExt, StackingLayer, Style, StyleAlignSelf, StyleColor, StyleDirection,
-    StyleLength, StyleLineKind, StylePosition, StyleStrikethrough, StyleTextShadow, StyleUnderline,
-    StyleUnset, StyleVisibility, StyleWordBreak, TextTransform, TypographyConfig,
+    StyleLength, StyleLineKind, StylePointerEvents, StylePosition, StyleStrikethrough,
+    StyleTextShadow, StyleUnderline, StyleUnset, StyleVisibility, StyleWhiteSpace, StyleWordBreak,
+    TextTransform, TypographyConfig,
 };
 pub use crate::theme::{DesignSystem, Theme, ThemeMode};
 pub use crate::tokens::{ControlSize, IconSize, Radius, TextSize, Weight};

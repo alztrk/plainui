@@ -1,0 +1,660 @@
+//! parsers (split from `schema.rs`; see the parent module docs).
+
+use crate::config::{
+    ButtonDefaults, ConfigError, PlainUIConfig, ScrollbarDefaults, StylePreset, ThemeDefault,
+    TooltipDefaults, border_from_name, parse_hex_color, parse_placement_name, radius_from_name,
+    shadow_from_name,
+};
+use crate::semantic::SemanticColors;
+use crate::style::{Style, StyleColor};
+use crate::theme::{Theme, ThemeMode};
+use std::collections::HashMap;
+use toml::Value as TomlValue;
+
+use super::style_keys::*;
+use super::values::*;
+use super::*;
+
+pub(super) fn section_names(
+    tables: &std::collections::HashSet<String>,
+    prefix: &str,
+) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    for table in tables {
+        if let Some(rest) = table.strip_prefix(prefix) {
+            let name = rest.split('.').next().unwrap_or(rest).to_string();
+            if !names.contains(&name) {
+                names.push(name);
+            }
+        }
+    }
+    names.sort();
+    names
+}
+
+pub(super) fn parse_effect_shadows(
+    values: &mut HashMap<String, TomlValue>,
+    prefix: &str,
+    name: &str,
+    effect: &mut crate::effects::EffectConfig,
+) -> Result<()> {
+    use crate::effects::ShadowConfig;
+    if let Some(TomlValue::Array(shadows)) = values.remove(&format!("{prefix}shadows")) {
+        if shadows.len() > 16 {
+            return Err(validation(format!(
+                "effects.{name}.shadows: at most 16 shadow layers are stored \
+                 (rendering.max_shadow_layers truncates further at resolve)"
+            )));
+        }
+        for (index, entry) in shadows.iter().enumerate() {
+            let path = format!("{prefix}shadows[{index}]");
+            let TomlValue::Table(map) = entry else {
+                return Err(validation(format!("{path}: expected a shadow table")));
+            };
+            let mut shadow = ShadowConfig::new();
+            match map.get("level") {
+                Some(TomlValue::String(raw)) => {
+                    let level = shadow_from_name(raw).ok_or_else(|| {
+                        validation(format!("{path}.level: unknown shadow level {raw:?}"))
+                    })?;
+                    shadow = ShadowConfig::elevation(level);
+                }
+                Some(_) => {
+                    return Err(validation(format!("{path}.level: expected a string")));
+                }
+                None => {}
+            }
+            if let Some(raw) = map.get("color") {
+                shadow = shadow.color(want_color(raw, &format!("{path}.color"))?);
+            }
+            let get_num = |key: &str| -> Result<Option<f32>> {
+                match map.get(key) {
+                    Some(value) => Ok(Some(signed_num(value, &format!("{path}.{key}"))?)),
+                    None => Ok(None),
+                }
+            };
+            if let Some(v) = get_num("offset_x")? {
+                shadow.offset_x = v;
+            }
+            if let Some(v) = get_num("offset_y")? {
+                shadow.offset_y = v;
+            }
+            if let Some(v) = get_num("blur")? {
+                if v < 0.0 {
+                    return Err(validation(format!("{path}.blur: must be >= 0")));
+                }
+                shadow.blur = v;
+            }
+            if let Some(v) = get_num("spread")? {
+                shadow.spread = v;
+            }
+            *effect = effect.shadow(shadow);
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn set_component_custom_variant(
+    config: &mut PlainUIConfig,
+    name: &str,
+    style: crate::style::Style,
+) {
+    let slot = match name {
+        "checkbox" => &mut config.checkbox.custom_variant,
+        "switch" => &mut config.switch.custom_variant,
+        "slider" => &mut config.slider.custom_variant,
+        "separator" => &mut config.separator.custom_variant,
+        "progress" => &mut config.progress.custom_variant,
+        "label" => &mut config.label.custom_variant,
+        "avatar" => &mut config.avatar.custom_variant,
+        "spinner" => &mut config.spinner.custom_variant,
+        "skeleton" => &mut config.skeleton.custom_variant,
+        "select" => &mut config.select.custom_variant,
+        "radio" => &mut config.radio.custom_variant,
+        "input" => &mut config.input.custom_variant,
+        _ => return,
+    };
+    *slot = Some(style);
+}
+
+pub(super) fn set_component_motion(
+    config: &mut PlainUIConfig,
+    name: &str,
+    motion: crate::motion::AnimationConfig,
+) {
+    match name {
+        "badge" => config.badge.motion = Some(motion),
+        "card" => config.card.motion = Some(motion),
+        "checkbox" => config.checkbox.motion = Some(motion),
+        "switch" => config.switch.motion = Some(motion),
+        "slider" => config.slider.motion = Some(motion),
+        "separator" => config.separator.motion = Some(motion),
+        "progress" => config.progress.motion = Some(motion),
+        "label" => config.label.motion = Some(motion),
+        "avatar" => config.avatar.motion = Some(motion),
+        "spinner" => config.spinner.motion = Some(motion),
+        "skeleton" => config.skeleton.motion = Some(motion),
+        "tabs" => config.tabs.motion = Some(motion),
+        "select" => config.select.motion = Some(motion),
+        "radio" => config.radio.motion = Some(motion),
+        "input" => config.input.motion = Some(motion),
+        _ => {}
+    }
+}
+
+pub(super) fn set_component_effect(
+    config: &mut PlainUIConfig,
+    name: &str,
+    effect: crate::effects::EffectConfig,
+) {
+    match name {
+        "badge" => config.badge.effect = Some(effect),
+        "card" => config.card.effect = Some(effect),
+        "checkbox" => config.checkbox.effect = Some(effect),
+        "switch" => config.switch.effect = Some(effect),
+        "slider" => config.slider.effect = Some(effect),
+        "separator" => config.separator.effect = Some(effect),
+        "progress" => config.progress.effect = Some(effect),
+        "label" => config.label.effect = Some(effect),
+        "avatar" => config.avatar.effect = Some(effect),
+        "spinner" => config.spinner.effect = Some(effect),
+        "skeleton" => config.skeleton.effect = Some(effect),
+        "tabs" => config.tabs.effect = Some(effect),
+        "select" => config.select.effect = Some(effect),
+        "radio" => config.radio.effect = Some(effect),
+        "input" => config.input.effect = Some(effect),
+        _ => {}
+    }
+}
+
+pub(super) fn set_component_accessible_label(
+    config: &mut PlainUIConfig,
+    name: &str,
+    label: &'static str,
+) {
+    let slot = match name {
+        "badge" => &mut config.badge.accessibility.label,
+        "card" => &mut config.card.accessibility.label,
+        "checkbox" => &mut config.checkbox.accessibility.label,
+        "switch" => &mut config.switch.accessibility.label,
+        "slider" => &mut config.slider.accessibility.label,
+        "separator" => &mut config.separator.accessibility.label,
+        "progress" => &mut config.progress.accessibility.label,
+        "label" => &mut config.label.accessibility.label,
+        "avatar" => &mut config.avatar.accessibility.label,
+        "spinner" => &mut config.spinner.accessibility.label,
+        "skeleton" => &mut config.skeleton.accessibility.label,
+        "tabs" => &mut config.tabs.accessibility.label,
+        "select" => &mut config.select.accessibility.label,
+        "radio" => &mut config.radio.accessibility.label,
+        "input" => &mut config.input.accessibility.label,
+        _ => return,
+    };
+    *slot = Some(label);
+}
+
+pub(super) fn set_component_accessible_description(
+    config: &mut PlainUIConfig,
+    name: &str,
+    description: &'static str,
+) {
+    let slot = match name {
+        "badge" => &mut config.badge.accessibility.description,
+        "card" => &mut config.card.accessibility.description,
+        "checkbox" => &mut config.checkbox.accessibility.description,
+        "switch" => &mut config.switch.accessibility.description,
+        "slider" => &mut config.slider.accessibility.description,
+        "separator" => &mut config.separator.accessibility.description,
+        "progress" => &mut config.progress.accessibility.description,
+        "label" => &mut config.label.accessibility.description,
+        "avatar" => &mut config.avatar.accessibility.description,
+        "spinner" => &mut config.spinner.accessibility.description,
+        "skeleton" => &mut config.skeleton.accessibility.description,
+        "tabs" => &mut config.tabs.accessibility.description,
+        "select" => &mut config.select.accessibility.description,
+        "radio" => &mut config.radio.accessibility.description,
+        "input" => &mut config.input.accessibility.description,
+        _ => return,
+    };
+    *slot = Some(description);
+}
+
+pub(super) fn parse_icon_reference(raw: &str, key: &str) -> Result<crate::icons::IconSource> {
+    crate::icons::parse_icon_reference(raw).map_err(|error| validation(format!("{key}: {error}")))
+}
+
+pub(super) fn parse_overlay_placement(
+    raw: &str,
+    path: &str,
+) -> Result<crate::overlay::OverlayPlacement> {
+    crate::overlay::OverlayPlacement::from_name(raw)
+        .ok_or_else(|| validation(format!("{path}: unknown placement {raw:?}")))
+}
+
+pub(super) fn parse_track_parts(
+    values: &mut HashMap<String, TomlValue>,
+    path: &str,
+) -> Result<Vec<crate::layout::GridTemplatePart>> {
+    let Some(raw) = values.remove(path) else {
+        return Ok(Vec::new());
+    };
+    let TomlValue::Array(entries) = raw else {
+        return Err(validation(format!(
+            "{path}: expected an array of track strings"
+        )));
+    };
+    let mut out = Vec::new();
+    for (index, entry) in entries.iter().enumerate() {
+        let TomlValue::String(text) = entry else {
+            return Err(validation(format!(
+                "{path}[{index}]: expected a track string"
+            )));
+        };
+        out.push(
+            crate::layout::GridTemplatePart::from_css(text)
+                .map_err(|e| validation(format!("{path}[{index}]: {e}")))?,
+        );
+    }
+    Ok(out)
+}
+
+pub(super) fn parse_track_sizes(
+    values: &mut HashMap<String, TomlValue>,
+    path: &str,
+) -> Result<Vec<crate::layout::GridTrackSize>> {
+    let Some(raw) = values.remove(path) else {
+        return Ok(Vec::new());
+    };
+    let TomlValue::Array(entries) = raw else {
+        return Err(validation(format!(
+            "{path}: expected an array of track strings"
+        )));
+    };
+    let mut out = Vec::new();
+    for (index, entry) in entries.iter().enumerate() {
+        let TomlValue::String(text) = entry else {
+            return Err(validation(format!(
+                "{path}[{index}]: expected a track string"
+            )));
+        };
+        out.push(
+            crate::layout::GridTrackSize::from_css(text)
+                .map_err(|e| validation(format!("{path}[{index}]: {e}")))?,
+        );
+    }
+    Ok(out)
+}
+
+pub(super) fn parse_inner_effect(
+    values: &mut HashMap<String, TomlValue>,
+    prefix: &str,
+    field: &str,
+) -> Result<Option<crate::effects::InnerShadowConfig>> {
+    let base = format!("{prefix}{field}");
+    let color_path = format!("{base}.color");
+    let Some(raw_color) = values.remove(&color_path) else {
+        if values
+            .keys()
+            .any(|key| key.starts_with(&format!("{base}.")))
+        {
+            return Err(validation(format!(
+                "{base}.color: required when {base}.* is set"
+            )));
+        }
+        return Ok(None);
+    };
+    let color = want_color(&raw_color, &color_path)?;
+    let mut inner = crate::effects::InnerShadowConfig::new(color);
+    if let Some(v) = want_nonnegative(values, &format!("{base}.blur"))? {
+        inner.blur = v;
+    }
+    for key in ["offset_x", "offset_y"] {
+        let path = format!("{base}.{key}");
+        if let Some(v) = want_f32(values, &path)? {
+            if !v.is_finite() {
+                return Err(validation(format!("{path}: must be finite, got {v}")));
+            }
+            if key == "offset_x" {
+                inner.offset_x = v;
+            } else {
+                inner.offset_y = v;
+            }
+        }
+    }
+    if let Some(v) = want_nonnegative(values, &format!("{base}.intensity"))? {
+        if v > 1.0 {
+            return Err(validation(format!(
+                "{base}.intensity: must be within 0..=1"
+            )));
+        }
+        inner.intensity = v;
+    }
+    Ok(Some(inner))
+}
+
+pub(super) fn signed_num(value: &TomlValue, path: &str) -> Result<f32> {
+    let v = value
+        .as_float()
+        .or_else(|| value.as_integer().map(|i| i as f64))
+        .ok_or_else(|| validation(format!("{path}: expected a number")))? as f32;
+    if !v.is_finite() {
+        return Err(validation(format!("{path}: must be finite, got {v}")));
+    }
+    Ok(v)
+}
+
+/// Parse a peer-state name for TOML conditions.
+pub(super) fn peer_state_from_name(name: &str) -> Option<crate::responsive::PeerState> {
+    use crate::responsive::PeerState;
+    Some(match name.trim().to_lowercase().as_str() {
+        "hover" => PeerState::Hover,
+        "focus" => PeerState::Focus,
+        "focus-visible" | "focus_visible" => PeerState::FocusVisible,
+        "checked" => PeerState::Checked,
+        "selected" => PeerState::Selected,
+        "open" => PeerState::Open,
+        "disabled" => PeerState::Disabled,
+        "invalid" => PeerState::Invalid,
+        "loading" => PeerState::Loading,
+        "indeterminate" => PeerState::Indeterminate,
+        _ => return None,
+    })
+}
+
+/// Parse `[styles.<name>.conditions.<label>]` tables into
+/// typed `(ScopeCondition, Style)` rules (label-sorted, so
+/// later labels win per field when applied). Each label
+/// table carries a `type` key (`peer`, `hover`, `focus`,
+/// `focus-within`, `checked`, `selected`, `open`,
+/// `disabled`, `invalid`, `loading`, `always`,
+/// `first_child`, `last_child`, `only_child`, `odd_child`,
+/// `even_child`, `nth_child`, `nth_child_anb`, `and`, `or`,
+/// `not`) plus its parameters (`id`/`state` for peer, `n`
+/// for nth-child, `a`/`b` for An+B, `values` label list for
+/// and/or, `value` label for not); remaining keys are the
+/// style payload.
+pub(super) fn style_conditions_from(
+    values: &mut HashMap<String, TomlValue>,
+    preset_name: &str,
+) -> Result<Vec<(crate::responsive::ScopeCondition, Style)>> {
+    use crate::responsive::ScopeCondition;
+    let prefix = format!("styles.{preset_name}.conditions.");
+    let mut labels: Vec<String> = Vec::new();
+    for key in values.keys() {
+        if let Some(rest) = key.strip_prefix(&prefix) {
+            let label = rest.split('.').next().unwrap_or(rest).to_string();
+            if !labels.contains(&label) {
+                labels.push(label);
+            }
+        }
+    }
+    labels.sort();
+    let mut resolved: HashMap<String, (ScopeCondition, Style)> = HashMap::new();
+    let mut visiting: Vec<String> = Vec::new();
+    fn resolve(
+        values: &mut HashMap<String, TomlValue>,
+        prefix: &str,
+        label: &str,
+        labels: &[String],
+        resolved: &mut HashMap<String, (ScopeCondition, Style)>,
+        visiting: &mut Vec<String>,
+    ) -> Result<ScopeCondition> {
+        if let Some((condition, _)) = resolved.get(label) {
+            return Ok(condition.clone());
+        }
+        if visiting.iter().any(|v| v == label) {
+            return Err(validation(format!(
+                "{prefix}{label}: cyclic condition reference ({})",
+                visiting.join(" -> ")
+            )));
+        }
+        if !labels.iter().any(|l| l == label) {
+            return Err(validation(format!(
+                "{prefix}{label}: unknown condition label {label:?}"
+            )));
+        }
+        let base = format!("{prefix}{label}");
+        let ty = want_str(values, &format!("{base}.type"))?
+            .ok_or_else(|| validation(format!("{base}.type: missing condition type")))?;
+        visiting.push(label.to_string());
+        let result = (|| -> Result<ScopeCondition> {
+            Ok(match ty.trim().to_lowercase().as_str() {
+                "peer" => {
+                    let id = want_str(values, &format!("{base}.id"))?.ok_or_else(|| {
+                        validation(format!("{base}.id: peer condition needs an id"))
+                    })?;
+                    let state_name =
+                        want_str(values, &format!("{base}.state"))?.ok_or_else(|| {
+                            validation(format!("{base}.state: peer condition needs a state"))
+                        })?;
+                    let state = peer_state_from_name(&state_name).ok_or_else(|| {
+                        validation(format!(
+                            "{base}.state: unknown peer state {state_name:?} (expected hover, focus, focus-visible, checked, selected, open, disabled, invalid, loading, or indeterminate)"
+                        ))
+                    })?;
+                    ScopeCondition::Peer {
+                        id: Box::leak(id.into_boxed_str()),
+                        state,
+                    }
+                }
+                "hover" => ScopeCondition::Hover,
+                "focus" => ScopeCondition::Focus,
+                "focus-within" | "focus_within" => ScopeCondition::FocusWithin,
+                "checked" => ScopeCondition::Checked,
+                "selected" => ScopeCondition::Selected,
+                "open" => ScopeCondition::Open,
+                "disabled" => ScopeCondition::Disabled,
+                "invalid" => ScopeCondition::Invalid,
+                "loading" => ScopeCondition::Loading,
+                "always" => ScopeCondition::Always,
+                "first_child" | "first-child" => ScopeCondition::FirstChild,
+                "last_child" | "last-child" => ScopeCondition::LastChild,
+                "only_child" | "only-child" => ScopeCondition::OnlyChild,
+                "odd_child" | "odd-child" => ScopeCondition::OddChild,
+                "even_child" | "even-child" => ScopeCondition::EvenChild,
+                "nth_child" | "nth-child" => {
+                    let n_raw = take(values, &format!("{base}.n")).ok_or_else(|| {
+                        validation(format!("{base}.n: nth-child needs a position"))
+                    })?;
+                    let n = n_raw
+                        .as_integer()
+                        .ok_or_else(|| validation(format!("{base}.n: expected an integer")))?;
+                    if n < 1 {
+                        return Err(validation(format!(
+                            "{base}.n: position must be >= 1, got {n}"
+                        )));
+                    }
+                    ScopeCondition::NthChild(n as usize)
+                }
+                "nth_child_anb" | "nth-child-anb" => {
+                    let get_int =
+                        |values: &mut HashMap<String, TomlValue>, key: &str| -> Result<i32> {
+                            match take(values, &format!("{base}.{key}")) {
+                                Some(v) => v.as_integer().map(|n| n as i32).ok_or_else(|| {
+                                    validation(format!("{base}.{key}: expected an integer"))
+                                }),
+                                None => Ok(0),
+                            }
+                        };
+                    let a = get_int(values, "a")?;
+                    let b = get_int(values, "b")?;
+                    ScopeCondition::NthChildAnB { a, b }
+                }
+                "and" | "or" => {
+                    let raw = take(values, &format!("{base}.values")).ok_or_else(|| {
+                        validation(format!("{base}.values: combinator needs a label list"))
+                    })?;
+                    let TomlValue::Array(entries) = raw else {
+                        return Err(validation(format!(
+                            "{base}.values: expected an array of condition labels"
+                        )));
+                    };
+                    if entries.is_empty() {
+                        return Err(validation(format!(
+                            "{base}.values: combinator needs at least one label"
+                        )));
+                    }
+                    let mut combined: Option<ScopeCondition> = None;
+                    for entry in &entries {
+                        let TomlValue::String(ref_name) = entry else {
+                            return Err(validation(format!(
+                                "{base}.values: expected condition label strings"
+                            )));
+                        };
+                        let next = resolve(values, prefix, ref_name, labels, resolved, visiting)?;
+                        combined = Some(match (combined, ty.trim().to_lowercase().as_str()) {
+                            (None, _) => next,
+                            (Some(prev), "and") => {
+                                ScopeCondition::And(Box::new(prev), Box::new(next))
+                            }
+                            (Some(prev), _) => ScopeCondition::Or(Box::new(prev), Box::new(next)),
+                        });
+                    }
+                    combined.expect("non-empty checked above")
+                }
+                "not" => {
+                    let raw = want_str(values, &format!("{base}.value"))?.ok_or_else(|| {
+                        validation(format!("{base}.value: not needs a condition label"))
+                    })?;
+                    let inner = resolve(values, prefix, &raw, labels, resolved, visiting)?;
+                    ScopeCondition::Not(Box::new(inner))
+                }
+                other => {
+                    return Err(validation(format!(
+                        "{base}.type: unknown condition type {other:?}"
+                    )));
+                }
+            })
+        })();
+        visiting.pop();
+        let condition = result?;
+        let style = style_from_keys(values, &format!("{base}."))?;
+        resolved.insert(label.to_string(), (condition.clone(), style));
+        Ok(condition)
+    }
+    let mut out = Vec::new();
+    for label in &labels {
+        resolve(
+            values,
+            &prefix,
+            label,
+            &labels,
+            &mut resolved,
+            &mut visiting,
+        )?;
+        if let Some((condition, style)) = resolved.get(label) {
+            out.push((condition.clone(), *style));
+        }
+    }
+    Ok(out)
+}
+
+pub(super) fn preset_from(
+    values: &mut HashMap<String, TomlValue>,
+    name: &str,
+    visiting: &mut Vec<String>,
+    memo: &mut HashMap<String, StylePreset>,
+) -> Result<StylePreset> {
+    // Resolving a base preset consumes its keys from `values`;
+    // the memo keeps the base intact when it is itself resolved
+    // as a top-level preset afterwards.
+    if let Some(cached) = memo.get(name) {
+        return Ok(cached.clone());
+    }
+    if visiting.iter().any(|n| n == name) {
+        let chain = visiting.join(" -> ");
+        return Err(validation(format!(
+            "cyclic style preset inheritance: {chain} -> {name}"
+        )));
+    }
+    let prefix = format!("styles.{name}");
+    let extends = match values.get(&format!("{prefix}.extends")) {
+        Some(TomlValue::String(base)) => Some(base.clone()),
+        Some(_) => {
+            return Err(validation(format!(
+                "{prefix}.extends: expected a preset name string"
+            )));
+        }
+        None => None,
+    };
+    let base = match &extends {
+        Some(base_name) => {
+            visiting.push(name.to_string());
+            let resolved = preset_from(values, base_name, visiting, memo);
+            visiting.pop();
+            resolved?
+        }
+        None => StylePreset::new(),
+    };
+    let _ = values.remove(&format!("{prefix}.extends"));
+    let own_conditions = style_conditions_from(values, name)?;
+    let resolved = StylePreset {
+        conditions: {
+            let mut conditions = base.conditions.clone();
+            conditions.extend(own_conditions);
+            conditions
+        },
+        style: base
+            .style
+            .merge(style_from_keys(values, &format!("{prefix}."))?),
+        hover: base
+            .hover
+            .merge(style_from_keys(values, &format!("{prefix}.hover."))?),
+        focus: base
+            .focus
+            .merge(style_from_keys(values, &format!("{prefix}.focus."))?),
+        active: base
+            .active
+            .merge(style_from_keys(values, &format!("{prefix}.active."))?),
+        disabled: base
+            .disabled
+            .merge(style_from_keys(values, &format!("{prefix}.disabled."))?),
+    };
+    memo.insert(name.to_string(), resolved.clone());
+    Ok(resolved)
+}
+
+/// Resolve one `[variants.<section>.<name>]` style with optional
+/// same-registry `extends` inheritance (cycle-validated, same
+/// rules as `[styles.*]` presets). `section` includes the trailing
+/// dot, e.g. `"variants.checkbox."`.
+pub(super) fn variant_style_from(
+    values: &mut HashMap<String, TomlValue>,
+    section: &str,
+    name: &str,
+    visiting: &mut Vec<String>,
+    memo: &mut HashMap<String, Style>,
+) -> Result<Style> {
+    let full = format!("{section}{name}");
+    if let Some(cached) = memo.get(&full) {
+        return Ok(*cached);
+    }
+    if visiting.iter().any(|n| n == &full) {
+        let chain = visiting.join(" -> ");
+        return Err(validation(format!(
+            "cyclic custom-variant inheritance: {chain} -> {full}"
+        )));
+    }
+    let extends = match values.get(&format!("{full}.extends")) {
+        Some(TomlValue::String(base)) => Some(base.clone()),
+        Some(_) => {
+            return Err(validation(format!(
+                "{full}.extends: expected a variant name string"
+            )));
+        }
+        None => None,
+    };
+    let base = match &extends {
+        Some(base_name) => {
+            visiting.push(full.clone());
+            let resolved = variant_style_from(values, section, base_name, visiting, memo);
+            visiting.pop();
+            resolved?
+        }
+        None => Style::new(),
+    };
+    let _ = values.remove(&format!("{full}.extends"));
+    let resolved = base.merge(style_from_keys(values, &format!("{full}."))?);
+    memo.insert(full, resolved);
+    Ok(resolved)
+}

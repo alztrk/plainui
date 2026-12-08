@@ -36,6 +36,49 @@ inner components keep their own StyleProps precedence.
   structural index/count (supplied via `StyleScope::at(i, n)`;
   z-order and dense placement never change structural indices).
 
+Standard components publish peer state automatically with
+`.peer_id(..)` (Checkbox, Switch, Button family,
+SplitButton, Slider, Select, Radio, Tabs, TextInput — see
+`HEADLESS.md`). The peer registry is generation-swept
+(entries neither published nor looked up within a frame are
+dropped) and bounded (256). A *changed* publish schedules one
+coalesced frame (event-driven — unchanged publishes schedule
+nothing, there is no polling).
+
+## TOML conditions (`[styles.*.conditions.*]`)
+
+Named style presets can carry typed conditions, parsed and
+validated at load into `StylePreset::conditions` and applied
+with `StyleScope::preset(&preset)` (base style merges;
+condition rules append in label-sorted order, later wins):
+
+```toml
+[styles.card]
+background = "#FFFFFF"
+
+[styles.card.conditions.when_toggle_checked]
+type = "peer"
+id = "agree"
+state = "checked"
+background = "#16A34A"
+
+[styles.card.conditions.first_row]
+type = "first_child"
+padding_top = 0
+```
+
+Types: `peer` (`id` + `state`: hover/focus/focus-visible/
+checked/selected/open/disabled/invalid/loading/
+indeterminate), `hover`, `focus`, `focus-within`, `checked`,
+`selected`, `open`, `disabled`, `invalid`, `loading`,
+`always`, `first_child`, `last_child`, `only_child`,
+`odd_child`, `even_child`, `nth_child` (`n`), `nth_child_anb`
+(`a`/`b`), and combinators `and`/`or` (`values = [labels]`)
+and `not` (`value = label`, labels may nest; cycles and
+unknown labels/types are config errors). Remaining keys in
+each label table are the style payload. `extends` inherits
+base conditions before the preset's own.
+
 ## Inheritance & reset
 
 Property semantics in the `Style` data model:

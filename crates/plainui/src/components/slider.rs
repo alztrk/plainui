@@ -488,7 +488,7 @@ impl Slider {
     }
 
     fn fraction(&self) -> f32 {
-        ((self.effective_value() - self.min) / (self.max - self.min)).clamp(0.0, 1.0)
+        self.behavior().normalized()
     }
 
     /// Value at a normalised `0.0..=1.0` track fraction (step-snapped).

@@ -67,8 +67,9 @@ tests, benchmarks or the showcase); **planned** = not started.
    Remaining parent-phase work: full bidi embedding (GPUI/
    DirectWrite responsibility), GPUI-text collapsing-mode
    selection index deviation (documented), elastic overscroll
-   (not a Windows behaviour), standard-component migration to
-   shared behaviours (see item 5).
+   (not a Windows behaviour). (Standard-component migration
+   to shared behaviours landed in item 5's finalization
+   subpackage below.)
 5. Headless UI & Component Composition — 🚧 in progress (parent
    phase NOT complete). Delivered so far: shared
    pressable/toggleable/selectable state machines
@@ -89,9 +90,35 @@ tests, benchmarks or the showcase); **planned** = not started.
    (category/description/slots/headless per component), scoped
    design-system config, and composition examples proving
    custom toggle/selection/expandable/range built purely from
-   behaviours (`HEADLESS.md`). Remaining: migrating standard
-   components' internals onto the shared behaviours (public
-   APIs preserved), structural/behavioral variant matrix
+   behaviours (`HEADLESS.md`).
+   **Headless Integration & Core Architecture Finalization
+   subpackage — ✅ implementation-complete (compile-verified):**
+   standard components migrated onto the shared behaviours as
+   the single authoritative state (public APIs preserved):
+   Checkbox/Switch/ToggleButton → `ToggleBehavior`; Button
+   core → `PressableBehavior` gating; Slider/ProgressBar →
+   `RangeBehavior`; Radio/Tabs/Select → `SelectionBehavior`
+   (roving/typeahead); Select/SplitButton + overlay semantic
+   paths → `OverlayTriggerBehavior`/`ExpandableBehavior`;
+   independent `TextEditingEngine` extracted from
+   TextInput/Textarea (+ SelectableText) and
+   `TextIndexMap` source-to-rendered mapping wired into
+   mouse/IME/UIA; automatic peer publishing (`.peer_id(..)`)
+   on the standard component set with generation-swept peer
+   lifecycle and change-driven invalidation; `Inline`
+   shaped-token cache; container `known_size` first-frame
+   resolution (explicit + min==max derivation); negative-z
+   paint-behind-parent-background completion (vendored
+   split-phase paint); `DesignSystem` presentation layer
+   (name, palette/typography presets, config-preserving
+   derivations); TOML `[styles.*.conditions.*]` typed
+   peer/structural conditions + `[behaviors.*]` validated
+   presets (`BehaviorPreset`); metadata completion
+   (ButtonGroup/SplitButton, honest headless flags);
+   Showcase peer-styling + preset-driven demos.
+   Remaining: DropdownMenu/ContextMenu/Toast open-state
+   migration onto the trigger behaviours (overlay layer owns
+   their state today), structural/behavioural variant matrix
    completion per component. Specialized designs remain
    Recipes built from these primitives (`COMPOSITION.md` /
    `RECIPES.md`), not core components.

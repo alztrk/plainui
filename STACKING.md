@@ -43,11 +43,17 @@ Contexts are formed by:
   (their subtree composites as one unit in the existing ordered
   GPU compositing; z only reorders siblings *inside* the unit).
 
-Unlike full CSS painting, a negative-z child paints above its
-parent's own background (it is still inside the parent's paint
-sequence) but below its auto/positive siblings. This native
-deviation is deliberate: GPUI has no per-element background-below
-phase, and faking one would break the fx capture model.
+Negative-z children follow CSS painting within their parent:
+they paint after the parent's box shadows and **before the
+parent's own background** (vendored split-phase paint,
+`gpui-patch:` — `Style::paint_split` /
+`Interactivity::paint_split`), but inside the parent's opacity,
+content-mask, and text-style contexts, and below auto/positive
+siblings. Hit-testing agrees: the parent's hitbox (recorded at
+the parent's own stacking level) is above negative children on
+overlap, matching the paint order. In PlainUI's custom
+`Flex`/`Grid` elements, which paint no background of their own,
+negative children simply paint first among siblings.
 
 ## Focus & accessibility order (independent)
 
@@ -87,7 +93,10 @@ ordering on top of this (overlays are not reimplemented as
 z-indexed content); the layer table is the policy normal content
 must respect so it never paints over overlay surfaces by
 accident. Negative z is for content-level layering only
-(background decorations inside their context).
+(background decorations inside their context — they now paint
+behind the parent's background, so a negative-z decoration
+behind a card needs a transparent parent background or the
+parent itself layered behind the card).
 
 ## GPU compositing
 

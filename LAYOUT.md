@@ -142,6 +142,18 @@ frame (the same deadband + oscillation-freeze model as container
 queries), so a `cqw` child can never feedback-loop its own
 container's measurement within a frame.
 
+First-frame resolution: when the container's size is definite
+at build time — px `width` + `height` in its style, equal px
+`min == max` clamps on both axes, or an explicit
+`.known_size(w, h)` — descendant container units resolve
+exactly on frame one. Otherwise the first frame uses the
+viewport fallback and the measured size applies from the next
+frame (auto-sized containers whose size the owner computes
+should call `.known_size(..)`). `Inline` mixed-content layout
+shapes each word/space token once per line computation with a
+bounded 256-entry shaped-line cache (token + run style key),
+so repeated separators/words are not re-shaped every frame.
+
 ## Direction (logical properties)
 
 `Container::direction(Rtl)` / `Flex::direction(..)` /

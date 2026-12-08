@@ -3121,7 +3121,7 @@ impl IntoElement for SplitButton {
         {
             // Shared overlay-trigger behaviour owns the
             // chevron toggle contract (controlled `open`).
-            let mut trigger =
+            let trigger =
                 crate::interaction::OverlayTriggerBehavior::controlled(open)
                     .disabled(split_disabled);
             let peer = self.peer_id.clone();

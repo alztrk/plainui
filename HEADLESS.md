@@ -32,23 +32,68 @@ come from the shared types in `interaction.rs`.
 | `ExpandableBehavior` | open/closed | `open/close/toggle_open`, `handle_action(Expand|Collapse)` |
 | `RangeBehavior` | clamped/stepped value | `request_set`, `increment/decrement/home/end`, `handle_action(SetValue|Increment|Decrement)` |
 | `OverlayTriggerBehavior` | trigger open state | `open/close/toggle`, `handle_action(Expand|Collapse|Dismiss|Invoke)` — rendering/anchoring stay with the shared overlay engine |
-| `EditableConfig` | policy surface over `TextInputState` | `apply(&mut state)` (value/caret/IME remain TextInput's engine) |
+| `EditableConfig` | policy surface over `TextInputState` | `apply(&mut state)`; `TextInputState::editable_config()` snapshots it |
+| `TextEditingEngine` (`text_engine`) | buffer/caret/selection/marked range/undo (bounded, 200) | `replace_range`, `undo/redo`, `move_to/select_to`, boundary helpers — render-independent |
+| `TextIndexMap` (`text_mapping`) | source <-> rendered <-> UTF-16 offsets | `identity/password`, `source_to_rendered`, `rendered_to_source`, `source_to_utf16` |
+| `BehaviorPreset` | static preset data -> behaviours | `toggle_behavior()`, `range_behavior()`, `selection_behavior(count)`, `expandable_behavior()`, `overlay_trigger_behavior()`, `editable_config()`, `pressable_behavior()` |
 
 `ToggleableState` and `SelectableState` remain as lightweight
 pure helpers; the `*Behavior` types are the full contract.
 
 ## Integration status (honest)
 
-Standard components (Button, Checkbox, Switch, Slider, Tabs,
-Select…) keep their existing, working internal implementations
-and public APIs — they are **not** yet re-implemented on top of
-these behaviour types. The behaviours are the shared contract
-for custom compositions (see the Showcase Compositions page:
-custom toggle/switch, selection group, expandable panel, range
-control built from them). Migrating individual standard
-components onto them is incremental future work, tracked in
-`ROADMAP.md`; unwrap behaviour where a component already
-matches the contract exactly.
+Standard components now run on these behaviours as the single
+authoritative state (public APIs unchanged):
+
+- `ToggleBehavior`: Checkbox (tri-state), Switch and
+  ToggleButton (binary, `allow_indeterminate = false`).
+- `PressableBehavior`: Button/IconButton core gating — loading
+  blocks activation on click and semantic paths alike.
+- `RangeBehavior`: Slider (drag snap, keyboard
+  arrows/Home/End, semantic SetValue/Increment/Decrement;
+  default keyboard step = 1% of range) and ProgressBar
+  (read-only controlled range; `SetValue` answers `ReadOnly`).
+- `SelectionBehavior`: RadioButton/RadioGroup, Tabs, and
+  Select (controlled values sync in via `sync_selected`;
+  roving, typeahead, required single-select). Select option
+  rows and menu-style activation gate through `handle_select`.
+- `OverlayTriggerBehavior` / `ExpandableBehavior`: Select and
+  SplitButton trigger semantics; Popover/Dialog/AlertDialog/
+  Drawer/HoverCard semantic open paths. Rendering and the
+  live open state stay with the shared overlay layer — the
+  behaviours own the trigger contract, never a second copy of
+  open state.
+- `TextEditingEngine`: TextInput/Textarea (same entity type)
+  and SelectableText hold their buffer/caret/selection/
+  marked-range/undo in the engine; the entity adds focus,
+  blink, painting, and IME plumbing. Source<->rendered
+  coordinate conversion (password bullets, shaped-line
+  locals, UTF-16 for IME/UIA) goes through `TextIndexMap`.
+
+Not migrated (honest): DropdownMenu/ContextMenu open state
+and Toast queueing are owned by the shared overlay layer's
+own state machine (`metadata` reports `headless: None` for
+them); menu item activation keeps its existing handler paths.
+
+### Automatic peer publishing
+
+Standard components publish peer state automatically when
+given `.peer_id(..)` (see `CONDITIONAL_STYLES.md`): Checkbox,
+Switch, Button/IconButton/ToggleButton (hover/focus/state),
+SplitButton (open), Slider (hover/disabled + edit paths),
+Select (open/selected), RadioButton/RadioGroup
+(checked/selected), Tabs (selected), TextInput
+(focus/disabled/invalid). Publishing is event-driven; a
+*changed* snapshot schedules one coalesced frame so dependent
+scopes re-evaluate promptly. The peer registry is bounded
+(256) and generation-swept: entries neither published nor
+looked up for a frame are dropped on unmount.
+
+Named presets: `[behaviors.<name>]` TOML tables (validated:
+kind, tri-state name, flags, range bounds/step) register
+`BehaviorPreset`s reachable as
+`config.behavior_preset_named(..)` and in code via
+`BehaviorPreset { .. }`.
 
 ## Slots
 

@@ -21,7 +21,7 @@ and PlainUI does not fake it.
 | rem lengths | supported (GPUI `AbsoluteLength::Rems`) | `w_rem`, `StyleLength::Rems`, TOML `"2rem"` |
 | explicit `auto` (clears inherited size) | supported | `w_auto/h_auto/size_auto`, `StyleLength::Auto`, TOML `"auto"` |
 | viewport units (`vw`/`vh`/`vmin`/`vmax`) | supported (vendored GPUI patch) | `StyleLength::ViewportWidth(..)` etc., `w_vw(50)` builders, TOML `"50vw"`; resolved against the window's logical viewport at layout conversion, per window |
-| container units (`cqw`/`cqh`/`cqi`…; inline axis = width, block = height) | supported (vendored GPUI patch) | `w_cqw(50)` builders, TOML `"50cqw"`; nearest `query_container` ancestor's previous-frame measured size (same lag/oscillation-freeze model as container queries); **fallback when no container is active: the viewport**, matching CSS. Box measured = border box (the container element's laid-out size) |
+| container units (`cqw`/`cqh`/`cqi`…; inline axis = width, block = height) | supported (vendored GPUI patch) | `w_cqw(50)` builders, TOML `"50cqw"`; nearest `query_container` ancestor's previous-frame measured size (same lag/oscillation-freeze model as container queries); **fallback when no container is active: the viewport**, matching CSS. Box measured = border box (the container element's laid-out size). First-frame exact resolution for definite containers (px size, min==max px, or explicit `Container::known_size(..)`) |
 | `min-content` / `max-content` / `fit-content` sizes | supported via `Intrinsic` wrapper + `Box` intrinsic builders | Taffy 0.9 `Dimension` has no intrinsic keywords, so PlainUI measures the child as a GPUI root under min/max-content available space (text shaping reused once) and sizes to the result. On plain GPUI elements the keywords degrade to auto (documented in `StyleLength`) |
 | aspect-ratio | supported | `Style::aspect_ratio` |
 | margin (incl. negative, logical `ms/me`) | supported | `Style::m/mx/my/mt/…/ms/me` |
@@ -42,7 +42,7 @@ and PlainUI does not fake it.
 | position relative / absolute + insets | supported | `relative()/absolute()`, `top/right/bottom/left/inset/inset_x/inset_y` |
 | position fixed | supported (PlainUI positioning engine + vendored GPUI patch) | `Box::fixed()`, `Fixed::wrapped(..)`, `Style::fixed()`; viewport-pinned at prepaint (ancestor scroll offsets cancelled, ancestor content masks cleared), out of flow, intrinsic/explicit/unit sizes. See `POSITIONING.md` |
 | position sticky | supported (PlainUI positioning engine) | `Box::sticky()`, `Sticky::wrapped(..)`, `Style::sticky()`; in-flow, pins at insets inside the nearest ancestor `ScrollArea`, releases at parent bounds. See `POSITIONING.md` |
-| stacking / z-index | supported (vendored GPUI patch + PlainUI containers) | `Style::z_index(i32)`, `Style::layer(StackingLayer)`, `Flex/Grid::child_z`; stable sibling paint+hit order, sibling-local contexts. See `STACKING.md` |
+| stacking / z-index | supported (vendored GPUI patch + PlainUI containers) | `Style::z_index(i32)`, `Style::layer(StackingLayer)`, `Flex/Grid::child_z`; stable sibling paint+hit order, sibling-local contexts; negative-z children paint behind the parent's background (split-phase paint). See `STACKING.md` |
 | pointer-events | supported (vendored GPUI patch) | `Style::pointer_events(StylePointerEvents::None)` — real hit-test transparency with inheritance (descendants may re-enable with `Auto`); paints/layout unchanged, focus & semantic actions unaffected. See `CONDITIONAL_STYLES.md` |
 
 ## Flexbox

@@ -65,6 +65,12 @@ Patch inventory (each its own `gpui-patch:` commit; grep
 - Grid: `Style::justify_items`/`justify_self`, `grid_rtl`
   (column-track reversal in conversion — explicit/named/auto
   placements mirror through Taffy itself).
+- Negative z-index paint phase: `Style::paint_split` +
+  `Interactivity::paint_split` (callback runs pre-background
+  and for content); `Div::paint` paints negative-z children
+  after shadows, before its own background (CSS semantics),
+  inside the same opacity/mask/text-style contexts.
+  `Interactivity::paint` signature/behaviour unchanged.
 - Layout engine completion (Native Layout Engine package):
   `Style::z_index` (recorded per layout node; `Div` and PlainUI
   containers paint/hit-test in stable ascending z order),

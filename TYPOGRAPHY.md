@@ -104,6 +104,25 @@ grapheme boundaries in editable components. Full bidi
 PlainUI adds no text-direction reshaping beyond the layout
 direction scope for logical properties.
 
+## Source-to-rendered index mapping
+
+Editable text keeps one authoritative source buffer
+(`TextEditingEngine`); painting, hit-testing, IME, and
+accessibility speak rendered coordinates (password bullets:
+one `•` per source char; shaped-line local indices; UTF-16
+for IME/UIA). All conversions go through `text_mapping`:
+`TextIndexMap::identity/password` built per source text, with
+`source_to_rendered` / `rendered_to_source` / `source_to_utf16`
+(floor to char boundary, clamped) plus free-standing
+`utf16_offset_for_byte` / `byte_offset_for_utf16` helpers.
+TextInput's mouse hit-testing, IME `bounds_for_range` /
+`character_index_for_point`, selection painting, and the
+accessibility bridge's UTF-16 selection conversion all route
+through it, so the paths cannot drift apart. (GPUI Text
+elements in collapsing whitespace modes still use
+collapsed-text indices for selection — see the whitespace
+section; editable components never collapse.)
+
 ## Performance notes
 
 - Shaping results are cached by GPUI's line-layout cache keyed

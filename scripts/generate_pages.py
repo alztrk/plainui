@@ -26,7 +26,9 @@ ROOT = Path(__file__).resolve().parent.parent
 DOCS = ROOT / "docs"
 
 # Public guides copied into the site (root .md files only).
-GUIDES = sorted(p.name for p in ROOT.glob("*.md"))
+# The root README.md is the repository front page; docs/README.md is
+# the hand-maintained Pages maintainer readme and is never overwritten.
+GUIDES = sorted(p.name for p in ROOT.glob("*.md") if p.name != "README.md")
 
 ENTRY_RE = re.compile(
     r'entry\(\s*"([^"]+)",\s*"([^"]+)",\s*[^,]+,\s*(?:true|false),\s*(?:true|false),\s*(?:true|false),\s*"([^"]+)",\s*"([^"]+)",\s*"((?:[^"\\]|\\.)*)"'

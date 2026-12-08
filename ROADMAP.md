@@ -408,7 +408,7 @@ Scope: repository, workspace, research, and documentation only. No
 components, colour palette, animation engine, or responsive engine.
 
 - [x] GPUI research against source (pinned 0.2.2 **and** current `main`)
-      recorded in [`.dev/docs/GPUI_CAPABILITIES.md`](.dev/docs/GPUI_CAPABILITIES.md), including
+      recorded in `.dev/docs/GPUI_CAPABILITIES.md`, including
       layout, styling, rendering, text, events, focus, cursors, animation,
       selection, clipboard, responsive/container-query, and accessibility
       support — with “not found in inspected source” wording where a

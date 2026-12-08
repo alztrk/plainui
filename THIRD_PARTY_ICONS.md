@@ -48,7 +48,7 @@ Machine-readable copy: `crates/plainui/assets/icons/manifest.json`.
    (upstream root via `PLAINUI_ICON_UPSTREAM`, default
    `%TEMP%/opencode/icon-upstream`).
 4. Verify semantic-mapping names still resolve
-   (`pack_semantic_icon` in `crates/plainui/src/icons.rs` falls
+   (`pack_semantic_icon` in `crates/plainui/src/icons/lookup.rs` falls
    back to core when a name disappears — fix the table if so).
 5. `cargo check` with the pack feature, no-default-features, and
    `icons-all`; commit blobs + generated modules + manifest +

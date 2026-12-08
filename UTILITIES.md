@@ -1,7 +1,7 @@
 # Typed Utilities
 
 PlainUI utilities are type-safe Rust builders on the shared
-[`Style`](crates/plainui/src/style.rs) bag and the layout primitives
+[`Style`](crates/plainui/src/styling/style/mod.rs) bag and the layout primitives
 — no CSS text, no runtime parsing. Styles are plain `Copy` data, so
 they work in `const` items and merge field-wise (`merge` / `+`):
 later set fields win, unset fields inherit.

@@ -1,7 +1,7 @@
 # Visual Effects Engine
 
 PlainUI's shared effects system lives in
-`crates/plainui/src/effects.rs` (public module `plainui::effects`,
+`crates/plainui/src/graphics/effects/` (public module `plainui::effects`,
 re-exported through the prelude). One engine for every component
 and raw GPUI element: gradients, layered shadows, glass/glow
 compositions, borders/radii/opacity/translation — plus honestly
@@ -12,7 +12,7 @@ reported, never faked.** A config may *carry* scale/rotation/
 blur/filter values (so TOML and code stay forward-compatible),
 but rendering ignores the unsupported parts and
 [`EffectCapabilities::current()`] says so in machine-readable form.
-The full matrix is in [`.dev/docs/RENDERING_CAPABILITIES.md`](.dev/docs/RENDERING_CAPABILITIES.md).
+The full matrix is in `.dev/docs/RENDERING_CAPABILITIES.md`.
 
 | Capability | Rendered? | Notes |
 | --- | --- | --- |

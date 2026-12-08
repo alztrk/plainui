@@ -9,7 +9,7 @@ folder is prepared locally only.
 
 - `index.html` — landing page (hand-maintained).
 - `components.html` — component index generated from
-  `crates/plainui/src/metadata.rs` (single source of truth;
+  `crates/plainui/src/platform/metadata.rs` (single source of truth;
   regenerate, don't hand-edit the table).
 - `assets/style.css` — shared stylesheet (system fonts,
   light/dark via `prefers-color-scheme`, no frameworks).

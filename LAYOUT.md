@@ -1,7 +1,7 @@
 # Layout: Flex, Grid, Containers
 
 Layout primitives live in
-[`layout`](crates/plainui/src/layout.rs) and run on GPUI's Taffy
+[`layout`](crates/plainui/src/layout_engine/layout/mod.rs) and run on GPUI's Taffy
 layout (flex fully upstream; grid track templates via the minimal
 vendored patch). Definitions are reusable data (`LayoutConfig`,
 `GridConfig`), identical definitions load from `plainui.toml`

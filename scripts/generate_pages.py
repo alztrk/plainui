@@ -7,7 +7,7 @@ What it does:
    `.dev/docs/…` links to plain filenames and warning about any
    internal-document links that cannot resolve on the site).
 2. Regenerates the component table rows in docs/components.html
-   from crates/plainui/src/metadata.rs (single source of truth —
+   from crates/plainui/src/platform/metadata.rs (single source of truth —
    no hand-duplicated lists).
 3. Leaves docs/index.html and docs/assets/style.css untouched
    (hand-maintained landing/branding).
@@ -34,7 +34,7 @@ ENTRY_RE = re.compile(
 
 
 def metadata_rows() -> list[str]:
-    src = (ROOT / "crates/plainui/src/metadata.rs").read_text(encoding="utf-8")
+    src = (ROOT / "crates/plainui/src/platform/metadata.rs").read_text(encoding="utf-8")
     rows = []
     for name, _module, docs, category, description in ENTRY_RE.findall(src):
         desc = description.replace("&", "&amp;").replace("<", "&lt;")

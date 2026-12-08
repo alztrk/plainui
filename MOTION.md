@@ -1,6 +1,6 @@
 # Motion Engine
 
-PlainUI's shared motion system lives in `crates/plainui/src/motion.rs`
+PlainUI's shared motion system lives in `crates/plainui/src/motion/` (split into preference/easing/transition/animation/playback/driver/animated_view/presence modules)
 (public module `plainui::motion`, re-exported through the prelude).
 It is *one* engine for every component and raw GPUI element — not a
 per-component animation implementation. Definitions are immutable
@@ -13,7 +13,7 @@ Capability truth first: several things people expect from a motion
 system are **not renderable** through GPUI 0.2.2's public API.
 PlainUI computes them (and reports them through handles) but does
 not fake-render them. The full matrix is in
-[`.dev/docs/RENDERING_CAPABILITIES.md`](.dev/docs/RENDERING_CAPABILITIES.md).
+`.dev/docs/RENDERING_CAPABILITIES.md`.
 
 | Property | Rendered? | Mechanism |
 | --- | --- | --- |

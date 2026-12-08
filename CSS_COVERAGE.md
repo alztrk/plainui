@@ -43,7 +43,7 @@ and PlainUI does not fake it.
 | position fixed | supported (PlainUI positioning engine + vendored GPUI patch) | `Box::fixed()`, `Fixed::wrapped(..)`, `Style::fixed()`; viewport-pinned at prepaint (ancestor scroll offsets cancelled, ancestor content masks cleared), out of flow, intrinsic/explicit/unit sizes. See `POSITIONING.md` |
 | position sticky | supported (PlainUI positioning engine) | `Box::sticky()`, `Sticky::wrapped(..)`, `Style::sticky()`; in-flow, pins at insets inside the nearest ancestor `ScrollArea`, releases at parent bounds. See `POSITIONING.md` |
 | stacking / z-index | supported (vendored GPUI patch + PlainUI containers) | `Style::z_index(i32)`, `Style::layer(StackingLayer)`, `Flex/Grid::child_z`; stable sibling paint+hit order, sibling-local contexts. See `STACKING.md` |
-| pointer-events | stored, not honored by plain divs | `Style::pointer_events` exists in the data model, but GPUI 0.2.2 exposes no hit-test opt-out for elements, so PlainUI does not pretend to disable hit-testing. Disabled state is separate and fully supported on components |
+| pointer-events | supported (vendored GPUI patch) | `Style::pointer_events(StylePointerEvents::None)` — real hit-test transparency with inheritance (descendants may re-enable with `Auto`); paints/layout unchanged, focus & semantic actions unaffected. See `CONDITIONAL_STYLES.md` |
 
 ## Flexbox
 
@@ -76,12 +76,12 @@ and PlainUI does not fake it.
 | font family/size/weight/style, line-height, alignment | supported | `Style::font_*`, tokens |
 | underline / strikethrough | supported | `Style::underline/strikethrough` |
 | white-space normal / nowrap | supported (GPUI's full set) | `Style::white_space(StyleWhiteSpace::…)` |
-| white-space pre / pre-wrap / break-spaces | not available | GPUI `WhiteSpace` has only `Normal`/`Nowrap`; no setter for preserved-whitespace modes |
+| white-space pre / pre-wrap / pre-line / break-spaces | supported (vendored GPUI patch) | `Style::white_space(StyleWhiteSpace::Pre|PreWrap|PreLine|BreakSpaces)`; Normal/PreLine collapse in `shape_text` (see `TYPOGRAPHY.md` for index-mapping caveat in GPUI text elements; editable components never collapse) |
 | line-clamp | supported | `Style::line_clamp(n)` (GPUI `TextStyle::line_clamp`) |
 | text-overflow ellipsis / clip | supported | `Style::text_overflow(StyleTextOverflow::…)` (clip = empty truncate string) |
 | text-transform | PlainUI-level (display only) | `Style::text_transform` — consumed by `Label`; document text and accessibility names keep the original |
 | text-indent | PlainUI-level (limited) | `Style::text_indent` — GPUI has no first-line indent; `Label` applies it as leading padding, which is exact for single-line labels |
-| letter-spacing / word-spacing | not available | no setter or field in GPUI 0.2.2 `TextStyle`; intentionally absent (tokens carry values for future use) |
+| letter-spacing / word-spacing | supported (vendored GPUI patch) | `Style::letter_spacing/word_spacing` applied cluster-wise during shaping (measurement/caret/hit-testing consistent); tokens carry defaults |
 | user-select | supported where selection exists | honored by `TextInput`/`SelectableText` (gestures gated; caret movement/editing unaffected) |
 | cursor | supported | `Style::cursor(CursorStyle)` over GPUI `CursorStyle` |
 
@@ -91,8 +91,8 @@ and PlainUI does not fake it.
 | --- | --- | --- |
 | hover / focus / active / disabled | supported | `StyleProps` (`hover_style`, `focus_style`, `active_style`, `disabled_style`) on interactive components; deterministic precedence variant → base+disabled → focus → hover → active |
 | group (parent) conditions | PlainUI-level | `StyleScope` — hover tracked live over the subtree; focus via an optional `FocusHandle`; checked/selected/open/disabled/invalid and data attributes are owner-supplied per-frame values |
-| peer (sibling) conditions | not provided | no sibling-state tracking; compose with `StyleScope` at the parent instead |
-| structural conditions (first/last/even…) | manual | builders are plain Rust — use `child_ordered`/index logic at build sites; there is no runtime structural matcher |
+| peer (sibling) conditions | supported | `ScopeCondition::Peer` + `publish_peer_state`; `StyleScope`s auto-publish hover under their id |
+| structural conditions (first/last/even…) | supported | `FirstChild/LastChild/OnlyChild/OddChild/EvenChild/NthChild/NthChildAnB` via `StyleScope::at(index, count)`; z-order/dense placement never change structural indices |
 | data-attribute conditions | PlainUI-level | `StyleScope::data(k, v)` + `ScopeCondition::DataEquals/DataPresent` |
 | viewport breakpoints / orientation / scale | supported | `ResponsiveCondition` (`min_width`, `portrait`, `breakpoint("md")`, …), evaluated at layout time |
 | container queries | supported | `ContainerCondition` against measured ancestors (previous-frame, bucketed, oscillation-frozen) |
@@ -105,7 +105,10 @@ and PlainUI does not fake it.
 | scrollbars (auto/always/auto-hide/hidden, classic/overlay) | supported | `Scrollbar`, `ScrollArea` |
 | scroll snapping (periodic points, proximity/mandatory) | PlainUI-level | `ScrollArea::scroll_snap(ScrollSnapConfig)` + TOML `[scrollbar] snap_interval/snap_align`; a layout-time driver rests the offset on the nearest point after activity |
 | smooth programmatic scrolling | PlainUI-level | `ScrollArea::smooth_scroll(true)` / `ScrollBehaviorConfig::smooth(ms)`; semantic `ScrollTo`/`ScrollIntoView` animate through the driver |
-| scroll-linked animation (parallax progress) | manual | read `ScrollHandle::offset()` in render; no scroll-driven animation binding is faked |
+| scroll-linked animation (parallax progress) | supported | `ScrollLinked` element + `ScrollMotion` range/easing mapping against the nearest scroll ancestor (no extra loop; reduced-motion jumps to final state) |
+| scroll padding | supported | `ScrollArea::scroll_padding(ScrollPadding)` (+ TOML `[scrollbar] scroll_padding_*`): shrinks effective viewport for scroll-into-view and supplies snap anchors |
+| scroll margin | supported | `Style::scroll_margin_*` fields + `scroll_item_into_view(handle, ix, ScrollMargin::from_style(..))` helper |
+| overscroll behavior | supported | `OverscrollBehavior::{Auto,Contain,None}` per axis (+ TOML): stop-propagation at boundaries; no elastic effect is faked on Windows |
 | resize observation | supported | `Observed::on_resize` (1px deadband) |
 | visibility observation | supported (viewport intersection only) | `Observed::on_visibility`; occlusion by ancestors is not detected |
 | intersection observer with thresholds/root-margin | not available | viewport-intersection only, no threshold list |

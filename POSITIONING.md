@@ -82,6 +82,14 @@ Behaviour:
   though normal scrolling remains possible outside the pin range.
 - Outside any `ScrollArea` a sticky element behaves as relative
   content (the window itself does not scroll in GPUI).
+- Raw GPUI scroll containers participate too: every scrollable
+  `Div` publishes a scroll context during prepaint (vendored
+  patch, `Window::scroll_contexts`), and sticky resolution
+  picks the longest matching ancestor path across both sources.
+  A window-root scrollable `Div` therefore provides
+  viewport-level sticky behaviour; without any scrollable
+  ancestor the deterministic fallback is plain relative
+  behaviour (documented, never a jump).
 - Only the sticky subtree's prepaint offset changes while
   scrolling — no full-window relayout, and no frames are
   requested at rest. Wheel, drag, programmatic, smooth, snap,

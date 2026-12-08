@@ -163,6 +163,24 @@ See `POSITIONING.md`. Short forms: `Box::new().fixed().bottom(24.0)`,
 `Flex::child_fixed(..)` / `child_sticky(..)` /
 `Grid::child_fixed(..)`.
 
+## Grid alignment, RTL, and logical container units
+
+- `Grid::justify_items(align)` (and `Style::justify_self` per
+  item) — inline-axis item alignment, distinct from flex
+  `justify_content`.
+- `Grid::direction(Rtl)`: column tracks are reversed in the
+  vendored conversion, so explicit placements, named areas,
+  spans, and auto/dense placement all mirror through the same
+  Taffy algorithm (no transform fakery; hit-testing and
+  accessibility bounds follow the real layout). Structural
+  source order is unchanged.
+- Container units include `cqi`/`cqb` (inline/block; width/height
+  in horizontal writing): `w_cqi(80)`, `h_cqb(40)`, TOML
+  `"80cqi"`. First-frame resolution: a container with a definite
+  px size in its style resolves exact sizes immediately; auto
+  containers use the previous-frame measurement (viewport
+  fallback only before the first measurement exists).
+
 ## Dense grid flow
 
 `auto_flow(GridFlow::RowDense | ColumnDense)` uses Taffy's real

@@ -47,6 +47,24 @@ Patch inventory (each its own `gpui-patch:` commit; grep
   `UiaSnapshotNode` snapshot; `Win32_UI_Accessibility` feature).
 - IME: composition/candidate window position refresh on every
   `WM_IME_COMPOSITION` update (`platform/windows/events.rs`).
+- Typography completion: letter/word spacing in shaping
+  (cluster-wise, cache-keyed), whitespace modes
+  (Pre/PreWrap/PreLine/BreakSpaces + collapse in `shape_text`),
+  word-break modes, overline + decoration line kinds
+  (solid/double/dotted/dashed/wavy), offset text shadow with
+  bounded multi-tap blur. (`TextStyle`/`TextRun`/`FontRun`
+  gain fields; zero values keep upstream behaviour.)
+- Independent ordering + pointer transparency:
+  `HitboxBehavior::Transparent`, per-hitbox stacking levels
+  sorted at frame finish (pre-deferred range only; prepaint,
+  focus, and accessibility registration stay structural),
+  `Style::pointer_events` with inheritance in `Div`,
+  scroll-context recording (`Window::scroll_contexts`) for
+  raw-GPUI sticky resolution, element-path layout recording
+  already above.
+- Grid: `Style::justify_items`/`justify_self`, `grid_rtl`
+  (column-track reversal in conversion — explicit/named/auto
+  placements mirror through Taffy itself).
 - Layout engine completion (Native Layout Engine package):
   `Style::z_index` (recorded per layout node; `Div` and PlainUI
   containers paint/hit-test in stable ascending z order),

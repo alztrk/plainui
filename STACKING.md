@@ -49,14 +49,20 @@ sequence) but below its auto/positive siblings. This native
 deviation is deliberate: GPUI has no per-element background-below
 phase, and faking one would break the fx capture model.
 
-## Focus & accessibility order
+## Focus & accessibility order (independent)
 
-Z-ordering reorders prepaint iteration, so among explicitly
-z-ordered siblings, tab order and accessibility-tree order follow
-the same sequence (the same documented contract as
-`Flex::child_ordered`). Elements without explicit z never move.
-Modal scopes/focus traps are unaffected: they operate on focus
-handles and the semantic tree, not paint order.
+Prepaint always runs in structural (source) order — z never
+reorders it. Focus registration (tab stops) and accessibility
+registration (PlainUI's semantic tree registers in prepaint)
+therefore keep structural order regardless of z-index, focus
+never jumps when stacking changes, and UIA runtime ids are
+stable. Paint order is z-sorted; hit-test order is z-sorted at
+frame finish (stable sort of pre-deferred hitboxes by recorded
+z), so pointer targeting matches what's painted on top while
+keyboard/accessibility traversal stays structural. Modal
+scopes/focus traps operate on focus handles and are unaffected.
+(Explicit `order`/dense placement affect *layout* order at
+build time and are documented with `child_ordered`.)
 
 ## Layer policy
 

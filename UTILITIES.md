@@ -95,11 +95,14 @@ normal pattern).
 - `user_select(bool)` — honored by `TextInput`/`SelectableText`:
   selection gestures (drag, double-click word, select-all,
   shift-select) are gated; caret movement and editing still work.
-- `pointer_events(StylePointerEvents)` — stored in the style data
-  model. GPUI 0.2.2 has no hit-test opt-out for elements, so this
-  is **not** honored by plain containers today; use `disabled` on
-  components for interaction gating. Documented honestly in
-  `CSS_COVERAGE.md` rather than faked.
+- `pointer_events(StylePointerEvents)` — real hit-test
+  transparency (vendored GPUI patch): `None` elements paint and
+  lay out normally but are skipped by hit-testing (no hover, no
+  click interception, no scroll blocking), inherited by
+  descendants unless they set `Auto`. Keyboard focus and
+  semantic actions are unaffected (separate policies). See
+  `CONDITIONAL_STYLES.md` for the distinctions vs opacity/
+  visibility/disabled.
 
 ## TOML equivalents
 

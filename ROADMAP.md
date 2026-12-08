@@ -49,13 +49,26 @@ tests, benchmarks or the showcase); **planned** = not started.
    measured roots, LTR/RTL logical-property completion, grid
    dense-flow audit (Taffy-native, already mapped), and the
    flex/grid coverage audit (matrix in `CSS_COVERAGE.md`).
-   Remaining parent-phase work (later packages): letter/word
-   spacing (needs GPUI text support), whitespace pre/pre-wrap,
-   text decoration/shadow completion, font fallback, real
-   `pointer-events: none` hit-test transparency, peer/structural
-   selectors, combined conditions, focus-within, style
-   inherit/unset contract, scroll padding/margin/overscroll/
-   scroll-linked motion.
+   **Typography Completion, Interaction & Conditional Styles,
+   and Native Layout Follow-up subpackages — ✅
+   implementation-complete (compile-verified):** letter/word
+   spacing in shaping, whitespace modes (pre/pre-wrap/pre-line/
+   break-spaces with collapse), decoration completion
+   (overline, line kinds), font-fallback exposure, text shadow,
+   inline content layout (`Inline`), independent
+   paint/hit/focus/a11y ordering, negative-z semantics, cqi/cqb,
+   first-frame container resolution for definite containers,
+   raw-GPUI + viewport sticky contexts, raw intrinsic sizing,
+   grid `justify-items` + RTL grid, real pointer-events-none,
+   peer/structural/combined conditions, focus-within, style
+   unset/inheritance contract, scroll padding/margin/overscroll,
+   scroll-linked motion, observer clipping/lifecycle — see
+   `TYPOGRAPHY.md`, `CONDITIONAL_STYLES.md`, `CSS_COVERAGE.md`.
+   Remaining parent-phase work: full bidi embedding (GPUI/
+   DirectWrite responsibility), GPUI-text collapsing-mode
+   selection index deviation (documented), elastic overscroll
+   (not a Windows behaviour), standard-component migration to
+   shared behaviours (see item 5).
 5. Headless UI & Component Composition — 🚧 in progress (parent
    phase NOT complete). Delivered so far: shared
    pressable/toggleable/selectable state machines
@@ -63,14 +76,25 @@ tests, benchmarks or the showcase); **planned** = not started.
    `InteractionHandlers`, slots, `StyleScope` conditions, a
    static component metadata registry (`metadata` module),
    `DesignSystem` theme bundles, and Showcase Compositions
-   examples. Remaining: shared behavior integration into
-   components, headless expandable/editable/range/overlay-trigger
-   cores, controlled/uncontrolled unification, custom component
-   API, named/conditional slots, typed context propagation,
-   structural/behavioral variant completion, metadata expansion.
-   Specialized designs remain Recipes built from these
-   primitives (`COMPOSITION.md` / `RECIPES.md`), not core
-   components.
+   examples.
+   **Headless Completion subpackage — ✅ implementation-complete
+   (compile-verified):** full behaviour contract
+   (`ToggleBehavior`, `ExpandableBehavior`, `RangeBehavior`,
+   `SelectionBehavior` with typeahead/multi, `PressableBehavior`
+   with loading, `OverlayTriggerBehavior`, `EditableConfig`
+   over `TextInputState`), controlled/uncontrolled semantics
+   unified across behaviours, semantic-action handling on every
+   behaviour, typed context propagation (`context` module),
+   slot state factories + `SlotContext`, expanded metadata
+   (category/description/slots/headless per component), scoped
+   design-system config, and composition examples proving
+   custom toggle/selection/expandable/range built purely from
+   behaviours (`HEADLESS.md`). Remaining: migrating standard
+   components' internals onto the shared behaviours (public
+   APIs preserved), structural/behavioral variant matrix
+   completion per component. Specialized designs remain
+   Recipes built from these primitives (`COMPOSITION.md` /
+   `RECIPES.md`), not core components.
 6. Advanced GPU Graphics — planned (shader texture/sampler
    binding delivered in step 2's closure; canvas/vector next).
 7. **Independent Glass Engine** — planned as its own package

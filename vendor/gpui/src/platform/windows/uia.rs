@@ -86,9 +86,7 @@ fn view_size_percent(viewport: f64, content: f64) -> f64 {
 }
 
 /// Read a VT_BSTR variant as a String (None for other types).
-fn variant_bstr_string(
-    value: &windows::Win32::System::Variant::VARIANT,
-) -> Option<String> {
+fn variant_bstr_string(value: &windows::Win32::System::Variant::VARIANT) -> Option<String> {
     use windows::Win32::System::Variant::VT_BSTR;
     unsafe {
         if (*value.Anonymous.Anonymous).vt != VT_BSTR {
@@ -114,7 +112,9 @@ fn fnv1a(text: &str) -> i32 {
 /// SAFEARRAY of VT_I4 (runtime ids).
 /// # Safety: caller owns the returned pointer (COM convention).
 unsafe fn i32_safearray(values: &[i32]) -> *mut windows::Win32::System::Com::SAFEARRAY {
-    use windows::Win32::System::Ole::{SafeArrayAccessData, SafeArrayCreateVector, SafeArrayUnaccessData};
+    use windows::Win32::System::Ole::{
+        SafeArrayAccessData, SafeArrayCreateVector, SafeArrayUnaccessData,
+    };
     use windows::Win32::System::Variant::VT_I4;
     unsafe {
         let array = SafeArrayCreateVector(VT_I4, 0, values.len() as u32);
@@ -136,8 +136,10 @@ unsafe fn i32_safearray(values: &[i32]) -> *mut windows::Win32::System::Com::SAF
 /// SAFEARRAY of VT_R8 as a VARIANT (bounding rectangles).
 /// # Safety: caller owns the array (variant owns it on success paths).
 unsafe fn f64_array_variant(values: &[f64]) -> windows::Win32::System::Variant::VARIANT {
-    use windows::Win32::System::Ole::{SafeArrayAccessData, SafeArrayCreateVector, SafeArrayUnaccessData};
-    use windows::Win32::System::Variant::{VT_ARRAY, VT_R8, VARIANT, VARENUM};
+    use windows::Win32::System::Ole::{
+        SafeArrayAccessData, SafeArrayCreateVector, SafeArrayUnaccessData,
+    };
+    use windows::Win32::System::Variant::{VARENUM, VARIANT, VT_ARRAY, VT_R8};
     unsafe {
         let mut variant = VARIANT::default();
         let array = SafeArrayCreateVector(VT_R8, 0, values.len() as u32);
@@ -163,7 +165,9 @@ unsafe fn f64_array_variant(values: &[f64]) -> windows::Win32::System::Variant::
 unsafe fn unknown_safearray(
     values: &[windows::core::IUnknown],
 ) -> *mut windows::Win32::System::Com::SAFEARRAY {
-    use windows::Win32::System::Ole::{SafeArrayAccessData, SafeArrayCreateVector, SafeArrayUnaccessData};
+    use windows::Win32::System::Ole::{
+        SafeArrayAccessData, SafeArrayCreateVector, SafeArrayUnaccessData,
+    };
     use windows::Win32::System::Variant::VT_UNKNOWN;
     use windows::core::Interface;
     unsafe {
@@ -443,22 +447,34 @@ impl IRawElementProviderSimple_Impl for UiaProvider_Impl {
             }
         } else if propertyid == UIA_ScrollHorizontalScrollPercentPropertyId {
             match node.scroll {
-                Some(scroll) => scroll_percent(scroll.offset_x, scroll.viewport_width, scroll.content_width).into(),
+                Some(scroll) => {
+                    scroll_percent(scroll.offset_x, scroll.viewport_width, scroll.content_width)
+                        .into()
+                }
                 None => VARIANT::default(),
             }
         } else if propertyid == UIA_ScrollVerticalScrollPercentPropertyId {
             match node.scroll {
-                Some(scroll) => scroll_percent(scroll.offset_y, scroll.viewport_height, scroll.content_height).into(),
+                Some(scroll) => scroll_percent(
+                    scroll.offset_y,
+                    scroll.viewport_height,
+                    scroll.content_height,
+                )
+                .into(),
                 None => VARIANT::default(),
             }
         } else if propertyid == UIA_ScrollHorizontalViewSizePropertyId {
             match node.scroll {
-                Some(scroll) => view_size_percent(scroll.viewport_width, scroll.content_width).into(),
+                Some(scroll) => {
+                    view_size_percent(scroll.viewport_width, scroll.content_width).into()
+                }
                 None => VARIANT::default(),
             }
         } else if propertyid == UIA_ScrollVerticalViewSizePropertyId {
             match node.scroll {
-                Some(scroll) => view_size_percent(scroll.viewport_height, scroll.content_height).into(),
+                Some(scroll) => {
+                    view_size_percent(scroll.viewport_height, scroll.content_height).into()
+                }
                 None => VARIANT::default(),
             }
         } else if propertyid == UIA_ScrollHorizontallyScrollablePropertyId {
@@ -722,12 +738,7 @@ impl ISelectionItemProvider_Impl for UiaProvider_Impl {
         if node.is_selected.is_none() {
             return Err(uia_error(E_INVALIDARG));
         }
-        self.dispatch_semantic(
-            SemanticActionKind::RemoveFromSelection,
-            None,
-            None,
-            None,
-        )
+        self.dispatch_semantic(SemanticActionKind::RemoveFromSelection, None, None, None)
     }
 
     fn IsSelected(&self) -> windows::core::Result<windows::core::BOOL> {
@@ -893,7 +904,10 @@ fn dispatch_for(
     text: Option<String>,
 ) -> windows::core::Result<()> {
     let current = window.state.borrow().uia_snapshot.clone();
-    if !current.iter().any(|node| node.automation_id == automation_id) {
+    if !current
+        .iter()
+        .any(|node| node.automation_id == automation_id)
+    {
         return Err(UiaProvider::unavailable());
     }
     let result = std::rc::Rc::new(std::cell::Cell::new(0x8004_0201u32 as i32));
@@ -1050,9 +1064,7 @@ fn step_boundaries(boundaries: &[i32], mut pos: i32, count: i32) -> (i32, i32) {
 
 #[allow(non_snake_case)]
 impl ITextProvider_Impl for UiaProvider_Impl {
-    fn GetSelection(
-        &self,
-    ) -> windows::core::Result<*mut windows::Win32::System::Com::SAFEARRAY> {
+    fn GetSelection(&self) -> windows::core::Result<*mut windows::Win32::System::Com::SAFEARRAY> {
         let node = self.current_node().ok_or_else(UiaProvider::unavailable)?;
         let automation_id = node.automation_id.clone();
         let selected = node.text_selection_utf16;
@@ -1100,10 +1112,7 @@ impl ITextProvider_Impl for UiaProvider_Impl {
         let id_value = unsafe { child.GetPropertyValue(UIA_AutomationIdPropertyId)? };
         let id_string = variant_bstr_string(&id_value).ok_or_else(|| uia_error(E_INVALIDARG))?;
         let current = self.window.state.borrow().uia_snapshot.clone();
-        let Some(child_node) = current
-            .iter()
-            .find(|node| node.automation_id == id_string)
-        else {
+        let Some(child_node) = current.iter().find(|node| node.automation_id == id_string) else {
             return Err(uia_error(E_INVALIDARG));
         };
         if child_node.text.is_none() {
@@ -1119,10 +1128,7 @@ impl ITextProvider_Impl for UiaProvider_Impl {
         .into())
     }
 
-    fn RangeFromPoint(
-        &self,
-        point: &UiaPoint,
-    ) -> windows::core::Result<ITextRangeProvider> {
+    fn RangeFromPoint(&self, point: &UiaPoint) -> windows::core::Result<ITextRangeProvider> {
         let node = self.current_node().ok_or_else(UiaProvider::unavailable)?;
         let text = node.text.clone().unwrap_or_default();
         let (origin_x, origin_y, scale) = self.screen_origin();
@@ -1217,23 +1223,22 @@ impl UiaTextRangeProvider {
         // operations are client-paced, not per-frame.
         let interface = other.ok().ok()?;
         let (enclosing, probe, text_len) = unsafe {
-            let enclosing: IRawElementProviderSimple =
-                interface.GetEnclosingElement().ok()?;
+            let enclosing: IRawElementProviderSimple = interface.GetEnclosingElement().ok()?;
             let probe = interface.Clone().ok()?;
             let text_len = interface.GetText(i32::MAX).ok()?.len() as i32;
             (enclosing, probe, text_len)
         };
-        let id_value = unsafe { enclosing.GetPropertyValue(UIA_AutomationIdPropertyId).ok()? };
+        let id_value = unsafe {
+            enclosing
+                .GetPropertyValue(UIA_AutomationIdPropertyId)
+                .ok()?
+        };
         let automation_id = variant_bstr_string(&id_value)?;
         let mut start_steps = 0i32;
         loop {
             let moved = unsafe {
                 probe
-                    .MoveEndpointByUnit(
-                        TextPatternRangeEndpoint_Start,
-                        TextUnit_Character,
-                        -1,
-                    )
+                    .MoveEndpointByUnit(TextPatternRangeEndpoint_Start, TextUnit_Character, -1)
                     .ok()?
             };
             if moved == 0 {
@@ -1280,7 +1285,9 @@ impl ITextRangeProvider_Impl for UiaTextRangeProvider_Impl {
         &self,
         range: windows::core::Ref<'_, ITextRangeProvider>,
     ) -> windows::core::Result<windows::core::BOOL> {
-        let Some((other_id, other_start, other_end)) = UiaTextRangeProvider::other_endpoints(&range) else {
+        let Some((other_id, other_start, other_end)) =
+            UiaTextRangeProvider::other_endpoints(&range)
+        else {
             return Err(uia_error(E_INVALIDARG));
         };
         Ok((other_id == self.automation_id
@@ -1295,7 +1302,8 @@ impl ITextRangeProvider_Impl for UiaTextRangeProvider_Impl {
         targetrange: windows::core::Ref<'_, ITextRangeProvider>,
         targetendpoint: TextPatternRangeEndpoint,
     ) -> windows::core::Result<i32> {
-        let Some((other_id, other_start, other_end)) = UiaTextRangeProvider::other_endpoints(&targetrange)
+        let Some((other_id, other_start, other_end)) =
+            UiaTextRangeProvider::other_endpoints(&targetrange)
         else {
             return Err(uia_error(E_INVALIDARG));
         };
@@ -1385,8 +1393,7 @@ impl ITextRangeProvider_Impl for UiaTextRangeProvider_Impl {
             let from = char_index_of(char_start).saturating_sub(needle_chars.len());
             (0..=from).rev().find(|&index| matches_at(index))
         } else {
-            (char_index_of(char_start)..document_chars.len())
-                .find(|&index| matches_at(index))
+            (char_index_of(char_start)..document_chars.len()).find(|&index| matches_at(index))
         };
         let Some(found_char) = found_char else {
             return Err(uia_error(E_INVALIDARG));
@@ -1435,11 +1442,7 @@ impl ITextRangeProvider_Impl for UiaTextRangeProvider_Impl {
             unsafe {
                 let _ = ClientToScreen(self.window.platform_window_handle, &mut point);
             }
-            (
-                f64::from(point.x),
-                f64::from(point.y),
-                state.scale_factor,
-            )
+            (f64::from(point.x), f64::from(point.y), state.scale_factor)
         };
         let bounds = node.bounds;
         let values = [
@@ -1448,7 +1451,9 @@ impl ITextRangeProvider_Impl for UiaTextRangeProvider_Impl {
             f64::from(f32::from(bounds.size.width)) * f64::from(scale),
             f64::from(f32::from(bounds.size.height)) * f64::from(scale),
         ];
-        use windows::Win32::System::Ole::{SafeArrayAccessData, SafeArrayCreateVector, SafeArrayUnaccessData};
+        use windows::Win32::System::Ole::{
+            SafeArrayAccessData, SafeArrayCreateVector, SafeArrayUnaccessData,
+        };
         use windows::Win32::System::Variant::VT_R8;
         unsafe {
             let array = SafeArrayCreateVector(VT_R8, 0, 4);
@@ -1618,9 +1623,7 @@ impl ITextRangeProvider_Impl for UiaTextRangeProvider_Impl {
         }
     }
 
-    fn GetChildren(
-        &self,
-    ) -> windows::core::Result<*mut windows::Win32::System::Com::SAFEARRAY> {
+    fn GetChildren(&self) -> windows::core::Result<*mut windows::Win32::System::Com::SAFEARRAY> {
         Ok(unsafe { unknown_safearray(&[]) })
     }
 }
@@ -1780,16 +1783,12 @@ impl IScrollItemProvider_Impl for UiaProvider_Impl {
 
 #[allow(non_snake_case)]
 impl ISelectionProvider_Impl for UiaProvider_Impl {
-    fn GetSelection(
-        &self,
-    ) -> windows::core::Result<*mut windows::Win32::System::Com::SAFEARRAY> {
+    fn GetSelection(&self) -> windows::core::Result<*mut windows::Win32::System::Com::SAFEARRAY> {
         let (index, snapshot) = self.resolve().ok_or_else(UiaProvider::unavailable)?;
         let selected: Vec<windows::core::IUnknown> = snapshot
             .iter()
             .enumerate()
-            .filter(|(_, child)| {
-                child.parent == Some(index) && child.is_selected == Some(true)
-            })
+            .filter(|(_, child)| child.parent == Some(index) && child.is_selected == Some(true))
             .map(|(child_index, _)| {
                 let provider: IRawElementProviderSimple = UiaProvider {
                     window: self.window.clone(),
@@ -1865,7 +1864,9 @@ impl IGridProvider_Impl for UiaProvider_Impl {
 impl IGridItemProvider_Impl for UiaProvider_Impl {
     fn Row(&self) -> windows::core::Result<i32> {
         let node = self.current_node().ok_or_else(UiaProvider::unavailable)?;
-        node.grid.map(|grid| grid.row).ok_or_else(|| uia_error(E_INVALIDARG))
+        node.grid
+            .map(|grid| grid.row)
+            .ok_or_else(|| uia_error(E_INVALIDARG))
     }
 
     fn Column(&self) -> windows::core::Result<i32> {
@@ -1963,20 +1964,14 @@ pub(crate) fn raise_snapshot_diff(
             ($id:expr, $old:expr, $new:expr) => {
                 if spend(&mut budget) {
                     let _ = unsafe {
-                        UiaRaiseAutomationPropertyChangedEvent(
-                            &provider,
-                            $id,
-                            &$old,
-                            &$new,
-                        )
+                        UiaRaiseAutomationPropertyChangedEvent(&provider, $id, &$old, &$new)
                     };
                 }
             };
         }
         if !old_node.has_keyboard_focus && node.has_keyboard_focus && spend(&mut budget) {
-            let _ = unsafe {
-                UiaRaiseAutomationEvent(&provider, UIA_AutomationFocusChangedEventId)
-            };
+            let _ =
+                unsafe { UiaRaiseAutomationEvent(&provider, UIA_AutomationFocusChangedEventId) };
         }
         if old_node.name != node.name {
             let old_value: VARIANT = BSTR::from(old_node.name.as_str()).into();
@@ -1995,9 +1990,7 @@ pub(crate) fn raise_snapshot_diff(
             property_changed!(UIA_ValueValuePropertyId, old_value, new_value);
         }
         if old_node.toggle_state != node.toggle_state {
-            if let (Some(old_state), Some(new_state)) =
-                (old_node.toggle_state, node.toggle_state)
-            {
+            if let (Some(old_state), Some(new_state)) = (old_node.toggle_state, node.toggle_state) {
                 let old_value: VARIANT = old_state.into();
                 let new_value: VARIANT = new_state.into();
                 property_changed!(UIA_ToggleToggleStatePropertyId, old_value, new_value);

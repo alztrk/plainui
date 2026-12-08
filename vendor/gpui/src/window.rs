@@ -10,15 +10,15 @@ use crate::{
     KeyDownEvent, KeyEvent, Keystroke, KeystrokeEvent, LayoutId, LineLayoutIndex, Modifiers,
     ModifiersChangedEvent, MonochromeSprite, MouseButton, MouseEvent, MouseMoveEvent, MouseUpEvent,
     Path, Pixels, PlatformAtlas, PlatformDisplay, PlatformInput, PlatformInputHandler,
-    SemanticActionRequest,
     PlatformWindow, Point, PolychromeSprite, PromptButton, PromptLevel, Quad, Render,
     RenderGlyphParams, RenderImage, RenderImageParams, RenderSvgParams, Replay, ResizeEdge,
-    SMOOTH_SVG_SCALE_FACTOR, SUBPIXEL_VARIANTS_X, SUBPIXEL_VARIANTS_Y, ScaledPixels, Scene, Shadow,
-    SharedString, Size, StrikethroughStyle, Style, SubscriberSet, Subscription, SystemWindowTab,
-    SystemWindowTabController, TabStopMap, TaffyLayoutEngine, Task, TextStyle, TextStyleRefinement,
-    TransformationMatrix, Underline, UnderlineStyle, WindowAppearance, WindowBackgroundAppearance,
-    WindowBounds, WindowControls, WindowDecorations, WindowOptions, WindowParams, WindowTextSystem,
-    point, prelude::*, px, rems, size, transparent_black,
+    SMOOTH_SVG_SCALE_FACTOR, SUBPIXEL_VARIANTS_X, SUBPIXEL_VARIANTS_Y, ScaledPixels, Scene,
+    SemanticActionRequest, Shadow, SharedString, Size, StrikethroughStyle, Style, SubscriberSet,
+    Subscription, SystemWindowTab, SystemWindowTabController, TabStopMap, TaffyLayoutEngine, Task,
+    TextStyle, TextStyleRefinement, TransformationMatrix, Underline, UnderlineStyle,
+    WindowAppearance, WindowBackgroundAppearance, WindowBounds, WindowControls, WindowDecorations,
+    WindowOptions, WindowParams, WindowTextSystem, point, prelude::*, px, rems, size,
+    transparent_black,
 };
 use anyhow::{Context as _, Result, anyhow};
 use collections::{FxHashMap, FxHashSet};
@@ -4224,12 +4224,8 @@ impl Window {
 
         // PlainUI patch: semantic action interception.
         if let PlatformInput::SemanticAction(request) = &event {
-            let handler = SEMANTIC_ACTION_HANDLERS.with(|handlers| {
-                handlers
-                    .borrow()
-                    .get(&self.handle.window_id())
-                    .cloned()
-            });
+            let handler = SEMANTIC_ACTION_HANDLERS
+                .with(|handlers| handlers.borrow().get(&self.handle.window_id()).cloned());
             match handler {
                 Some(handler) => {
                     let code = handler(request, self, cx);
@@ -4250,12 +4246,8 @@ impl Window {
         // handler so drag owners can clean up state.
         if let PlatformInput::PointerCaptureLost(_) = &event {
             cx.active_drag = None;
-            let handler = POINTER_CAPTURE_LOST_HANDLERS.with(|handlers| {
-                handlers
-                    .borrow()
-                    .get(&self.handle.window_id())
-                    .cloned()
-            });
+            let handler = POINTER_CAPTURE_LOST_HANDLERS
+                .with(|handlers| handlers.borrow().get(&self.handle.window_id()).cloned());
             if let Some(handler) = handler {
                 handler(self, cx);
             }

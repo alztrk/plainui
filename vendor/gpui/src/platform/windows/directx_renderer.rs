@@ -630,11 +630,9 @@ impl DirectXRenderer {
         };
         let mut texture: Option<ID3D11Texture2D> = None;
         let created = unsafe {
-            self.devices.device.CreateTexture2D(
-                &desc,
-                Some(&subresource),
-                Some(&mut texture),
-            )
+            self.devices
+                .device
+                .CreateTexture2D(&desc, Some(&subresource), Some(&mut texture))
         };
         if created.is_err() {
             return None;
@@ -700,7 +698,11 @@ impl DirectXRenderer {
             MaxLOD: 0.0,
         };
         let mut sampler: Option<ID3D11SamplerState> = None;
-        let created = unsafe { self.devices.device.CreateSamplerState(&desc, Some(&mut sampler)) };
+        let created = unsafe {
+            self.devices
+                .device
+                .CreateSamplerState(&desc, Some(&mut sampler))
+        };
         if created.is_err() {
             return None;
         }

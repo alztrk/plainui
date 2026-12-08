@@ -186,8 +186,7 @@ impl Scene {
         // Bounded registry (PlainUI patch): paint paths re-register
         // every frame, so clearing at 64 distinct sources only
         // costs a recompile for evicted shaders.
-        if self.custom_shader_sources.len() >= 64
-            && !self.custom_shader_sources.contains_key(&hash)
+        if self.custom_shader_sources.len() >= 64 && !self.custom_shader_sources.contains_key(&hash)
         {
             self.custom_shader_sources.clear();
         }

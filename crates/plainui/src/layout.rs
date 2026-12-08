@@ -2313,6 +2313,493 @@ impl IntoElement for Intrinsic {
     }
 }
 
+/// One inline item (text token source or opaque element).
+enum InlineItem {
+    Text(String, Style),
+    Element(gpui::AnyElement),
+}
+
+/// One measured inline piece.
+#[derive(Clone)]
+pub enum InlinePieceKind {
+    /// Shaped text piece.
+    Text(gpui::ShapedLine),
+    /// Opaque element piece (index into the element items).
+    Element(usize),
+}
+
+/// Measured inline piece metrics.
+#[derive(Clone)]
+pub struct InlinePiece {
+    kind: InlinePieceKind,
+    width: Pixels,
+    ascent: Pixels,
+    descent: Pixels,
+}
+
+/// Computed inline layout retained between measure and paint.
+#[derive(Clone, Default)]
+pub struct ComputedInline {
+    pieces: Vec<InlinePiece>,
+    placements: Vec<(usize, gpui::Point<Pixels>)>,
+    width: Pixels,
+    height: Pixels,
+}
+
+/// True inline content layout: mixed styled text runs and inline
+/// elements (icons, badges, links) flow on shared lines with
+/// baseline alignment and wrapping — not a flex row.
+///
+/// Text is tokenized into words/spaces (kerning within words is
+/// preserved by GPUI shaping; spaces between tokens are measured
+/// as their own pieces), each piece is shaped/measured once per
+/// line computation, and lines break greedily at the available
+/// width (min-content = one word per line). Element pieces are
+/// measured as roots once per available-space signature and
+/// prepainted at their inline position, so their hit-testing,
+/// semantics, and interactivity work normally.
+pub struct Inline {
+    items: Rc<std::cell::RefCell<Vec<InlineItem>>>,
+    computed: Rc<std::cell::RefCell<Option<ComputedInline>>>,
+    element_sizes: Rc<std::cell::RefCell<std::collections::HashMap<(usize, u64), Size<Pixels>>>>,
+    theme: Option<Theme>,
+    padding_top: f32,
+    padding_right: f32,
+    padding_bottom: f32,
+    padding_left: f32,
+}
+
+impl Inline {
+    /// New empty inline container.
+    #[must_use]
+    pub fn new() -> Inline {
+        Inline {
+            items: Rc::new(std::cell::RefCell::new(Vec::new())),
+            computed: Rc::new(std::cell::RefCell::new(None)),
+            element_sizes: Rc::new(std::cell::RefCell::new(std::collections::HashMap::new())),
+            theme: None,
+            padding_top: 0.0,
+            padding_right: 0.0,
+            padding_bottom: 0.0,
+            padding_left: 0.0,
+        }
+    }
+
+    /// Plain text with the ambient text style.
+    #[must_use]
+    pub fn text(self, text: impl Into<String>) -> Inline {
+        self.items.borrow_mut().push(InlineItem::Text(text.into(), Style::new()));
+        self
+    }
+
+    /// Styled text run (font, size, colour, spacing from `style`).
+    #[must_use]
+    pub fn styled_text(self, text: impl Into<String>, style: Style) -> Inline {
+        self.items.borrow_mut().push(InlineItem::Text(text.into(), style));
+        self
+    }
+
+    /// Inline element (icon, badge, link, custom element).
+    #[must_use]
+    pub fn element(self, element: impl IntoElement) -> Inline {
+        self.items
+            .borrow_mut()
+            .push(InlineItem::Element(element.into_any_element()));
+        self
+    }
+
+    /// Explicit theme for resolving run colours.
+    #[must_use]
+    pub fn theme(mut self, theme: Theme) -> Inline {
+        self.theme = Some(theme);
+        self
+    }
+
+    /// Uniform padding (logical px) around the inline content.
+    #[must_use]
+    pub fn padding(mut self, value: f32) -> Inline {
+        self.padding_top = value.max(0.0);
+        self.padding_right = value.max(0.0);
+        self.padding_bottom = value.max(0.0);
+        self.padding_left = value.max(0.0);
+        self
+    }
+}
+
+impl Default for Inline {
+    fn default() -> Inline {
+        Inline::new()
+    }
+}
+
+fn inline_tokenize(state: &mut Vec<(bool, String)>, text: &str) {
+    let mut current = String::new();
+    let mut current_is_space: Option<bool> = None;
+    for ch in text.chars() {
+        if ch == '\n' {
+            if !current.is_empty() {
+                state.push((current_is_space.unwrap_or(false), std::mem::take(&mut current)));
+            }
+            current_is_space = None;
+            state.push((false, "\n".to_string()));
+            continue;
+        }
+        let is_space = ch == ' ' || ch == '\t';
+        match current_is_space {
+            None => {
+                current_is_space = Some(is_space);
+                current.push(ch);
+            }
+            Some(was_space) if was_space == is_space => current.push(ch),
+            Some(was_space) => {
+                state.push((was_space, std::mem::take(&mut current)));
+                current_is_space = Some(is_space);
+                current.push(ch);
+            }
+        }
+    }
+    if !current.is_empty() {
+        state.push((current_is_space.unwrap_or(false), current));
+    }
+}
+
+fn inline_avail_key(available: Size<gpui::AvailableSpace>) -> u64 {
+    fn axis_key(space: gpui::AvailableSpace) -> u64 {
+        match space {
+            gpui::AvailableSpace::Definite(px) => (f32::from(px).to_bits() as u64) << 2,
+            gpui::AvailableSpace::MinContent => 1,
+            gpui::AvailableSpace::MaxContent => 2,
+        }
+    }
+    (axis_key(available.width) << 32) | axis_key(available.height)
+}
+
+impl Element for Inline {
+    type RequestLayoutState = ();
+    type PrepaintState = Rc<std::cell::RefCell<Option<ComputedInline>>>;
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        window: &mut Window,
+        _cx: &mut App,
+    ) -> (LayoutId, ()) {
+        let items = Rc::clone(&self.items);
+        let computed = Rc::clone(&self.computed);
+        let element_sizes = Rc::clone(&self.element_sizes);
+        let theme = resolve_theme(self.theme.clone());
+        let (pad_top, pad_right, pad_bottom, pad_left) = (
+            self.padding_top,
+            self.padding_right,
+            self.padding_bottom,
+            self.padding_left,
+        );
+        let layout_id = window.request_measured_layout(
+            GpuiStyle::default(),
+            move |known_dimensions, available, window, cx| {
+                let to_axis = |space: gpui::AvailableSpace| match space {
+                    gpui::AvailableSpace::Definite(px) => f32::from(px),
+                    gpui::AvailableSpace::MinContent => f32::INFINITY,
+                    gpui::AvailableSpace::MaxContent => f32::INFINITY,
+                };
+                let avail_width = known_dimensions
+                    .width
+                    .map(f32::from)
+                    .unwrap_or_else(|| to_axis(available.width));
+                let min_content_width = matches!(available.width, gpui::AvailableSpace::MinContent);
+                let mut items = items.borrow_mut();
+                let mut pieces: Vec<InlinePiece> = Vec::new();
+                let avail_key = inline_avail_key(available);
+                let mut elem_counter = 0usize;
+                for item in items.iter_mut() {
+                    match item {
+                        InlineItem::Text(text, style) => {
+                            let font_size = style.font_size.unwrap_or_else(|| {
+                                window
+                                    .text_style()
+                                    .font_size
+                                    .to_pixels(window.rem_size())
+                            });
+                            let mut base_font = window.text_style().font();
+                            if let Some(family) = style.font_family {
+                                base_font.family = family.into();
+                            }
+                            if let Some(weight) = style.font_weight {
+                                base_font.weight = weight.to_gpui();
+                            }
+                            if style.font_style == Some(crate::style::StyleFontStyle::Italic) {
+                                base_font.style = gpui::FontStyle::Italic;
+                            }
+                            let color = style
+                                .foreground
+                                .map(|c| c.resolve(&theme))
+                                .unwrap_or_else(|| window.text_style().color);
+                            let mut tokens: Vec<(bool, String)> = Vec::new();
+                            inline_tokenize(&mut tokens, text);
+                            for (_is_space, token) in tokens {
+                                if token == "\n" {
+                                    pieces.push(InlinePiece {
+                                        kind: InlinePieceKind::Text(gpui::ShapedLine::default()),
+                                        width: px(0.0),
+                                        ascent: px(0.0),
+                                        descent: px(0.0),
+                                    });
+                                    continue;
+                                }
+                                let run = gpui::TextRun {
+                                    len: token.len(),
+                                    font: base_font.clone(),
+                                    color,
+                                    background_color: None,
+                                    underline: None,
+                                    strikethrough: None,
+                                    letter_spacing: style.letter_spacing.unwrap_or_default(),
+                                    word_spacing: style.word_spacing.unwrap_or_default(),
+                                    overline: None,
+                                    text_shadow: None,
+                                };
+                                let shaped =
+                                    window.text_system().shape_line(token.into(), font_size, &[run], None);
+                                let (w, asc, desc) = (
+                                    shaped.width,
+                                    shaped.ascent,
+                                    shaped.descent,
+                                );
+                                pieces.push(InlinePiece {
+                                    kind: InlinePieceKind::Text(shaped),
+                                    width: w,
+                                    ascent: asc,
+                                    descent: desc,
+                                });
+                            }
+                        }
+                        InlineItem::Element(element) => {
+                            let idx = elem_counter;
+                            elem_counter += 1;
+                            let key = (idx, avail_key);
+                            let size = {
+                                let mut sizes = element_sizes.borrow_mut();
+                                match sizes.get(&key) {
+                                    Some(size) => *size,
+                                    None => {
+                                        let measured = element.layout_as_root(
+                                            Size {
+                                                width: gpui::AvailableSpace::MaxContent,
+                                                height: gpui::AvailableSpace::MaxContent,
+                                            },
+                                            window,
+                                            cx,
+                                        );
+                                        if sizes.len() < 64 {
+                                            sizes.insert(key, measured);
+                                        }
+                                        measured
+                                    }
+                                }
+                            };
+                            pieces.push(InlinePiece {
+                                kind: InlinePieceKind::Element(idx),
+                                width: size.width,
+                                ascent: size.height,
+                                descent: px(0.0),
+                            });
+                        }
+                    }
+                }
+                drop(items);
+                let computed_inline = layout_inline_pieces(
+                    pieces,
+                    avail_width,
+                    min_content_width,
+                    pad_left,
+                    pad_top,
+                );
+                let size = Size {
+                    width: px(f32::from(computed_inline.width) + pad_left + pad_right),
+                    height: px(f32::from(computed_inline.height) + pad_top + pad_bottom),
+                };
+                *computed.borrow_mut() = Some(computed_inline);
+                size
+            },
+        );
+        (layout_id, ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _request_layout: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Rc<std::cell::RefCell<Option<ComputedInline>>> {
+        let computed = Rc::clone(&self.computed);
+        if let Some(computed) = computed.borrow().as_ref() {
+            let content_origin = gpui::point(
+                bounds.origin.x + px(self.padding_left),
+                bounds.origin.y + px(self.padding_top),
+            );
+            let mut items = self.items.borrow_mut();
+            for (piece_ix, rel) in &computed.placements {
+                let piece = &computed.pieces[*piece_ix];
+                if let InlinePieceKind::Element(elem_ix) = piece.kind {
+                    let mut elem_counter = 0usize;
+                    for item in items.iter_mut() {
+                        if let InlineItem::Element(element) = item {
+                            if elem_counter == elem_ix {
+                                let desired = content_origin + *rel;
+                                let shift = desired - window.element_offset();
+                                if shift.x == px(0.0) && shift.y == px(0.0) {
+                                    element.prepaint(window, cx);
+                                } else {
+                                    window.with_element_offset(shift, |window| {
+                                        element.prepaint(window, cx);
+                                    });
+                                }
+                                break;
+                            }
+                            elem_counter += 1;
+                        }
+                    }
+                }
+            }
+        }
+        computed
+    }
+
+    fn paint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _request_layout: &mut (),
+        prepaint: &mut Rc<std::cell::RefCell<Option<ComputedInline>>>,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let Some(computed) = prepaint.borrow().clone() else {
+            return;
+        };
+        let content_origin = gpui::point(
+            bounds.origin.x + px(self.padding_left),
+            bounds.origin.y + px(self.padding_top),
+        );
+        let mut items = self.items.borrow_mut();
+        for (piece_ix, rel) in &computed.placements {
+            let piece = &computed.pieces[*piece_ix];
+            match &piece.kind {
+                InlinePieceKind::Text(shaped) => {
+                    let _ = shaped.paint(
+                        content_origin + *rel,
+                        piece.ascent + piece.descent,
+                        window,
+                        cx,
+                    );
+                }
+                InlinePieceKind::Element(elem_ix) => {
+                    let mut elem_counter = 0usize;
+                    for item in items.iter_mut() {
+                        if let InlineItem::Element(element) = item {
+                            if elem_counter == *elem_ix {
+                                element.paint(window, cx);
+                                break;
+                            }
+                            elem_counter += 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+impl IntoElement for Inline {
+    type Element = Inline;
+
+    fn into_element(self) -> Inline {
+        self
+    }
+}
+
+fn layout_inline_pieces(
+    pieces: Vec<InlinePiece>,
+    avail_width: f32,
+    min_content: bool,
+    pad_left: f32,
+    pad_top: f32,
+) -> ComputedInline {
+    let _ = (pad_left, pad_top);
+    let mut placements: Vec<(usize, gpui::Point<Pixels>)> = Vec::new();
+    let mut lines: Vec<Vec<usize>> = Vec::new();
+    let mut current_line: Vec<usize> = Vec::new();
+    let mut current_width = 0f32;
+    let is_break = |piece: &InlinePiece| {
+        piece.width == px(0.0) && piece.ascent == px(0.0) && piece.descent == px(0.0)
+    };
+    let flush = |line: &mut Vec<usize>, lines: &mut Vec<Vec<usize>>| {
+        if !line.is_empty() {
+            lines.push(std::mem::take(line));
+        }
+    };
+    for (ix, piece) in pieces.iter().enumerate() {
+        if is_break(piece) {
+            flush(&mut current_line, &mut lines);
+            current_width = 0.0;
+            continue;
+        }
+        let w = f32::from(piece.width);
+        let overflow = current_width > 0.0 && current_width + w > avail_width;
+        if overflow || (min_content && !current_line.is_empty()) {
+            flush(&mut current_line, &mut lines);
+            current_width = 0.0;
+        }
+        current_line.push(ix);
+        current_width += w;
+    }
+    flush(&mut current_line, &mut lines);
+
+    let mut total_height = 0f32;
+    let mut max_width = 0f32;
+    for line in &lines {
+        // Trim trailing zero-width/space pieces at line starts are
+        // kept simple: leading spaces are placed (documented).
+        let line_ascent = line
+            .iter()
+            .map(|ix| f32::from(pieces[*ix].ascent))
+            .fold(0f32, f32::max);
+        let line_descent = line
+            .iter()
+            .map(|ix| f32::from(pieces[*ix].descent))
+            .fold(0f32, f32::max);
+        let line_top = total_height;
+        let mut x = 0f32;
+        for ix in line {
+            let piece = &pieces[*ix];
+            let y = line_top + (line_ascent - f32::from(piece.ascent));
+            placements.push((*ix, gpui::point(px(x), px(y))));
+            x += f32::from(piece.width);
+        }
+        max_width = max_width.max(x);
+        total_height += line_ascent + line_descent;
+    }
+    ComputedInline {
+        pieces,
+        placements,
+        width: px(max_width),
+        height: px(total_height),
+    }
+}
+
 /// One grid track size (maps to the vendored GPUI's
 /// `GridTrackSizingFunction`).
 #[derive(Clone, Debug, PartialEq)]

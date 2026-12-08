@@ -1723,8 +1723,8 @@ impl gpui::Element for TextPaintElement {
                     background_color: None,
                     underline: None,
                     strikethrough: None,
-                    letter_spacing: px(0.0),
-                    word_spacing: px(0.0),
+                    letter_spacing: state.styles.style.letter_spacing.unwrap_or_default(),
+                    word_spacing: state.styles.style.word_spacing.unwrap_or_default(),
                     overline: None,
                     text_shadow: None,
                 };

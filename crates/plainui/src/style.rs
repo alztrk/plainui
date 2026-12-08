@@ -1004,6 +1004,355 @@ pub struct Style {
     /// Inline-axis self alignment within a grid parent
     /// (`justify-self`).
     pub justify_self: Option<StyleAlignSelf>,
+    /// Extra advance after each glyph cluster (logical px).
+    pub letter_spacing: Option<Pixels>,
+    /// Extra advance after each space (logical px).
+    pub word_spacing: Option<Pixels>,
+    /// Ordered fallback font families (static names).
+    pub font_fallbacks: Option<&'static [&'static str]>,
+    /// Offset text shadow.
+    pub text_shadow: Option<StyleTextShadow>,
+    /// Overline decoration.
+    pub overline: Option<StyleUnderline>,
+    /// Explicit underline style (wins over the `underline` bool).
+    pub underline_style: Option<StyleUnderline>,
+    /// Explicit strikethrough style (wins over the bool).
+    pub strikethrough_style: Option<StyleStrikethrough>,
+    /// Word-breaking behaviour.
+    pub word_break: Option<StyleWordBreak>,
+}
+
+/// Decoration line kind for under/overlines.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+pub enum StyleLineKind {
+    /// Single solid line.
+    #[default]
+    Solid,
+    /// Double line.
+    Double,
+    /// Dotted line.
+    Dotted,
+    /// Dashed line.
+    Dashed,
+    /// Wavy line.
+    Wavy,
+}
+
+impl StyleLineKind {
+    fn to_gpui(self) -> gpui::DecorationLineStyle {
+        match self {
+            StyleLineKind::Solid => gpui::DecorationLineStyle::Solid,
+            StyleLineKind::Double => gpui::DecorationLineStyle::Double,
+            StyleLineKind::Dotted => gpui::DecorationLineStyle::Dotted,
+            StyleLineKind::Dashed => gpui::DecorationLineStyle::Dashed,
+            StyleLineKind::Wavy => gpui::DecorationLineStyle::Wavy,
+        }
+    }
+}
+
+/// Explicit underline/overline style (theme-resolved colour).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StyleUnderline {
+    /// Thickness (logical px).
+    pub thickness: f32,
+    /// Colour (`None` = text colour).
+    pub color: Option<StyleColor>,
+    /// Line kind.
+    pub kind: StyleLineKind,
+}
+
+impl StyleUnderline {
+    /// Solid underline of `thickness` px in the text colour.
+    #[must_use]
+    pub const fn new(thickness: f32) -> StyleUnderline {
+        StyleUnderline {
+            thickness,
+            color: None,
+            kind: StyleLineKind::Solid,
+        }
+    }
+
+    /// Colour override.
+    #[must_use]
+    pub const fn color(mut self, color: StyleColor) -> StyleUnderline {
+        self.color = Some(color);
+        self
+    }
+
+    /// Line-kind override.
+    #[must_use]
+    pub const fn kind(mut self, kind: StyleLineKind) -> StyleUnderline {
+        self.kind = kind;
+        self
+    }
+
+    fn to_gpui(self, theme: &Theme, fallback: Hsla) -> gpui::UnderlineStyle {
+        gpui::UnderlineStyle {
+            thickness: px(self.thickness.max(0.0)),
+            color: Some(
+                self.color
+                    .map(|color| color.resolve(theme))
+                    .unwrap_or(fallback),
+            ),
+            wavy: self.kind == StyleLineKind::Wavy,
+            line_style: self.kind.to_gpui(),
+        }
+    }
+}
+
+/// Explicit strikethrough style.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StyleStrikethrough {
+    /// Thickness (logical px).
+    pub thickness: f32,
+    /// Colour (`None` = text colour).
+    pub color: Option<StyleColor>,
+}
+
+impl StyleStrikethrough {
+    /// Solid strikethrough of `thickness` px in the text colour.
+    #[must_use]
+    pub const fn new(thickness: f32) -> StyleStrikethrough {
+        StyleStrikethrough {
+            thickness,
+            color: None,
+        }
+    }
+
+    /// Colour override.
+    #[must_use]
+    pub const fn color(mut self, color: StyleColor) -> StyleStrikethrough {
+        self.color = Some(color);
+        self
+    }
+
+    fn to_gpui(self, theme: &Theme, fallback: Hsla) -> gpui::StrikethroughStyle {
+        gpui::StrikethroughStyle {
+            thickness: px(self.thickness.max(0.0)),
+            color: Some(
+                self.color
+                    .map(|color| color.resolve(theme))
+                    .unwrap_or(fallback),
+            ),
+        }
+    }
+}
+
+/// Offset text shadow (theme-resolved colour).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StyleTextShadow {
+    /// Colour (`None` = text colour).
+    pub color: Option<StyleColor>,
+    /// Horizontal offset (logical px, may be negative).
+    pub offset_x: f32,
+    /// Vertical offset (logical px, may be negative).
+    pub offset_y: f32,
+    /// Blur radius (logical px; 0 = crisp offset shadow).
+    pub blur_radius: f32,
+}
+
+impl StyleTextShadow {
+    /// Shadow with explicit offsets and no blur.
+    #[must_use]
+    pub const fn new(offset_x: f32, offset_y: f32) -> StyleTextShadow {
+        StyleTextShadow {
+            color: None,
+            offset_x,
+            offset_y,
+            blur_radius: 0.0,
+        }
+    }
+
+    /// Colour override.
+    #[must_use]
+    pub const fn color(mut self, color: StyleColor) -> StyleTextShadow {
+        self.color = Some(color);
+        self
+    }
+
+    /// Blur radius override (logical px).
+    #[must_use]
+    pub const fn blur(mut self, radius: f32) -> StyleTextShadow {
+        self.blur_radius = radius.max(0.0);
+        self
+    }
+
+    fn to_gpui(self, theme: &Theme, fallback: Hsla) -> gpui::TextShadowStyle {
+        gpui::TextShadowStyle {
+            color: Some(
+                self.color
+                    .map(|color| color.resolve(theme))
+                    .unwrap_or(fallback),
+            ),
+            offset_x: px(self.offset_x),
+            offset_y: px(self.offset_y),
+            blur_radius: px(self.blur_radius.max(0.0)),
+        }
+    }
+}
+
+/// Word-breaking behaviour.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+pub enum StyleWordBreak {
+    /// Normal UAX #14 opportunities; overlong words break.
+    #[default]
+    Normal,
+    /// Break anywhere when the line overflows.
+    BreakAll,
+    /// Never break inside words (long words overflow the line).
+    KeepAll,
+    /// Like Normal, but overlong words break.
+    BreakWord,
+}
+
+impl StyleWordBreak {
+    fn to_gpui(self) -> gpui::WordBreak {
+        match self {
+            StyleWordBreak::Normal => gpui::WordBreak::Normal,
+            StyleWordBreak::BreakAll => gpui::WordBreak::BreakAll,
+            StyleWordBreak::KeepAll => gpui::WordBreak::KeepAll,
+            StyleWordBreak::BreakWord => gpui::WordBreak::BreakWord,
+        }
+    }
+}
+
+/// Reusable typography configuration (immutable, const-friendly):
+/// applies a coherent set of text properties onto any [`Style`].
+/// Consumed by every text-rendering component through the shared
+/// style engine — not Label-only.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct TypographyConfig {
+    /// Font family name.
+    pub font_family: Option<&'static str>,
+    /// Ordered fallback families.
+    pub font_fallbacks: Option<&'static [&'static str]>,
+    /// Font size (logical px).
+    pub font_size: Option<Pixels>,
+    /// Letter spacing (logical px).
+    pub letter_spacing: Option<Pixels>,
+    /// Word spacing (logical px).
+    pub word_spacing: Option<Pixels>,
+    /// Whitespace handling.
+    pub white_space: Option<StyleWhiteSpace>,
+    /// Word-breaking behaviour.
+    pub word_break: Option<StyleWordBreak>,
+    /// Maximum displayed lines.
+    pub line_clamp: Option<usize>,
+    /// Text overflow mode.
+    pub text_overflow: Option<StyleTextOverflow>,
+}
+
+impl TypographyConfig {
+    /// Empty config (no overrides).
+    pub const fn new() -> TypographyConfig {
+        TypographyConfig {
+            font_family: None,
+            font_fallbacks: None,
+            font_size: None,
+            letter_spacing: None,
+            word_spacing: None,
+            white_space: None,
+            word_break: None,
+            line_clamp: None,
+            text_overflow: None,
+        }
+    }
+
+    /// Font family name.
+    #[must_use]
+    pub const fn font_family(mut self, family: &'static str) -> TypographyConfig {
+        self.font_family = Some(family);
+        self
+    }
+
+    /// Ordered fallback families.
+    #[must_use]
+    pub const fn font_fallbacks(mut self, fallbacks: &'static [&'static str]) -> TypographyConfig {
+        self.font_fallbacks = Some(fallbacks);
+        self
+    }
+
+    /// Font size (logical px).
+    #[must_use]
+    pub const fn font_size(mut self, value: f32) -> TypographyConfig {
+        self.font_size = Some(px(value));
+        self
+    }
+
+    /// Letter spacing (logical px; negative tightens).
+    #[must_use]
+    pub const fn letter_spacing(mut self, value: f32) -> TypographyConfig {
+        self.letter_spacing = Some(px(value));
+        self
+    }
+
+    /// Word spacing (logical px; negative tightens).
+    #[must_use]
+    pub const fn word_spacing(mut self, value: f32) -> TypographyConfig {
+        self.word_spacing = Some(px(value));
+        self
+    }
+
+    /// Whitespace handling.
+    #[must_use]
+    pub const fn white_space(mut self, white_space: StyleWhiteSpace) -> TypographyConfig {
+        self.white_space = Some(white_space);
+        self
+    }
+
+    /// Word-breaking behaviour.
+    #[must_use]
+    pub const fn word_break(mut self, word_break: StyleWordBreak) -> TypographyConfig {
+        self.word_break = Some(word_break);
+        self
+    }
+
+    /// Maximum displayed lines.
+    #[must_use]
+    pub const fn line_clamp(mut self, lines: usize) -> TypographyConfig {
+        self.line_clamp = Some(if lines == 0 { 1 } else { lines });
+        self
+    }
+
+    /// Text overflow mode.
+    #[must_use]
+    pub const fn text_overflow(mut self, overflow: StyleTextOverflow) -> TypographyConfig {
+        self.text_overflow = Some(overflow);
+        self
+    }
+
+    /// Apply onto a base style (set fields win per-field).
+    #[must_use]
+    pub fn apply_to(self, mut style: Style) -> Style {
+        if let Some(family) = self.font_family {
+            style = style.font_family(family);
+        }
+        if let Some(fallbacks) = self.font_fallbacks {
+            style.font_fallbacks = Some(fallbacks);
+        }
+        if let Some(size) = self.font_size {
+            style.font_size = Some(size);
+        }
+        if let Some(spacing) = self.letter_spacing {
+            style.letter_spacing = Some(spacing);
+        }
+        if let Some(spacing) = self.word_spacing {
+            style.word_spacing = Some(spacing);
+        }
+        if let Some(white_space) = self.white_space {
+            style = style.white_space(white_space);
+        }
+        if let Some(word_break) = self.word_break {
+            style.word_break = Some(word_break);
+        }
+        if let Some(clamp) = self.line_clamp {
+            style = style.line_clamp(clamp);
+        }
+        if let Some(overflow) = self.text_overflow {
+            style = style.text_overflow(overflow);
+        }
+        style
+    }
 }
 
 /// CSS-like visibility.
@@ -1043,14 +1392,36 @@ pub enum StylePosition {
     Static,
 }
 
-/// Whitespace handling supported by GPUI's text layout.
+/// Whitespace handling (see `CSS_COVERAGE.md` for the exact
+/// per-mode semantics, including which modes collapse).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
 pub enum StyleWhiteSpace {
-    /// Normal wrapping.
+    /// Collapsed whitespace, soft wrapping.
     #[default]
     Normal,
-    /// No wrapping.
+    /// No wrapping; whitespace preserved.
     NoWrap,
+    /// Whitespace preserved, no wrapping (newlines break).
+    Pre,
+    /// Whitespace preserved, soft wrapping allowed.
+    PreWrap,
+    /// Horizontal whitespace collapsed, newlines preserved.
+    PreLine,
+    /// Like PreWrap, breaks also allowed inside space runs.
+    BreakSpaces,
+}
+
+impl StyleWhiteSpace {
+    fn to_gpui(self) -> gpui::WhiteSpace {
+        match self {
+            StyleWhiteSpace::Normal => gpui::WhiteSpace::Normal,
+            StyleWhiteSpace::NoWrap => gpui::WhiteSpace::Nowrap,
+            StyleWhiteSpace::Pre => gpui::WhiteSpace::Pre,
+            StyleWhiteSpace::PreWrap => gpui::WhiteSpace::PreWrap,
+            StyleWhiteSpace::PreLine => gpui::WhiteSpace::PreLine,
+            StyleWhiteSpace::BreakSpaces => gpui::WhiteSpace::BreakSpaces,
+        }
+    }
 }
 
 /// Text truncation mode.
@@ -1354,6 +1725,14 @@ impl Style {
             margin_bottom_auto: None,
             align_self: None,
             justify_self: None,
+            letter_spacing: None,
+            word_spacing: None,
+            font_fallbacks: None,
+            text_shadow: None,
+            overline: None,
+            underline_style: None,
+            strikethrough_style: None,
+            word_break: None,
         }
     }
 
@@ -1729,6 +2108,38 @@ impl Style {
             justify_self: match other.justify_self {
                 Some(v) => Some(v),
                 None => self.justify_self,
+            },
+            letter_spacing: match other.letter_spacing {
+                Some(v) => Some(v),
+                None => self.letter_spacing,
+            },
+            word_spacing: match other.word_spacing {
+                Some(v) => Some(v),
+                None => self.word_spacing,
+            },
+            font_fallbacks: match other.font_fallbacks {
+                Some(v) => Some(v),
+                None => self.font_fallbacks,
+            },
+            text_shadow: match other.text_shadow {
+                Some(v) => Some(v),
+                None => self.text_shadow,
+            },
+            overline: match other.overline {
+                Some(v) => Some(v),
+                None => self.overline,
+            },
+            underline_style: match other.underline_style {
+                Some(v) => Some(v),
+                None => self.underline_style,
+            },
+            strikethrough_style: match other.strikethrough_style {
+                Some(v) => Some(v),
+                None => self.strikethrough_style,
+            },
+            word_break: match other.word_break {
+                Some(v) => Some(v),
+                None => self.word_break,
             },
         }
     }
@@ -2942,6 +3353,63 @@ impl Style {
         self
     }
 
+    /// Letter spacing (logical px; negative tightens).
+    #[must_use]
+    pub const fn letter_spacing(mut self, value: f32) -> Style {
+        self.letter_spacing = Some(px(value));
+        self
+    }
+
+    /// Word spacing (logical px; negative tightens).
+    #[must_use]
+    pub const fn word_spacing(mut self, value: f32) -> Style {
+        self.word_spacing = Some(px(value));
+        self
+    }
+
+    /// Ordered fallback font families (static names; system and
+    /// emoji fallback still apply after these).
+    #[must_use]
+    pub const fn font_fallbacks(mut self, fallbacks: &'static [&'static str]) -> Style {
+        self.font_fallbacks = Some(fallbacks);
+        self
+    }
+
+    /// Offset text shadow.
+    #[must_use]
+    pub const fn text_shadow(mut self, shadow: StyleTextShadow) -> Style {
+        self.text_shadow = Some(shadow);
+        self
+    }
+
+    /// Overline decoration.
+    #[must_use]
+    pub const fn overline(mut self, style: StyleUnderline) -> Style {
+        self.overline = Some(style);
+        self
+    }
+
+    /// Explicit underline style (wins over `underline(bool)`).
+    #[must_use]
+    pub const fn underline_style(mut self, style: StyleUnderline) -> Style {
+        self.underline_style = Some(style);
+        self
+    }
+
+    /// Explicit strikethrough style (wins over the bool).
+    #[must_use]
+    pub const fn strikethrough_style(mut self, style: StyleStrikethrough) -> Style {
+        self.strikethrough_style = Some(style);
+        self
+    }
+
+    /// Word-breaking behaviour.
+    #[must_use]
+    pub const fn word_break(mut self, word_break: StyleWordBreak) -> Style {
+        self.word_break = Some(word_break);
+        self
+    }
+
     /// Overflow on both axes.
     #[must_use]
     pub const fn overflow(self, overflow: StyleOverflow) -> Style {
@@ -3045,13 +3513,25 @@ impl Style {
         if let Some(justify_self) = self.justify_self.and_then(StyleAlignSelf::to_gpui) {
             element.style().justify_self = Some(justify_self);
         }
-        if self.white_space.is_some() || self.line_clamp.is_some() || self.text_overflow.is_some() {
+        if self.white_space.is_some()
+            || self.line_clamp.is_some()
+            || self.text_overflow.is_some()
+            || self.letter_spacing.is_some()
+            || self.word_spacing.is_some()
+            || self.font_fallbacks.is_some()
+            || self.text_shadow.is_some()
+            || self.overline.is_some()
+            || self.underline_style.is_some()
+            || self.strikethrough_style.is_some()
+            || self.word_break.is_some()
+        {
+            let text_color = self
+                .foreground
+                .map(|color| color.resolve(theme))
+                .unwrap_or_else(|| theme.colors.get(SemanticColor::Foreground));
             let text_style = element.text_style().get_or_insert_default();
             if let Some(white_space) = self.white_space {
-                text_style.white_space = Some(match white_space {
-                    StyleWhiteSpace::Normal => gpui::WhiteSpace::Normal,
-                    StyleWhiteSpace::NoWrap => gpui::WhiteSpace::Nowrap,
-                });
+                text_style.white_space = Some(white_space.to_gpui());
             }
             if let Some(clamp) = self.line_clamp {
                 text_style.line_clamp = Some(clamp);
@@ -3061,6 +3541,32 @@ impl Style {
                     StyleTextOverflow::Clip => gpui::SharedString::default(),
                     StyleTextOverflow::Ellipsis => "…".into(),
                 }));
+            }
+            if let Some(spacing) = self.letter_spacing {
+                text_style.letter_spacing = Some(spacing);
+            }
+            if let Some(spacing) = self.word_spacing {
+                text_style.word_spacing = Some(spacing);
+            }
+            if let Some(fallbacks) = self.font_fallbacks {
+                text_style.font_fallbacks = Some(gpui::FontFallbacks::from_fonts(
+                    fallbacks.iter().map(|name| name.to_string()).collect(),
+                ));
+            }
+            if let Some(shadow) = self.text_shadow {
+                text_style.text_shadow = Some(shadow.to_gpui(theme, text_color));
+            }
+            if let Some(overline) = self.overline {
+                text_style.overline = Some(overline.to_gpui(theme, text_color));
+            }
+            if let Some(underline) = self.underline_style {
+                text_style.underline = Some(underline.to_gpui(theme, text_color));
+            }
+            if let Some(strikethrough) = self.strikethrough_style {
+                text_style.strikethrough = Some(strikethrough.to_gpui(theme, text_color));
+            }
+            if let Some(word_break) = self.word_break {
+                text_style.word_break = Some(word_break.to_gpui());
             }
         }
 

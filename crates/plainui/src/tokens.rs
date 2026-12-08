@@ -627,6 +627,11 @@ pub struct TypographyTokens {
     pub letter_spacing_wide: f32,
     /// Wider letter-spacing (em).
     pub letter_spacing_wider: f32,
+    /// Extra word spacing (logical px; default 0).
+    pub word_spacing: f32,
+    /// Ordered fallback font families (`None` = GPUI platform
+    /// fallback only).
+    pub font_fallbacks: Option<Vec<gpui::SharedString>>,
 }
 
 impl Default for TypographyTokens {
@@ -650,6 +655,8 @@ impl Default for TypographyTokens {
             letter_spacing_normal: 0.0,
             letter_spacing_wide: 0.025,
             letter_spacing_wider: 0.05,
+            word_spacing: 0.0,
+            font_fallbacks: None,
         }
     }
 }

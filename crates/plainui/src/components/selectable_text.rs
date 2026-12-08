@@ -423,8 +423,8 @@ impl gpui::Element for SelectablePaintElement {
                     background_color: None,
                     underline: None,
                     strikethrough: None,
-                    letter_spacing: Default::default(),
-                    word_spacing: Default::default(),
+                    letter_spacing: state.styles.style.letter_spacing.unwrap_or_default(),
+                    word_spacing: state.styles.style.word_spacing.unwrap_or_default(),
                     overline: None,
                     text_shadow: None,
                 }]

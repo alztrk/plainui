@@ -3,10 +3,13 @@
 
 # Packaged showcase executable (built locally, never committed)
 /dist/
-
-# Packaged showcase executable (built locally, never committed)
-/dist/
 **/*.rs.bk
+
+# Internal development material (audit/task/progress notes and the
+# moved internal documents under .dev/docs/): kept locally, never
+# tracked. Previously tracked files moved here are removed from the
+# index without deleting the local copies.
+/.dev/
 
 # Per-developer tooling state (not shared configuration)
 .idea/

@@ -6,7 +6,7 @@ layout (flex fully upstream; grid track templates via the minimal
 vendored patch). Definitions are reusable data (`LayoutConfig`,
 `GridConfig`), identical definitions load from `plainui.toml`
 presets, and responsive overrides evaluate at layout time — no
-per-frame polling anywhere. See `CSS_COVERAGE.md` for the full
+per-frame polling anywhere. See `.dev/docs/CSS_COVERAGE.md` for the full
 capability matrix including honest gaps.
 
 ## Flex
@@ -122,7 +122,7 @@ Observed::new(content)
 
 Handlers run during prepaint; update entity state and
 `cx.notify()` from them rather than mutating shared state
-directly. See `CSS_COVERAGE.md` for limits (no thresholds, no
+directly. See `.dev/docs/CSS_COVERAGE.md` for limits (no thresholds, no
 occlusion detection).
 
 ## Units: viewport & container relative
@@ -171,7 +171,7 @@ win over logical ones on the same edge. Under RTL a flex `row`
 mirrors to `row-reverse` (justify follows automatically);
 grid placement lines stay physical. This is layout-level
 direction only — full bidi text shaping is a later phase
-(`CSS_COVERAGE.md`).
+(`.dev/docs/CSS_COVERAGE.md`).
 
 ## Fixed & sticky
 

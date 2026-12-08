@@ -14,7 +14,7 @@
 //! the tab order, shows the theme focus ring, and GPUI delivers keyboard
 //! clicks (Space/Enter) through the same click handler as the mouse.
 //! Focus-visible (keyboard-only ring) is GPUI-`main`-only; on the pinned
-//! GPUI the ring follows GPUI focus styling — see `GPUI_CAPABILITIES.md`.
+//! GPUI the ring follows GPUI focus styling — see `.dev/docs/GPUI_CAPABILITIES.md`.
 
 use super::spinner::Spinner;
 use super::tooltip::{IntoTooltipSpec, TooltipSpec};

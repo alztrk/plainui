@@ -19,7 +19,7 @@
 //! **scale/rotation transforms are not** exposed by GPUI's public
 //! element API, so `scale`/`rotate` animation targets are computed
 //! and reported by [`AnimationHandle::progress`] but not rendered
-//! (see `RENDERING_CAPABILITIES.md`). Colour/length/style-property
+//! (see `.dev/docs/RENDERING_CAPABILITIES.md`). Colour/length/style-property
 //! transitions are real via interpolated `Style` application in
 //! components (see [`TransitionDriver`]).
 

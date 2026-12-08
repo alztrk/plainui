@@ -173,5 +173,5 @@ keys, no global registry.
 Behaviours are plain data owned by the caller's entity/struct —
 no timers, no registries, no per-behaviour frames. Peer/observer
 registries are bounded and generation-swept (see
-`PERFORMANCE_POLICY.md`); unmount cleanup is dropping the owner
+`.dev/docs/PERFORMANCE_POLICY.md`); unmount cleanup is dropping the owner
 state (plus `clear_peer_state` for published peers).

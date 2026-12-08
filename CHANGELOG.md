@@ -1,0 +1,40 @@
+# Changelog
+
+All notable changes to PlainUI are recorded here. PlainUI has not been
+published yet (no crates.io release, no GitHub release — see
+`README.md`); entries describe the local `main` history. Dates are
+commit dates, and runtime behaviour is owner-verified manually —
+compile verification is reported per change in `ROADMAP.md`.
+
+## Unreleased
+
+### Repository organization
+
+- Internal technical documents (architecture, policies, capability
+  research, coverage matrices) moved from the repository root to the
+  local, gitignored `.dev/docs/` directory. Public documentation,
+  the Rust doc comments, `README.md`, `AGENTS.md`, `ROADMAP.md`,
+  `CONTRIBUTING.md`, `LICENSE`, and third-party notices stay
+  tracked at the root; references to moved documents were updated.
+
+### Delivered foundation (see `ROADMAP.md` items 1–6)
+
+- Design system: OKLCH colour system, tokens, semantic colours,
+  theme engine, unified const `Style` bags, and `plainui.toml`
+  configuration.
+- Core components on shared headless behaviours, the shared
+  overlay engine (Popover, menus, Dialog, Drawer, Toast, HoverCard,
+  Tooltip, Select), the Semantic Action Engine, and the Pointer
+  Capture Engine.
+- Accessibility Engine with a Windows UI Automation bridge
+  (other platforms metadata-only).
+- Nine optional built-in icon packs behind Cargo features.
+- CSS/layout/typography completion on GPUI/Taffy (positioning,
+  stacking, container/viewport units, grid/flex completion,
+  conditional styles, observers).
+- Motion and Effects engines; the vendored-GPUI DirectX fx
+  capture/composite renderer (procedural GPU gradients, masks,
+  blend modes, custom shaders, refraction) with capability-gated
+  fallbacks on other platforms.
+- Native showcase gallery at `crates/showcase`, packaged locally
+  under `dist/showcase/` (gitignored build output).

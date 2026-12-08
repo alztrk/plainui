@@ -86,7 +86,7 @@ Implemented today (Phase 0 foundation + Phase 1):
   colour-filter/subtree-transform/inner-shadow via the vendored
   GPUI fx capture patch (DirectX/Blade), honestly
   capability-reported elsewhere. See [`EFFECTS.md`](EFFECTS.md)
-  and [`RENDERING_CAPABILITIES.md`](RENDERING_CAPABILITIES.md).
+  and [`.dev/docs/RENDERING_CAPABILITIES.md`](.dev/docs/RENDERING_CAPABILITIES.md).
 - Native Rendering Engine layer (`rendering` + `connected`):
   renderer capability registry, affine `Transform2D` math
   (compose/inverse/origin), bounded paint-resource caches, and
@@ -122,24 +122,24 @@ Implemented today (Phase 0 foundation + Phase 1):
 - Rustfmt, Clippy, EditorConfig, `.gitignore`, and GitHub Actions CI
   (format/lint/build/test; Windows is the required gate, macOS/Linux are
   best-effort until their native dependencies are verified).
-- Documentation: [`ARCHITECTURE.md`](ARCHITECTURE.md),
-  [`DESIGN_PRINCIPLES.md`](DESIGN_PRINCIPLES.md),
-  [`GPUI_CAPABILITIES.md`](GPUI_CAPABILITIES.md), [`ROADMAP.md`](ROADMAP.md),
+- Documentation: [`.dev/docs/ARCHITECTURE.md`](.dev/docs/ARCHITECTURE.md),
+  [`.dev/docs/DESIGN_PRINCIPLES.md`](.dev/docs/DESIGN_PRINCIPLES.md),
+  [`.dev/docs/GPUI_CAPABILITIES.md`](.dev/docs/GPUI_CAPABILITIES.md), [`ROADMAP.md`](ROADMAP.md),
   [`CONFIGURATION.md`](CONFIGURATION.md), [`MOTION.md`](MOTION.md),
-  [`EFFECTS.md`](EFFECTS.md), [`RENDERING_CAPABILITIES.md`](RENDERING_CAPABILITIES.md),
+  [`EFFECTS.md`](EFFECTS.md), [`.dev/docs/RENDERING_CAPABILITIES.md`](.dev/docs/RENDERING_CAPABILITIES.md),
   [`ACCESSIBILITY.md`](ACCESSIBILITY.md), [`OVERLAYS.md`](OVERLAYS.md),
   [`FOCUS.md`](FOCUS.md), [`COMPONENT_IDENTITY.md`](COMPONENT_IDENTITY.md),
   [`CUSTOM_VARIANTS.md`](CUSTOM_VARIANTS.md), [`SLOTS.md`](SLOTS.md),
-  [`SHADERS.md`](SHADERS.md), [`PLATFORM_SUPPORT.md`](PLATFORM_SUPPORT.md),
+  [`SHADERS.md`](SHADERS.md), [`.dev/docs/PLATFORM_SUPPORT.md`](.dev/docs/PLATFORM_SUPPORT.md),
   [`ICONS.md`](ICONS.md), [`SEMANTIC_ACTIONS.md`](SEMANTIC_ACTIONS.md),
   [`POINTER_CAPTURE.md`](POINTER_CAPTURE.md),
-  [`PERFORMANCE_POLICY.md`](PERFORMANCE_POLICY.md),
-  [`DEPENDENCY_POLICY.md`](DEPENDENCY_POLICY.md),
-  [`COMPOSITION.md`](COMPOSITION.md), [`RECIPES.md`](RECIPES.md),
-  [`DESIGN_SYSTEMS.md`](DESIGN_SYSTEMS.md),
-  [`GLASS_ROADMAP.md`](GLASS_ROADMAP.md),
-  [`DOCUMENTATION_ROADMAP.md`](DOCUMENTATION_ROADMAP.md),
-  [`STUDIO_ROADMAP.md`](STUDIO_ROADMAP.md),
+  [`.dev/docs/PERFORMANCE_POLICY.md`](.dev/docs/PERFORMANCE_POLICY.md),
+  [`.dev/docs/DEPENDENCY_POLICY.md`](.dev/docs/DEPENDENCY_POLICY.md),
+  [`.dev/docs/COMPOSITION.md`](.dev/docs/COMPOSITION.md), [`.dev/docs/RECIPES.md`](.dev/docs/RECIPES.md),
+  [`.dev/docs/DESIGN_SYSTEMS.md`](.dev/docs/DESIGN_SYSTEMS.md),
+  [`.dev/docs/GLASS_ROADMAP.md`](.dev/docs/GLASS_ROADMAP.md),
+  [`.dev/docs/DOCUMENTATION_ROADMAP.md`](.dev/docs/DOCUMENTATION_ROADMAP.md),
+  [`.dev/docs/STUDIO_ROADMAP.md`](.dev/docs/STUDIO_ROADMAP.md),
   [`THIRD_PARTY_ICONS.md`](THIRD_PARTY_ICONS.md),
   [`CONTRIBUTING.md`](CONTRIBUTING.md), [`AGENTS.md`](AGENTS.md).
 
@@ -171,7 +171,7 @@ Implemented today (Phase 0 foundation + Phase 1):
 │                             # Shadows/Themes/Tokens pages, live theming
 ├─ .github/workflows/ci.yml
 ├─ README.md / AGENTS.md / CONTRIBUTING.md
-├─ ARCHITECTURE.md / ROADMAP.md / DESIGN_PRINCIPLES.md / GPUI_CAPABILITIES.md
+├─ .dev/docs/ARCHITECTURE.md / ROADMAP.md / .dev/docs/DESIGN_PRINCIPLES.md / .dev/docs/GPUI_CAPABILITIES.md
 ├─ rustfmt.toml / clippy.toml / .editorconfig / .gitignore
 ```
 
@@ -180,7 +180,7 @@ primitives, events, focus, cursor, typography, motion, effects,
 accessibility, icons, platform, showcase) are planned as **modules inside
 the single `plainui` crate** — not as a fragmented crate per subsystem — so
 users keep one dependency and one coherent public API. See
-[`ARCHITECTURE.md`](ARCHITECTURE.md) for the module map and dependency rules.
+[`.dev/docs/ARCHITECTURE.md`](.dev/docs/ARCHITECTURE.md) for the module map and dependency rules.
 
 ## Quick start (Phase 0 reality check)
 
@@ -188,7 +188,7 @@ Prerequisites: a stable Rust toolchain. Phase 0 was verified with
 **rustc 1.95.0 on Windows**; that is the declared baseline
 (`rust-version = "1.95"`) until CI proves lower versions. Windows is the
 primary development platform; macOS and Linux are supported by design but
-not yet verified in CI (see [`GPUI_CAPABILITIES.md`](GPUI_CAPABILITIES.md) §12).
+not yet verified in CI (see [`.dev/docs/GPUI_CAPABILITIES.md`](.dev/docs/GPUI_CAPABILITIES.md) §12).
 
 ```sh
 git clone <this-repository>
@@ -258,13 +258,13 @@ rustc 1.100.0, so it cannot be the baseline with a stable 1.95 toolchain.
 `main` also adds capabilities PlainUI wants later — physical springs,
 container queries, `App::reduce_motion`, an AccessKit accessibility tree,
 and a split `gpui_platform` crate. The full, source-verified comparison is
-in [`GPUI_CAPABILITIES.md`](GPUI_CAPABILITIES.md), including an explicit
+in [`.dev/docs/GPUI_CAPABILITIES.md`](.dev/docs/GPUI_CAPABILITIES.md), including an explicit
 upgrade gate to revisit before Phase 1. Do not float GPUI with
 `version = "*"` in your own projects if you depend on this pin.
 
 ## Design commitments
 
-Summarised from [`DESIGN_PRINCIPLES.md`](DESIGN_PRINCIPLES.md):
+Summarised from [`.dev/docs/DESIGN_PRINCIPLES.md`](.dev/docs/DESIGN_PRINCIPLES.md):
 
 1. Native GPUI rendering and events only — reuse GPUI's layout (Taffy),
    text, windowing, and event systems instead of reimplementing them.
@@ -281,7 +281,7 @@ Summarised from [`DESIGN_PRINCIPLES.md`](DESIGN_PRINCIPLES.md):
    with the honest caveat that upstream GPUI 0.2.2 has no accessibility
    tree (AccessKit exists only on `main`); PlainUI carries its own
    semantic tree and a Windows UIA bridge in the vendored patch series
-   (see `GPUI_CAPABILITIES.md` §11 and `ACCESSIBILITY.md`).
+   (see `.dev/docs/GPUI_CAPABILITIES.md` §11 and `ACCESSIBILITY.md`).
 7. Evolve in verified phases — no placeholder APIs, dummy components, or
    dead code shipped as if it worked.
 
@@ -306,9 +306,9 @@ Contributors and AI coding agents should also read [`AGENTS.md`](AGENTS.md).
 
 | Document | Purpose |
 | --- | --- |
-| [`ARCHITECTURE.md`](ARCHITECTURE.md) | Workspace layout, module map, dependency rules, Phase 0 decisions |
+| [`.dev/docs/ARCHITECTURE.md`](.dev/docs/ARCHITECTURE.md) | Workspace layout, module map, dependency rules, Phase 0 decisions |
 | [`ROADMAP.md`](ROADMAP.md) | Phased plan from Foundation to Showcase, with exit criteria |
-| [`DESIGN_PRINCIPLES.md`](DESIGN_PRINCIPLES.md) | The principles every future API must satisfy |
-| [`GPUI_CAPABILITIES.md`](GPUI_CAPABILITIES.md) | Source-verified GPUI capability/gap research for the pinned version vs `main` |
+| [`.dev/docs/DESIGN_PRINCIPLES.md`](.dev/docs/DESIGN_PRINCIPLES.md) | The principles every future API must satisfy |
+| [`.dev/docs/GPUI_CAPABILITIES.md`](.dev/docs/GPUI_CAPABILITIES.md) | Source-verified GPUI capability/gap research for the pinned version vs `main` |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | Developer setup and quality gates |
 | [`AGENTS.md`](AGENTS.md) | Instructions for AI agents working in this repository |

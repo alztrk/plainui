@@ -23,7 +23,7 @@
 //!   (transform, gaussian blur, colour matrix) — real subtree
 //!   transforms, content/backdrop blur, and colour filters on
 //!   supported renderers; skipped (capability-reported) on
-//!   Metal/test. See `ARCHITECTURE.md` §Native Rendering Engine.
+//!   Metal/test. See `.dev/docs/ARCHITECTURE.md` §Native Rendering Engine.
 //!
 //! Resource policy: caches are thread-local and hard-bounded
 //! (LRU eviction). Immutable configs (effects/gradients) are
@@ -90,7 +90,7 @@ impl Default for RenderingConfig {
 
 /// What the pinned GPUI 0.2.2 public paint API can actually do,
 /// as seen by the Native Rendering Engine. Machine-readable form
-/// of `RENDERING_CAPABILITIES.md`.
+/// of `.dev/docs/RENDERING_CAPABILITIES.md`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RendererCapabilities {
     /// GPU adapter description (empty when unknown/unsupported).

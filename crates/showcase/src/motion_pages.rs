@@ -1284,7 +1284,7 @@ impl Showcase {
                     .child(capability_row("subtree colour filters", caps.subtree_color_filter))
                     .child(note(
                         theme,
-                        "RendererCapabilities::current() is the machine-readable matrix (see RENDERING_CAPABILITIES.md). Subtree transforms, blur, filters and procedural gradients render for real via the vendored fx capture/composite path on DirectX/Blade; Metal reports them unavailable and PlainUI skips instead of faking.",
+                        "RendererCapabilities::current() is the machine-readable matrix (see .dev/docs/RENDERING_CAPABILITIES.md). Subtree transforms, blur, filters and procedural gradients render for real via the vendored fx capture/composite path on DirectX/Blade; Metal reports them unavailable and PlainUI skips instead of faking.",
                     )),
             ))
     }

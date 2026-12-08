@@ -39,7 +39,7 @@ tests, benchmarks or the showcase); **planned** = not started.
    user-select gating, group/data conditional styles
    (`StyleScope`), scroll snap + smooth-scroll driver,
    resize/visibility observers, TOML keys + grid/scroll presets,
-   Showcase Utilities page, `CSS_COVERAGE.md` / `UTILITIES.md` /
+   Showcase Utilities page, `.dev/docs/CSS_COVERAGE.md` / `UTILITIES.md` /
    `LAYOUT.md`.
    **Native Layout Engine Completion subpackage — ✅
    implementation-complete (compile-verified):** real fixed &
@@ -48,7 +48,7 @@ tests, benchmarks or the showcase); **planned** = not started.
    viewport units and container units, intrinsic sizing via
    measured roots, LTR/RTL logical-property completion, grid
    dense-flow audit (Taffy-native, already mapped), and the
-   flex/grid coverage audit (matrix in `CSS_COVERAGE.md`).
+   flex/grid coverage audit (matrix in `.dev/docs/CSS_COVERAGE.md`).
    **Typography Completion, Interaction & Conditional Styles,
    and Native Layout Follow-up subpackages — ✅
    implementation-complete (compile-verified):** letter/word
@@ -63,7 +63,7 @@ tests, benchmarks or the showcase); **planned** = not started.
    peer/structural/combined conditions, focus-within, style
    unset/inheritance contract, scroll padding/margin/overscroll,
    scroll-linked motion, observer clipping/lifecycle — see
-   `TYPOGRAPHY.md`, `CONDITIONAL_STYLES.md`, `CSS_COVERAGE.md`.
+   `TYPOGRAPHY.md`, `CONDITIONAL_STYLES.md`, `.dev/docs/CSS_COVERAGE.md`.
    Remaining parent-phase work: full bidi embedding (GPUI/
    DirectWrite responsibility), GPUI-text collapsing-mode
    selection index deviation (documented), elastic overscroll
@@ -143,8 +143,8 @@ tests, benchmarks or the showcase); **planned** = not started.
    Remaining: Slider vertical orientation, menu item
    navigation internals staying layer-owned by design.
    Specialized designs remain
-   Recipes built from these primitives (`COMPOSITION.md` /
-   `RECIPES.md`), not core components.
+   Recipes built from these primitives (`.dev/docs/COMPOSITION.md` /
+   `.dev/docs/RECIPES.md`), not core components.
 6. **Advanced GPU Graphics — ✅ implementation-complete
    (compile-verified).** Multi-texture/multi-sampler custom
    shaders (`t2..t4`/`s1..s3`, back-compat), typed uniforms +
@@ -162,13 +162,13 @@ tests, benchmarks or the showcase); **planned** = not started.
    (GPU gradient shader stays OKLCH), no dirty-region
    rendering (GPUI full-frame present), DirectX-only shader/
    blend paths (capability-gated elsewhere). See
-   `GPU_ARCHITECTURE.md`.
+   `GPU_.dev/docs/ARCHITECTURE.md`.
 7. **Independent Glass Engine** — planned as its own package
-   (`GLASS_ROADMAP.md`); builds on Effects + GPU renderer, never
+   (`.dev/docs/GLASS_ROADMAP.md`); builds on Effects + GPU renderer, never
    a blur+opacity fake.
 8. General-purpose Component Collection — planned (composition-first:
    specialized editors are Recipes, not core components —
-   `COMPOSITION.md`, `RECIPES.md`).
+   `.dev/docs/COMPOSITION.md`, `.dev/docs/RECIPES.md`).
 9. Reactive State & Form Engine — planned.
 10. Command & Interaction Engine — planned (builds on the
     Semantic Action Engine).
@@ -188,20 +188,20 @@ tests, benchmarks or the showcase); **planned** = not started.
 22. Linux & macOS GPUI Support — planned (after Windows functional
     completion; Linux/macOS bridges remain MetadataOnly meanwhile).
 23. Multi-Design System Implementation — planned
-    (`DESIGN_SYSTEMS.md`; shared behaviour engines, per-system visuals).
+    (`.dev/docs/DESIGN_SYSTEMS.md`; shared behaviour engines, per-system visuals).
 24. Complete Visual Refinement — planned (deliberately last among
     functional work).
-25. Recipes & Composition Gallery — planned (`RECIPES.md`).
+25. Recipes & Composition Gallery — planned (`.dev/docs/RECIPES.md`).
 26. Native Showcase & GitHub Pages — planned
-    (`DOCUMENTATION_ROADMAP.md`; Pages is static docs hosting, the
+    (`.dev/docs/DOCUMENTATION_ROADMAP.md`; Pages is static docs hosting, the
     native Showcase remains the rendering reference).
 27. API Stabilization & PlainUI v1.0 — planned.
-28. PlainUI Studio — separate future project (`STUDIO_ROADMAP.md`),
+28. PlainUI Studio — separate future project (`.dev/docs/STUDIO_ROADMAP.md`),
     not part of the library.
 
 Cross-cutting constraints for every item above: performance/memory
-policy (`PERFORMANCE_POLICY.md`), minimum-dependency policy
-(`DEPENDENCY_POLICY.md`), MIT + third-party attribution hygiene,
+policy (`.dev/docs/PERFORMANCE_POLICY.md`), minimum-dependency policy
+(`.dev/docs/DEPENDENCY_POLICY.md`), MIT + third-party attribution hygiene,
 compile-only agent verification with owner-run manual checks, and
 no GitHub Release/installer distribution (library-consumption model).
 
@@ -211,7 +211,7 @@ Scope: repository, workspace, research, and documentation only. No
 components, colour palette, animation engine, or responsive engine.
 
 - [x] GPUI research against source (pinned 0.2.2 **and** current `main`)
-      recorded in [`GPUI_CAPABILITIES.md`](GPUI_CAPABILITIES.md), including
+      recorded in [`.dev/docs/GPUI_CAPABILITIES.md`](.dev/docs/GPUI_CAPABILITIES.md), including
       layout, styling, rendering, text, events, focus, cursors, animation,
       selection, clipboard, responsive/container-query, and accessibility
       support — with “not found in inspected source” wording where a
@@ -241,7 +241,7 @@ features. The licence decision was subsequently made by the owner: **MIT**
    `gpui_platform` split, springs, container queries, reduced motion, and
    accessibility on Windows. Until then, no main-only APIs. *(Re-evaluated
    at Phase 1 start: upstream unchanged, pin retained — see
-   `GPUI_CAPABILITIES.md` §12.)*
+   `.dev/docs/GPUI_CAPABILITIES.md` §12.)*
 2. **Public repository** — owner decision on GitHub organisation/name and
    only then: remote creation/push (explicitly forbidden in Phase 0; the
    repository is not shared publicly yet). Licence was decided by the
@@ -443,7 +443,7 @@ animations/stagger/gradients/effects/transforms/filters.*]`),
 with Motion/Effects showcase pages. **Deferred/blocked by GPUI
 0.2.2:** rendered scale/rotation (computed only), blur/backdrop
 blur, radial gradients, colour filters, and FLIP layout animation
-(paint translation only) — see `RENDERING_CAPABILITIES.md`.
+(paint translation only) — see `.dev/docs/RENDERING_CAPABILITIES.md`.
 Runtime feel is owner-verified in the showcase.
 
 **Follow-up (P0 fixes + Native Rendering Engine):** owner manual
@@ -465,7 +465,7 @@ presets with responsive rules, a coalesced frame scheduler with
 frame-generation lifecycle sweeps, FLIP measurement, component
 motion/effect config completion for every component, and the
 Windows native reduced-motion query — see
-`RENDERING_CAPABILITIES.md` for the per-capability matrix.
+`.dev/docs/RENDERING_CAPABILITIES.md` for the per-capability matrix.
 
 **Core Architecture Finalization + Accessibility + Advanced Overlay
 Engine (delivered):** structural component identity (vendored
@@ -487,7 +487,7 @@ with Tooltip integrated; user custom fragment shaders on DirectX
 already in place (window-sized pooled fx targets, LRU gradient
 cache + `texture_budget_mb`). See `OVERLAYS.md`, `ACCESSIBILITY.md`,
 `FOCUS.md`, `COMPONENT_IDENTITY.md`, `SHADERS.md`,
-`PLATFORM_SUPPORT.md` for per-feature status and coverage matrices.
+`.dev/docs/PLATFORM_SUPPORT.md` for per-feature status and coverage matrices.
 
 **Closure package (delivered):** Select migrated onto the shared
 anchored layer (placement/collision/dismissal/typeahead/disabled
@@ -521,7 +521,7 @@ Goal: close the gaps the pinned GPUI leaves open.
   property/structure/selection/text), stale-node handling; Grid/
   Table is foundation-only until data components exist. Remaining:
   macOS/Linux bridges and the upstream AccessKit path if GPUI is
-  ever upgraded (§11 of `GPUI_CAPABILITIES.md`).
+  ever upgraded (§11 of `.dev/docs/GPUI_CAPABILITIES.md`).
 - Icon system: ✅ delivered in the 2026 consolidation — nine
   built-in packs behind Cargo features, typed consts, pack
   styles, semantic mapping, `svg!` macro (`ICONS.md`).

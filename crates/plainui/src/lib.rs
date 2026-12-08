@@ -28,7 +28,7 @@
 //! curated [`prelude`] module (`use plainui::prelude::*;`), which
 //! brings the main builders in with a single import.
 //!
-//! ## Design commitments (see `DESIGN_PRINCIPLES.md`)
+//! ## Design commitments (see `.dev/docs/DESIGN_PRINCIPLES.md`)
 //!
 //! - Native GPUI rendering and events only: no HTML, CSS, JavaScript,
 //!   WebView, or browser engine, and no runtime CSS parser.

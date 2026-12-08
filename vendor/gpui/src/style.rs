@@ -786,6 +786,23 @@ impl Style {
         cx: &mut App,
         continuation: impl FnOnce(&mut Window, &mut App),
     ) {
+        self.paint_split(bounds, window, cx, |_window, _cx| {}, continuation)
+    }
+
+    /// PlainUI patch: like [`Style::paint`], but invokes
+    /// `pre_background` after box shadows and before the
+    /// background quad, so negative stacking children can
+    /// paint behind this element's background (CSS negative
+    /// z-index semantics) while staying inside the same
+    /// opacity/mask/text-style contexts.
+    pub fn paint_split(
+        &self,
+        bounds: Bounds<Pixels>,
+        window: &mut Window,
+        cx: &mut App,
+        pre_background: impl FnOnce(&mut Window, &mut App),
+        continuation: impl FnOnce(&mut Window, &mut App),
+    ) {
         #[cfg(debug_assertions)]
         if self.debug_below {
             cx.set_global(DebugBelow)
@@ -803,6 +820,8 @@ impl Style {
             .clamp_radii_for_quad_size(bounds.size);
 
         window.paint_shadows(bounds, corner_radii, &self.box_shadow);
+
+        pre_background(window, cx);
 
         let background_color = self.background.as_ref().and_then(Fill::color);
         if background_color.is_some_and(|color| !color.is_transparent()) {

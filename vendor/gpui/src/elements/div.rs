@@ -1514,29 +1514,40 @@ impl Element for Div {
             .map(|provider| provider.provide(window, cx));
 
         window.with_image_cache(image_cache, |window| {
-            self.interactivity.paint(
+            // PlainUI patch: negative z-index children paint
+            // before this element's background (CSS semantics);
+            // zero/positive children paint after it, ascending.
+            let mut levels = Vec::with_capacity(request_layout.child_layout_ids.len());
+            for layout_id in &request_layout.child_layout_ids {
+                levels.push(window.z_index_for_layout(*layout_id));
+            }
+            let order = stacking_order(&request_layout.child_layout_ids, window);
+            self.interactivity.paint_split(
                 global_id,
                 inspector_id,
                 bounds,
                 hitbox.as_ref(),
                 window,
                 cx,
-                |style, window, cx| {
+                |style, window, cx, pre_background| {
                     // skip children
                     if style.display == Display::None {
                         return;
                     }
 
-                    // PlainUI patch: same stacking order as prepaint.
-                    match stacking_order(&request_layout.child_layout_ids, window) {
+                    match &order {
                         Some(order) => {
-                            for index in order {
-                                self.children[index].paint(window, cx);
+                            for &index in order.iter() {
+                                if (levels[index] < 0) == pre_background {
+                                    self.children[index].paint(window, cx);
+                                }
                             }
                         }
                         None => {
-                            for child in &mut self.children {
-                                child.paint(window, cx);
+                            if !pre_background {
+                                for child in &mut self.children {
+                                    child.paint(window, cx);
+                                }
                             }
                         }
                     }
@@ -1879,6 +1890,44 @@ impl Interactivity {
         cx: &mut App,
         f: impl FnOnce(&Style, &mut Window, &mut App),
     ) {
+        let mut f = Some(f);
+        self.paint_split(
+            global_id,
+            _inspector_id,
+            bounds,
+            hitbox,
+            window,
+            cx,
+            |style, window, cx, pre_background| {
+                if !pre_background {
+                    if let Some(f) = f.take() {
+                        f(style, window, cx);
+                    }
+                }
+            },
+        )
+    }
+
+    /// PlainUI patch: like [`Interactivity::paint`], but the
+    /// callback runs twice: once with `pre_background = true`
+    /// before this element's background is painted (negative
+    /// stacking children), and once with `false` for normal
+    /// content. Both phases run inside the same opacity,
+    /// text-style, content-mask, and tab-group contexts.
+    #[allow(clippy::too_many_arguments)]
+    pub fn paint_split(
+        &mut self,
+        global_id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        hitbox: Option<&Hitbox>,
+        window: &mut Window,
+        cx: &mut App,
+        f: impl FnMut(&Style, &mut Window, &mut App, bool),
+    ) {
+        // Both paint phases call the callback sequentially;
+        // RefCell lets the two phase closures share it.
+        let f_cell = std::cell::RefCell::new(f);
         self.hovered = hitbox.map(|hitbox| hitbox.is_hovered(window));
         window.with_optional_element_state::<InteractiveElementState, _>(
             global_id,
@@ -1911,7 +1960,23 @@ impl Interactivity {
                 }
 
                 window.with_element_opacity(style.opacity, |window| {
-                    style.paint(bounds, window, cx, |window: &mut Window, cx: &mut App| {
+                    style.paint_split(
+                        bounds,
+                        window,
+                        cx,
+                        |window: &mut Window, cx: &mut App| {
+                            window.with_text_style(style.text_style().cloned(), |window| {
+                                window.with_content_mask(
+                                    style.overflow_mask(bounds, window.rem_size()),
+                                    |window| {
+                                        window.with_tab_group(tab_group, |window| {
+                                            f_cell.borrow_mut()(&style, window, cx, true);
+                                        })
+                                    },
+                                )
+                            });
+                        },
+                        |window: &mut Window, cx: &mut App| {
                         window.with_text_style(style.text_style().cloned(), |window| {
                             window.with_content_mask(
                                 style.overflow_mask(bounds, window.rem_size()),
@@ -1954,7 +2019,7 @@ impl Interactivity {
                                         }
 
                                         self.paint_keyboard_listeners(window, cx);
-                                        f(&style, window, cx);
+                                        f_cell.borrow_mut()(&style, window, cx, false);
 
                                         if let Some(_hitbox) = hitbox {
                                             #[cfg(any(feature = "inspector", debug_assertions))]
@@ -1972,7 +2037,8 @@ impl Interactivity {
                                 },
                             );
                         });
-                    });
+                        },
+                    );
                 });
 
                 ((), element_state)

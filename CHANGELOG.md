@@ -8,6 +8,15 @@ compile verification is reported per change in `ROADMAP.md`.
 
 ## Unreleased
 
+### Charts & Visualization
+
+- New `charts` module: bar/line/area/pie `Chart` painted on
+  GPUI canvas (`paint_path`/`paint_quad`) with div axis tick
+  labels, category labels and legends, theme semantic color
+  cycle, empty-data handling, and accessible data summaries;
+  pure `LinearScale`/`nice_ticks` scale math exported for
+  custom renderers. See `CHARTS.md`.
+
 ### Virtualization & Data
 
 - New `virtualization` module: headless `FixedWindow` /

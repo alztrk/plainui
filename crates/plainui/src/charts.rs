@@ -1,0 +1,743 @@
+//! Charts & Visualization: bar/line/area/pie charts painted
+//! on GPUI's canvas with `paint_path`/`paint_quad`, driven by
+//! pure scale math ([`LinearScale`], [`nice_ticks`]) that
+//! callers can reuse for custom renderers.
+//!
+//! Axis tick labels and legends are ordinary divs (crisp text
+//! through the normal text system); the plot itself is one
+//! canvas element whose prepaint computes geometry from the
+//! real bounds. Colors resolve per series (explicit
+//! `StyleColor` or the theme semantic cycle). The chart root
+//! registers as an image with a text summary for assistive
+//! tech; pair with a data table (recipes) for full tabular
+//! access to the same numbers.
+
+use crate::semantic::SemanticColor;
+use crate::style::{Style, StyleProps};
+use crate::theme::{Theme, resolve_theme};
+use gpui::{
+    AnyElement, App, Bounds, ElementId, Hsla, InteractiveElement, IntoElement, ParentElement,
+    PathBuilder, Pixels, Point, Styled, Window, canvas, div, fill, point, px,
+};
+
+/// A linear domain→range scale (f64 domain, px range).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LinearScale {
+    /// Domain minimum.
+    pub domain_min: f64,
+    /// Domain maximum.
+    pub domain_max: f64,
+    /// Range value for the domain minimum (px).
+    pub range_min: f32,
+    /// Range value for the domain maximum (px).
+    pub range_max: f32,
+}
+
+impl LinearScale {
+    /// New scale (degenerate domains collapse to the range midpoint).
+    #[must_use]
+    pub fn new(domain_min: f64, domain_max: f64, range_min: f32, range_max: f32) -> LinearScale {
+        LinearScale {
+            domain_min,
+            domain_max,
+            range_min,
+            range_max,
+        }
+    }
+
+    /// Map a domain value into the range (clamped).
+    #[must_use]
+    pub fn map(&self, value: f64) -> f32 {
+        let span = self.domain_max - self.domain_min;
+        if !span.is_finite() || span <= 0.0 {
+            return (self.range_min + self.range_max) * 0.5;
+        }
+        let t = ((value - self.domain_min) / span).clamp(0.0, 1.0) as f32;
+        self.range_min + (self.range_max - self.range_min) * t
+    }
+}
+
+/// "Nice" axis ticks covering `[min, max]` with about `count`
+/// intervals (1/2/5×10^k steps). Non-finite/degenerate inputs
+/// return an empty vec safely.
+#[must_use]
+pub fn nice_ticks(min: f64, max: f64, count: usize) -> Vec<f64> {
+    if count == 0 || !min.is_finite() || !max.is_finite() {
+        return Vec::new();
+    }
+    let (mut lo, mut hi) = if min <= max { (min, max) } else { (max, min) };
+    if lo == hi {
+        lo -= 0.5;
+        hi += 0.5;
+    }
+    let raw_step = (hi - lo) / count as f64;
+    if !raw_step.is_finite() || raw_step <= 0.0 {
+        return Vec::new();
+    }
+    let magnitude = 10f64.powf(raw_step.log10().floor());
+    let normalized = raw_step / magnitude;
+    let step_factor = if normalized < 1.5 {
+        1.0
+    } else if normalized < 3.5 {
+        2.0
+    } else if normalized < 7.5 {
+        5.0
+    } else {
+        10.0
+    };
+    let step = step_factor * magnitude;
+    let start = (lo / step).floor() * step;
+    let mut ticks = Vec::new();
+    let mut value = start;
+    // Bound the loop defensively (step > 0 by construction).
+    for _ in 0..10_000 {
+        if value > hi + step * 0.5 {
+            break;
+        }
+        if value >= lo - step * 0.5 {
+            ticks.push((value * 1e10).round() / 1e10);
+        }
+        value += step;
+    }
+    ticks
+}
+
+/// Chart kind.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum ChartKind {
+    /// Grouped bars per category (zero baseline).
+    #[default]
+    Bars,
+    /// Polylines per series.
+    Lines,
+    /// Filled area under each line (in series order).
+    Area,
+    /// Pie slices from the first series (values clamped ≥ 0).
+    Pie,
+}
+
+/// One data series.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ChartSeries {
+    /// Legend/label name.
+    pub name: String,
+    /// Values in category order.
+    pub values: Vec<f64>,
+    /// Explicit color (theme semantic cycle when `None`).
+    pub color: Option<crate::style::StyleColor>,
+}
+
+impl ChartSeries {
+    /// New series from values.
+    #[must_use]
+    pub fn new(name: impl Into<String>, values: Vec<f64>) -> ChartSeries {
+        ChartSeries {
+            name: name.into(),
+            values,
+            color: None,
+        }
+    }
+
+    /// Series with an explicit color.
+    #[must_use]
+    pub fn colored(
+        name: impl Into<String>,
+        values: Vec<f64>,
+        color: crate::style::StyleColor,
+    ) -> ChartSeries {
+        ChartSeries {
+            name: name.into(),
+            values,
+            color: Some(color),
+        }
+    }
+}
+
+const PALETTE: [SemanticColor; 6] = [
+    SemanticColor::Primary,
+    SemanticColor::Accent,
+    SemanticColor::Success,
+    SemanticColor::Warning,
+    SemanticColor::Info,
+    SemanticColor::Destructive,
+];
+
+fn format_tick(value: f64) -> String {
+    if value == value.trunc() && value.abs() < 1e15 {
+        format!("{}", value as i64)
+    } else {
+        let text = format!("{value:.4}");
+        text.trim_end_matches('0').trim_end_matches('.').to_string()
+    }
+}
+
+/// Bar/line/area/pie chart component.
+pub struct Chart {
+    id: ElementId,
+    kind: ChartKind,
+    series: Vec<ChartSeries>,
+    categories: Vec<String>,
+    title: Option<String>,
+    height: f32,
+    show_grid: bool,
+    show_legend: bool,
+    theme: Option<Theme>,
+    styles: StyleProps,
+    accessibility: crate::accessibility::AccessibilityInfo,
+}
+
+impl std::fmt::Debug for Chart {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Chart")
+            .field("kind", &self.kind)
+            .field("series", &self.series.len())
+            .finish_non_exhaustive()
+    }
+}
+
+impl Chart {
+    /// New chart of `kind`.
+    #[must_use]
+    pub fn new(id: impl Into<ElementId>, kind: ChartKind) -> Chart {
+        Chart {
+            id: id.into(),
+            kind,
+            series: Vec::new(),
+            categories: Vec::new(),
+            title: None,
+            height: 220.0,
+            show_grid: true,
+            show_legend: true,
+            theme: None,
+            styles: StyleProps::default(),
+            accessibility: crate::accessibility::AccessibilityInfo::for_role(
+                crate::accessibility::SemanticRole::Image,
+            ),
+        }
+    }
+
+    /// Append a series.
+    #[must_use]
+    pub fn series(mut self, series: ChartSeries) -> Chart {
+        self.series.push(series);
+        self
+    }
+
+    /// Append a series from name + values.
+    #[must_use]
+    pub fn add_series(mut self, name: impl Into<String>, values: Vec<f64>) -> Chart {
+        self.series.push(ChartSeries::new(name, values));
+        self
+    }
+
+    /// Category labels for the x-axis (values align by index).
+    #[must_use]
+    pub fn categories(mut self, categories: Vec<String>) -> Chart {
+        self.categories = categories;
+        self
+    }
+
+    /// Chart title (also the accessible name).
+    #[must_use]
+    pub fn title(mut self, title: impl Into<String>) -> Chart {
+        self.title = Some(title.into());
+        self
+    }
+
+    /// Plot height in logical px (default 220).
+    #[must_use]
+    pub fn height(mut self, height: f32) -> Chart {
+        self.height = crate::motion::sanitize(height).max(24.0);
+        self
+    }
+
+    /// Horizontal grid lines at ticks.
+    #[must_use]
+    pub fn show_grid(mut self, show: bool) -> Chart {
+        self.show_grid = show;
+        self
+    }
+
+    /// Series legend below the plot.
+    #[must_use]
+    pub fn show_legend(mut self, show: bool) -> Chart {
+        self.show_legend = show;
+        self
+    }
+
+    /// Theme.
+    #[must_use]
+    pub fn theme(mut self, theme: Theme) -> Chart {
+        self.theme = Some(theme);
+        self
+    }
+
+    /// Reusable style overrides for the chart container.
+    #[must_use]
+    pub fn style(mut self, style: Style) -> Chart {
+        self.styles.style = self.styles.style.merge(style);
+        self
+    }
+
+    /// Accessible name (defaults to the title).
+    #[must_use]
+    pub fn accessible_label(mut self, label: impl Into<gpui::SharedString>) -> Chart {
+        self.accessibility.name = Some(label.into());
+        self
+    }
+
+    fn resolved_colors(&self, theme: &Theme) -> Vec<Hsla> {
+        self.series
+            .iter()
+            .enumerate()
+            .map(|(ix, series)| match series.color {
+                Some(color) => color.resolve(theme),
+                None => theme.colors.get(PALETTE[ix % PALETTE.len()]),
+            })
+            .collect()
+    }
+
+    fn domain(&self) -> (f64, f64) {
+        let mut lo = f64::INFINITY;
+        let mut hi = f64::NEG_INFINITY;
+        for series in &self.series {
+            for value in &series.values {
+                if value.is_finite() {
+                    lo = lo.min(*value);
+                    hi = hi.max(*value);
+                }
+            }
+        }
+        if lo == f64::INFINITY {
+            return (0.0, 1.0);
+        }
+        match self.kind {
+            ChartKind::Bars | ChartKind::Pie => (lo.min(0.0), hi.max(0.0)),
+            ChartKind::Lines | ChartKind::Area => {
+                if lo == hi {
+                    (lo - 0.5, hi + 0.5)
+                } else {
+                    let pad = (hi - lo) * 0.05;
+                    (lo - pad, hi + pad)
+                }
+            }
+        }
+    }
+
+    fn category_count(&self) -> usize {
+        let from_series = self
+            .series
+            .iter()
+            .map(|series| series.values.len())
+            .max()
+            .unwrap_or(0);
+        from_series.max(self.categories.len())
+    }
+
+    fn summary(&self) -> String {
+        let mut parts: Vec<String> = Vec::new();
+        if let Some(title) = &self.title {
+            parts.push(title.clone());
+        }
+        for series in &self.series {
+            let finite: Vec<f64> = series
+                .values
+                .iter()
+                .copied()
+                .filter(|value| value.is_finite())
+                .collect();
+            if finite.is_empty() {
+                parts.push(format!("{}: no data", series.name));
+            } else {
+                let min = finite.iter().cloned().fold(f64::INFINITY, f64::min);
+                let max = finite.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+                parts.push(format!(
+                    "{}: {} points, min {}, max {}",
+                    series.name,
+                    finite.len(),
+                    format_tick(min),
+                    format_tick(max)
+                ));
+            }
+        }
+        parts.join("; ")
+    }
+}
+
+struct PlotData {
+    kind: ChartKind,
+    series_values: Vec<Vec<f64>>,
+    series_colors: Vec<Hsla>,
+    domain: (f64, f64),
+    ticks: Vec<f64>,
+    grid_color: Hsla,
+    zero_color: Hsla,
+    show_grid: bool,
+}
+
+impl IntoElement for Chart {
+    type Element = AnyElement;
+
+    fn into_element(self) -> AnyElement {
+        let theme = resolve_theme(self.theme.clone());
+        let comp_id = self.id.clone();
+        let colors = self.resolved_colors(&theme);
+        let (domain_min, domain_max) = self.domain();
+        let ticks = nice_ticks(domain_min, domain_max, 5);
+        let category_count = self.category_count();
+        let mut a11y_info = self.accessibility.clone();
+        if a11y_info.name.is_none() {
+            if let Some(title) = &self.title {
+                a11y_info.name = Some(title.clone().into());
+            }
+        }
+        a11y_info.description = Some(self.summary().into());
+        if self.series.is_empty() || category_count == 0 {
+            let empty = div()
+                .id(comp_id.clone())
+                .flex()
+                .items_center()
+                .justify_center()
+                .h(px(self.height.max(24.0)))
+                .text_color(theme.colors.get(SemanticColor::MutedForeground))
+                .child("No data");
+            return crate::accessibility::wrap_accessible(
+                self.styles
+                    .apply_all(empty, &theme, false)
+                    .into_any_element(),
+                a11y_info,
+                None,
+            );
+        }
+        let plot = PlotData {
+            kind: self.kind,
+            series_values: self.series.iter().map(|s| s.values.clone()).collect(),
+            series_colors: colors.clone(),
+            domain: (domain_min, domain_max),
+            ticks: ticks.clone(),
+            grid_color: {
+                let mut color = theme.colors.get(SemanticColor::Border);
+                color.a *= 0.55;
+                color
+            },
+            zero_color: theme.colors.get(SemanticColor::Border),
+            show_grid: self.show_grid,
+        };
+        let plot_canvas = canvas(
+            |_bounds: Bounds<Pixels>, _window, _cx| {},
+            move |bounds: Bounds<Pixels>, _state, window: &mut Window, _cx: &mut App| {
+                paint_plot(&plot, bounds, window);
+            },
+        )
+        .h(px(self.height.max(24.0)))
+        .flex_1();
+        let axis_width = px(44.0);
+        let mut y_labels = div()
+            .flex()
+            .flex_col()
+            .justify_between()
+            .w(axis_width)
+            .flex_none()
+            .h(px(self.height.max(24.0)))
+            .py(px(2.0));
+        for tick in ticks.iter().rev() {
+            y_labels = y_labels.child(
+                div()
+                    .w_full()
+                    .flex()
+                    .justify_end()
+                    .pr(px(6.0))
+                    .text_color(theme.colors.get(SemanticColor::MutedForeground))
+                    .child(format_tick(*tick)),
+            );
+        }
+        let mut column = div()
+            .id(comp_id.clone())
+            .flex()
+            .flex_col()
+            .gap(theme.tokens.spacing(1.0))
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .child(y_labels)
+                    .child(div().flex_1().min_w(px(0.0)).child(plot_canvas)),
+            );
+        if self.kind != ChartKind::Pie && !self.categories.is_empty() {
+            let mut x_row = div().flex().flex_row();
+            x_row = x_row.child(div().w(axis_width).flex_none());
+            let mut labels = div().flex_1().flex().flex_row();
+            for category in &self.categories {
+                labels = labels.child(
+                    div()
+                        .flex_1()
+                        .flex()
+                        .justify_center()
+                        .text_color(theme.colors.get(SemanticColor::MutedForeground))
+                        .child(category.clone()),
+                );
+            }
+            x_row = x_row.child(labels);
+            column = column.child(x_row);
+        }
+        if self.show_legend && self.series.len() > 1
+            || self.kind == ChartKind::Pie && self.series.len() >= 1 && self.show_legend
+        {
+            let mut legend = div()
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .gap(theme.tokens.spacing(3.0));
+            if self.kind == ChartKind::Pie {
+                if let Some(first) = self.series.first() {
+                    for (ix, value) in first.values.iter().enumerate() {
+                        let label = self
+                            .categories
+                            .get(ix)
+                            .cloned()
+                            .unwrap_or_else(|| format!("Slice {ix}"));
+                        legend = legend.child(legend_chip(
+                            &theme,
+                            colors
+                                .get(ix % colors.len().max(1))
+                                .copied()
+                                .unwrap_or(Hsla::default()),
+                            format!("{label}: {}", format_tick(*value)),
+                        ));
+                    }
+                }
+            } else {
+                for (ix, series) in self.series.iter().enumerate() {
+                    legend = legend.child(legend_chip(
+                        &theme,
+                        colors[ix % colors.len().max(1)],
+                        series.name.clone(),
+                    ));
+                }
+            }
+            column = column.child(legend);
+        }
+        let element = self
+            .styles
+            .apply_all(column, &theme, false)
+            .into_any_element();
+        crate::accessibility::wrap_accessible(element, a11y_info, None)
+    }
+}
+
+fn legend_chip(theme: &Theme, color: Hsla, label: String) -> AnyElement {
+    div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(theme.tokens.spacing(1.0))
+        .child(div().w(px(10.0)).h(px(10.0)).rounded(px(2.0)).bg(color))
+        .child(
+            div()
+                .text_color(theme.colors.get(SemanticColor::Foreground))
+                .child(label),
+        )
+        .into_any_element()
+}
+
+fn paint_plot(plot: &PlotData, bounds: Bounds<Pixels>, window: &mut Window) {
+    if bounds.size.width <= px(0.0) || bounds.size.height <= px(0.0) {
+        return;
+    }
+    let pad_top = px(6.0);
+    let pad_bottom = px(6.0);
+    let plot_top = bounds.top() + pad_top;
+    let plot_bottom = bounds.bottom() - pad_bottom;
+    let y_scale = LinearScale::new(
+        plot.domain.0,
+        plot.domain.1,
+        f32::from(plot_bottom),
+        f32::from(plot_top),
+    );
+    if plot.show_grid {
+        for tick in &plot.ticks {
+            let y = point(bounds.left(), px(y_scale.map(*tick)));
+            let mut builder = PathBuilder::stroke(px(1.0));
+            builder.move_to(y);
+            builder.line_to(point(bounds.right(), y.y));
+            if let Ok(path) = builder.build() {
+                window.paint_path(path, plot.grid_color);
+            }
+        }
+    }
+    match plot.kind {
+        ChartKind::Pie => paint_pie(plot, bounds, window),
+        ChartKind::Bars => paint_bars(plot, bounds, window, &y_scale),
+        ChartKind::Lines => paint_lines(plot, bounds, window, &y_scale, false),
+        ChartKind::Area => paint_lines(plot, bounds, window, &y_scale, true),
+    }
+    let _ = plot.zero_color;
+}
+
+fn paint_bars(plot: &PlotData, bounds: Bounds<Pixels>, window: &mut Window, y_scale: &LinearScale) {
+    let category_count = plot.series_values.iter().map(Vec::len).max().unwrap_or(0);
+    if category_count == 0 || bounds.size.width <= px(0.0) {
+        return;
+    }
+    let zero_y = px(y_scale.map(0.0));
+    // Zero baseline.
+    window.paint_quad(fill(
+        Bounds::new(
+            point(bounds.left(), zero_y),
+            gpui::size(bounds.size.width, px(1.0)),
+        ),
+        plot.zero_color,
+    ));
+    let group_w = bounds.size.width / category_count as f32;
+    let series_count = plot.series_values.len().max(1) as f32;
+    let bar_w = group_w * 0.7 / series_count;
+    let gap = bar_w * 0.15;
+    let total_w = bar_w * series_count + gap * (series_count - 1.0).max(0.0);
+    for (series_ix, values) in plot.series_values.iter().enumerate() {
+        let color = plot.series_colors[series_ix % plot.series_colors.len().max(1)];
+        for (cat_ix, value) in values.iter().enumerate() {
+            if !value.is_finite() {
+                continue;
+            }
+            let group_x = bounds.left() + group_w * cat_ix as f32 + (group_w - total_w) * 0.5;
+            let x = group_x + (bar_w + gap) * series_ix as f32;
+            let y = px(y_scale.map(*value));
+            let (top, height) = if y <= zero_y {
+                (y, zero_y - y)
+            } else {
+                (zero_y, y - zero_y)
+            };
+            if height <= px(0.0) {
+                continue;
+            }
+            window.paint_quad(
+                fill(
+                    Bounds::new(point(x, top.max(bounds.top())), gpui::size(bar_w, height)),
+                    color,
+                )
+                .corner_radii(px(2.0)),
+            );
+        }
+    }
+}
+
+fn paint_lines(
+    plot: &PlotData,
+    bounds: Bounds<Pixels>,
+    window: &mut Window,
+    y_scale: &LinearScale,
+    filled: bool,
+) {
+    let category_count = plot.series_values.iter().map(Vec::len).max().unwrap_or(0);
+    if category_count == 0 || bounds.size.width <= px(0.0) {
+        return;
+    }
+    let step_x = if category_count > 1 {
+        bounds.size.width / (category_count - 1) as f32
+    } else {
+        bounds.size.width * 0.5
+    };
+    for (series_ix, values) in plot.series_values.iter().enumerate() {
+        let color = plot.series_colors[series_ix % plot.series_colors.len().max(1)];
+        let points: Vec<Point<Pixels>> = values
+            .iter()
+            .enumerate()
+            .filter(|(_, value)| value.is_finite())
+            .map(|(ix, value)| point(bounds.left() + step_x * ix as f32, px(y_scale.map(*value))))
+            .collect();
+        if points.len() < 2 {
+            continue;
+        }
+        if filled {
+            let mut builder = PathBuilder::fill();
+            builder.move_to(points[0]);
+            for p in &points[1..] {
+                builder.line_to(*p);
+            }
+            let last = *points.last().expect("checked len >= 2");
+            let first = points[0];
+            builder.line_to(point(last.x, bounds.bottom()));
+            builder.line_to(point(first.x, bounds.bottom()));
+            builder.close();
+            if let Ok(path) = builder.build() {
+                let mut faded = color;
+                faded.a *= 0.3;
+                window.paint_path(path, faded);
+            }
+        }
+        let mut builder = PathBuilder::stroke(px(2.0));
+        builder.move_to(points[0]);
+        for p in &points[1..] {
+            builder.line_to(*p);
+        }
+        if let Ok(path) = builder.build() {
+            window.paint_path(path, color);
+        }
+        for p in &points {
+            window.paint_quad(
+                fill(
+                    Bounds::new(
+                        point(p.x - px(3.0), p.y - px(3.0)),
+                        gpui::size(px(6.0), px(6.0)),
+                    ),
+                    color,
+                )
+                .corner_radii(px(3.0)),
+            );
+        }
+    }
+}
+
+fn paint_pie(plot: &PlotData, bounds: Bounds<Pixels>, window: &mut Window) {
+    let Some(values) = plot.series_values.first() else {
+        return;
+    };
+    let total: f64 = values
+        .iter()
+        .map(|value| {
+            if value.is_finite() && *value > 0.0 {
+                *value
+            } else {
+                0.0
+            }
+        })
+        .sum();
+    if total <= 0.0 || bounds.size.width <= px(0.0) || bounds.size.height <= px(0.0) {
+        return;
+    }
+    let center = bounds.center();
+    let radius = bounds.size.width.min(bounds.size.height) * 0.5 - px(4.0);
+    if radius <= px(0.0) {
+        return;
+    }
+    let mut start_angle = -std::f32::consts::FRAC_PI_2;
+    for (ix, value) in values.iter().enumerate() {
+        let slice = if value.is_finite() && *value > 0.0 {
+            *value / total
+        } else {
+            0.0
+        };
+        if slice <= 0.0 {
+            continue;
+        }
+        let sweep = (slice as f32) * std::f32::consts::TAU;
+        let end_angle = start_angle + sweep;
+        let color = plot.series_colors[ix % plot.series_colors.len().max(1)];
+        let steps = ((sweep / 0.15).ceil() as usize).max(2);
+        let mut builder = PathBuilder::fill();
+        builder.move_to(center);
+        for step in 0..=steps {
+            let angle = start_angle + sweep * (step as f32 / steps as f32);
+            let (sin, cos) = angle.sin_cos();
+            builder.line_to(point(
+                center.x + px(cos * f32::from(radius)),
+                center.y + px(sin * f32::from(radius)),
+            ));
+        }
+        builder.close();
+        if let Ok(path) = builder.build() {
+            window.paint_path(path, color);
+        }
+        start_angle = end_angle;
+    }
+}

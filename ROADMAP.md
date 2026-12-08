@@ -274,7 +274,13 @@ tests, benchmarks or the showcase); **planned** = not started.
     every node — full UIA Grid *pattern* stays foundation-only
     in the vendored provider, documented). See
     `VIRTUALIZATION.md`.
-16. Chart & Visualization Engine — planned.
+16. **Chart & Visualization Engine — ✅ implementation-complete
+    (compile-verified).** `charts` module: bar/line/area/pie
+    `Chart` on GPUI canvas (`paint_path`/`paint_quad`), div
+    axis/legend labels, theme semantic color cycle, pure
+    `LinearScale`/`nice_ticks` scale math. Hover/keyboard chart
+    interaction is documented future work (not faked). See
+    `CHARTS.md`.
 17. Advanced Text & Content Engine — planned.
 18. Native Canvas & Vector Graphics — planned.
 19. Assets, Fonts & Internationalization — planned.

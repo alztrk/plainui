@@ -1235,6 +1235,90 @@ impl Showcase {
             ))
     }
 
+    pub(crate) fn charts_page(&self, _cx: &mut Context<Self>) -> Div {
+        let theme = self.theme.clone();
+        let days: Vec<String> = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let months: Vec<String> = ["Jan", "Feb", "Mar", "Apr", "May", "Jun"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        div()
+            .flex()
+            .flex_col()
+            .gap(theme.tokens.spacing(8.0))
+            .child(self.event_line())
+            .child(
+                self.section(
+                    "Grouped bars (zero baseline, nice ticks)",
+                    self.preview(
+                        div().w(px(520.0)).child(
+                            Chart::new("chart-bars", ChartKind::Bars)
+                                .theme(theme.clone())
+                                .title("Weekly downloads")
+                                .categories(days)
+                                .add_series(
+                                    "Stable",
+                                    vec![42.0, 55.0, 48.0, 61.0, 74.0, 39.0, 52.0],
+                                )
+                                .add_series("Beta", vec![18.0, 24.0, 31.0, 27.0, 36.0, 22.0, 29.0]),
+                        ),
+                    ),
+                ),
+            )
+            .child(
+                self.section(
+                    "Lines + area",
+                    self.preview(
+                        div().w(px(520.0)).child(
+                            Chart::new("chart-lines", ChartKind::Lines)
+                                .theme(theme.clone())
+                                .title("Monthly active users (k)")
+                                .categories(months.clone())
+                                .add_series("2025", vec![10.0, 14.0, 13.0, 19.0, 24.0, 22.0])
+                                .add_series("2026", vec![16.0, 18.0, 23.0, 27.0, 33.0, 31.0]),
+                        ),
+                    ),
+                ),
+            )
+            .child(
+                self.section(
+                    "Area (filled)",
+                    self.preview(
+                        div().w(px(520.0)).child(
+                            Chart::new("chart-area", ChartKind::Area)
+                                .theme(theme.clone())
+                                .title("Storage used (GB)")
+                                .categories(months.clone())
+                                .add_series("Used", vec![4.0, 7.0, 6.0, 11.0, 15.0, 19.0]),
+                        ),
+                    ),
+                ),
+            )
+            .child(
+                self.section(
+                    "Pie (first series values are slices)",
+                    self.preview(
+                        div().w(px(360.0)).child(
+                            Chart::new("chart-pie", ChartKind::Pie)
+                                .theme(theme.clone())
+                                .title("Traffic share")
+                                .height(200.0)
+                                .categories(vec![
+                                    "Direct".into(),
+                                    "Search".into(),
+                                    "Social".into(),
+                                    "Referral".into(),
+                                ])
+                                .add_series("Share", vec![42.0, 31.0, 17.0, 10.0]),
+                        ),
+                    ),
+                ),
+            )
+    }
+
     pub(crate) fn select_page(&self, cx: &mut Context<Self>) -> Div {
         let theme = self.theme.clone();
         let weak = Self::weak(cx);

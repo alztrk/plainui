@@ -43,6 +43,9 @@ pub use gpui;
 /// accessibility tree, high-contrast queries (see module docs for
 /// the honest native-bridge boundary).
 pub mod accessibility;
+/// Charts & Visualization: bar/line/area/pie charts on GPUI
+/// canvas with pure scale math.
+pub mod charts;
 /// Original OKLCH-based colour system (see module documentation).
 pub mod colors;
 /// Command & Interaction Engine: named command registry on

@@ -89,6 +89,7 @@ pub enum Page {
     NumberInput,
     DragDrop,
     Virtualization,
+    Charts,
     Accessibility,
     Overlays,
 }
@@ -129,7 +130,7 @@ impl Page {
 
     pub const OVERLAYS: [Page; 2] = [Page::Accessibility, Page::Overlays];
 
-    pub const COMPONENTS: [Page; 28] = [
+    pub const COMPONENTS: [Page; 29] = [
         Page::Button,
         Page::IconButton,
         Page::ButtonGroup,
@@ -158,6 +159,7 @@ impl Page {
         Page::NumberInput,
         Page::DragDrop,
         Page::Virtualization,
+        Page::Charts,
     ];
 
     #[must_use]
@@ -218,6 +220,7 @@ impl Page {
             Page::NumberInput => "Number Input",
             Page::DragDrop => "Drag & Drop",
             Page::Virtualization => "Virtualization & Data",
+            Page::Charts => "Charts",
             Page::Accessibility => "Accessibility",
             Page::Overlays => "Overlays",
         }
@@ -336,6 +339,9 @@ impl Page {
             }
             Page::Virtualization => {
                 "10,000-row fixed virtual list, variable-height list, and a sortable/selectable DataGrid — only visible rows are built."
+            }
+            Page::Charts => {
+                "Bar, line, area and pie charts painted on GPUI canvas with nice ticks, legends, and accessible data summaries."
             }
             Page::Accessibility => {
                 "Semantic roles, live accessibility tree inspector, accessible names, focus-visible, high contrast, and reduced motion."
@@ -1779,6 +1785,7 @@ impl Showcase {
             Page::NumberInput => self.number_input_page(cx),
             Page::DragDrop => self.dragdrop_page(cx),
             Page::Virtualization => self.virtualization_page(cx),
+            Page::Charts => self.charts_page(cx),
             Page::Accessibility => self.accessibility_page(cx),
             Page::Overlays => self.overlays_page(cx),
         }

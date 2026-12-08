@@ -68,6 +68,43 @@ struct CustomQuad {
 StructuredBuffer<CustomQuad> custom_quads : register(t1);
 "#;
 
+/// Built-in alpha-mask fragment (used when an `EffectConfig`
+/// has a mask but no user shader). Uniforms:
+/// `u[0].x` = kind (0 texture-alpha, 1 texture-luminance,
+/// 2 inverted-alpha, 3 inverted-luminance, 4 linear-gradient,
+/// 5 radial-gradient), `u[1]` = uv offset.xy + scale.zw,
+/// gradient kinds: `u[2]` = direction.xy + center.zw,
+/// `u[3]` = from colour (straight RGBA), `u[4]` = to colour,
+/// `u[5].x` = radius. Premultiplied in/out.
+pub const MASK_FRAGMENT: &str = r#"
+float4 custom_fragment(float4 position : SV_Position, float2 src : TEXCOORD0, uint quad_id : TEXCOORD1) : SV_Target {
+    CustomQuad q = custom_quads[quad_id];
+    float2 uv = src / global_viewport_size;
+    float4 col = t_sprite.Sample(s_sprite, uv);
+    float kind = q.uniforms[0].x;
+    float m = 0.0;
+    if (kind < 3.5) {
+        float2 muv = q.uniforms[1].xy + uv * q.uniforms[1].zw;
+        float4 tx = t_user.Sample(s_user, muv);
+        float lum = dot(tx.rgb, float3(0.299, 0.587, 0.114));
+        m = (kind < 0.5) ? tx.a : (kind < 1.5) ? lum * tx.a : (kind < 2.5) ? (1.0 - tx.a) : (1.0 - lum) * tx.a;
+        if (kind > 2.5) { m = (1.0 - lum); }
+    } else if (kind < 4.5) {
+        float2 dir = q.uniforms[2].xy;
+        float t = dot(uv - q.uniforms[2].zw, dir);
+        float4 g = lerp(q.uniforms[3], q.uniforms[4], saturate(t));
+        m = g.a;
+    } else {
+        float2 d = uv - q.uniforms[2].zw;
+        float t = saturate(length(d) / max(q.uniforms[5].x, 0.0001));
+        float4 g = lerp(q.uniforms[3], q.uniforms[4], t);
+        m = g.a;
+    }
+    col.a *= saturate(m);
+    return col;
+}
+"#;
+
 /// Maximum `float4` uniform slots per custom shader.
 pub const MAX_UNIFORMS: usize = 8;
 
@@ -808,5 +845,177 @@ impl ShaderMaterialInstance {
         }
         effect = effect.custom_shader_textures_extra(material.shader.extra_textures);
         Ok(effect)
+    }
+}
+
+/// How a mask texture/gradient value becomes mask alpha.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum MaskMode {
+    /// Sampled alpha channel.
+    #[default]
+    Alpha,
+    /// Rec.601 luma of the sampled colour.
+    Luminance,
+    /// Inverted alpha (`1 - a`).
+    InvertedAlpha,
+    /// Inverted luma (`1 - luma`).
+    InvertedLuminance,
+}
+
+impl MaskMode {
+    /// Shader kind code for texture masks.
+    #[must_use]
+    pub const fn code(self) -> f32 {
+        match self {
+            MaskMode::Alpha => 0.0,
+            MaskMode::Luminance => 1.0,
+            MaskMode::InvertedAlpha => 2.0,
+            MaskMode::InvertedLuminance => 3.0,
+        }
+    }
+}
+
+/// Mask source: a bound texture or a procedural gradient
+/// (evaluated in the mask shader; no intermediate texture).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum MaskSource {
+    /// GPU texture sampled at `t_user` (alpha/luma per mode).
+    Texture(ShaderTextureBinding),
+    /// Linear gradient mask (angle clockwise from top, like
+    /// CSS conic convention degrees used by GradientShape).
+    Linear {
+        /// Direction angle in degrees (0 = top-to-bottom).
+        angle_deg: f32,
+        /// Gradient stop at t=0.
+        from: crate::style::StyleColor,
+        /// Gradient stop at t=1.
+        to: crate::style::StyleColor,
+    },
+    /// Radial gradient mask.
+    Radial {
+        /// Centre as (x, y) fractions of bounds.
+        center: (f32, f32),
+        /// Radius as a fraction of the smaller dimension.
+        radius: f32,
+        /// Gradient stop at centre.
+        from: crate::style::StyleColor,
+        /// Gradient stop at radius.
+        to: crate::style::StyleColor,
+    },
+}
+
+/// Alpha-mask configuration for `EffectConfig::mask`.
+/// Applied in the fx capture composite (content) or backdrop
+/// composite pass: the captured/backdrop alpha is multiplied
+/// by the mask value (premultiplied in/out).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MaskConfig {
+    /// Mask source.
+    pub source: MaskSource,
+    /// How the source becomes alpha.
+    pub mode: MaskMode,
+    /// UV transform for texture masks: `uv * scale + offset`.
+    pub uv_scale: [f32; 2],
+    /// UV offset for texture masks.
+    pub uv_offset: [f32; 2],
+}
+
+impl Default for MaskConfig {
+    fn default() -> MaskConfig {
+        MaskConfig {
+            source: MaskSource::Linear {
+                angle_deg: 0.0,
+                from: crate::style::StyleColor::Custom(gpui::Hsla {
+                    h: 0.0,
+                    s: 0.0,
+                    l: 1.0,
+                    a: 1.0,
+                }),
+                to: crate::style::StyleColor::Custom(gpui::Hsla {
+                    h: 0.0,
+                    s: 0.0,
+                    l: 1.0,
+                    a: 1.0,
+                }),
+            },
+            mode: MaskMode::Alpha,
+            uv_scale: [1.0, 1.0],
+            uv_offset: [0.0, 0.0],
+        }
+    }
+}
+
+impl MaskConfig {
+    /// Texture alpha mask.
+    #[must_use]
+    pub const fn texture(binding: ShaderTextureBinding) -> MaskConfig {
+        MaskConfig {
+            source: MaskSource::Texture(binding),
+            mode: MaskMode::Alpha,
+            uv_scale: [1.0, 1.0],
+            uv_offset: [0.0, 0.0],
+        }
+    }
+
+    /// Mode override.
+    #[must_use]
+    pub const fn mode(mut self, mode: MaskMode) -> MaskConfig {
+        self.mode = mode;
+        self
+    }
+
+    /// UV transform override (texture masks).
+    #[must_use]
+    pub fn uv(mut self, offset: [f32; 2], scale: [f32; 2]) -> MaskConfig {
+        self.uv_offset = offset;
+        self.uv_scale = scale;
+        self
+    }
+
+    /// Build the built-in mask `ShaderConfig` + primary texture
+    /// binding (if any) resolved against `theme`.
+    pub fn to_shader(
+        &self,
+        theme: &crate::theme::Theme,
+    ) -> (ShaderConfig, Option<ShaderTextureBinding>) {
+        let mut config = ShaderConfig::new(MASK_FRAGMENT);
+        let straight = |color: crate::style::StyleColor| {
+            let rgba: gpui::Rgba = color.resolve(theme).into();
+            [rgba.r, rgba.g, rgba.b, rgba.a]
+        };
+        let (kind, texture) = match self.source {
+            MaskSource::Texture(binding) => (self.mode.code(), Some(binding)),
+            MaskSource::Linear { angle_deg, from, to } => {
+                let rad = crate::motion::sanitize(angle_deg).to_radians();
+                let (dx, dy) = (rad.sin(), rad.cos());
+                config = config.uniform(2, [dx, dy, 0.5, 0.5]);
+                config = config.uniform(3, straight(from));
+                config = config.uniform(4, straight(to));
+                (4.0, None)
+            }
+            MaskSource::Radial {
+                center,
+                radius,
+                from,
+                to,
+            } => {
+                config = config.uniform(2, [0.0, 0.0, center.0, center.1]);
+                config = config.uniform(3, straight(from));
+                config = config.uniform(4, straight(to));
+                config = config.uniform(5, [radius.max(0.0001), 0.0, 0.0, 0.0]);
+                (5.0, None)
+            }
+        };
+        config = config.uniform(0, [kind, 0.0, 0.0, 0.0]);
+        config = config.uniform(
+            1,
+            [
+                self.uv_offset[0],
+                self.uv_offset[1],
+                self.uv_scale[0],
+                self.uv_scale[1],
+            ],
+        );
+        (config, texture)
     }
 }

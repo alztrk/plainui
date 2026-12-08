@@ -1317,6 +1317,10 @@ pub struct EffectConfig {
     /// Extra shader textures at `t3`/`s2` and `t4`/`s3`
     /// (requires `custom_shader`; per-slot later-wins merge).
     pub shader_textures_extra: [Option<crate::shaders::ShaderTextureBinding>; 2],
+    /// Alpha mask applied in the fx composite (texture/procedural
+    /// gradient sources; ignored where custom shaders are
+    /// unsupported). A user `custom_shader` takes precedence.
+    pub mask: Option<crate::shaders::MaskConfig>,
     /// Group blend mode for the capture composite (applied
     /// against the already-painted backdrop in paint order).
     pub blend_mode: Option<BlendMode>,
@@ -1361,6 +1365,7 @@ impl EffectConfig {
             custom_shader: None,
             shader_texture: None,
             shader_textures_extra: [None, None],
+            mask: None,
             blend_mode: None,
             isolate: false,
             opacity: None,
@@ -1450,6 +1455,13 @@ impl EffectConfig {
         self
     }
 
+    /// Alpha mask for the fx composite pass.
+    #[must_use]
+    pub const fn mask(mut self, mask: crate::shaders::MaskConfig) -> EffectConfig {
+        self.mask = Some(mask);
+        self
+    }
+
     /// Group blend mode for the capture composite.
     #[must_use]
     pub const fn blend_mode(mut self, mode: BlendMode) -> EffectConfig {
@@ -1481,6 +1493,11 @@ impl EffectConfig {
         &self,
         window: &gpui::Window,
     ) -> Result<(), crate::shaders::ShaderError> {
+        if let Some(mask) = &self.mask {
+            if let crate::shaders::MaskSource::Texture(binding) = mask.source {
+                binding.validate()?;
+            }
+        }
         let has_extra = self.shader_textures_extra.iter().any(Option::is_some);
         match (&self.custom_shader, &self.shader_texture) {
             (None, Some(_)) => Err(crate::shaders::ShaderError::TextureWithoutShader),
@@ -1660,6 +1677,9 @@ impl EffectConfig {
         if other.blend_mode.is_some() {
             out.blend_mode = other.blend_mode;
         }
+        if other.mask.is_some() {
+            out.mask = other.mask;
+        }
         out.isolate = out.isolate || other.isolate;
         if other.inner_shadow.is_some() {
             out.inner_shadow = other.inner_shadow;
@@ -1723,6 +1743,7 @@ impl EffectConfig {
             && self.custom_shader.is_none()
             && self.shader_texture.is_none()
             && self.shader_textures_extra.iter().all(Option::is_none)
+            && self.mask.is_none()
             && self.gradient.is_none()
             && self.background.is_none()
             && self.shadows.iter().all(Option::is_none)
@@ -2159,11 +2180,23 @@ impl Element for EffectView {
                     ),
                 );
                 let (inner_kind, inner_color, inner_params) = inner_fields(&self.config, &theme);
-                if let Some(shader) = self
+                let (mask_shader, mask_texture) = match &self.config.mask {
+                    Some(mask) if window.custom_shaders_supported() => {
+                        let (cfg, tex) = mask.to_shader(&theme);
+                        (Some(cfg), tex)
+                    }
+                    _ => (None, None),
+                };
+                let user_shader = self
                     .config
                     .custom_shader
-                    .filter(|_| window.custom_shaders_supported())
-                {
+                    .filter(|_| window.custom_shaders_supported());
+                let effective_texture = if user_shader.is_some() {
+                    self.config.shader_texture
+                } else {
+                    mask_texture.or(self.config.shader_texture)
+                };
+                if let Some(shader) = user_shader.or(mask_shader) {
                     window.paint_custom_quad(gpui::CustomQuadInput {
                         bounds,
                         corner_radii: radii,
@@ -2172,15 +2205,8 @@ impl Element for EffectView {
                         opacity: 1.0,
                         fragment_source: std::borrow::Cow::Owned(shader.full_source()),
                         uniforms: shader.resolved_uniforms(),
-                        texture: self
-                            .config
-                            .shader_texture
-                            .as_ref()
-                            .and_then(|binding| binding.resolve()),
-                        sampler_packed: self
-                            .config
-                            .shader_texture
-                            .as_ref()
+                        texture: effective_texture.and_then(|binding| binding.resolve()),
+                        sampler_packed: effective_texture
                             .map_or(0, |binding| binding.sampler.packed()),
                         extra_textures: std::array::from_fn(|slot| {
                             shader.extra_textures[slot]
@@ -2215,10 +2241,23 @@ impl Element for EffectView {
         // blur / colour filter / transform (scale/rotate/skew).
         let transform_matrix = self.transform.to_matrix(Some(bounds.center()));
         let transform_nontrivial = !transform_matrix.is_identity();
-        let custom_shader = self
+        let (mask_shader, mask_texture) = match &self.config.mask {
+            Some(mask) if window.custom_shaders_supported() => {
+                let (cfg, tex) = mask.to_shader(&theme);
+                (Some(cfg), tex)
+            }
+            _ => (None, None),
+        };
+        let user_shader = self
             .config
             .custom_shader
             .filter(|_| window.custom_shaders_supported());
+        let effective_texture = if user_shader.is_some() {
+            self.config.shader_texture
+        } else {
+            mask_texture.or(self.config.shader_texture)
+        };
+        let custom_shader = user_shader.or(mask_shader);
         let capture_content = fx_supported
             && (self.config.blur.is_some()
                 || filter_matrix.is_some()
@@ -2226,6 +2265,7 @@ impl Element for EffectView {
                 || self.config.inner_shadow.is_some()
                 || self.config.inner_glow.is_some()
                 || custom_shader.is_some()
+                || self.config.mask.is_some()
                 || self.config.isolate
                 || self
                     .config
@@ -2251,14 +2291,8 @@ impl Element for EffectView {
                     &shader.full_source(),
                     shader.resolved_uniforms(),
                     1.0,
-                    self.config
-                        .shader_texture
-                        .as_ref()
-                        .and_then(|binding| binding.resolve()),
-                    self.config
-                        .shader_texture
-                        .as_ref()
-                        .map_or(0, |binding| binding.sampler.packed()),
+                    effective_texture.and_then(|binding| binding.resolve()),
+                    effective_texture.map_or(0, |binding| binding.sampler.packed()),
                     std::array::from_fn(|slot| {
                         shader.extra_textures[slot]
                             .or(self.config.shader_textures_extra[slot])
@@ -2668,6 +2702,11 @@ pub fn interpolate_effect(
         from.custom_shader
     } else {
         to.custom_shader
+    };
+    out.mask = if transition_progress(transition, Property::Opacity, elapsed) < 0.5 {
+        from.mask
+    } else {
+        to.mask
     };
     out.blend_mode = if transition_progress(transition, Property::Opacity, elapsed) < 0.5 {
         from.blend_mode

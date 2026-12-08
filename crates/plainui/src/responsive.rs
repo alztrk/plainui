@@ -660,7 +660,7 @@ impl IntoElement for ResponsiveView {
 /// Measuring wrapper published by `Container::query_container`:
 /// records its bounds (bucketed) under its name during prepaint.
 pub struct ContainerMeasure {
-    child: AnyElement,
+    child: std::rc::Rc<std::cell::RefCell<AnyElement>>,
     name: String,
     id_hint: Option<gpui::ElementId>,
     /// Definite size known at build time (from a fixed-size
@@ -678,7 +678,7 @@ impl ContainerMeasure {
         child: AnyElement,
     ) -> ContainerMeasure {
         ContainerMeasure {
-            child,
+            child: std::rc::Rc::new(std::cell::RefCell::new(child)),
             name: name.into(),
             id_hint,
             known_size: None,
@@ -710,33 +710,70 @@ impl Element for ContainerMeasure {
         id: Option<&GlobalElementId>,
         _inspector_id: Option<&InspectorElementId>,
         window: &mut Window,
-        cx: &mut App,
+        _cx: &mut App,
     ) -> (LayoutId, ()) {
-        // Container-relative units in descendants resolve against
-        // this container's previous-frame measured size (same lag
-        // model as container queries; falls back to the viewport
-        // on the first frame / when unmeasured).
-        let pushed = id
+        // Measured layout: the measure closure sees the
+        // parent-imposed definite size (`known_dimensions` —
+        // flex stretch/grow, grid tracks, min/max clamps from
+        // the parent) *before* the child is laid out, so
+        // parent-constrained auto-sized containers resolve
+        // container-relative units exactly on frame one.
+        // Dimensions the parent leaves indefinite fall back to
+        // the previous frame's measurement / explicit
+        // `known_size`, then to the viewport (the documented
+        // circular-dependency fallback; never a fake exact
+        // size). The child is measured as a root (the same
+        // pattern `Inline` uses) and prepainted normally.
+        let previous_size = id
             .and_then(|global_id| {
                 let own_path: Vec<gpui::ElementId> = global_id.to_vec();
                 lookup_exact_container_size(&self.name, &own_path)
             })
-            .or(self.known_size)
-            .map(|size| {
-                window.push_container_context(size);
-                true
-            })
-            .unwrap_or(false);
-        let child_layout = self.child.request_layout(window, cx);
-        if pushed {
-            window.pop_container_context();
-        }
+            .or(self.known_size);
+        let child = std::rc::Rc::clone(&self.child);
         let style = GpuiStyle {
             position: gpui::Position::Relative,
             display: gpui::Display::Flex,
             ..GpuiStyle::default()
         };
-        let layout_id = window.request_layout(style, [child_layout], cx);
+        let layout_id = window.request_measured_layout(
+            style,
+            move |known_dimensions, available, window, cx| {
+                let width = known_dimensions
+                    .width
+                    .or(previous_size.map(|size| size.width));
+                let height = known_dimensions
+                    .height
+                    .or(previous_size.map(|size| size.height));
+                let pushed = match (width, height) {
+                    (Some(w), Some(h)) => {
+                        window.push_container_context(gpui::size(w, h));
+                        true
+                    }
+                    _ => false,
+                };
+                let measure_width = known_dimensions
+                    .width
+                    .map(gpui::AvailableSpace::Definite)
+                    .unwrap_or(available.width);
+                let measure_height = known_dimensions
+                    .height
+                    .map(gpui::AvailableSpace::Definite)
+                    .unwrap_or(available.height);
+                let size = child.borrow_mut().layout_as_root(
+                    gpui::Size {
+                        width: measure_width,
+                        height: measure_height,
+                    },
+                    window,
+                    cx,
+                );
+                if pushed {
+                    window.pop_container_context();
+                }
+                size
+            },
+        );
         (layout_id, ())
     }
 
@@ -763,7 +800,7 @@ impl Element for ContainerMeasure {
                 crate::motion::request_frame_coalesced(window);
             }
         }
-        self.child.prepaint(window, cx);
+        self.child.borrow_mut().prepaint(window, cx);
     }
 
     fn paint(
@@ -776,7 +813,7 @@ impl Element for ContainerMeasure {
         window: &mut Window,
         cx: &mut App,
     ) {
-        self.child.paint(window, cx);
+        self.child.borrow_mut().paint(window, cx);
     }
 }
 

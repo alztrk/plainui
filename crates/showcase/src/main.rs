@@ -343,6 +343,7 @@ pub struct Showcase {
     pub(crate) icon_color_index: usize,
     pub(crate) icon_stroke: f32,
     pub(crate) custom_toggle: ToggleBehavior,
+    pub(crate) preset_toggle: ToggleBehavior,
     pub(crate) selection_behavior: SelectionBehavior,
     pub(crate) expandable_behavior: ExpandableBehavior,
     pub(crate) range_behavior: RangeBehavior,
@@ -489,6 +490,13 @@ impl Showcase {
             icon_color_index: 0,
             icon_stroke: 1.5,
             custom_toggle: ToggleBehavior::uncontrolled(TriState::Unchecked),
+            preset_toggle: BehaviorPreset {
+                kind: Some("toggle"),
+                checked: Some(TriState::Unchecked),
+                allow_indeterminate: Some(true),
+                ..BehaviorPreset::new()
+            }
+            .toggle_behavior(),
             selection_behavior: SelectionBehavior::new(3).required(true),
             expandable_behavior: ExpandableBehavior::new(),
             range_behavior: RangeBehavior::new(0.0, 100.0, 40.0).with_step(5.0),

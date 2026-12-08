@@ -1455,10 +1455,12 @@ impl Showcase {
                                         "comp-updates",
                                         self.updates_handle.clone(),
                                     )
+                                    .peer_id("demo-updates")
                                     .label("Product updates"),
                                 )
                                 .child(
                                     Switch::uncontrolled("comp-notify", self.switch_handle.clone())
+                                        .peer_id("demo-notify")
                                         .label("Push notifications"),
                                 )
                                 .child(Separator::new())
@@ -1699,6 +1701,93 @@ impl Showcase {
                             theme,
                             "Slider reports through RangeBehavior (step 5, clamped).",
                         )),
+                ),
+            )
+            .child(
+                self.section(
+                    "Peer styling (standard components publish, StyleScope reacts)",
+                    StyleScope::new("peer-demo")
+                        .style(
+                            Style::new()
+                                .bg_semantic(SemanticColor::Muted)
+                                .rounded(8.0)
+                                .p(12.0),
+                        )
+                        .when_peer(
+                            "demo-notify",
+                            PeerState::Checked,
+                            Style::new().bg_semantic(SemanticColor::Primary),
+                        )
+                        .when_peer(
+                            "demo-updates",
+                            PeerState::Checked,
+                            Style::new().border_semantic(SemanticColor::Primary),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap(theme.tokens.spacing(1.0))
+                                .child(Label::new("Peer-reactive surface").weight(Weight::SemiBold))
+                                .child(note(
+                                    theme,
+                                    "Highlights while the Push notifications switch in the settings card above is on (automatic peer publishing).",
+                                )),
+                        ),
+                ),
+            )
+            .child(
+                self.section(
+                    "BehaviorPreset-driven toggle (preset -> ToggleBehavior)",
+                    div()
+                        .flex()
+                        .flex_row()
+                        .gap(theme.tokens.spacing(3.0))
+                        .items_center()
+                        .child(
+                            div()
+                                .id("preset-toggle")
+                                .w(px(56.0))
+                                .h(px(28.0))
+                                .rounded(px(999.0))
+                                .bg(
+                                    if self.preset_toggle.state() == TriState::Checked {
+                                        theme.colors.get(SemanticColor::Primary)
+                                    } else {
+                                        theme.colors.get(SemanticColor::Muted)
+                                    },
+                                )
+                                .on_click({
+                                    let weak = Self::weak(cx);
+                                    move |_event, _window, app| {
+                                        let _ = weak.update(app, |this, cx| {
+                                            let next = this.preset_toggle.toggle();
+                                            this.last_event =
+                                                format!("Preset toggle: {next:?}");
+                                            cx.notify();
+                                        });
+                                    }
+                                })
+                                .child(
+                                    div()
+                                        .w(px(22.0))
+                                        .h(px(22.0))
+                                        .mt(px(3.0))
+                                        .ml(
+                                            if self.preset_toggle.state() == TriState::Checked {
+                                                px(31.0)
+                                            } else {
+                                                px(3.0)
+                                            },
+                                        )
+                                        .rounded(px(999.0))
+                                        .bg(theme.colors.get(SemanticColor::Background)),
+                                ),
+                        )
+                        .child(Label::new(format!(
+                            "State: {:?} (three-state cycle from BehaviorPreset)",
+                            self.preset_toggle.state()
+                        ))),
                 ),
             )
     }

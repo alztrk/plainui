@@ -435,10 +435,12 @@ where
             let theme = crate::theme::resolve_theme(self.theme.clone());
             element = element.bg(theme.colors.get(crate::semantic::SemanticColor::Muted));
         }
-        if self.disabled || session.is_none() {
+        if self.disabled {
             return element.into_any_element();
         }
-        let session = session.expect("checked above");
+        let Some(session) = session else {
+            return element.into_any_element();
+        };
         let accept = self.accept.clone();
         let disabled = self.disabled;
         let target_key = self.target_key.clone();

@@ -654,7 +654,9 @@ fn paint_lines(
             for p in &points[1..] {
                 builder.line_to(*p);
             }
-            let last = *points.last().expect("checked len >= 2");
+            let Some(last) = points.last().copied() else {
+                continue;
+            };
             let first = points[0];
             builder.line_to(point(last.x, bounds.bottom()));
             builder.line_to(point(first.x, bounds.bottom()));

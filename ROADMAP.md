@@ -319,9 +319,27 @@ tests, benchmarks or the showcase); **planned** = not started.
     the shared metadata registry, plus `DiagnosticsPanel` and
     `AccessibilityTreeView` inspector components. Showcase
     DevTools page + `examples/devtools.rs`. See `DEVTOOLS.md`.
-21. Windows Functional Stabilization — planned.
-22. Linux & macOS GPUI Support — planned (after Windows functional
-    completion; Linux/macOS bridges remain MetadataOnly meanwhile).
+21. **Windows Functional Stabilization — ✅
+    implementation-complete (compile-verified; runtime checks
+    owner-run).** Source audit: no TODO/stubs/panic paths in
+    library sources (guarded expects converted to flow
+    control), panic-free Win32 settings queries (reduced
+    motion/high contrast), fx estimate corrected to 4
+    targets, DPI-consistent fx scaling verified in source.
+    Full owner runtime checklist (DPI scaling, device loss,
+    UIA patterns on new components, OS toggles) recorded in
+    `.dev/audits/WINDOWS_STABILIZATION.md`.
+22. Linux & macOS GPUI Support — 🚧 **blocked on verification
+    hosts (documented, not faked).** Bridges remain
+    `MetadataOnly`; Blade fx is source-reviewed with known
+    gaps (single capture target: nested captures alias; blend
+    codes composite as normal; custom shaders absent). Entry
+    conditions recorded in `.dev/docs/PLATFORM_SUPPORT.md`:
+    a Linux/macOS host that compiles `--locked --all-targets`
+    and runs the showcase, then Blade capture-level parity +
+    WGSL blend modes land against that verified baseline.
+    No blind cross-platform code is written from the Windows
+    host.
 23. Multi-Design System Implementation — planned
     (`.dev/docs/DESIGN_SYSTEMS.md`; shared behaviour engines, per-system visuals).
 24. Complete Visual Refinement — planned (deliberately last among

@@ -462,7 +462,10 @@ pub fn global_registry() -> CommandRegistry {
         if slot.is_none() {
             *slot = Some(CommandRegistry::new());
         }
-        slot.as_ref().expect("initialized above").clone()
+        match slot.as_ref() {
+            Some(existing) => existing.clone(),
+            None => CommandRegistry::new(),
+        }
     })
 }
 

@@ -105,6 +105,25 @@ float4 custom_fragment(float4 position : SV_Position, float2 src : TEXCOORD0, ui
 }
 "#;
 
+/// Built-in refraction/distortion fragment: displaces the
+/// captured-content UV by a vector field sampled from
+/// `t_user` (RG = offset in [-1, 1] after `*2-1`, B = optional
+/// strength mask), scaled by `uniforms[0].x` (strength) and
+/// `uniforms[0].y` (aspect correction). This is a general
+/// texture-coordinate displacement primitive — not a glass
+/// material (no Fresnel/lens/specular terms).
+pub const REFRACTION_FRAGMENT: &str = r#"
+float4 custom_fragment(float4 position : SV_Position, float2 src : TEXCOORD0, uint quad_id : TEXCOORD1) : SV_Target {
+    CustomQuad q = custom_quads[quad_id];
+    float2 uv = src / global_viewport_size;
+    float4 field = t_user.Sample(s_user, uv);
+    float2 offset = (field.rg * 2.0 - 1.0) * q.uniforms[0].x;
+    offset.y *= q.uniforms[0].y;
+    float2 duv = uv + offset * field.b;
+    return t_sprite.Sample(s_sprite, saturate(duv));
+}
+"#;
+
 /// Maximum `float4` uniform slots per custom shader.
 pub const MAX_UNIFORMS: usize = 8;
 
@@ -864,6 +883,19 @@ impl ShaderMaterialInstance {
         effect = effect.custom_shader_textures_extra(material.shader.extra_textures);
         Ok(effect)
     }
+}
+
+/// Refraction/distortion material over a vector-field texture:
+/// `map` RG channels encode displacement in [-1, 1], B scales
+/// per-pixel strength. `strength` is in UV units (typical
+/// 0.001..0.05); `aspect` corrects Y for non-square regions.
+/// Animating `strength` goes through
+/// `ShaderMaterialInstance::param_animated` (no recompile).
+#[must_use]
+pub fn distortion_material(map: ShaderTextureBinding, strength: f32) -> ShaderMaterial {
+    ShaderMaterial::new(ShaderConfig::new(REFRACTION_FRAGMENT))
+        .texture(map)
+        .param("strength", ShaderUniform::Vec2([strength, 1.0]))
 }
 
 /// How a mask texture/gradient value becomes mask alpha.

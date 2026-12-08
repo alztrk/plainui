@@ -111,7 +111,7 @@ pub use crate::semantic_actions::{
 pub use crate::shaders::{
     MaskConfig, MaskMode, MaskSource, SamplerAddressMode, SamplerConfig, SamplerFilter,
     SamplerMipFilter, ShaderConfig, ShaderError, ShaderMaterial, ShaderMaterialInstance,
-    ShaderTextureBinding, ShaderUniform, register_shader_texture,
+    ShaderTextureBinding, ShaderUniform, distortion_material, register_shader_texture,
 };
 pub use crate::slots::{Slot, SlotContext};
 pub use crate::style::{

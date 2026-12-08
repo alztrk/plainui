@@ -2656,6 +2656,7 @@ impl Element for AnimatedView {
                 0,
                 [0.0; 4],
                 [0.0; 4],
+                0,
             );
         } else if offset.x != px(0.0) || offset.y != px(0.0) {
             window.with_element_offset(offset, |window| {

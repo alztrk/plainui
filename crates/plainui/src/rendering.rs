@@ -112,6 +112,8 @@ pub struct RendererCapabilities {
     pub backdrop_blur: bool,
     /// Colour filters on arbitrary subtrees.
     pub subtree_color_filter: bool,
+    /// CSS blend-mode group compositing (DirectX fx path).
+    pub blend_modes: bool,
 }
 
 impl RendererCapabilities {
@@ -143,6 +145,7 @@ impl RendererCapabilities {
             content_blur: fx,
             backdrop_blur: fx,
             subtree_color_filter: fx,
+            blend_modes: cfg!(windows),
         }
     }
 
@@ -160,6 +163,7 @@ impl RendererCapabilities {
         caps.feature_level = window.fx_feature_level();
         caps.device_generation = window.fx_device_generation();
         if !window.fx_supported() {
+            caps.blend_modes = false;
             caps.backdrop_sampling = false;
             caps.subtree_transform = false;
             caps.content_blur = false;

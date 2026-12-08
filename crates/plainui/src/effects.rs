@@ -1178,6 +1178,100 @@ impl InnerShadowConfig {
     }
 }
 
+/// CSS blend mode for captured-group compositing (applied
+/// in the fx composite pass against the already-painted
+/// backdrop; code 0 = normal). Supported on the DirectX fx
+/// path; elsewhere the composite falls back to normal.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum BlendMode {
+    /// Normal source-over compositing (default).
+    #[default]
+    Normal,
+    /// Multiply.
+    Multiply,
+    /// Screen.
+    Screen,
+    /// Overlay.
+    Overlay,
+    /// Darken.
+    Darken,
+    /// Lighten.
+    Lighten,
+    /// Color dodge.
+    ColorDodge,
+    /// Color burn.
+    ColorBurn,
+    /// Hard light.
+    HardLight,
+    /// Soft light.
+    SoftLight,
+    /// Difference.
+    Difference,
+    /// Exclusion.
+    Exclusion,
+    /// Hue.
+    Hue,
+    /// Saturation.
+    Saturation,
+    /// Color.
+    Color,
+    /// Luminosity.
+    Luminosity,
+    /// Plus (additive, saturating).
+    Plus,
+}
+
+impl BlendMode {
+    /// Vendor blend code (0 = normal; see `fx_quad_fragment`).
+    #[must_use]
+    pub const fn code(self) -> u32 {
+        match self {
+            BlendMode::Normal => 0,
+            BlendMode::Multiply => 1,
+            BlendMode::Screen => 2,
+            BlendMode::Overlay => 3,
+            BlendMode::Darken => 4,
+            BlendMode::Lighten => 5,
+            BlendMode::ColorDodge => 6,
+            BlendMode::ColorBurn => 7,
+            BlendMode::HardLight => 8,
+            BlendMode::SoftLight => 9,
+            BlendMode::Difference => 10,
+            BlendMode::Exclusion => 11,
+            BlendMode::Hue => 12,
+            BlendMode::Saturation => 13,
+            BlendMode::Color => 14,
+            BlendMode::Luminosity => 15,
+            BlendMode::Plus => 16,
+        }
+    }
+
+    /// Parse a TOML/config name (`normal`, `multiply`, ...).
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<BlendMode> {
+        Some(match name.trim().to_lowercase().replace('-', "_").as_str() {
+            "normal" => BlendMode::Normal,
+            "multiply" => BlendMode::Multiply,
+            "screen" => BlendMode::Screen,
+            "overlay" => BlendMode::Overlay,
+            "darken" => BlendMode::Darken,
+            "lighten" => BlendMode::Lighten,
+            "color_dodge" | "color-dodge" | "dodge" => BlendMode::ColorDodge,
+            "color_burn" | "color-burn" | "burn" => BlendMode::ColorBurn,
+            "hard_light" | "hard-light" => BlendMode::HardLight,
+            "soft_light" | "soft-light" => BlendMode::SoftLight,
+            "difference" => BlendMode::Difference,
+            "exclusion" => BlendMode::Exclusion,
+            "hue" => BlendMode::Hue,
+            "saturation" => BlendMode::Saturation,
+            "color" => BlendMode::Color,
+            "luminosity" => BlendMode::Luminosity,
+            "plus" | "add" | "additive" => BlendMode::Plus,
+            _ => return None,
+        })
+    }
+}
+
 /// Reusable surface-effect stack (static data, `Copy` friendly:
 /// shadow capacity is 16 layers — each layer is one shadow
 /// primitive draw in GPUI's scene, and resolve truncates to the
@@ -1223,6 +1317,13 @@ pub struct EffectConfig {
     /// Extra shader textures at `t3`/`s2` and `t4`/`s3`
     /// (requires `custom_shader`; per-slot later-wins merge).
     pub shader_textures_extra: [Option<crate::shaders::ShaderTextureBinding>; 2],
+    /// Group blend mode for the capture composite (applied
+    /// against the already-painted backdrop in paint order).
+    pub blend_mode: Option<BlendMode>,
+    /// Force an isolated offscreen group even when no other
+    /// effect is set (group opacity/blend boundary; child
+    /// effects cannot sample outside it).
+    pub isolate: bool,
     /// Opacity multiplier (0..1, clamped at resolve).
     pub opacity: Option<f32>,
     /// Uniform corner radius (logical px).
@@ -1260,6 +1361,8 @@ impl EffectConfig {
             custom_shader: None,
             shader_texture: None,
             shader_textures_extra: [None, None],
+            blend_mode: None,
+            isolate: false,
             opacity: None,
             radius: None,
             border_color: None,
@@ -1347,9 +1450,20 @@ impl EffectConfig {
         self
     }
 
-    /// Validate the custom-shader resources of this config:
-    /// static shader checks + texture budget checks against a
-    /// window (compile diagnostics included).
+    /// Group blend mode for the capture composite.
+    #[must_use]
+    pub const fn blend_mode(mut self, mode: BlendMode) -> EffectConfig {
+        self.blend_mode = Some(mode);
+        self
+    }
+
+    /// Force isolated-group capture (see `isolate` field).
+    #[must_use]
+    pub const fn isolate(mut self, isolate: bool) -> EffectConfig {
+        self.isolate = isolate;
+        self
+    }
+
     /// Bind extra shader textures (`t3`/`s2`, `t4`/`s3`).
     #[must_use]
     pub const fn custom_shader_textures_extra(
@@ -1360,6 +1474,9 @@ impl EffectConfig {
         self
     }
 
+    /// Validate the custom-shader resources of this config:
+    /// static shader checks + texture budget checks against a
+    /// window (compile diagnostics included).
     pub fn validate_shader_resources(
         &self,
         window: &gpui::Window,
@@ -1540,6 +1657,10 @@ impl EffectConfig {
         if other.blur_quality.is_some() {
             out.blur_quality = other.blur_quality;
         }
+        if other.blend_mode.is_some() {
+            out.blend_mode = other.blend_mode;
+        }
+        out.isolate = out.isolate || other.isolate;
         if other.inner_shadow.is_some() {
             out.inner_shadow = other.inner_shadow;
         }
@@ -1595,6 +1716,8 @@ impl EffectConfig {
             && self.backdrop_blur.is_none()
             && self.color_filter.is_none()
             && self.blur_quality.is_none()
+            && self.blend_mode.is_none_or(|mode| mode == BlendMode::Normal)
+            && !self.isolate
             && self.inner_shadow.is_none()
             && self.inner_glow.is_none()
             && self.custom_shader.is_none()
@@ -2102,7 +2225,12 @@ impl Element for EffectView {
                 || transform_nontrivial
                 || self.config.inner_shadow.is_some()
                 || self.config.inner_glow.is_some()
-                || custom_shader.is_some());
+                || custom_shader.is_some()
+                || self.config.isolate
+                || self
+                    .config
+                    .blend_mode
+                    .is_some_and(|mode| mode != BlendMode::Normal));
         if capture_content {
             // Matrix (below) carries translation, so paint the
             // child without the offset wrapper inside the capture.
@@ -2153,6 +2281,7 @@ impl Element for EffectView {
                 inner_kind,
                 inner_color,
                 inner_params,
+                self.config.blend_mode.unwrap_or_default().code(),
             );
         } else {
             self.paint_child_with_offset(window, cx);
@@ -2539,6 +2668,16 @@ pub fn interpolate_effect(
         from.custom_shader
     } else {
         to.custom_shader
+    };
+    out.blend_mode = if transition_progress(transition, Property::Opacity, elapsed) < 0.5 {
+        from.blend_mode
+    } else {
+        to.blend_mode
+    };
+    out.isolate = if transition_progress(transition, Property::Opacity, elapsed) < 0.5 {
+        from.isolate
+    } else {
+        to.isolate
     };
     out.shader_texture = if transition_progress(transition, Property::Opacity, elapsed) < 0.5 {
         from.shader_texture

@@ -48,7 +48,7 @@ pub use crate::connected::{ConnectedGeometry, GroupOrientation, GroupPosition, G
 pub use crate::context::{ContextConsumer, ContextKey, ContextProvider, context, with_context};
 pub use crate::effects::{
     AdvancedGradientConfig, BlurQuality, ColorFilterConfig, Effect, EffectCapabilities,
-    EffectConfig, EffectExt, EffectView, GlassConfig, GradientConfig, GradientDirection,
+    BlendMode, EffectConfig, EffectExt, EffectView, GlassConfig, GradientConfig, GradientDirection,
     GradientShape, GradientStop, InnerShadowConfig, ShadowConfig, TransformConfig, TransitionView,
     apply_effect, interpolate_effect,
 };

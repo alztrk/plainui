@@ -21,7 +21,7 @@
 //! programmatic overrides → scoped config → scoped/explicit theme
 //! and per-component builders.
 
-use crate::components::scrollbar::{ScrollbarStyle, ScrollbarVisibility};
+use crate::components::scrollbar::{ScrollSnapAlign, ScrollbarStyle, ScrollbarVisibility};
 use crate::components::tooltip::TooltipConfig;
 use crate::overlay::OverlayPlacement;
 use crate::semantic::SemanticColor;
@@ -112,6 +112,14 @@ pub struct ScrollbarDefaults {
     pub style: Option<ScrollbarStyle>,
     /// Visibility behaviour.
     pub visibility: Option<ScrollbarVisibility>,
+    /// Scroll-snap interval (logical px).
+    pub snap_interval: Option<f32>,
+    /// Scroll-snap anchor.
+    pub snap_align: Option<ScrollSnapAlign>,
+    /// Smooth programmatic scrolling.
+    pub smooth_scroll: Option<bool>,
+    /// Smooth-scroll duration (milliseconds).
+    pub scroll_duration_ms: Option<u64>,
 }
 
 /// Button component defaults from config.
@@ -1433,6 +1441,18 @@ impl PlainUIConfig {
         }
         if scrollbar.visibility.is_some() {
             self.scrollbar.visibility = scrollbar.visibility;
+        }
+        if scrollbar.snap_interval.is_some() {
+            self.scrollbar.snap_interval = scrollbar.snap_interval;
+        }
+        if scrollbar.snap_align.is_some() {
+            self.scrollbar.snap_align = scrollbar.snap_align;
+        }
+        if scrollbar.smooth_scroll.is_some() {
+            self.scrollbar.smooth_scroll = scrollbar.smooth_scroll;
+        }
+        if scrollbar.scroll_duration_ms.is_some() {
+            self.scrollbar.scroll_duration_ms = scrollbar.scroll_duration_ms;
         }
         let button = &overrides.button;
         if button.variant.is_some() {

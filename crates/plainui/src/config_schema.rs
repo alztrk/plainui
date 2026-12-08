@@ -1013,6 +1013,23 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
         (None, Some(false)) => Some(crate::components::scrollbar::ScrollbarVisibility::Always),
         (None, None) => None,
     };
+    scrollbar.snap_interval = want_positive(&mut values, "scrollbar.snap_interval")?;
+    if let Some(raw) = want_str(&mut values, "scrollbar.snap_align")? {
+        scrollbar.snap_align = Some(match raw.trim().to_lowercase().as_str() {
+            "start" => crate::components::scrollbar::ScrollSnapAlign::Start,
+            "center" => crate::components::scrollbar::ScrollSnapAlign::Center,
+            "end" => crate::components::scrollbar::ScrollSnapAlign::End,
+            other => {
+                return Err(validation(format!(
+                    "scrollbar.snap_align: unknown value {other:?} (expected start, center, or end)"
+                )));
+            }
+        });
+    }
+    scrollbar.smooth_scroll = want_bool(&mut values, "scrollbar.smooth_scroll")?;
+    if let Some(duration) = want_u64(&mut values, "scrollbar.scroll_duration_ms")? {
+        scrollbar.scroll_duration_ms = Some(duration);
+    }
     config.scrollbar = scrollbar;
 
     // Button defaults.

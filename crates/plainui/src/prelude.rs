@@ -105,5 +105,5 @@ pub use crate::shaders::{
 };
 pub use crate::slots::Slot;
 pub use crate::style::{Color, PlainStyleExt, Style, StyleColor, StyleLength};
-pub use crate::theme::{Theme, ThemeMode};
+pub use crate::theme::{DesignSystem, Theme, ThemeMode};
 pub use crate::tokens::{ControlSize, IconSize, Radius, TextSize, Weight};

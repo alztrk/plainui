@@ -56,6 +56,11 @@ padding = 8
 width = 8
 style = "classic"
 # visibility = "auto"
+# Snap/smooth scrolling defaults for ScrollArea:
+# snap_interval = 240
+# snap_align = "start"
+# smooth_scroll = true
+# scroll_duration_ms = 240
 
 [components.button]
 variant = "solid"

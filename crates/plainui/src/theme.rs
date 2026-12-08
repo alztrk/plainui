@@ -287,6 +287,67 @@ impl Theme {
     }
 }
 
+/// A named design-system bundle: one theme (tokens + semantic
+/// colours) treated as a unit. Design systems differ only in this
+/// data — behaviour engines are shared — so a custom design
+/// system is a `Theme` plus these derivations, no new behaviour
+/// code. Pass [`DesignSystem::theme`] to components, or install
+/// the bundle globally with [`DesignSystem::install_global`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct DesignSystem {
+    /// The bundled theme.
+    pub theme: Theme,
+}
+
+impl DesignSystem {
+    /// Wrap a theme as a design system.
+    #[must_use]
+    pub fn new(theme: Theme) -> DesignSystem {
+        DesignSystem { theme }
+    }
+
+    /// Built-in light design system.
+    #[must_use]
+    pub fn light() -> DesignSystem {
+        DesignSystem::new(Theme::light())
+    }
+
+    /// Built-in dark design system.
+    #[must_use]
+    pub fn dark() -> DesignSystem {
+        DesignSystem::new(Theme::dark())
+    }
+
+    /// Derive a copy with new density.
+    #[must_use]
+    pub fn with_density(self, density: Density) -> DesignSystem {
+        DesignSystem::new(self.theme.with_density(density))
+    }
+
+    /// Derive a copy recoloured around `accent`.
+    #[must_use]
+    pub fn with_accent(self, accent: Hsla) -> DesignSystem {
+        DesignSystem::new(self.theme.with_accent(accent))
+    }
+
+    /// Derive a copy with `overrides` applied.
+    #[must_use]
+    pub fn with_overrides(self, overrides: &ThemeOverrides) -> DesignSystem {
+        DesignSystem::new(self.theme.with_overrides(overrides))
+    }
+
+    /// Install as the process-wide default theme.
+    pub fn install_global(&self) {
+        set_global_theme(self.theme.clone());
+    }
+
+    /// Consume into the bundled theme.
+    #[must_use]
+    pub fn into_theme(self) -> Theme {
+        self.theme
+    }
+}
+
 fn best_foreground(background: Rgba) -> Rgba {
     let white_contrast = manipulate::contrast_ratio(background, WHITE);
     let black_contrast = manipulate::contrast_ratio(background, BLACK);

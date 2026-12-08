@@ -1222,7 +1222,31 @@ impl IntoElement for ScrollArea {
         let scroll_info = self.accessibility.clone();
         let dynamic_handle = self.handle.clone();
         let semantic_handle = self.handle.clone();
-        let scroll_behavior = self.behavior;
+        // Config defaults fill in behaviour the builder left unset.
+        let mut effective_behavior = self.behavior;
+        {
+            let defaults = crate::config::current().scrollbar;
+            if !effective_behavior.smooth {
+                if let Some(smooth) = defaults.smooth_scroll {
+                    effective_behavior.smooth = smooth;
+                }
+            }
+            if effective_behavior.snap.is_none() {
+                if let Some(interval) = defaults.snap_interval {
+                    effective_behavior.snap = Some(ScrollSnapConfig {
+                        interval: Some(px(interval)),
+                        align: defaults.snap_align.unwrap_or_default(),
+                        ..ScrollSnapConfig::default()
+                    });
+                }
+            }
+            if self.behavior.duration_ms == 240 {
+                if let Some(duration) = defaults.scroll_duration_ms {
+                    effective_behavior.duration_ms = duration;
+                }
+            }
+        }
+        let scroll_behavior = effective_behavior;
         let scroll_area_id = self.id.clone();
         let scroll_orientation = self.orientation;
         let wrap_root = move |root: Div| -> AnyElement {
@@ -1370,9 +1394,8 @@ impl IntoElement for ScrollArea {
             ScrollOrientation::Vertical => viewport,
         };
         viewport = viewport.track_scroll(&self.handle).child(content);
-        let viewport_el: AnyElement = if self.behavior.smooth
-            || self
-                .behavior
+        let viewport_el: AnyElement = if effective_behavior.smooth
+            || effective_behavior
                 .snap
                 .is_some_and(|snap| snap.is_enabled())
         {
@@ -1380,7 +1403,7 @@ impl IntoElement for ScrollArea {
                 child: viewport.into_any_element(),
                 id: self.id.clone(),
                 handle: self.handle.clone(),
-                behavior: self.behavior,
+                behavior: effective_behavior,
                 orientation: self.orientation,
             }
             .into_any_element()

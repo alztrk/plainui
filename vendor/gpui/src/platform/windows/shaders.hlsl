@@ -1259,8 +1259,8 @@ float3 fx_blend_mode_color(uint mode, float3 cs, float3 cb) {
     if (mode == 11u) { return cb + cs - 2.0 * cb * cs; }
     if (mode == 12u) { float3 blended = fx_set_sat(cs, fx_sat(cb)); return fx_set_lum(blended, fx_lum(cb)); }
     if (mode == 13u) { return fx_set_lum(fx_set_sat(cb, fx_sat(cs)), fx_lum(cb)); }
-    if (mode == 14u) { return fx_set_lum(cs, fx_lum(cb)); }
-    if (mode == 15u) { return fx_set_lum(cs, fx_lum(cb)); }
+    if (mode == 14u) { return fx_set_lum(fx_set_sat(cs, fx_sat(cb)), fx_lum(cb)); }
+    if (mode == 15u) { return fx_set_lum(cb, fx_lum(cs)); }
     if (mode == 16u) { return saturate(cs + cb); }
     return cs;
 }

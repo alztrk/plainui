@@ -295,6 +295,9 @@ impl Theme {
 /// the bundle globally with [`DesignSystem::install_global`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct DesignSystem {
+    /// Presentation name (mirrors `theme.name` unless set via
+    /// [`DesignSystem::named`]).
+    pub name: String,
     /// The bundled theme.
     pub theme: Theme,
     /// Bundled component-config defaults (scrollbar, button,
@@ -307,10 +310,49 @@ impl DesignSystem {
     /// Wrap a theme as a design system (no bundled config).
     #[must_use]
     pub fn new(theme: Theme) -> DesignSystem {
+        let name = theme.name.clone();
         DesignSystem {
+            name,
             theme,
             config: None,
         }
+    }
+
+    /// Name this presentation (sets both the bundle name and
+    /// the theme's display name).
+    #[must_use]
+    pub fn named(mut self, name: impl Into<String>) -> DesignSystem {
+        self.name = name.into();
+        self.theme.name = self.name.clone();
+        self
+    }
+
+    /// Apply a named colour palette preset to the bundled
+    /// theme (semantic role overrides by polarity).
+    #[must_use]
+    pub fn with_palette_preset(mut self, preset: &crate::config::PalettePreset) -> DesignSystem {
+        crate::config::apply_palette(&mut self.theme, preset);
+        self
+    }
+
+    /// Apply a typography preset to the bundled theme tokens
+    /// (font family / base size / line-height multiplier).
+    #[must_use]
+    pub fn with_typography_preset(
+        mut self,
+        preset: &crate::config::TypographyPreset,
+    ) -> DesignSystem {
+        if let Some(family) = &preset.font_family {
+            self.theme.tokens.typography.font_family = Some(family.clone().into());
+        }
+        if let Some(size) = preset.font_size {
+            self.theme.tokens.typography.size_base = size;
+        }
+        if let Some(multiplier) = preset.line_height {
+            self.theme.tokens.typography.line_height_normal =
+                self.theme.tokens.typography.size_base * multiplier;
+        }
+        self
     }
 
     /// Bundle component-config defaults with this design system.
@@ -343,22 +385,29 @@ impl DesignSystem {
         DesignSystem::new(Theme::dark())
     }
 
-    /// Derive a copy with new density.
+    /// Derive a copy with new density (bundled config and
+    /// presentation name are preserved).
     #[must_use]
-    pub fn with_density(self, density: Density) -> DesignSystem {
-        DesignSystem::new(self.theme.with_density(density))
+    pub fn with_density(mut self, density: Density) -> DesignSystem {
+        self.theme = self.theme.with_density(density);
+        self
     }
 
-    /// Derive a copy recoloured around `accent`.
+    /// Derive a copy recoloured around `accent` (bundled
+    /// config and presentation name are preserved).
     #[must_use]
-    pub fn with_accent(self, accent: Hsla) -> DesignSystem {
-        DesignSystem::new(self.theme.with_accent(accent))
+    pub fn with_accent(mut self, accent: Hsla) -> DesignSystem {
+        self.theme = self.theme.with_accent(accent);
+        self
     }
 
-    /// Derive a copy with `overrides` applied.
+    /// Derive a copy with `overrides` applied (bundled config
+    /// is preserved; an override name also renames the bundle).
     #[must_use]
-    pub fn with_overrides(self, overrides: &ThemeOverrides) -> DesignSystem {
-        DesignSystem::new(self.theme.with_overrides(overrides))
+    pub fn with_overrides(mut self, overrides: &ThemeOverrides) -> DesignSystem {
+        self.theme = self.theme.with_overrides(overrides);
+        self.name = self.theme.name.clone();
+        self
     }
 
     /// Install as the process-wide default theme.

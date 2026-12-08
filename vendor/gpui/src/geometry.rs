@@ -3324,6 +3324,26 @@ pub enum DefiniteLength {
     Absolute(AbsoluteLength),
     /// A relative length specified as a fraction of the parent's size, between 0 and 1.
     Fraction(f32),
+    /// PlainUI patch: fraction of the window viewport width
+    /// (`1.0` = 100vw). Resolved against the window's logical
+    /// viewport size during layout conversion.
+    ViewportWidth(f32),
+    /// PlainUI patch: fraction of the window viewport height.
+    ViewportHeight(f32),
+    /// PlainUI patch: fraction of the smaller viewport axis.
+    ViewportMin(f32),
+    /// PlainUI patch: fraction of the larger viewport axis.
+    ViewportMax(f32),
+    /// PlainUI patch: fraction of the nearest container's width
+    /// (100cqw = 1.0). Falls back to the viewport width when no
+    /// container context is active.
+    ContainerWidth(f32),
+    /// PlainUI patch: fraction of the nearest container's height.
+    ContainerHeight(f32),
+    /// PlainUI patch: fraction of the smaller container axis.
+    ContainerMin(f32),
+    /// PlainUI patch: fraction of the larger container axis.
+    ContainerMax(f32),
 }
 
 impl DefiniteLength {
@@ -3358,7 +3378,19 @@ impl DefiniteLength {
     pub fn to_pixels(self, base_size: AbsoluteLength, rem_size: Pixels) -> Pixels {
         match self {
             DefiniteLength::Absolute(size) => size.to_pixels(rem_size),
-            DefiniteLength::Fraction(fraction) => match base_size {
+            // PlainUI patch: viewport/container units cannot be
+            // resolved against `base_size` alone; outside layout
+            // conversion they fall back to a fraction of the base
+            // (layout conversion resolves them properly).
+            DefiniteLength::Fraction(fraction)
+            | DefiniteLength::ViewportWidth(fraction)
+            | DefiniteLength::ViewportHeight(fraction)
+            | DefiniteLength::ViewportMin(fraction)
+            | DefiniteLength::ViewportMax(fraction)
+            | DefiniteLength::ContainerWidth(fraction)
+            | DefiniteLength::ContainerHeight(fraction)
+            | DefiniteLength::ContainerMin(fraction)
+            | DefiniteLength::ContainerMax(fraction) => match base_size {
                 AbsoluteLength::Pixels(px) => px * fraction,
                 AbsoluteLength::Rems(rems) => rems * rem_size * fraction,
             },
@@ -3377,6 +3409,14 @@ impl Display for DefiniteLength {
         match self {
             DefiniteLength::Absolute(length) => write!(f, "{length}"),
             DefiniteLength::Fraction(fraction) => write!(f, "{}%", (fraction * 100.0) as i32),
+            DefiniteLength::ViewportWidth(frac) => write!(f, "{}vw", (frac * 100.0) as i32),
+            DefiniteLength::ViewportHeight(frac) => write!(f, "{}vh", (frac * 100.0) as i32),
+            DefiniteLength::ViewportMin(frac) => write!(f, "{}vmin", (frac * 100.0) as i32),
+            DefiniteLength::ViewportMax(frac) => write!(f, "{}vmax", (frac * 100.0) as i32),
+            DefiniteLength::ContainerWidth(frac) => write!(f, "{}cqw", (frac * 100.0) as i32),
+            DefiniteLength::ContainerHeight(frac) => write!(f, "{}cqh", (frac * 100.0) as i32),
+            DefiniteLength::ContainerMin(frac) => write!(f, "{}cqmin", (frac * 100.0) as i32),
+            DefiniteLength::ContainerMax(frac) => write!(f, "{}cqmax", (frac * 100.0) as i32),
         }
     }
 }
@@ -3387,6 +3427,27 @@ impl TryFrom<&'_ str> for DefiniteLength {
     type Error = anyhow::Error;
 
     fn try_from(value: &'_ str) -> Result<Self, Self::Error> {
+        // PlainUI patch: viewport/container unit suffixes.
+        let unit_variants: [(&str, fn(f32) -> DefiniteLength); 8] = [
+            ("vw", DefiniteLength::ViewportWidth),
+            ("vh", DefiniteLength::ViewportHeight),
+            ("vmin", DefiniteLength::ViewportMin),
+            ("vmax", DefiniteLength::ViewportMax),
+            ("cqw", DefiniteLength::ContainerWidth),
+            ("cqh", DefiniteLength::ContainerHeight),
+            ("cqmin", DefiniteLength::ContainerMin),
+            ("cqmax", DefiniteLength::ContainerMax),
+        ];
+        for (suffix, make) in unit_variants {
+            if let Some(number) = value.strip_suffix(suffix) {
+                let fraction = number.trim().parse::<f32>().with_context(|| {
+                    format!(
+                        "invalid DefiniteLength '{value}', expected {EXPECTED_DEFINITE_LENGTH}"
+                    )
+                })?;
+                return Ok(make(fraction / 100.0));
+            }
+        }
         if let Some(percentage) = value.strip_suffix('%') {
             let fraction: f32 = percentage.parse::<f32>().with_context(|| {
                 format!("invalid DefiniteLength '{value}', expected {EXPECTED_DEFINITE_LENGTH}")
@@ -3597,6 +3658,48 @@ pub fn rems(rems: f32) -> Rems {
 /// A `Pixels` representing the specified number of pixels.
 pub const fn px(pixels: f32) -> Pixels {
     Pixels(pixels)
+}
+
+/// PlainUI patch: a definite length as a percentage of the window
+/// viewport width (`vw(50.0)` = 50vw).
+pub const fn vw(fraction_percent: f32) -> DefiniteLength {
+    DefiniteLength::ViewportWidth(fraction_percent / 100.0)
+}
+
+/// PlainUI patch: percentage of the window viewport height.
+pub const fn vh(fraction_percent: f32) -> DefiniteLength {
+    DefiniteLength::ViewportHeight(fraction_percent / 100.0)
+}
+
+/// PlainUI patch: percentage of the smaller viewport axis.
+pub const fn vmin(fraction_percent: f32) -> DefiniteLength {
+    DefiniteLength::ViewportMin(fraction_percent / 100.0)
+}
+
+/// PlainUI patch: percentage of the larger viewport axis.
+pub const fn vmax(fraction_percent: f32) -> DefiniteLength {
+    DefiniteLength::ViewportMax(fraction_percent / 100.0)
+}
+
+/// PlainUI patch: percentage of the nearest container's width
+/// (viewport width fallback when no container context is active).
+pub const fn cqw(fraction_percent: f32) -> DefiniteLength {
+    DefiniteLength::ContainerWidth(fraction_percent / 100.0)
+}
+
+/// PlainUI patch: percentage of the nearest container's height.
+pub const fn cqh(fraction_percent: f32) -> DefiniteLength {
+    DefiniteLength::ContainerHeight(fraction_percent / 100.0)
+}
+
+/// PlainUI patch: percentage of the smaller container axis.
+pub const fn cqmin(fraction_percent: f32) -> DefiniteLength {
+    DefiniteLength::ContainerMin(fraction_percent / 100.0)
+}
+
+/// PlainUI patch: percentage of the larger container axis.
+pub const fn cqmax(fraction_percent: f32) -> DefiniteLength {
+    DefiniteLength::ContainerMax(fraction_percent / 100.0)
 }
 
 /// Returns a `Length` representing an automatic length.
@@ -3825,7 +3928,15 @@ impl IsZero for DefiniteLength {
     fn is_zero(&self) -> bool {
         match self {
             DefiniteLength::Absolute(length) => length.is_zero(),
-            DefiniteLength::Fraction(fraction) => *fraction == 0.,
+            DefiniteLength::Fraction(fraction)
+            | DefiniteLength::ViewportWidth(fraction)
+            | DefiniteLength::ViewportHeight(fraction)
+            | DefiniteLength::ViewportMin(fraction)
+            | DefiniteLength::ViewportMax(fraction)
+            | DefiniteLength::ContainerWidth(fraction)
+            | DefiniteLength::ContainerHeight(fraction)
+            | DefiniteLength::ContainerMin(fraction)
+            | DefiniteLength::ContainerMax(fraction) => *fraction == 0.,
         }
     }
 }

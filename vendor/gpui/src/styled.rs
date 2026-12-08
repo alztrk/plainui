@@ -60,6 +60,30 @@ pub trait Styled: Sized {
         self
     }
 
+    /// Sets `position: fixed` (PlainUI patch). Lays out as
+    /// absolute at the Taffy level; viewport pinning is applied
+    /// by PlainUI's fixed-positioning elements.
+    fn fixed(mut self) -> Self {
+        self.style().position = Some(crate::Position::Fixed);
+        self
+    }
+
+    /// Sets `position: sticky` (PlainUI patch). Lays out in flow
+    /// at the Taffy level; scroll pinning is applied by PlainUI's
+    /// sticky elements.
+    fn sticky(mut self) -> Self {
+        self.style().position = Some(crate::Position::Sticky);
+        self
+    }
+
+    /// Sets the stacking level among siblings (PlainUI patch).
+    /// Higher values paint and hit-test above lower ones within
+    /// the parent (stable for ties); layout is unaffected.
+    fn z_index(mut self, z_index: i32) -> Self {
+        self.style().z_index = Some(z_index);
+        self
+    }
+
     /// Sets the whitespace of the element to `normal`.
     /// [Docs](https://tailwindcss.com/docs/whitespace#normal)
     fn whitespace_normal(mut self) -> Self {

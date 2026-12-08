@@ -2515,6 +2515,44 @@ impl Window {
         }
     }
 
+    /// PlainUI patch: run `f` with the content-mask stack cleared
+    /// (so `content_mask()` falls back to the full window), then
+    /// restore it. Used by fixed-positioning elements inside
+    /// scroll containers: fixed content must not be clipped by an
+    /// ancestor scroll viewport's mask. Only call during element
+    /// drawing (prepaint or paint).
+    pub fn with_cleared_content_mask<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
+        self.invalidator.debug_assert_paint_or_prepaint();
+        let saved = std::mem::take(&mut self.content_mask_stack);
+        let result = f(self);
+        self.content_mask_stack = saved;
+        result
+    }
+
+    /// PlainUI patch: push a container-size context used to
+    /// resolve container-relative units (`cqw`…) for layouts
+    /// requested (synchronously, depth-first) until the matching
+    /// [`Window::pop_container_context`]. Must be balanced.
+    pub fn push_container_context(&mut self, size: Size<Pixels>) {
+        crate::taffy::push_container_context(size);
+    }
+
+    /// PlainUI patch: pop the container context pushed by
+    /// [`Window::push_container_context`].
+    pub fn pop_container_context(&mut self) {
+        crate::taffy::pop_container_context();
+    }
+
+    /// PlainUI patch: stacking level recorded for a layout node
+    /// during `request_layout` (0 = auto). Used by `Div` and by
+    /// PlainUI container elements to paint/hit-test in z order.
+    pub fn z_index_for_layout(&mut self, layout_id: LayoutId) -> i32 {
+        match self.layout_engine.as_ref() {
+            Some(engine) => engine.z_index(layout_id),
+            None => 0,
+        }
+    }
+
     /// Updates the global element offset relative to the current offset. This is used to implement
     /// scrolling. This method should only be called during the prepaint phase of element drawing.
     pub fn with_element_offset<R>(
@@ -3672,11 +3710,13 @@ impl Window {
         let rem_size = self.rem_size();
         let scale_factor = self.scale_factor();
 
+        let viewport = self.viewport_size();
         self.layout_engine.as_mut().unwrap().request_layout(
             style,
             rem_size,
             scale_factor,
             &cx.layout_id_buffer,
+            viewport,
         )
     }
 
@@ -3700,10 +3740,11 @@ impl Window {
 
         let rem_size = self.rem_size();
         let scale_factor = self.scale_factor();
+        let viewport = self.viewport_size();
         self.layout_engine
             .as_mut()
             .unwrap()
-            .request_measured_layout(style, rem_size, scale_factor, measure)
+            .request_measured_layout(style, rem_size, scale_factor, measure, viewport)
     }
 
     /// Compute the layout for the given id within the given available space.

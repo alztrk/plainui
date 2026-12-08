@@ -182,6 +182,12 @@ pub struct Style {
     // Position properties
     /// What should the `position` value of this struct use as a base offset?
     pub position: Position,
+    /// Stacking level among siblings (PlainUI patch): `None` is
+    /// auto (source order). Elements with an explicit level paint
+    /// and hit-test in ascending level order (stable for ties)
+    /// within their parent; layout is unaffected. See
+    /// `Window::z_index_for_layout`.
+    pub z_index: Option<i32>,
     /// How should the position of this element be tweaked relative to the layout defined?
     #[refineable]
     pub inset: Edges<Length>,
@@ -815,6 +821,7 @@ impl Default for Style {
             restrict_scroll_to_axis: false,
             scrollbar_width: AbsoluteLength::default(),
             position: Position::Relative,
+            z_index: None,
             inset: Edges::auto(),
             margin: Edges::<Length>::zero(),
             padding: Edges::<DefiniteLength>::zero(),
@@ -1283,6 +1290,18 @@ pub enum Position {
     ///
     /// WARNING: to opt-out of layouting entirely, you must use [`Display::None`] instead on your [`Style`] object.
     Absolute,
+    /// PlainUI patch: laid out like `Absolute` (removed from flow)
+    /// at the Taffy level; viewport-relative pinning is applied by
+    /// PlainUI's positioning elements, which cancel ancestor
+    /// scroll offsets and clear ancestor content masks. On plain
+    /// GPUI elements without such a wrapper this behaves as
+    /// `Absolute` against the nearest positioned ancestor.
+    Fixed,
+    /// PlainUI patch: laid out in flow like `Relative` at the
+    /// Taffy level; scroll-aware pinning is applied by PlainUI's
+    /// sticky elements. On plain GPUI elements without a wrapper
+    /// this behaves as `Relative`.
+    Sticky,
 }
 
 impl From<AlignItems> for taffy::style::AlignItems {
@@ -1362,7 +1381,13 @@ impl From<Position> for taffy::style::Position {
     fn from(value: Position) -> Self {
         match value {
             Position::Relative => Self::Relative,
-            Position::Absolute => Self::Absolute,
+            // PlainUI patch: Taffy 0.9 has no Fixed/Sticky; Fixed
+            // lays out as absolute (out of flow) and Sticky as
+            // relative (in flow). True fixed/sticky pinning needs
+            // window/scroll context the layout engine does not
+            // have here, so PlainUI applies it at prepaint.
+            Position::Absolute | Position::Fixed => Self::Absolute,
+            Position::Sticky => Self::Relative,
         }
     }
 }

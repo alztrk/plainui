@@ -1285,6 +1285,25 @@ impl Styled for Div {
     }
 }
 
+/// PlainUI patch: child indices sorted ascending by stacking
+/// level (stable for ties), or `None` when every child is auto
+/// (the common case — zero-cost path keeps source order).
+fn stacking_order(child_layout_ids: &[LayoutId], window: &mut Window) -> Option<Vec<usize>> {
+    let mut any_nonzero = false;
+    let mut levels = Vec::with_capacity(child_layout_ids.len());
+    for layout_id in child_layout_ids {
+        let level = window.z_index_for_layout(*layout_id);
+        any_nonzero |= level != 0;
+        levels.push(level);
+    }
+    if !any_nonzero {
+        return None;
+    }
+    let mut order: Vec<usize> = (0..levels.len()).collect();
+    order.sort_by_key(|&index| levels[index]);
+    Some(order)
+}
+
 impl InteractiveElement for Div {
     fn interactivity(&mut self) -> &mut Interactivity {
         &mut self.interactivity
@@ -1411,8 +1430,20 @@ impl Element for Div {
                 }
 
                 window.with_element_offset(scroll_offset, |window| {
-                    for child in &mut self.children {
-                        child.prepaint(window, cx);
+                    // PlainUI patch: paint/hit-test order follows
+                    // stacking levels (stable); source order when
+                    // all children are auto.
+                    match stacking_order(&request_layout.child_layout_ids, window) {
+                        Some(order) => {
+                            for index in order {
+                                self.children[index].prepaint(window, cx);
+                            }
+                        }
+                        None => {
+                            for child in &mut self.children {
+                                child.prepaint(window, cx);
+                            }
+                        }
                     }
                 });
 
@@ -1431,7 +1462,7 @@ impl Element for Div {
         global_id: Option<&GlobalElementId>,
         inspector_id: Option<&InspectorElementId>,
         bounds: Bounds<Pixels>,
-        _request_layout: &mut Self::RequestLayoutState,
+        request_layout: &mut Self::RequestLayoutState,
         hitbox: &mut Option<Hitbox>,
         window: &mut Window,
         cx: &mut App,
@@ -1455,8 +1486,18 @@ impl Element for Div {
                         return;
                     }
 
-                    for child in &mut self.children {
-                        child.paint(window, cx);
+                    // PlainUI patch: same stacking order as prepaint.
+                    match stacking_order(&request_layout.child_layout_ids, window) {
+                        Some(order) => {
+                            for index in order {
+                                self.children[index].paint(window, cx);
+                            }
+                        }
+                        None => {
+                            for child in &mut self.children {
+                                child.paint(window, cx);
+                            }
+                        }
                     }
                 },
             )

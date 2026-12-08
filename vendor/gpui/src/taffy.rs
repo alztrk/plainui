@@ -27,10 +27,85 @@ type NodeMeasureFn = StackSafe<
 struct NodeContext {
     measure: NodeMeasureFn,
 }
+
+/// PlainUI patch: resolution context for viewport/container
+/// relative units during style conversion. The layout pass is
+/// depth-first on the main thread, so a thread-local stack is
+/// exact: containers push their (previous-frame) size before
+/// requesting child layouts and pop afterwards.
+pub(crate) struct UnitContext {
+    viewport: Size<Pixels>,
+    containers: Vec<Size<Pixels>>,
+}
+
+thread_local! {
+    static UNIT_CONTEXT: std::cell::RefCell<UnitContext> = std::cell::RefCell::new(UnitContext {
+        viewport: Size::default(),
+        containers: Vec::new(),
+    });
+}
+
+pub(crate) fn set_unit_viewport(viewport: Size<Pixels>) {
+    UNIT_CONTEXT.with(|ctx| ctx.borrow_mut().viewport = viewport);
+}
+
+pub fn push_container_context(size: Size<Pixels>) {
+    UNIT_CONTEXT.with(|ctx| ctx.borrow_mut().containers.push(size));
+}
+
+pub fn pop_container_context() {
+    UNIT_CONTEXT.with(|ctx| {
+        ctx.borrow_mut().containers.pop();
+    });
+}
+
+fn unit_viewport() -> Size<Pixels> {
+    UNIT_CONTEXT.with(|ctx| ctx.borrow().viewport)
+}
+
+fn unit_container() -> Size<Pixels> {
+    UNIT_CONTEXT.with(|ctx| {
+        let ctx = ctx.borrow();
+        ctx.containers.last().copied().unwrap_or(ctx.viewport)
+    })
+}
+
+/// Unscaled px base for a viewport/container unit variant.
+fn unit_base_px(length: &DefiniteLength) -> Option<f32> {
+    let viewport = unit_viewport();
+    let container = unit_container();
+    let (fraction, base) = match length {
+        DefiniteLength::ViewportWidth(f) => (*f, f32::from(viewport.width)),
+        DefiniteLength::ViewportHeight(f) => (*f, f32::from(viewport.height)),
+        DefiniteLength::ViewportMin(f) => (
+            *f,
+            f32::from(viewport.width).min(f32::from(viewport.height)),
+        ),
+        DefiniteLength::ViewportMax(f) => (
+            *f,
+            f32::from(viewport.width).max(f32::from(viewport.height)),
+        ),
+        DefiniteLength::ContainerWidth(f) => (*f, f32::from(container.width)),
+        DefiniteLength::ContainerHeight(f) => (*f, f32::from(container.height)),
+        DefiniteLength::ContainerMin(f) => (
+            *f,
+            f32::from(container.width).min(f32::from(container.height)),
+        ),
+        DefiniteLength::ContainerMax(f) => (
+            *f,
+            f32::from(container.width).max(f32::from(container.height)),
+        ),
+        _ => return None,
+    };
+    Some(fraction * base)
+}
+
 pub struct TaffyLayoutEngine {
     taffy: TaffyTree<NodeContext>,
     absolute_layout_bounds: FxHashMap<LayoutId, Bounds<Pixels>>,
     computed_layouts: FxHashSet<LayoutId>,
+    /// PlainUI patch: stacking level per layout node.
+    z_indices: FxHashMap<LayoutId, i32>,
 }
 
 const EXPECT_MESSAGE: &str = "we should avoid taffy layout errors by construction if possible";
@@ -43,6 +118,7 @@ impl TaffyLayoutEngine {
             taffy,
             absolute_layout_bounds: FxHashMap::default(),
             computed_layouts: FxHashSet::default(),
+            z_indices: FxHashMap::default(),
         }
     }
 
@@ -50,6 +126,13 @@ impl TaffyLayoutEngine {
         self.taffy.clear();
         self.absolute_layout_bounds.clear();
         self.computed_layouts.clear();
+        self.z_indices.clear();
+    }
+
+    /// PlainUI patch: stacking level recorded for a layout node
+    /// (0 = auto).
+    pub fn z_index(&self, layout_id: LayoutId) -> i32 {
+        self.z_indices.get(&layout_id).copied().unwrap_or(0)
     }
 
     pub fn request_layout(
@@ -58,10 +141,13 @@ impl TaffyLayoutEngine {
         rem_size: Pixels,
         scale_factor: f32,
         children: &[LayoutId],
+        viewport: Size<Pixels>,
     ) -> LayoutId {
+        set_unit_viewport(viewport);
+        let z_index = style.z_index;
         let taffy_style = style.to_taffy(rem_size, scale_factor);
 
-        if children.is_empty() {
+        let layout_id = if children.is_empty() {
             self.taffy
                 .new_leaf(taffy_style)
                 .expect(EXPECT_MESSAGE)
@@ -72,7 +158,11 @@ impl TaffyLayoutEngine {
                 .new_with_children(taffy_style, LayoutId::to_taffy_slice(children))
                 .expect(EXPECT_MESSAGE)
                 .into()
+        };
+        if let Some(z) = z_index {
+            self.z_indices.insert(layout_id, z);
         }
+        layout_id
     }
 
     pub fn request_measured_layout(
@@ -87,10 +177,14 @@ impl TaffyLayoutEngine {
             &mut App,
         ) -> Size<Pixels>
         + 'static,
+        viewport: Size<Pixels>,
     ) -> LayoutId {
+        set_unit_viewport(viewport);
+        let z_index = style.z_index;
         let taffy_style = style.to_taffy(rem_size, scale_factor);
 
-        self.taffy
+        let layout_id = self
+            .taffy
             .new_leaf_with_context(
                 taffy_style,
                 NodeContext {
@@ -98,7 +192,11 @@ impl TaffyLayoutEngine {
                 },
             )
             .expect(EXPECT_MESSAGE)
-            .into()
+            .into();
+        if let Some(z) = z_index {
+            self.z_indices.insert(layout_id, z);
+        }
+        layout_id
     }
 
     // Used to understand performance
@@ -518,6 +616,10 @@ impl ToTaffy<taffy::style::Dimension> for Length {
 
 impl ToTaffy<taffy::style::LengthPercentage> for DefiniteLength {
     fn to_taffy(&self, rem_size: Pixels, scale_factor: f32) -> taffy::style::LengthPercentage {
+        // PlainUI patch: viewport/container units resolve to px.
+        if let Some(px) = unit_base_px(self) {
+            return taffy::style::LengthPercentage::length(px * scale_factor);
+        }
         match self {
             DefiniteLength::Absolute(length) => match length {
                 AbsoluteLength::Pixels(pixels) => {
@@ -532,12 +634,17 @@ impl ToTaffy<taffy::style::LengthPercentage> for DefiniteLength {
             DefiniteLength::Fraction(fraction) => {
                 taffy::style::LengthPercentage::percent(*fraction)
             }
+            _ => unreachable!("viewport/container units handled by unit_base_px above"),
         }
     }
 }
 
 impl ToTaffy<taffy::style::LengthPercentageAuto> for DefiniteLength {
     fn to_taffy(&self, rem_size: Pixels, scale_factor: f32) -> taffy::style::LengthPercentageAuto {
+        // PlainUI patch: viewport/container units resolve to px.
+        if let Some(px) = unit_base_px(self) {
+            return taffy::style::LengthPercentageAuto::length(px * scale_factor);
+        }
         match self {
             DefiniteLength::Absolute(length) => match length {
                 AbsoluteLength::Pixels(pixels) => {
@@ -552,12 +659,17 @@ impl ToTaffy<taffy::style::LengthPercentageAuto> for DefiniteLength {
             DefiniteLength::Fraction(fraction) => {
                 taffy::style::LengthPercentageAuto::percent(*fraction)
             }
+            _ => unreachable!("viewport/container units handled by unit_base_px above"),
         }
     }
 }
 
 impl ToTaffy<taffy::style::Dimension> for DefiniteLength {
     fn to_taffy(&self, rem_size: Pixels, scale_factor: f32) -> taffy::style::Dimension {
+        // PlainUI patch: viewport/container units resolve to px.
+        if let Some(px) = unit_base_px(self) {
+            return taffy::style::Dimension::length(px * scale_factor);
+        }
         match self {
             DefiniteLength::Absolute(length) => match length {
                 AbsoluteLength::Pixels(pixels) => {
@@ -569,6 +681,7 @@ impl ToTaffy<taffy::style::Dimension> for DefiniteLength {
                 }
             },
             DefiniteLength::Fraction(fraction) => taffy::style::Dimension::percent(*fraction),
+            _ => unreachable!("viewport/container units handled by unit_base_px above"),
         }
     }
 }

@@ -80,9 +80,9 @@ pub use overlays::{
 pub use progress::{ProgressBar, ProgressBarConfig};
 pub use radio::{RadioButton, RadioConfig, RadioGroup};
 pub use scrollbar::{
-    AUTO_HIDE_QUIET, ScrollArea, ScrollBehaviorConfig, ScrollOrientation, ScrollSnapAlign,
-    ScrollSnapConfig, ScrollSnapStrictness, Scrollbar, ScrollbarConfig, ScrollbarStyle,
-    ScrollbarVisibility,
+    AUTO_HIDE_QUIET, OverscrollBehavior, ScrollArea, ScrollBehaviorConfig, ScrollMargin,
+    ScrollOrientation, ScrollPadding, ScrollSnapAlign, ScrollSnapConfig, ScrollSnapStrictness,
+    Scrollbar, ScrollbarConfig, ScrollbarStyle, ScrollbarVisibility, scroll_item_into_view,
 };
 pub use select::{Select, SelectConfig};
 pub use selectable_text::SelectableTextState;

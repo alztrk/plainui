@@ -297,13 +297,38 @@ impl Theme {
 pub struct DesignSystem {
     /// The bundled theme.
     pub theme: Theme,
+    /// Bundled component-config defaults (scrollbar, button,
+    /// variants, TOML presets…), applied as scoped config where
+    /// the design system is in scope.
+    pub config: Option<std::rc::Rc<crate::config::PlainUIConfig>>,
 }
 
 impl DesignSystem {
-    /// Wrap a theme as a design system.
+    /// Wrap a theme as a design system (no bundled config).
     #[must_use]
     pub fn new(theme: Theme) -> DesignSystem {
-        DesignSystem { theme }
+        DesignSystem {
+            theme,
+            config: None,
+        }
+    }
+
+    /// Bundle component-config defaults with this design system.
+    #[must_use]
+    pub fn with_config(mut self, config: crate::config::PlainUIConfig) -> DesignSystem {
+        self.config = Some(std::rc::Rc::new(config));
+        self
+    }
+
+    /// Run `f` with this design system's theme (and bundled
+    /// config, when present) as the scoped context.
+    pub fn with_scoped<R>(&self, f: impl FnOnce() -> R) -> R {
+        match &self.config {
+            Some(config) => crate::theme::with_scoped_theme(&self.theme, || {
+                crate::config::with_scoped_config(config, f)
+            }),
+            None => crate::theme::with_scoped_theme(&self.theme, f),
+        }
     }
 
     /// Built-in light design system.

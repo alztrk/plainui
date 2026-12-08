@@ -55,6 +55,9 @@ mod config_schema;
 /// Connected-component geometry: shared outer shape (radius,
 /// shared border, square junctions) for grouped segments.
 pub mod connected;
+/// Typed context propagation: type-keyed scoped values resolved
+/// nearest-provider-first at conversion or layout time.
+pub mod context;
 /// Visual Effects Engine: gradients, layered shadows,
 /// glass/glow compositions, transforms, and colour filters
 /// (see module documentation for capability truth).

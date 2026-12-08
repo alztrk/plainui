@@ -28,6 +28,107 @@ pub enum Slot {
     /// Overlay-context factory: builds content with layer actions
     /// (close/open/menu) available.
     ContextFactory(Rc<dyn Fn(&LayerContext) -> AnyElement>),
+    /// Component-state factory: builds content from the owning
+    /// component's state snapshot (see [`SlotContext`]) plus the
+    /// theme. Only invoked when the owner resolves the slot.
+    StateFactory(Rc<dyn Fn(&SlotContext, &Theme) -> AnyElement>),
+}
+
+/// Component state snapshot passed to state-factory slots.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SlotContext {
+    /// Hovered.
+    pub hovered: bool,
+    /// Focused.
+    pub focused: bool,
+    /// Focus-visible.
+    pub focus_visible: bool,
+    /// Checked.
+    pub checked: bool,
+    /// Selected.
+    pub selected: bool,
+    /// Open/expanded.
+    pub open: bool,
+    /// Disabled.
+    pub disabled: bool,
+    /// Loading.
+    pub loading: bool,
+    /// Invalid.
+    pub invalid: bool,
+}
+
+impl SlotContext {
+    /// All-false context.
+    #[must_use]
+    pub const fn new() -> SlotContext {
+        SlotContext {
+            hovered: false,
+            focused: false,
+            focus_visible: false,
+            checked: false,
+            selected: false,
+            open: false,
+            disabled: false,
+            loading: false,
+            invalid: false,
+        }
+    }
+
+    /// Hovered override.
+    #[must_use]
+    pub const fn hovered(mut self, value: bool) -> SlotContext {
+        self.hovered = value;
+        self
+    }
+
+    /// Checked override.
+    #[must_use]
+    pub const fn checked(mut self, value: bool) -> SlotContext {
+        self.checked = value;
+        self
+    }
+
+    /// Selected override.
+    #[must_use]
+    pub const fn selected(mut self, value: bool) -> SlotContext {
+        self.selected = value;
+        self
+    }
+
+    /// Open override.
+    #[must_use]
+    pub const fn open(mut self, value: bool) -> SlotContext {
+        self.open = value;
+        self
+    }
+
+    /// Disabled override.
+    #[must_use]
+    pub const fn disabled(mut self, value: bool) -> SlotContext {
+        self.disabled = value;
+        self
+    }
+
+    /// Loading override.
+    #[must_use]
+    pub const fn loading(mut self, value: bool) -> SlotContext {
+        self.loading = value;
+        self
+    }
+
+    /// Invalid override.
+    #[must_use]
+    pub const fn invalid(mut self, value: bool) -> SlotContext {
+        self.invalid = value;
+        self
+    }
+
+    /// Focused override.
+    #[must_use]
+    pub const fn focused(mut self, value: bool) -> SlotContext {
+        self.focused = value;
+        self
+    }
 }
 
 impl Default for Slot {
@@ -70,6 +171,15 @@ impl Slot {
         Slot::ContextFactory(Rc::new(factory))
     }
 
+    /// Component-state factory content (receives the owner's
+    /// [`SlotContext`] snapshot plus the theme at resolve time).
+    #[must_use]
+    pub fn state_factory(
+        factory: impl Fn(&SlotContext, &Theme) -> AnyElement + 'static,
+    ) -> Slot {
+        Slot::StateFactory(Rc::new(factory))
+    }
+
     /// Whether this slot has no content.
     #[must_use]
     pub fn is_empty(&self) -> bool {
@@ -88,11 +198,22 @@ impl Slot {
             Slot::Empty => gpui::div().into_any_element(),
             Slot::View(view) => view.clone().into_any_element(),
             Slot::Factory(factory) => factory(theme),
+            Slot::StateFactory(factory) => factory(&SlotContext::new(), theme),
             Slot::ContextFactory(_) => gpui::div().into_any_element(),
             Slot::Element(_) => match std::mem::replace(self, Slot::Empty) {
                 Slot::Element(element) => element,
                 _ => gpui::div().into_any_element(),
             },
+        }
+    }
+
+    /// Resolve with an explicit component-state snapshot
+    /// (state factories see it; theme factories see `theme`).
+    #[must_use]
+    pub fn resolve_with(&mut self, context: &SlotContext, theme: &Theme) -> AnyElement {
+        match self {
+            Slot::StateFactory(factory) => factory(context, theme),
+            _ => self.resolve(theme),
         }
     }
 
@@ -102,6 +223,7 @@ impl Slot {
     pub fn resolve_ctx(&mut self, ctx: &LayerContext) -> AnyElement {
         match self {
             Slot::ContextFactory(factory) => factory(ctx),
+            Slot::StateFactory(factory) => factory(&SlotContext::new(), &ctx.theme),
             Slot::Factory(factory) => factory(&ctx.theme),
             Slot::Empty => gpui::div().into_any_element(),
             Slot::View(view) => view.clone().into_any_element(),

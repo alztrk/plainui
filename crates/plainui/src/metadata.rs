@@ -23,6 +23,14 @@ pub struct ComponentMetadata {
     pub has_disabled: bool,
     /// Documentation anchor (doc file, relative to the repo root).
     pub docs: &'static str,
+    /// Gallery/tooling category.
+    pub category: &'static str,
+    /// One-line description.
+    pub description: &'static str,
+    /// Named content slots the component accepts (possibly empty).
+    pub slots: &'static [&'static str],
+    /// Shared headless behaviour name, when applicable.
+    pub headless: Option<&'static str>,
 }
 
 const fn entry(
@@ -33,6 +41,10 @@ const fn entry(
     focusable: bool,
     has_disabled: bool,
     docs: &'static str,
+    category: &'static str,
+    description: &'static str,
+    slots: &'static [&'static str],
+    headless: Option<&'static str>,
 ) -> ComponentMetadata {
     ComponentMetadata {
         name,
@@ -42,6 +54,10 @@ const fn entry(
         focusable,
         has_disabled,
         docs,
+        category,
+        description,
+        slots,
+        headless,
     }
 }
 
@@ -55,6 +71,10 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         true,
         false,
         "OVERLAYS.md",
+        "Overlays",
+        "Modal confirmation dialog with destructive emphasis.",
+        &["content", "actions"],
+        Some("overlay-trigger"),
     ),
     entry(
         "Avatar",
@@ -64,6 +84,10 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         false,
         false,
         "ACCESSIBILITY.md",
+        "Display",
+        "Circular avatar with initials or custom content.",
+        &["content"],
+        None,
     ),
     entry(
         "Badge",
@@ -73,6 +97,10 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         false,
         false,
         "ACCESSIBILITY.md",
+        "Display",
+        "Small status pill or dot.",
+        &["content"],
+        None,
     ),
     entry(
         "Button",
@@ -82,6 +110,10 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         true,
         true,
         "SEMANTIC_ACTIONS.md",
+        "Actions",
+        "Primary text button with variants, sizes, icons, and loading state.",
+        &["leading", "trailing", "label"],
+        Some("pressable"),
     ),
     entry(
         "Card",
@@ -91,6 +123,10 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         false,
         false,
         "ACCESSIBILITY.md",
+        "Layout",
+        "Surface container with header, body, and footer slots.",
+        &["header", "content", "footer"],
+        None,
     ),
     entry(
         "Checkbox",
@@ -100,6 +136,10 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         true,
         true,
         "SEMANTIC_ACTIONS.md",
+        "Forms",
+        "Tri-state capable checkbox (controlled or uncontrolled).",
+        &["label"],
+        Some("toggle"),
     ),
     entry(
         "ContextMenu",
@@ -109,6 +149,10 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         true,
         true,
         "OVERLAYS.md",
+        "Overlays",
+        "Right-click anchored menu with keyboard navigation.",
+        &["content"],
+        Some("overlay-trigger"),
     ),
     entry(
         "Dialog",
@@ -118,6 +162,10 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         true,
         false,
         "OVERLAYS.md",
+        "Overlays",
+        "Modal dialog surface with focus trap and dismissal.",
+        &["content", "actions"],
+        Some("overlay-trigger"),
     ),
     entry(
         "Drawer",
@@ -127,6 +175,10 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         true,
         false,
         "OVERLAYS.md",
+        "Overlays",
+        "Edge-anchored sliding panel (sheet).",
+        &["content", "header"],
+        Some("overlay-trigger"),
     ),
     entry(
         "DropdownMenu",
@@ -136,6 +188,10 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         true,
         true,
         "OVERLAYS.md",
+        "Overlays",
+        "Anchored dropdown menu with hover intent submenus.",
+        &["content"],
+        Some("overlay-trigger"),
     ),
     entry(
         "HoverCard",
@@ -145,6 +201,10 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         false,
         false,
         "OVERLAYS.md",
+        "Overlays",
+        "Hover-intent rich preview anchored to a trigger.",
+        &["content"],
+        Some("overlay-trigger"),
     ),
     entry(
         "IconButton",
@@ -154,6 +214,10 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         true,
         true,
         "SEMANTIC_ACTIONS.md",
+        "Actions",
+        "Square icon-only button.",
+        &["icon"],
+        Some("pressable"),
     ),
     entry(
         "Input",
@@ -163,6 +227,10 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         true,
         true,
         "SEMANTIC_ACTIONS.md",
+        "Forms",
+        "Single-line text editing with slots, IME, and validation.",
+        &["leading", "trailing"],
+        Some("editable"),
     ),
     entry(
         "Label",
@@ -172,6 +240,10 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         false,
         false,
         "ACCESSIBILITY.md",
+        "Forms",
+        "Form label text with required marker and optional selectable backing.",
+        &[],
+        None,
     ),
     entry(
         "Popover",
@@ -181,6 +253,10 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         true,
         false,
         "OVERLAYS.md",
+        "Overlays",
+        "Anchored popover surface with placement and dismissal.",
+        &["content"],
+        Some("overlay-trigger"),
     ),
     entry(
         "ProgressBar",
@@ -190,6 +266,10 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         false,
         false,
         "ACCESSIBILITY.md",
+        "Display",
+        "Determinate/indeterminate progress indicator.",
+        &[],
+        Some("range"),
     ),
     entry(
         "RadioButton",
@@ -199,6 +279,10 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         true,
         true,
         "SEMANTIC_ACTIONS.md",
+        "Forms",
+        "Exclusive-choice radio option.",
+        &["label"],
+        Some("selection"),
     ),
     entry(
         "RadioGroup",
@@ -208,6 +292,10 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         true,
         true,
         "SEMANTIC_ACTIONS.md",
+        "Forms",
+        "Single-choice radio group with roving focus.",
+        &["content"],
+        Some("selection"),
     ),
     entry(
         "ScrollArea",
@@ -217,6 +305,10 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         false,
         false,
         "ACCESSIBILITY.md",
+        "Layout",
+        "Scrollable viewport with classic or overlay scrollbars.",
+        &["content"],
+        None,
     ),
     entry(
         "Scrollbar",
@@ -226,6 +318,10 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         false,
         false,
         "ACCESSIBILITY.md",
+        "Layout",
+        "Standalone draggable scrollbar bound to a ScrollHandle.",
+        &[],
+        None,
     ),
     entry(
         "Select",
@@ -235,6 +331,10 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         true,
         true,
         "SEMANTIC_ACTIONS.md",
+        "Forms",
+        "Controlled dropdown select with typeahead and disabled options.",
+        &["leading"],
+        Some("selection"),
     ),
     entry(
         "SelectableText",
@@ -244,6 +344,10 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         true,
         false,
         "ACCESSIBILITY.md",
+        "Display",
+        "Read-only selectable text with drag/word selection.",
+        &[],
+        Some("editable"),
     ),
     entry(
         "Separator",
@@ -253,6 +357,10 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         false,
         false,
         "ACCESSIBILITY.md",
+        "Layout",
+        "Horizontal or vertical divider.",
+        &[],
+        None,
     ),
     entry(
         "Sheet",
@@ -262,6 +370,10 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         true,
         false,
         "OVERLAYS.md",
+        "Overlays",
+        "Modal edge panel (drawer variant).",
+        &["content"],
+        Some("overlay-trigger"),
     ),
     entry(
         "Skeleton",
@@ -271,6 +383,10 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         false,
         false,
         "ACCESSIBILITY.md",
+        "Display",
+        "Shimmering placeholder loading surface.",
+        &[],
+        None,
     ),
     entry(
         "Slider",
@@ -280,6 +396,10 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         true,
         true,
         "SEMANTIC_ACTIONS.md",
+        "Forms",
+        "Draggable stepped range slider with pointer capture.",
+        &[],
+        Some("range"),
     ),
     entry(
         "Spinner",
@@ -289,6 +409,10 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         false,
         false,
         "ACCESSIBILITY.md",
+        "Display",
+        "Rotating eight-spoke loading indicator.",
+        &[],
+        None,
     ),
     entry(
         "Switch",
@@ -298,6 +422,10 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         true,
         true,
         "SEMANTIC_ACTIONS.md",
+        "Forms",
+        "On/off switch (controlled or uncontrolled).",
+        &["label"],
+        Some("toggle"),
     ),
     entry(
         "Tabs",
@@ -307,6 +435,10 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         true,
         true,
         "SEMANTIC_ACTIONS.md",
+        "Navigation",
+        "Tab list with roving focus and keyboard navigation.",
+        &["content"],
+        Some("selection"),
     ),
     entry(
         "Textarea",
@@ -316,6 +448,10 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         true,
         true,
         "SEMANTIC_ACTIONS.md",
+        "Forms",
+        "Multi-line text editing with caret-line scrolling.",
+        &["leading", "trailing"],
+        Some("editable"),
     ),
     entry(
         "Toast",
@@ -325,6 +461,10 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         false,
         false,
         "OVERLAYS.md",
+        "Overlays",
+        "Notification toast with manager-hosted queue.",
+        &["content", "actions"],
+        Some("overlay-trigger"),
     ),
     entry(
         "ToggleButton",
@@ -334,6 +474,10 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         true,
         true,
         "SEMANTIC_ACTIONS.md",
+        "Actions",
+        "Pressed/unpressed toggle button.",
+        &["leading", "trailing", "label"],
+        Some("toggle"),
     ),
     entry(
         "Tooltip",
@@ -343,6 +487,10 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         false,
         false,
         "OVERLAYS.md",
+        "Overlays",
+        "Hover/focus tooltip with adaptive placement.",
+        &["content"],
+        Some("overlay-trigger"),
     ),
 ];
 

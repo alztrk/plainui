@@ -767,6 +767,30 @@ impl TextInputState {
         self
     }
 
+    /// In-place read-only setter (for entity-state updates).
+    pub fn set_readonly(&mut self, readonly: bool) {
+        self.readonly = readonly;
+    }
+
+    /// In-place disabled setter.
+    pub fn set_disabled(&mut self, disabled: bool) {
+        self.disabled = disabled;
+    }
+
+    /// In-place password-masking setter.
+    pub fn set_password(&mut self, password: bool) {
+        self.password = password;
+    }
+
+    /// In-place invalid setter (`true` → `ValidationState::Invalid`).
+    pub fn set_invalid(&mut self, invalid: bool) {
+        self.validation = if invalid {
+            ValidationState::Invalid
+        } else {
+            ValidationState::Valid
+        };
+    }
+
     /// Called with the new value after every edit.
     #[must_use]
     pub fn on_change(

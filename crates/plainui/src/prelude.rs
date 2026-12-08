@@ -27,8 +27,9 @@ pub use crate::components::{
     DialogConfig, DragSpec, Drawer, DrawerConfig, DropdownMenu, EdgeSide, HoverCard,
     HoverCardConfig, IconButton, Input, Label, LabelConfig, MenuConfig, MenuItem, Orientation,
     Popover, PopoverConfig, ProgressBar, ProgressBarConfig, RadioButton, RadioConfig, RadioGroup,
-    ScrollArea, ScrollBehaviorConfig, ScrollOrientation, ScrollSnapAlign, ScrollSnapConfig,
-    ScrollSnapStrictness, Scrollbar, ScrollbarStyle, ScrollbarVisibility, Select, SelectConfig,
+    OverscrollBehavior, ScrollArea, ScrollBehaviorConfig, ScrollMargin, ScrollOrientation,
+    ScrollPadding, ScrollSnapAlign, ScrollSnapConfig, ScrollSnapStrictness, Scrollbar,
+    ScrollbarStyle, ScrollbarVisibility, Select, scroll_item_into_view, SelectConfig,
     SelectableTextState, Separator, SeparatorConfig, Sheet, SheetConfig, Skeleton, SkeletonConfig,
     SkeletonShape, Slider, SliderConfig, SliderHandle, Spinner, SpinnerConfig, SplitButton, Switch,
     SwitchConfig, SwitchHandle, Tabs, TabsConfig, TabsVariant, TextInputConfig, TextInputState,
@@ -42,6 +43,9 @@ pub use crate::config::{
     TypographyPreset,
 };
 pub use crate::connected::{ConnectedGeometry, GroupOrientation, GroupPosition, GroupSeparator};
+pub use crate::context::{
+    ContextConsumer, ContextKey, ContextProvider, context, with_context,
+};
 pub use crate::effects::{
     AdvancedGradientConfig, BlurQuality, ColorFilterConfig, Effect, EffectCapabilities,
     EffectConfig, EffectExt, EffectView, GlassConfig, GradientConfig, GradientDirection,
@@ -59,20 +63,23 @@ pub use crate::icons::{
     pack_lookup, supports_stroke,
 };
 pub use crate::interaction::{
-    InteractionExt, InteractionHandlers, PressableState, SelectableState, ToggleableState,
+    EditableConfig, ExpandableBehavior, InteractionExt, InteractionHandlers, OverlayTriggerBehavior,
+    PressableBehavior, PressableState, RangeBehavior, SelectableState, SelectionBehavior,
+    ToggleBehavior, ToggleBehaviorConfig, ToggleableState, TriState,
 };
 pub use crate::layout::{
     Box as PlainBox, Center, Container, Fixed, Flex, Grid, GridAreaPlacement, GridConfig, GridFlow,
-    GridRepeat, GridRule, GridTemplatePart, GridTrackSize, HStack, Intrinsic, LayoutAlignContent,
-    LayoutAlignItems, LayoutConfig, LayoutDirection, LayoutJustify, Spacer, Split, Stack, Sticky,
-    VStack, Wrap,
+    GridRepeat, GridRule, GridTemplatePart, GridTrackSize, HStack, Inline, Intrinsic,
+    LayoutAlignContent, LayoutAlignItems, LayoutConfig, LayoutDirection, LayoutJustify,
+    ScrollLinked, ScrollLinkedAxis, Spacer, Split, Stack, Sticky, VStack, Wrap,
 };
 pub use crate::metadata::{ComponentMetadata, component_metadata, metadata_count, metadata_for};
 pub use crate::motion::{
     Animated, AnimatedView, AnimationConfig, AnimationDirection, AnimationFillMode,
     AnimationHandle, AnimationPlayback, AnimationRepeat, AnimationTrigger, Easing, Interpolate,
     Keyframe, MotionConfig, MotionExt, MotionPreference, PresenceView, Property,
-    PropertyTransition, SpringConfig, StaggerConfig, StaggerOrder, Transition, TransitionDriver,
+    PropertyTransition, ScrollMotion, SpringConfig, StaggerConfig, StaggerOrder, Transition,
+    TransitionDriver,
     interpolate_style, sanitize, staggered_animation,
 };
 pub use crate::overlay::{
@@ -88,9 +95,10 @@ pub use crate::pointer_capture::{
 };
 pub use crate::rendering::{RendererCapabilities, RenderingConfig, Transform2D};
 pub use crate::responsive::{
-    ContainerCondition, Observed, ObservedEntry, ObservedHandler, ResizeObserver, Responsive,
-    ResponsiveCondition, ResponsiveOrientation, ScopeCondition, ScopeSnapshot, StyleScope,
-    VisibilityObserver,
+    ContainerCondition, Observed, ObservedEntry, ObservedHandler, ObservedVisibility,
+    PeerSnapshot, PeerState, ResizeObserver, Responsive, ResponsiveCondition,
+    ResponsiveOrientation, ScopeCondition, ScopeSnapshot, StyleScope, VisibilityObserver,
+    clear_peer_state, publish_peer_state,
 };
 pub use crate::semantic::SemanticColor;
 pub use crate::semantic_actions::{
@@ -101,10 +109,11 @@ pub use crate::shaders::{
     SamplerAddressMode, SamplerConfig, SamplerFilter, SamplerMipFilter, ShaderConfig, ShaderError,
     ShaderTextureBinding, register_shader_texture,
 };
-pub use crate::slots::Slot;
+pub use crate::slots::{Slot, SlotContext};
 pub use crate::style::{
     Color, PlainStyleExt, StackingLayer, Style, StyleAlignSelf, StyleColor, StyleDirection,
-    StyleLength, StylePosition, StyleVisibility, TextTransform,
+    StyleLength, StyleLineKind, StylePosition, StyleStrikethrough, StyleTextShadow, StyleUnderline,
+    StyleUnset, StyleVisibility, StyleWordBreak, TextTransform, TypographyConfig,
 };
 pub use crate::theme::{DesignSystem, Theme, ThemeMode};
 pub use crate::tokens::{ControlSize, IconSize, Radius, TextSize, Weight};

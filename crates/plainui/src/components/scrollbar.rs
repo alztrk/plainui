@@ -19,6 +19,8 @@ use gpui::{
     MouseDownEvent, ParentElement, Pixels, Point, Render, ScrollHandle, Size, Stateful,
     StatefulInteractiveElement, Style, Styled, Window, div, point, px, relative, size,
 };
+use std::cell::RefCell;
+use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
 
 /// Scroll axis for [`Scrollbar`] / [`ScrollArea`].
@@ -51,6 +53,164 @@ pub enum ScrollbarVisibility {
     Hidden,
 }
 
+/// Anchor for scroll-snap points.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+pub enum ScrollSnapAlign {
+    /// Snap points start at the viewport's leading edge.
+    #[default]
+    Start,
+    /// Snap points are centered in the viewport.
+    Center,
+    /// Snap points end at the viewport's trailing edge.
+    End,
+}
+
+impl ScrollSnapAlign {
+    fn anchor(self, viewport: f32, interval: f32, padding: f32) -> f32 {
+        match self {
+            ScrollSnapAlign::Start => padding,
+            ScrollSnapAlign::Center => padding + ((viewport - interval) * 0.5).max(0.0),
+            ScrollSnapAlign::End => padding + (viewport - interval).max(0.0),
+        }
+    }
+}
+
+/// Strictness of scroll snapping.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+pub enum ScrollSnapStrictness {
+    /// Snap when the resting offset is within `proximity` of a point.
+    Proximity,
+    /// Always rest on the nearest snap point.
+    #[default]
+    Mandatory,
+}
+
+/// Scroll-snap configuration: periodic snap points every
+/// `interval` (logical px) along each scrolling axis.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ScrollSnapConfig {
+    /// Distance between snap points (logical px). `None` disables.
+    pub interval: Option<Pixels>,
+    /// Snap-point anchor.
+    pub align: ScrollSnapAlign,
+    /// Proximity vs mandatory behaviour.
+    pub strictness: ScrollSnapStrictness,
+    /// Extra distance (logical px) tolerated in proximity mode.
+    /// `None` uses half the interval.
+    pub proximity: Option<Pixels>,
+    /// Leading offset (logical px) before the first snap point.
+    pub padding: Option<Pixels>,
+}
+
+impl Default for ScrollSnapConfig {
+    fn default() -> ScrollSnapConfig {
+        ScrollSnapConfig {
+            interval: None,
+            align: ScrollSnapAlign::Start,
+            strictness: ScrollSnapStrictness::Mandatory,
+            proximity: None,
+            padding: None,
+        }
+    }
+}
+
+impl ScrollSnapConfig {
+    /// Snap points every `interval` logical px from the start.
+    #[must_use]
+    pub fn new(interval: Pixels) -> ScrollSnapConfig {
+        ScrollSnapConfig {
+            interval: Some(interval.max(px(1.0))),
+            ..ScrollSnapConfig::default()
+        }
+    }
+
+    /// Whether snapping is configured.
+    #[must_use]
+    pub fn is_enabled(&self) -> bool {
+        self.interval.is_some_and(|interval| f32::from(interval) > 0.0)
+    }
+
+    /// Snap a non-negative scroll `amount` (0 = top/left) against
+    /// `max_amount` within a `viewport` length. Returns the
+    /// resting amount (`amount` itself in proximity mode when no
+    /// snap point is close enough).
+    #[must_use]
+    pub fn snap_amount(&self, amount: f32, max_amount: f32, viewport: f32) -> f32 {
+        let clamped = amount.clamp(0.0, max_amount.max(0.0));
+        let Some(interval) = self.interval.map(f32::from).filter(|v| *v > 0.0) else {
+            return clamped;
+        };
+        let padding = self.padding.map_or(0.0, f32::from);
+        let anchor = self.align.anchor(viewport, interval, padding);
+        let relative = clamped - anchor;
+        let base = if relative <= 0.0 {
+            0.0
+        } else {
+            (relative / interval).round()
+        };
+        let nearest = (anchor + base * interval).clamp(0.0, max_amount.max(0.0));
+        match self.strictness {
+            ScrollSnapStrictness::Mandatory => nearest,
+            ScrollSnapStrictness::Proximity => {
+                let tolerance = self.proximity.map_or(interval * 0.5, f32::from);
+                if (nearest - clamped).abs() <= tolerance {
+                    nearest
+                } else {
+                    clamped
+                }
+            }
+        }
+    }
+}
+
+/// Scroll behaviour for a [`ScrollArea`]: smooth programmatic
+/// scrolling and optional snapping after scrolling activity.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ScrollBehaviorConfig {
+    /// Animate programmatic scrolls (semantic-action /
+    /// `ScrollTo`) and snap adjustments instead of jumping.
+    pub smooth: bool,
+    /// Smooth-scroll duration (logical milliseconds).
+    pub duration_ms: u64,
+    /// Optional scroll snapping.
+    pub snap: Option<ScrollSnapConfig>,
+}
+
+impl Default for ScrollBehaviorConfig {
+    fn default() -> ScrollBehaviorConfig {
+        ScrollBehaviorConfig {
+            smooth: false,
+            duration_ms: 240,
+            snap: None,
+        }
+    }
+}
+
+impl ScrollBehaviorConfig {
+    /// Instant scrolling without snapping.
+    #[must_use]
+    pub fn instant() -> ScrollBehaviorConfig {
+        ScrollBehaviorConfig::default()
+    }
+
+    /// Smooth scrolling over `duration_ms`.
+    #[must_use]
+    pub fn smooth(duration_ms: u64) -> ScrollBehaviorConfig {
+        ScrollBehaviorConfig {
+            smooth: true,
+            duration_ms,
+            ..ScrollBehaviorConfig::default()
+        }
+    }
+
+    /// Attach a snap config.
+    #[must_use]
+    pub fn with_snap(mut self, snap: ScrollSnapConfig) -> ScrollBehaviorConfig {
+        self.snap = Some(snap);
+        self
+    }
+}
+
 /// How long an `AutoHide` scrollbar stays visible after the last
 /// scroll activity (while not hovered).
 pub const AUTO_HIDE_QUIET: std::time::Duration = std::time::Duration::from_millis(800);
@@ -68,6 +228,10 @@ pub struct ScrollbarConfig {
     /// Presentation style (ScrollArea only; ignored by standalone
     /// [`Scrollbar`] layout, which always reserves its own size).
     pub style: Option<ScrollbarStyle>,
+    /// Scroll snapping (ScrollArea only).
+    pub snap: Option<ScrollSnapConfig>,
+    /// Smooth programmatic scrolling (ScrollArea only).
+    pub smooth_scroll: Option<bool>,
 }
 
 fn thumb_geometry(
@@ -602,6 +766,7 @@ pub struct ScrollArea {
     thickness: Option<Pixels>,
     visibility: ScrollbarVisibility,
     style: ScrollbarStyle,
+    behavior: ScrollBehaviorConfig,
     accessibility: crate::accessibility::AccessibilityInfo,
 }
 
@@ -629,6 +794,7 @@ impl ScrollArea {
             thickness: None,
             visibility: ScrollbarVisibility::Auto,
             style: ScrollbarStyle::Classic,
+            behavior: ScrollBehaviorConfig::default(),
             accessibility: crate::accessibility::AccessibilityInfo::for_role(
                 crate::accessibility::SemanticRole::Group,
             ),
@@ -719,6 +885,28 @@ impl ScrollArea {
         self
     }
 
+    /// Scroll behaviour (smooth programmatic scrolling + snapping).
+    #[must_use]
+    pub fn scroll_behavior(mut self, behavior: ScrollBehaviorConfig) -> ScrollArea {
+        self.behavior = behavior;
+        self
+    }
+
+    /// Animate programmatic scrolls instead of jumping instantly.
+    #[must_use]
+    pub fn smooth_scroll(mut self, smooth: bool) -> ScrollArea {
+        self.behavior.smooth = smooth;
+        self
+    }
+
+    /// Snap the resting scroll offset to periodic points after
+    /// scrolling activity (wheel, drag, or programmatic).
+    #[must_use]
+    pub fn scroll_snap(mut self, snap: ScrollSnapConfig) -> ScrollArea {
+        self.behavior.snap = Some(snap);
+        self
+    }
+
     /// Accessibility semantics (the container registers scroll
     /// state for UIA Scroll/ScrollItem patterns).
     #[must_use]
@@ -750,7 +938,276 @@ impl ScrollArea {
         if let Some(style) = config.style {
             self.style = style;
         }
+        if let Some(snap) = config.snap {
+            self.behavior.snap = Some(snap);
+        }
+        if let Some(smooth_scroll) = config.smooth_scroll {
+            self.behavior.smooth = smooth_scroll;
+        }
         self
+    }
+}
+
+/// In-flight smooth-scroll animation (offsets are GPUI points:
+/// components are <= 0 as the amount scrolled grows).
+#[derive(Debug)]
+struct ScrollAnimation {
+    from: Point<Pixels>,
+    to: Point<Pixels>,
+    started: std::time::Instant,
+    duration: std::time::Duration,
+}
+
+/// Persistent per-area driver state (scroll areas are rebuilt
+/// every frame, so animation state lives in a bounded registry
+/// keyed by window + area id).
+#[derive(Debug)]
+struct ScrollDriverState {
+    behavior: ScrollBehaviorConfig,
+    orientation: ScrollOrientation,
+    animation: Option<ScrollAnimation>,
+    last_offset: Option<Point<Pixels>>,
+    last_change: std::time::Instant,
+}
+
+impl ScrollDriverState {
+    fn new(behavior: ScrollBehaviorConfig, orientation: ScrollOrientation) -> ScrollDriverState {
+        ScrollDriverState {
+            behavior,
+            orientation,
+            animation: None,
+            last_offset: None,
+            last_change: std::time::Instant::now(),
+        }
+    }
+
+    fn snap_point(&self, handle: &ScrollHandle, offset: Point<Pixels>) -> Point<Pixels> {
+        let Some(snap) = self.behavior.snap.filter(|snap| snap.is_enabled()) else {
+            return offset;
+        };
+        let max_offset = handle.max_offset();
+        let bounds = handle.bounds();
+        let mut out = offset;
+        if self.orientation != ScrollOrientation::Horizontal {
+            let amount = (-f32::from(offset.y)).max(0.0);
+            let snapped = snap.snap_amount(
+                amount,
+                f32::from(max_offset.height),
+                f32::from(bounds.size.height),
+            );
+            out.y = px(-snapped);
+        }
+        if self.orientation != ScrollOrientation::Vertical {
+            let amount = (-f32::from(offset.x)).max(0.0);
+            let snapped = snap.snap_amount(
+                amount,
+                f32::from(max_offset.width),
+                f32::from(bounds.size.width),
+            );
+            out.x = px(-snapped);
+        }
+        out
+    }
+
+    fn enqueue(&mut self, handle: &ScrollHandle, target: Point<Pixels>) {
+        if !self.behavior.smooth || self.behavior.duration_ms == 0 {
+            handle.set_offset(target);
+            self.animation = None;
+            self.last_offset = Some(target);
+            self.last_change = std::time::Instant::now();
+            return;
+        }
+        self.animation = Some(ScrollAnimation {
+            from: handle.offset(),
+            to: target,
+            started: std::time::Instant::now(),
+            duration: std::time::Duration::from_millis(self.behavior.duration_ms.max(1)),
+        });
+    }
+
+    /// Advance animation/snap state for this frame. Requests a
+    /// follow-up frame only while an animation runs or a snap is
+    /// pending after scroll activity (bounded; never idle).
+    fn tick(&mut self, handle: &ScrollHandle, window: &mut Window) {
+        if let Some(animation) = &self.animation {
+            let progress = (animation.started.elapsed().as_secs_f32()
+                / animation.duration.as_secs_f32())
+                .clamp(0.0, 1.0);
+            let eased = 1.0 - (1.0 - progress).powi(3);
+            let from = animation.from;
+            let to = animation.to;
+            let mixed = point(
+                px(f32::from(from.x) + (f32::from(to.x) - f32::from(from.x)) * eased),
+                px(f32::from(from.y) + (f32::from(to.y) - f32::from(from.y)) * eased),
+            );
+            handle.set_offset(mixed);
+            self.last_offset = Some(mixed);
+            self.last_change = std::time::Instant::now();
+            if progress < 1.0 {
+                crate::motion::request_frame_coalesced(window);
+            } else {
+                self.animation = None;
+            }
+            return;
+        }
+        let current = handle.offset();
+        if self.last_offset != Some(current) {
+            self.last_offset = Some(current);
+            self.last_change = std::time::Instant::now();
+        }
+        let Some(snap) = self.behavior.snap.filter(|snap| snap.is_enabled()) else {
+            return;
+        };
+        let _ = snap;
+        if self.last_change.elapsed() < std::time::Duration::from_millis(60) {
+            // Wait for scrolling to rest, then snap (bounded
+            // follow-up frames only while activity just happened).
+            crate::motion::request_frame_coalesced(window);
+            return;
+        }
+        let snapped = self.snap_point(handle, current);
+        if snapped != current {
+            self.enqueue(handle, snapped);
+            if self.behavior.smooth && self.animation.is_some() {
+                crate::motion::request_frame_coalesced(window);
+            }
+        }
+    }
+}
+
+const SCROLL_DRIVER_CAP: usize = 64;
+
+thread_local! {
+    static SCROLL_DRIVER_STATES: RefCell<(HashMap<String, Rc<RefCell<ScrollDriverState>>>, VecDeque<String>)> =
+        RefCell::new((HashMap::new(), VecDeque::new()));
+}
+
+fn scroll_driver_key(window: &Window, id: &ElementId) -> String {
+    format!("{:?}:{}", window.window_handle().window_id(), id)
+}
+
+fn scroll_driver_state(
+    key: &str,
+    behavior: ScrollBehaviorConfig,
+    orientation: ScrollOrientation,
+) -> Rc<RefCell<ScrollDriverState>> {
+    SCROLL_DRIVER_STATES.with(|states| {
+        let mut states = states.borrow_mut();
+        if let Some(state) = states.0.get(key) {
+            return Rc::clone(state);
+        }
+        let state = Rc::new(RefCell::new(ScrollDriverState::new(behavior, orientation)));
+        states.0.insert(key.to_string(), Rc::clone(&state));
+        states.1.push_back(key.to_string());
+        while states.0.len() > SCROLL_DRIVER_CAP {
+            match states.1.pop_front() {
+                Some(evict) => {
+                    states.0.remove(&evict);
+                }
+                None => break,
+            }
+        }
+        state
+    })
+}
+
+fn apply_scroll_target(
+    window: &Window,
+    id: &ElementId,
+    handle: &ScrollHandle,
+    behavior: ScrollBehaviorConfig,
+    orientation: ScrollOrientation,
+    target: Point<Pixels>,
+) {
+    if behavior.smooth {
+        let key = scroll_driver_key(window, id);
+        scroll_driver_state(&key, behavior, orientation)
+            .borrow_mut()
+            .enqueue(handle, target);
+    } else {
+        handle.set_offset(target);
+    }
+}
+
+/// Applies smooth scrolling / snapping around a scroll viewport.
+struct ScrollDriver {
+    child: AnyElement,
+    id: ElementId,
+    handle: ScrollHandle,
+    behavior: ScrollBehaviorConfig,
+    orientation: ScrollOrientation,
+}
+
+impl IntoElement for ScrollDriver {
+    type Element = Self;
+
+    fn into_element(self) -> Self {
+        self
+    }
+}
+
+impl GpuiElement for ScrollDriver {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        let child_layout = self.child.request_layout(window, cx);
+        let mut style = Style::default();
+        style.display = gpui::Display::Flex;
+        style.flex_direction = gpui::FlexDirection::Column;
+        style.flex_grow = 1.0;
+        style.flex_shrink = 1.0;
+        style.size.width = relative(1.0).into();
+        style.size.height = relative(1.0).into();
+        style.min_size.width = px(0.0).into();
+        style.min_size.height = px(0.0).into();
+        (window.request_layout(style, [child_layout], cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        _bounds: Bounds<Pixels>,
+        _request_layout: &mut (),
+        window: &mut Window,
+        _cx: &mut App,
+    ) {
+        let key = scroll_driver_key(window, &self.id);
+        let state = scroll_driver_state(&key, self.behavior, self.orientation);
+        let handle = self.handle.clone();
+        let mut state = state.borrow_mut();
+        state.behavior = self.behavior;
+        state.orientation = self.orientation;
+        state.tick(&handle, window);
+        self.child.prepaint(window, _cx);
+    }
+
+    fn paint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        _bounds: Bounds<Pixels>,
+        _request_layout: &mut (),
+        _prepaint: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.child.paint(window, cx);
     }
 }
 
@@ -765,6 +1222,9 @@ impl IntoElement for ScrollArea {
         let scroll_info = self.accessibility.clone();
         let dynamic_handle = self.handle.clone();
         let semantic_handle = self.handle.clone();
+        let scroll_behavior = self.behavior;
+        let scroll_area_id = self.id.clone();
+        let scroll_orientation = self.orientation;
         let wrap_root = move |root: Div| -> AnyElement {
             let dynamic_handle = dynamic_handle.clone();
             crate::accessibility::AccessibleElement::with_dynamic(
@@ -811,7 +1271,14 @@ impl IntoElement for ScrollArea {
                                 as f32),
                             None => current.y,
                         };
-                        handle.set_offset(gpui::point(new_x, new_y));
+                        apply_scroll_target(
+                            window,
+                            &scroll_area_id,
+                            handle,
+                            scroll_behavior,
+                            scroll_orientation,
+                            gpui::point(new_x, new_y),
+                        );
                         Ok(())
                     }
                     SemanticAction::ScrollIntoView {
@@ -855,7 +1322,14 @@ impl IntoElement for ScrollArea {
                         }
                         let new_x = (-offset_x).clamp(-f32::from(max_offset.width), 0.0);
                         let new_y = (-offset_y).clamp(-f32::from(max_offset.height), 0.0);
-                        handle.set_offset(gpui::point(px(new_x), px(new_y)));
+                        apply_scroll_target(
+                            window,
+                            &scroll_area_id,
+                            handle,
+                            scroll_behavior,
+                            scroll_orientation,
+                            gpui::point(px(new_x), px(new_y)),
+                        );
                         Ok(())
                     }
                     _ => Err(ActionError::Unsupported),
@@ -896,6 +1370,23 @@ impl IntoElement for ScrollArea {
             ScrollOrientation::Vertical => viewport,
         };
         viewport = viewport.track_scroll(&self.handle).child(content);
+        let viewport_el: AnyElement = if self.behavior.smooth
+            || self
+                .behavior
+                .snap
+                .is_some_and(|snap| snap.is_enabled())
+        {
+            ScrollDriver {
+                child: viewport.into_any_element(),
+                id: self.id.clone(),
+                handle: self.handle.clone(),
+                behavior: self.behavior,
+                orientation: self.orientation,
+            }
+            .into_any_element()
+        } else {
+            viewport.into_any_element()
+        };
         let vbar = |id: ElementId, theme: &Theme, thickness: Option<Pixels>| {
             let mut bar = Scrollbar::vertical(id, self.handle.clone())
                 .theme(theme.clone())
@@ -921,7 +1412,7 @@ impl IntoElement for ScrollArea {
                 .flex_1()
                 .min_w(px(0.0))
                 .min_h(px(0.0))
-                .child(viewport.absolute().inset_0());
+                .child(div().absolute().inset_0().child(viewport_el));
             if self.orientation != ScrollOrientation::Horizontal && show_vertical {
                 stack = stack.child(
                     div()
@@ -986,7 +1477,7 @@ impl IntoElement for ScrollArea {
         let vertical_only = self.orientation == ScrollOrientation::Vertical;
         let horizontal_only = self.orientation == ScrollOrientation::Horizontal;
         if horizontal_only {
-            root = root.child(viewport).child(
+            root = root.child(viewport_el).child(
                 div()
                     .w_full()
                     .h(self.thickness.unwrap_or_else(|| theme.tokens.spacing(2.0)))
@@ -1002,7 +1493,7 @@ impl IntoElement for ScrollArea {
                 .min_h(px(0.0))
                 .flex()
                 .flex_row()
-                .child(viewport);
+                .child(viewport_el);
             if show_vertical {
                 row = row.child(
                     div()
@@ -1029,7 +1520,7 @@ impl IntoElement for ScrollArea {
                 );
             }
         } else if vertical_only {
-            root = root.flex().flex_row().child(viewport).child(
+            root = root.flex().flex_row().child(viewport_el).child(
                 div()
                     .w(self.thickness.unwrap_or_else(|| theme.tokens.spacing(2.0)))
                     .h_full()

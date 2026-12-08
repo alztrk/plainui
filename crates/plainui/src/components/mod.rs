@@ -80,7 +80,8 @@ pub use overlays::{
 pub use progress::{ProgressBar, ProgressBarConfig};
 pub use radio::{RadioButton, RadioConfig, RadioGroup};
 pub use scrollbar::{
-    AUTO_HIDE_QUIET, ScrollArea, ScrollOrientation, Scrollbar, ScrollbarConfig, ScrollbarStyle,
+    AUTO_HIDE_QUIET, ScrollArea, ScrollBehaviorConfig, ScrollOrientation, ScrollSnapAlign,
+    ScrollSnapConfig, ScrollSnapStrictness, Scrollbar, ScrollbarConfig, ScrollbarStyle,
     ScrollbarVisibility,
 };
 pub use select::{Select, SelectConfig};

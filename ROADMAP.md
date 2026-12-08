@@ -29,7 +29,8 @@ tests, benchmarks or the showcase); **planned** = not started.
    nine pinned packs behind independent Cargo features, typed
    consts, pack styles, `svg!` macro, semantic mapping + TOML
    `[icons]` (`ICONS.md`, `THIRD_PARTY_ICONS.md`).
-4. CSS & Utility Feature Completion — ✅ delivered: typed lengths
+4. CSS & Utility Feature Completion — 🚧 in progress (parent
+   phase NOT complete). Delivered so far: typed lengths
    (px/percent/rem/explicit-auto), logical properties, visibility
    modes, insets/positioning, flex completion (wrap-reverse,
    baseline, PlainUI-level `child_ordered`), grid named areas
@@ -39,17 +40,35 @@ tests, benchmarks or the showcase); **planned** = not started.
    (`StyleScope`), scroll snap + smooth-scroll driver,
    resize/visibility observers, TOML keys + grid/scroll presets,
    Showcase Utilities page, `CSS_COVERAGE.md` / `UTILITIES.md` /
-   `LAYOUT.md`. Honest gaps (GPUI 0.2.2): no fixed/sticky, no
-   z-index property, no letter/word-spacing, no viewport/container
-   units, no pointer-events hit-test opt-out — see the coverage
-   matrix.
-5. Headless UI & Component Composition — ✅ delivered: shared
+   `LAYOUT.md`.
+   **Native Layout Engine Completion subpackage — ✅
+   implementation-complete (compile-verified):** real fixed &
+   sticky positioning (`POSITIONING.md`), z-index & stacking
+   contexts with a shared layer policy (`STACKING.md`),
+   viewport units and container units, intrinsic sizing via
+   measured roots, LTR/RTL logical-property completion, grid
+   dense-flow audit (Taffy-native, already mapped), and the
+   flex/grid coverage audit (matrix in `CSS_COVERAGE.md`).
+   Remaining parent-phase work (later packages): letter/word
+   spacing (needs GPUI text support), whitespace pre/pre-wrap,
+   text decoration/shadow completion, font fallback, real
+   `pointer-events: none` hit-test transparency, peer/structural
+   selectors, combined conditions, focus-within, style
+   inherit/unset contract, scroll padding/margin/overscroll/
+   scroll-linked motion.
+5. Headless UI & Component Composition — 🚧 in progress (parent
+   phase NOT complete). Delivered so far: shared
    pressable/toggleable/selectable state machines
    (`PressableState`, `ToggleableState`, `SelectableState`),
    `InteractionHandlers`, slots, `StyleScope` conditions, a
    static component metadata registry (`metadata` module),
    `DesignSystem` theme bundles, and Showcase Compositions
-   examples. Specialized designs remain Recipes built from these
+   examples. Remaining: shared behavior integration into
+   components, headless expandable/editable/range/overlay-trigger
+   cores, controlled/uncontrolled unification, custom component
+   API, named/conditional slots, typed context propagation,
+   structural/behavioral variant completion, metadata expansion.
+   Specialized designs remain Recipes built from these
    primitives (`COMPOSITION.md` / `RECIPES.md`), not core
    components.
 6. Advanced GPU Graphics — planned (shader texture/sampler

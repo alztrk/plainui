@@ -47,3 +47,16 @@ Patch inventory (each its own `gpui-patch:` commit; grep
   `UiaSnapshotNode` snapshot; `Win32_UI_Accessibility` feature).
 - IME: composition/candidate window position refresh on every
   `WM_IME_COMPOSITION` update (`platform/windows/events.rs`).
+- Layout engine completion (Native Layout Engine package):
+  `Style::z_index` (recorded per layout node; `Div` and PlainUI
+  containers paint/hit-test in stable ascending z order),
+  `Position::Fixed`/`Position::Sticky` (Taffy-mapped to
+  absolute/relative; true pinning is PlainUI prepaint work),
+  viewport/container length units (`DefiniteLength::Viewport*` /
+  `Container*`, `vw/vh/vmin/vmax/cqw/cqh/cqmin/cqmax` constructors,
+  resolved against the window viewport / a push-pop container
+  context stack during Taffy conversion),
+  `Window::with_cleared_content_mask` (fixed content inside scroll
+  containers), element-path→layout recording +
+  `Window::parent_layout_bounds` (sticky containing-block
+  constraints).

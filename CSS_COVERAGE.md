@@ -20,13 +20,13 @@ and PlainUI does not fake it.
 | percent of parent | supported | `w_percent`, `w_length(StyleLength::Percent(..))`, TOML `"50%"` |
 | rem lengths | supported (GPUI `AbsoluteLength::Rems`) | `w_rem`, `StyleLength::Rems`, TOML `"2rem"` |
 | explicit `auto` (clears inherited size) | supported | `w_auto/h_auto/size_auto`, `StyleLength::Auto`, TOML `"auto"` |
-| viewport units (`vw`/`vh`) | not available | GPUI `DefiniteLength` has no viewport unit; use percent + `Responsive` rules |
-| container units (`cqw`…) | not available | use `ContainerCondition` rules instead |
-| `min-content` / `max-content` / `fit-content` sizes | not available | GPUI `Length` is definite-or-auto only (grid *tracks* do support min/max-content, see below) |
+| viewport units (`vw`/`vh`/`vmin`/`vmax`) | supported (vendored GPUI patch) | `StyleLength::ViewportWidth(..)` etc., `w_vw(50)` builders, TOML `"50vw"`; resolved against the window's logical viewport at layout conversion, per window |
+| container units (`cqw`/`cqh`/`cqi`…; inline axis = width, block = height) | supported (vendored GPUI patch) | `w_cqw(50)` builders, TOML `"50cqw"`; nearest `query_container` ancestor's previous-frame measured size (same lag/oscillation-freeze model as container queries); **fallback when no container is active: the viewport**, matching CSS. Box measured = border box (the container element's laid-out size) |
+| `min-content` / `max-content` / `fit-content` sizes | supported via `Intrinsic` wrapper + `Box` intrinsic builders | Taffy 0.9 `Dimension` has no intrinsic keywords, so PlainUI measures the child as a GPUI root under min/max-content available space (text shaping reused once) and sizes to the result. On plain GPUI elements the keywords degrade to auto (documented in `StyleLength`) |
 | aspect-ratio | supported | `Style::aspect_ratio` |
 | margin (incl. negative, logical `ms/me`) | supported | `Style::m/mx/my/mt/…/ms/me` |
 | padding (non-negative; negatives clamp to 0) | supported | `Style::p/px/py/pt/…/ps/pe` |
-| logical inline-start/end (LTR mapping; physical wins) | PlainUI-level | `ms/me/ps/pe` map to left/right; GPUI has no logical properties or direction concept |
+| logical inline/block margins, padding, borders, radii, insets | PlainUI-level (scoped direction) | `ms/me/ps/pe`, `margin_block`/`padding_block`, `border_inline_*`, `radius_ss/se/es/ee`, `inset_inline/block_*`; resolved LTR/RTL under the active direction scope (physical wins on the same edge). GPUI has no logical properties; resolution happens in `Style::apply` against a build-time direction scope (`Container/Flex/Grid/Box::direction(..)`) |
 | gap / row-gap / column-gap | supported | `Style::gap/row_gap/column_gap`, layout configs |
 | border widths per side, radii per corner | supported | `Style::border_width/…/rounded/…` |
 | overflow (visible/hidden/scroll per axis) | supported | `Style::overflow_x/y`, `overflow(..)` |
@@ -40,9 +40,9 @@ and PlainUI does not fake it.
 | visibility hidden (space kept, not painted) | supported | `Style::visibility(StyleVisibility::Hidden)` |
 | opacity (distinct from hidden) | supported | `Style::opacity` |
 | position relative / absolute + insets | supported | `relative()/absolute()`, `top/right/bottom/left/inset/inset_x/inset_y` |
-| position fixed | not available | GPUI 0.2.2 `Position` is only `Relative`/`Absolute`; use the overlay engine (`AnchoredLayer`) for viewport-anchored UI |
-| position sticky | not available | no sticky support in GPUI/Taffy 0.9; not faked |
-| stacking / z-index | not available as a property | GPUI 0.2.2 `Style` has no `z_index`; paint order is tree order (overlays use the shared layer stack). `Flex::child_ordered` sorts layout order, which also sets paint/focus order |
+| position fixed | supported (PlainUI positioning engine + vendored GPUI patch) | `Box::fixed()`, `Fixed::wrapped(..)`, `Style::fixed()`; viewport-pinned at prepaint (ancestor scroll offsets cancelled, ancestor content masks cleared), out of flow, intrinsic/explicit/unit sizes. See `POSITIONING.md` |
+| position sticky | supported (PlainUI positioning engine) | `Box::sticky()`, `Sticky::wrapped(..)`, `Style::sticky()`; in-flow, pins at insets inside the nearest ancestor `ScrollArea`, releases at parent bounds. See `POSITIONING.md` |
+| stacking / z-index | supported (vendored GPUI patch + PlainUI containers) | `Style::z_index(i32)`, `Style::layer(StackingLayer)`, `Flex/Grid::child_z`; stable sibling paint+hit order, sibling-local contexts. See `STACKING.md` |
 | pointer-events | stored, not honored by plain divs | `Style::pointer_events` exists in the data model, but GPUI 0.2.2 exposes no hit-test opt-out for elements, so PlainUI does not pretend to disable hit-testing. Disabled state is separate and fully supported on components |
 
 ## Flexbox

@@ -124,3 +124,60 @@ Handlers run during prepaint; update entity state and
 `cx.notify()` from them rather than mutating shared state
 directly. See `CSS_COVERAGE.md` for limits (no thresholds, no
 occlusion detection).
+
+## Units: viewport & container relative
+
+`StyleLength` also accepts viewport units (`ViewportWidth` —
+`w_vw(50)` = 50vw) and container units (`ContainerWidth` —
+`w_cqw(50)` = 50cqw of the nearest `query_container` ancestor,
+previous-frame measured border-box size, viewport fallback when
+no container is active). Resolution happens inside the vendored
+GPUI layout conversion against the owning window's logical
+viewport (per-window when several windows are open) — no
+per-frame re-measurement, no allocation. TOML: `width = "100vw"`,
+`max_width = "90cqw"`, `padding = "2cqmin"`.
+
+Circular sizes are safe: container sizes come from the previous
+frame (the same deadband + oscillation-freeze model as container
+queries), so a `cqw` child can never feedback-loop its own
+container's measurement within a frame.
+
+## Direction (logical properties)
+
+`Container::direction(Rtl)` / `Flex::direction(..)` /
+`Grid::direction(..)` / `Box::direction(..)` scope a writing
+direction over children built afterwards; logical properties
+(`ms/me`, `padding_inline/block`, `border_inline_*`,
+`radius_ss/se/es/ee`, `inset_inline_*`, `items_inline_start`…)
+resolve against it when the child converts. Physical properties
+win over logical ones on the same edge. Under RTL a flex `row`
+mirrors to `row-reverse` (justify follows automatically);
+grid placement lines stay physical. This is layout-level
+direction only — full bidi text shaping is a later phase
+(`CSS_COVERAGE.md`).
+
+## Fixed & sticky
+
+See `POSITIONING.md`. Short forms: `Box::new().fixed().bottom(24.0)`,
+`Box::new().sticky().top(0.0).z_index(10)`,
+`Flex::child_fixed(..)` / `child_sticky(..)` /
+`Grid::child_fixed(..)`.
+
+## Dense grid flow
+
+`auto_flow(GridFlow::RowDense | ColumnDense)` uses Taffy's real
+dense placement (later auto items backfill earlier holes left by
+explicit placements); it is not a re-sort. Visual order may
+therefore differ from source order, while focus/accessibility
+order and component identity remain in source order — dense
+placement never reorders the child list.
+
+## Intrinsic sizing
+
+`Intrinsic::new(child).w_min_content()…` measures the child once
+per frame as a GPUI root under min/max-content available space
+(text shaping reused, no offscreen rendering) and sizes the
+wrapper to the result; `Box` with `Style::w_min_content()` /
+`w_fit_content(limit)` gets the same treatment automatically.
+Grid *tracks* additionally support min/max-content directly via
+`GridTrackSize` (Taffy-native).

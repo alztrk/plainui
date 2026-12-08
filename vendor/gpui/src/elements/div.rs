@@ -1288,7 +1288,10 @@ impl Styled for Div {
 /// PlainUI patch: child indices sorted ascending by stacking
 /// level (stable for ties), or `None` when every child is auto
 /// (the common case — zero-cost path keeps source order).
-fn stacking_order(child_layout_ids: &[LayoutId], window: &mut Window) -> Option<Vec<usize>> {
+fn stacking_order(
+    child_layout_ids: &[LayoutId],
+    window: &mut Window,
+) -> Option<(Vec<usize>, Vec<i32>)> {
     let mut any_nonzero = false;
     let mut levels = Vec::with_capacity(child_layout_ids.len());
     for layout_id in child_layout_ids {
@@ -1301,7 +1304,7 @@ fn stacking_order(child_layout_ids: &[LayoutId], window: &mut Window) -> Option<
     }
     let mut order: Vec<usize> = (0..levels.len()).collect();
     order.sort_by_key(|&index| levels[index]);
-    Some(order)
+    Some((order, levels))
 }
 
 impl InteractiveElement for Div {
@@ -1517,11 +1520,7 @@ impl Element for Div {
             // PlainUI patch: negative z-index children paint
             // before this element's background (CSS semantics);
             // zero/positive children paint after it, ascending.
-            let mut levels = Vec::with_capacity(request_layout.child_layout_ids.len());
-            for layout_id in &request_layout.child_layout_ids {
-                levels.push(window.z_index_for_layout(*layout_id));
-            }
-            let order = stacking_order(&request_layout.child_layout_ids, window);
+            let stacked = stacking_order(&request_layout.child_layout_ids, window);
             self.interactivity.paint_split(
                 global_id,
                 inspector_id,
@@ -1535,8 +1534,8 @@ impl Element for Div {
                         return;
                     }
 
-                    match &order {
-                        Some(order) => {
+                    match &stacked {
+                        Some((order, levels)) => {
                             for &index in order.iter() {
                                 if (levels[index] < 0) == pre_background {
                                     self.children[index].paint(window, cx);

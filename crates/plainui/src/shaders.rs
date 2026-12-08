@@ -331,6 +331,144 @@ impl ShaderTextureBinding {
     }
 }
 
+/// Typed shader uniform value. Packing into the renderer's
+/// `float4` uniform slots is explicit and documented: each
+/// slot is a 16-byte `float4`; scalars/vectors/colors occupy
+/// the leading components of one slot, matrices occupy one
+/// slot per row (row-major). Bool packs as `1.0`/`0.0` (HLSL
+/// `bool` in a `float4` array slot reads the x component).
+/// Colours pack as straight-alpha sRGB components.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ShaderUniform {
+    /// Single float (slot x).
+    Scalar(f32),
+    /// 2-component float.
+    Vec2([f32; 2]),
+    /// 3-component float.
+    Vec3([f32; 3]),
+    /// 4-component float.
+    Vec4([f32; 4]),
+    /// Signed integer (bit-cast into slot x).
+    Int(i32),
+    /// Unsigned integer (bit-cast into slot x).
+    UInt(u32),
+    /// Boolean (1.0/0.0 in slot x).
+    Bool(bool),
+    /// Colour (straight-alpha sRGB r,g,b,a).
+    Color(gpui::Hsla),
+    /// 2x2 matrix (2 slots, row-major).
+    Mat2([[f32; 2]; 2]),
+    /// 3x3 matrix (3 slots, row-major, each row in one slot).
+    Mat3([[f32; 3]; 3]),
+    /// 4x4 matrix (4 slots, row-major).
+    Mat4([[f32; 4]; 4]),
+}
+
+impl ShaderUniform {
+    /// Number of `float4` uniform slots this value occupies.
+    #[must_use]
+    pub const fn slot_count(&self) -> usize {
+        match self {
+            ShaderUniform::Mat2(_) => 2,
+            ShaderUniform::Mat3(_) => 3,
+            ShaderUniform::Mat4(_) => 4,
+            _ => 1,
+        }
+    }
+
+    /// Packed slot values (leading `slot_count` entries used).
+    #[must_use]
+    pub fn packed(&self) -> [[f32; 4]; 4] {
+        let mut out = [[0.0f32; 4]; 4];
+        match *self {
+            ShaderUniform::Scalar(x) => out[0] = [x, 0.0, 0.0, 0.0],
+            ShaderUniform::Vec2(v) => out[0] = [v[0], v[1], 0.0, 0.0],
+            ShaderUniform::Vec3(v) => out[0] = [v[0], v[1], v[2], 0.0],
+            ShaderUniform::Vec4(v) => out[0] = v,
+            ShaderUniform::Int(v) => out[0] = [f32::from_bits(v as u32), 0.0, 0.0, 0.0],
+            ShaderUniform::UInt(v) => out[0] = [f32::from_bits(v), 0.0, 0.0, 0.0],
+            ShaderUniform::Bool(v) => out[0] = [if v { 1.0 } else { 0.0 }, 0.0, 0.0, 0.0],
+            ShaderUniform::Color(c) => {
+                let rgba: gpui::Rgba = c.into();
+                out[0] = [rgba.r, rgba.g, rgba.b, rgba.a];
+            }
+            ShaderUniform::Mat2(m) => {
+                out[0] = [m[0][0], m[0][1], 0.0, 0.0];
+                out[1] = [m[1][0], m[1][1], 0.0, 0.0];
+            }
+            ShaderUniform::Mat3(m) => {
+                for (i, row) in m.iter().enumerate() {
+                    out[i] = [row[0], row[1], row[2], 0.0];
+                }
+            }
+            ShaderUniform::Mat4(m) => out = m,
+        }
+        out
+    }
+
+    /// Linear interpolation with another value of the same
+    /// kind (motion integration; `None` on kind mismatch).
+    /// Integers/bools step at `t >= 0.5`.
+    #[must_use]
+    pub fn lerp(&self, other: &ShaderUniform, t: f32) -> Option<ShaderUniform> {
+        let t = crate::motion::sanitize(t).clamp(0.0, 1.0);
+        let mix = |a: f32, b: f32| a + (b - a) * t;
+        Some(match (*self, *other) {
+            (ShaderUniform::Scalar(a), ShaderUniform::Scalar(b)) => {
+                ShaderUniform::Scalar(mix(a, b))
+            }
+            (ShaderUniform::Vec2(a), ShaderUniform::Vec2(b)) => {
+                ShaderUniform::Vec2([mix(a[0], b[0]), mix(a[1], b[1])])
+            }
+            (ShaderUniform::Vec3(a), ShaderUniform::Vec3(b)) => {
+                ShaderUniform::Vec3([mix(a[0], b[0]), mix(a[1], b[1]), mix(a[2], b[2])])
+            }
+            (ShaderUniform::Vec4(a), ShaderUniform::Vec4(b)) => ShaderUniform::Vec4([
+                mix(a[0], b[0]),
+                mix(a[1], b[1]),
+                mix(a[2], b[2]),
+                mix(a[3], b[3]),
+            ]),
+            (ShaderUniform::Int(a), ShaderUniform::Int(b)) => {
+                ShaderUniform::Int(if t < 0.5 { a } else { b })
+            }
+            (ShaderUniform::UInt(a), ShaderUniform::UInt(b)) => {
+                ShaderUniform::UInt(if t < 0.5 { a } else { b })
+            }
+            (ShaderUniform::Bool(a), ShaderUniform::Bool(b)) => {
+                ShaderUniform::Bool(if t < 0.5 { a } else { b })
+            }
+            (ShaderUniform::Color(a), ShaderUniform::Color(b)) => {
+                use crate::motion::Interpolate;
+                ShaderUniform::Color(a.interpolate(b, t))
+            }
+            (ShaderUniform::Mat2(a), ShaderUniform::Mat2(b)) => ShaderUniform::Mat2([
+                [mix(a[0][0], b[0][0]), mix(a[0][1], b[0][1])],
+                [mix(a[1][0], b[1][0]), mix(a[1][1], b[1][1])],
+            ]),
+            (ShaderUniform::Mat3(a), ShaderUniform::Mat3(b)) => {
+                let mut out = [[0.0f32; 3]; 3];
+                for i in 0..3 {
+                    for j in 0..3 {
+                        out[i][j] = mix(a[i][j], b[i][j]);
+                    }
+                }
+                ShaderUniform::Mat3(out)
+            }
+            (ShaderUniform::Mat4(a), ShaderUniform::Mat4(b)) => {
+                let mut out = [[0.0f32; 4]; 4];
+                for i in 0..4 {
+                    for j in 0..4 {
+                        out[i][j] = mix(a[i][j], b[i][j]);
+                    }
+                }
+                ShaderUniform::Mat4(out)
+            }
+            _ => return None,
+        })
+    }
+}
+
 /// Reusable user-shader configuration (const-friendly; attach via
 /// `EffectConfig::custom_shader`).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -401,6 +539,25 @@ impl ShaderConfig {
         self
     }
 
+    /// Set a typed uniform starting at slot `index`
+    /// (matrices occupy consecutive row slots). Out-of-range
+    /// writes are reported, never silently truncated.
+    pub fn uniform_typed(
+        mut self,
+        index: usize,
+        value: ShaderUniform,
+    ) -> Result<ShaderConfig, ShaderError> {
+        let count = value.slot_count();
+        if index + count > MAX_UNIFORMS {
+            return Err(ShaderError::UniformOutOfRange { index });
+        }
+        let packed = value.packed();
+        for (offset, slot) in packed.iter().take(count).enumerate() {
+            self.uniforms[index + offset] = Some(*slot);
+        }
+        Ok(self)
+    }
+
     /// Extra texture at `t4`/`s3`.
     #[must_use]
     pub const fn texture3(mut self, binding: ShaderTextureBinding) -> ShaderConfig {
@@ -466,5 +623,190 @@ impl ShaderConfig {
         full.push('\n');
         full.push_str(self.source);
         full
+    }
+}
+
+/// Reusable shader material definition (immutable): a shader
+/// configuration, named typed parameters (declared in order;
+/// resolved into uniform slots at build time — never in the
+/// hot paint path), texture bindings, and quality/blend
+/// metadata. The same material serves many components with
+/// one compiled pipeline (the renderer caches by source).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ShaderMaterial {
+    /// Base shader configuration (source + raw slots; named
+    /// params below overwrite slots by declaration order when
+    /// the material is resolved).
+    pub shader: ShaderConfig,
+    /// Primary user texture (`t_user`/`s_user`).
+    pub texture: Option<ShaderTextureBinding>,
+    /// Named parameters in declaration order (max 8 entries).
+    pub params: Vec<(&'static str, ShaderUniform)>,
+}
+
+impl ShaderMaterial {
+    /// New material from a shader configuration.
+    #[must_use]
+    pub fn new(shader: ShaderConfig) -> ShaderMaterial {
+        ShaderMaterial {
+            shader,
+            texture: None,
+            params: Vec::new(),
+        }
+    }
+
+    /// Primary texture binding.
+    #[must_use]
+    pub fn texture(mut self, texture: ShaderTextureBinding) -> ShaderMaterial {
+        self.texture = Some(texture);
+        self
+    }
+
+    /// Declare a named typed parameter (later application
+    /// order = slot order). Re-declaring a name replaces its
+    /// value in place.
+    #[must_use]
+    pub fn param(mut self, name: &'static str, value: ShaderUniform) -> ShaderMaterial {
+        if let Some(existing) = self.params.iter_mut().find(|(n, _)| *n == name) {
+            existing.1 = value;
+        } else if self.params.len() < 8 {
+            self.params.push((name, value));
+        }
+        self
+    }
+
+    /// Resolve into a concrete `ShaderConfig`: raw slots from
+    /// the base shader, then named params packed contiguously
+    /// from slot 0 (total must fit `MAX_UNIFORMS`).
+    pub fn resolve_shader(&self) -> Result<ShaderConfig, ShaderError> {
+        let mut config = ShaderConfig::new(self.shader.source);
+        config.extra_textures = self.shader.extra_textures;
+        let mut slot = 0usize;
+        for (_name, value) in &self.params {
+            config = config.uniform_typed(slot, *value)?;
+            slot += value.slot_count();
+        }
+        // Raw base slots beyond the named range are preserved
+        // only when no params were declared (back-compat).
+        if self.params.is_empty() {
+            config.uniforms = self.shader.uniforms;
+        }
+        Ok(config)
+    }
+}
+
+/// Per-instance material state (mutable): parameter overrides
+/// by name and texture overrides. The material definition
+/// itself is never mutated; animation writes instance values
+/// only (no recompilation — uniform values change, sources
+/// don't).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ShaderMaterialInstance {
+    /// The shared material definition.
+    pub material: ShaderMaterial,
+    /// Named overrides (later wins).
+    pub overrides: Vec<(&'static str, ShaderUniform)>,
+    /// Primary texture override (`None` keeps the material's).
+    pub texture_override: Option<ShaderTextureBinding>,
+}
+
+impl ShaderMaterialInstance {
+    /// New instance of `material` with no overrides.
+    #[must_use]
+    pub fn new(material: ShaderMaterial) -> ShaderMaterialInstance {
+        ShaderMaterialInstance {
+            material,
+            overrides: Vec::new(),
+            texture_override: None,
+        }
+    }
+
+    /// Set/replace a named parameter override.
+    #[must_use]
+    pub fn param(mut self, name: &'static str, value: ShaderUniform) -> ShaderMaterialInstance {
+        if let Some(existing) = self.overrides.iter_mut().find(|(n, _)| *n == name) {
+            existing.1 = value;
+        } else {
+            self.overrides.push((name, value));
+        }
+        self
+    }
+
+    /// Animate a parameter: interpolate between `from` and
+    /// `to` at progress `t` (Motion Engine easing applies at
+    /// the call site; reduced-motion policy is the caller's
+    /// scheduler concern). Kind mismatches leave the override
+    /// unset.
+    #[must_use]
+    pub fn param_animated(
+        self,
+        name: &'static str,
+        from: ShaderUniform,
+        to: ShaderUniform,
+        t: f32,
+    ) -> ShaderMaterialInstance {
+        if let Some(value) = from.lerp(&to, t) {
+            return self.param(name, value);
+        }
+        self
+    }
+
+    /// Primary texture override.
+    #[must_use]
+    pub const fn texture(mut self, texture: ShaderTextureBinding) -> ShaderMaterialInstance {
+        self.texture_override = Some(texture);
+        self
+    }
+
+    /// Current effective value of a named parameter
+    /// (override wins over the material default).
+    #[must_use]
+    pub fn param_value(&self, name: &str) -> Option<ShaderUniform> {
+        self.overrides
+            .iter()
+            .rev()
+            .find(|(n, _)| *n == name)
+            .map(|(_, v)| *v)
+            .or_else(|| {
+                self.material
+                    .params
+                    .iter()
+                    .find(|(n, _)| *n == name)
+                    .map(|(_, v)| *v)
+            })
+    }
+
+    /// Resolve into an `EffectConfig` ready to attach:
+    /// merged named params packed to slots, textures bound.
+    pub fn resolve(&self) -> Result<crate::effects::EffectConfig, ShaderError> {
+        let mut material = self.material.clone();
+        material.params = material
+            .params
+            .iter()
+            .map(|(name, value)| {
+                let value = self
+                    .overrides
+                    .iter()
+                    .rev()
+                    .find(|(n, _)| n == name)
+                    .map(|(_, v)| *v)
+                    .unwrap_or(*value);
+                (*name, value)
+            })
+            .collect();
+        // Overrides for names the material did not declare
+        // append in instance order.
+        for (name, value) in &self.overrides {
+            if !material.params.iter().any(|(n, _)| n == name) {
+                material.params.push((name, *value));
+            }
+        }
+        let shader = material.resolve_shader()?;
+        let mut effect = crate::effects::EffectConfig::new().custom_shader(shader);
+        if let Some(texture) = self.texture_override.or(material.texture) {
+            effect = effect.custom_shader_texture(texture);
+        }
+        effect = effect.custom_shader_textures_extra(material.shader.extra_textures);
+        Ok(effect)
     }
 }

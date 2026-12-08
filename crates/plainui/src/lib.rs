@@ -43,6 +43,9 @@ pub use gpui;
 /// accessibility tree, high-contrast queries (see module docs for
 /// the honest native-bridge boundary).
 pub mod accessibility;
+/// Asset sources: embedded/memory/directory/chained GPUI
+/// `AssetSource` implementations.
+pub mod assets;
 /// Native Canvas & Vector Graphics: paint-callback canvas
 /// with a vector-path vocabulary.
 pub mod canvas;
@@ -77,12 +80,18 @@ pub mod effects;
 /// Window-scoped focus management: scopes, history, trap cycling,
 /// and shared roving-navigation math.
 pub mod focus;
+/// FontStacks, runtime font registration from bytes, and
+/// platform font discovery helpers.
+pub mod fonts;
 /// Form engine: validated fields on reactive signals + aggregation.
 pub mod forms;
 /// Independent Glass Engine: real optical glass materials
 /// (backdrop blur, refraction, dispersion, fresnel/specular
 /// terms) on the fx/custom-shader paths, with capability truth.
 pub mod glass;
+/// Internationalization: locales, string tables with fallback
+/// chains, reactive translator, locale number formatting.
+pub mod i18n;
 /// Original stroke-icon set served through GPUI's asset pipeline.
 pub mod icons;
 /// Unified interaction handlers (`InteractionConfig`/`InteractionExt`).

@@ -45,6 +45,7 @@ pub enum Page {
     Command,
     Routing,
     Shell,
+    Assets,
     // Foundation
     Colors,
     SemanticColors,
@@ -97,7 +98,7 @@ pub enum Page {
 }
 
 impl Page {
-    pub const GUIDE: [Page; 13] = [
+    pub const GUIDE: [Page; 14] = [
         Page::GettingStarted,
         Page::Configuration,
         Page::Styling,
@@ -111,6 +112,7 @@ impl Page {
         Page::Command,
         Page::Routing,
         Page::Shell,
+        Page::Assets,
     ];
 
     pub const FOUNDATION: [Page; 14] = [
@@ -182,6 +184,7 @@ impl Page {
             Page::Command => "Command Engine",
             Page::Routing => "Routing & Persistence",
             Page::Shell => "Application Shell",
+            Page::Assets => "Assets, Fonts & i18n",
             Page::Colors => "Colors",
             Page::SemanticColors => "Semantic Colors",
             Page::Typography => "Typography",
@@ -273,6 +276,9 @@ impl Page {
             }
             Page::Shell => {
                 "Data-driven menu bar bound to the command registry (live shortcut hints + enablement), window config helpers, and platform capability facts."
+            }
+            Page::Assets => {
+                "Embedded/memory/directory asset sources, runtime font registration helpers, and locale string tables with fallback, plurals, and number grouping."
             }
             Page::Colors => {
                 "The original OKLCH palette: 15 families × steps 50–950, gamut-mapped to sRGB. Click a swatch to copy its hex value."
@@ -431,6 +437,7 @@ pub struct Showcase {
     pub(crate) _dnd_binding: Option<Subscription>,
     pub(crate) counter_signal: Signal<i32>,
     pub(crate) doubled_signal: Signal<i32>,
+    pub(crate) translator: Translator,
     pub(crate) router: Router,
     pub(crate) admin_allowed: std::rc::Rc<std::cell::Cell<bool>>,
     pub(crate) persist_store: std::rc::Rc<MemoryStore>,
@@ -1155,6 +1162,37 @@ impl Showcase {
             |value: &i32| value.to_string(),
             |raw: &str| raw.parse::<i32>().ok(),
         ));
+        let translator = {
+            let table = StringTable::new(Locale::language_only("en"));
+            table.extend(
+                &Locale::language_only("en"),
+                [
+                    ("hello", "Hello"),
+                    ("welcome", "Welcome, {name}!"),
+                    ("items_one", "{count} item"),
+                    ("items_other", "{count} items"),
+                ],
+            );
+            table.extend(
+                &Locale::language_only("tr"),
+                [
+                    ("hello", "Merhaba"),
+                    ("welcome", "Hoş geldin, {name}!"),
+                    ("items_one", "{count} öğe"),
+                    ("items_other", "{count} öğe"),
+                ],
+            );
+            table.extend(
+                &Locale::language_only("de"),
+                [
+                    ("hello", "Hallo"),
+                    ("welcome", "Willkommen, {name}!"),
+                    ("items_one", "{count} Element"),
+                    ("items_other", "{count} Elemente"),
+                ],
+            );
+            Translator::new_default(table)
+        };
         let router = Router::new("/");
         let admin_allowed = std::rc::Rc::new(std::cell::Cell::new(false));
         {
@@ -1352,6 +1390,7 @@ impl Showcase {
             _dnd_binding,
             counter_signal,
             doubled_signal,
+            translator,
             router,
             admin_allowed,
             persist_store,
@@ -1755,6 +1794,7 @@ impl Showcase {
             Page::Command => self.command_page(cx),
             Page::Routing => self.routing_page(cx),
             Page::Shell => self.shell_page(cx),
+            Page::Assets => self.assets_page(cx),
             Page::GpuPlayground => self.gpu_playground_page(),
             Page::Glass => self.glass_page(),
             Page::Colors => self.colors_page(cx),

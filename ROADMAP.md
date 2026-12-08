@@ -299,7 +299,16 @@ tests, benchmarks or the showcase); **planned** = not started.
     (`move_to`/`line_to`/`quad_to`/`cubic_to`/`arc_to`/`close`
     + rect/polyline/circle constructors) on GPUI
     `paint_path`/`paint_quad`. See `CANVAS.md`.
-19. Assets, Fonts & Internationalization — planned.
+19. **Assets, Fonts & Internationalization — ✅
+    implementation-complete (compile-verified).** `assets`:
+    Embedded/Memory/Directory (traversal-guarded)/Chained
+    `AssetSource` implementations. `fonts`: `FontStack`
+    (family+fallbacks onto `TextStyle`, from typography
+    tokens), runtime registration from bytes via GPUI text
+    system, family discovery. `i18n`: locale parsing +
+    fallback chains, `StringTable` with `{placeholder}`
+    interpolation and `_one`/`_other` plurals, reactive
+    `Translator`, locale number grouping. See `ASSETS.md`.
 20. Developer Experience & DevTools — planned (component metadata
     registry shared by Showcase/Pages/Studio).
 21. Windows Functional Stabilization — planned.

@@ -2259,6 +2259,107 @@ impl Showcase {
             )
     }
 
+    pub(crate) fn assets_page(&self, cx: &mut Context<Self>) -> Div {
+        use plainui::gpui::AssetSource as _;
+        let theme = &self.theme;
+        let weak_locale = Self::weak(cx);
+        let embedded = EmbeddedAssets::new(vec![(
+            "demo/hello.txt",
+            b"Hello from embedded assets\n" as &[u8],
+        )]);
+        let memory = MemoryAssets::new();
+        memory.insert("demo/note.txt", b"Memory asset");
+        let chain = ChainedAssets::new(vec![
+            std::sync::Arc::new(embedded),
+            std::sync::Arc::new(memory),
+        ]);
+        let loaded = chain
+            .load("demo/hello.txt")
+            .ok()
+            .flatten()
+            .map(|bytes| String::from_utf8_lossy(&bytes).trim().to_string())
+            .unwrap_or_else(|| "(missing)".to_string());
+        let listed = chain
+            .list("demo/")
+            .map(|entries| {
+                entries
+                    .iter()
+                    .map(|entry| entry.as_ref())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            })
+            .unwrap_or_default();
+        let locale = self.translator.locale();
+        let locale_button = |label: &'static str, tag: &'static str| {
+            let weak_locale = weak_locale.clone();
+            let translator = self.translator.clone();
+            Button::with_id(
+                plainui::gpui::ElementId::NamedChild(
+                    Box::new(plainui::gpui::ElementId::Name("locale".into())),
+                    tag.into(),
+                ),
+                label,
+            )
+            .on_click(move |_event, _window, app| {
+                if let Some(parsed) = Locale::parse(tag) {
+                    translator.set_locale(&parsed, app);
+                }
+                let _ = weak_locale.update(app, |this, cx| {
+                    this.last_event = format!("Locale switched to {tag}");
+                    cx.notify();
+                });
+            })
+        };
+        div()
+            .flex()
+            .flex_col()
+            .gap(theme.tokens.spacing(8.0))
+            .child(self.event_line())
+            .child(
+                self.section(
+                    "Asset chain (embedded → memory, first hit wins)",
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(theme.tokens.spacing(2.0))
+                        .child(note(theme, &format!("load(\"demo/hello.txt\") = {loaded:?}")))
+                        .child(note(theme, &format!("list(\"demo/\") = [{listed}]")))
+                        .child(note(theme, "DirectoryAssets guards traversal (relative Normal components only, canonical-root check) — see ASSETS.md.")),
+                ),
+            )
+            .child(
+                self.section(
+                    "Fonts (register bytes at app init; stacks apply to text styles)",
+                    snippet(
+                        theme,
+                        "register_font_bytes(window, include_bytes!(\"Inter-Regular.otf\"))?;\nlet mut style = theme.tokens.to_text_style();\nFontStack::from_typography(&theme.tokens.typography).apply(&mut style);",
+                    ),
+                ),
+            )
+            .child(
+                self.section(
+                    "i18n (string-table fallback, plurals, grouped numbers)",
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(theme.tokens.spacing(3.0))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .gap(theme.tokens.spacing(2.0))
+                                .child(locale_button("English", "en"))
+                                .child(locale_button("Türkçe", "tr"))
+                                .child(locale_button("Deutsch", "de")),
+                        )
+                        .child(note(theme, &format!("locale: {locale} · hello: {}", self.translator.t("hello"))))
+                        .child(note(theme, &self.translator.tf("welcome", &[("name", "Ada".to_string())])))
+                        .child(note(theme, &format!("one: {} · many: {}", self.translator.tp("items", 1, &[("count", "1".to_string())]), self.translator.tp("items", 5, &[("count", "5".to_string())]))))
+                        .child(note(theme, &format!("1234567.89 formats as {}", format_number(&locale, 1_234_567.89)))),
+                ),
+            )
+    }
+
     pub(crate) fn gpu_playground_page(&self) -> Div {
         let theme = &self.theme;
         let caps = plainui::rendering::RendererCapabilities::current();

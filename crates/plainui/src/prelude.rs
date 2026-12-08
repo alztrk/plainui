@@ -20,6 +20,7 @@ pub use crate::accessibility::{
     ComponentAccessibilityConfig, ContrastLevel, HighContrastPreference, SemanticRole,
     accessibility_tree, contrast_ratio, meets_contrast, path_automation_id, system_high_contrast,
 };
+pub use crate::assets::{ChainedAssets, DirectoryAssets, EmbeddedAssets, MemoryAssets};
 pub use crate::canvas::{CanvasPainter, CanvasView, PathCmd, Vec2, VectorPath};
 pub use crate::charts::{Chart, ChartKind, ChartSeries, LinearScale, nice_ticks};
 pub use crate::command::{
@@ -66,6 +67,9 @@ pub use crate::focus::{
     Direction, FocusConfig, FocusTrapConfig, NavigationConfig, handle_directional_key,
     spatial_focus, spatial_next,
 };
+pub use crate::fonts::{
+    FontStack, available_font_families, has_font_family, register_font_bytes, register_fonts,
+};
 pub use crate::forms::{
     FieldValidator, Form, FormField, FormFieldLike, min_length_validator, range_validator,
     required_validator,
@@ -75,6 +79,7 @@ pub use crate::glass::{
     glass_capabilities,
 };
 pub use crate::gpui;
+pub use crate::i18n::{Locale, StringTable, Translator, format_number};
 pub use crate::icons::{
     CombinedAssets, FluentIcon, HeroIcon, Icon, IconConfig, IconKind, IconPack, IconPackMeta,
     IconSource, MaterialIcon, PackIcon, PhosphorIcon, PlainUiAssets, SemanticIcon, pack_icon_names,

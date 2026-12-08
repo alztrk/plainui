@@ -8,6 +8,19 @@ compile verification is reported per change in `ROADMAP.md`.
 
 ## Unreleased
 
+### Assets, Fonts & i18n
+
+- New `assets` module: `EmbeddedAssets`, `MemoryAssets`,
+  traversal-guarded `DirectoryAssets`, and first-match
+  `ChainedAssets` GPUI `AssetSource` implementations.
+- New `fonts` module: `FontStack` (family + fallbacks applied
+  to text styles, derived from typography tokens), runtime
+  font registration from bytes, and family discovery helpers.
+- New `i18n` module: locale parsing/fallback chains,
+  `StringTable` with placeholder interpolation and
+  `_one`/`_other` plurals, reactive `Translator`, and locale
+  number grouping. See `ASSETS.md`.
+
 ### Native Canvas & Vector Graphics
 
 - New `canvas` module: `CanvasView` paint-callback canvas,

@@ -663,6 +663,10 @@ pub struct ContainerMeasure {
     child: AnyElement,
     name: String,
     id_hint: Option<gpui::ElementId>,
+    /// Definite size known at build time (from a fixed-size
+    /// container style), used for first-frame unit resolution
+    /// before any measurement is published.
+    known_size: Option<Size<Pixels>>,
 }
 
 impl ContainerMeasure {
@@ -677,7 +681,15 @@ impl ContainerMeasure {
             child,
             name: name.into(),
             id_hint,
+            known_size: None,
         }
+    }
+
+    /// Definite container size for first-frame unit resolution.
+    #[must_use]
+    pub fn known_size(mut self, size: Size<Pixels>) -> ContainerMeasure {
+        self.known_size = Some(size);
+        self
     }
 }
 
@@ -709,6 +721,7 @@ impl Element for ContainerMeasure {
                 let own_path: Vec<gpui::ElementId> = global_id.to_vec();
                 lookup_exact_container_size(&self.name, &own_path)
             })
+            .or(self.known_size)
             .map(|size| {
                 window.push_container_context(size);
                 true

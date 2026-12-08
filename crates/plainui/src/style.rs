@@ -621,11 +621,15 @@ pub enum StyleLength {
     ContainerMin(f32),
     /// Fraction of the larger container axis.
     ContainerMax(f32),
-    /// Minimum-content intrinsic sizing. Exact measurement is
-    /// performed by the `Intrinsic` wrapper / intrinsically-sized
-    /// `Box`es; on plain GPUI elements it degrades to auto
-    /// (content-based) because Taffy 0.9 `Dimension` has no
-    /// min-content keyword.
+    /// Fraction of the container's inline size (width in
+    /// horizontal writing modes).
+    ContainerInline(f32),
+    /// Fraction of the container's block size (height).
+    ContainerBlock(f32),
+    /// Minimum-content intrinsic sizing. Resolved by the layout
+    /// engine's intrinsic post-pass (the subtree is re-measured
+    /// under min-content available space), on raw GPUI elements
+    /// and PlainUI wrappers alike.
     MinContent,
     /// Maximum-content intrinsic sizing (see `MinContent`).
     MaxContent,
@@ -650,6 +654,8 @@ impl StyleLength {
             StyleLength::ContainerHeight(f) => Some(DefiniteLength::ContainerHeight(f)),
             StyleLength::ContainerMin(f) => Some(DefiniteLength::ContainerMin(f)),
             StyleLength::ContainerMax(f) => Some(DefiniteLength::ContainerMax(f)),
+            StyleLength::ContainerInline(f) => Some(DefiniteLength::ContainerInline(f)),
+            StyleLength::ContainerBlock(f) => Some(DefiniteLength::ContainerBlock(f)),
             StyleLength::Auto
             | StyleLength::MinContent
             | StyleLength::MaxContent
@@ -662,6 +668,12 @@ impl StyleLength {
     pub const fn to_gpui_length(self) -> gpui::Length {
         match self {
             StyleLength::Auto => gpui::Length::Auto,
+            // Intrinsic keywords are real GPUI lengths now: the
+            // vendored layout engine re-measures intrinsic-sized
+            // subtrees after compute (see `taffy.rs` post-pass).
+            StyleLength::MinContent => gpui::Length::MinContent,
+            StyleLength::MaxContent => gpui::Length::MaxContent,
+            StyleLength::FitContent(limit) => gpui::Length::FitContent(limit),
             _ => match self.resolve() {
                 Some(definite) => gpui::Length::Definite(definite),
                 None => gpui::Length::Auto,
@@ -694,15 +706,17 @@ impl StyleLength {
         if value.eq_ignore_ascii_case("fit-content") {
             return Some(StyleLength::FitContent(DefiniteLength::Fraction(1.0)));
         }
-        let unit_variants: [(&str, fn(f32) -> StyleLength); 8] = [
+        let unit_variants: [(&str, fn(f32) -> StyleLength); 10] = [
+            ("cqmin", StyleLength::ContainerMin),
+            ("cqmax", StyleLength::ContainerMax),
+            ("cqi", StyleLength::ContainerInline),
+            ("cqb", StyleLength::ContainerBlock),
+            ("cqw", StyleLength::ContainerWidth),
+            ("cqh", StyleLength::ContainerHeight),
             ("vmin", StyleLength::ViewportMin),
             ("vmax", StyleLength::ViewportMax),
             ("vw", StyleLength::ViewportWidth),
             ("vh", StyleLength::ViewportHeight),
-            ("cqmin", StyleLength::ContainerMin),
-            ("cqmax", StyleLength::ContainerMax),
-            ("cqw", StyleLength::ContainerWidth),
-            ("cqh", StyleLength::ContainerHeight),
         ];
         for (suffix, make) in unit_variants {
             if let Some(number) = value.strip_suffix(suffix) {
@@ -987,6 +1001,9 @@ pub struct Style {
     pub margin_bottom_auto: Option<bool>,
     /// Cross-axis self alignment within a flex/grid parent.
     pub align_self: Option<StyleAlignSelf>,
+    /// Inline-axis self alignment within a grid parent
+    /// (`justify-self`).
+    pub justify_self: Option<StyleAlignSelf>,
 }
 
 /// CSS-like visibility.
@@ -1336,6 +1353,7 @@ impl Style {
             margin_top_auto: None,
             margin_bottom_auto: None,
             align_self: None,
+            justify_self: None,
         }
     }
 
@@ -1707,6 +1725,10 @@ impl Style {
             align_self: match other.align_self {
                 Some(v) => Some(v),
                 None => self.align_self,
+            },
+            justify_self: match other.justify_self {
+                Some(v) => Some(v),
+                None => self.justify_self,
             },
         }
     }
@@ -2727,6 +2749,34 @@ impl Style {
         self
     }
 
+    /// Width as a percentage of the container's inline size.
+    #[must_use]
+    pub const fn w_cqi(mut self, percent: f32) -> Style {
+        self.width = Some(StyleLength::ContainerInline(percent / 100.0));
+        self
+    }
+
+    /// Height as a percentage of the container's block size.
+    #[must_use]
+    pub const fn h_cqb(mut self, percent: f32) -> Style {
+        self.height = Some(StyleLength::ContainerBlock(percent / 100.0));
+        self
+    }
+
+    /// Inline size as a percentage of the container inline size.
+    #[must_use]
+    pub const fn inline_cqi(mut self, percent: f32) -> Style {
+        self.width = Some(StyleLength::ContainerInline(percent / 100.0));
+        self
+    }
+
+    /// Block size as a percentage of the container block size.
+    #[must_use]
+    pub const fn block_cqb(mut self, percent: f32) -> Style {
+        self.height = Some(StyleLength::ContainerBlock(percent / 100.0));
+        self
+    }
+
     /// Minimum-content intrinsic width.
     #[must_use]
     pub const fn w_min_content(mut self) -> Style {
@@ -2857,6 +2907,41 @@ impl Style {
         self
     }
 
+    /// Inline-axis self alignment within a grid parent.
+    #[must_use]
+    pub const fn justify_self(mut self, value: StyleAlignSelf) -> Style {
+        self.justify_self = Some(value);
+        self
+    }
+
+    /// Justify self to inline-start.
+    #[must_use]
+    pub const fn justify_self_start(mut self) -> Style {
+        self.justify_self = Some(StyleAlignSelf::Start);
+        self
+    }
+
+    /// Justify self to inline-end.
+    #[must_use]
+    pub const fn justify_self_end(mut self) -> Style {
+        self.justify_self = Some(StyleAlignSelf::End);
+        self
+    }
+
+    /// Justify self centered on the inline axis.
+    #[must_use]
+    pub const fn justify_self_center(mut self) -> Style {
+        self.justify_self = Some(StyleAlignSelf::Center);
+        self
+    }
+
+    /// Justify self stretched on the inline axis.
+    #[must_use]
+    pub const fn justify_self_stretch(mut self) -> Style {
+        self.justify_self = Some(StyleAlignSelf::Stretch);
+        self
+    }
+
     /// Overflow on both axes.
     #[must_use]
     pub const fn overflow(self, overflow: StyleOverflow) -> Style {
@@ -2950,6 +3035,15 @@ impl Style {
         }
         if let Some(z_index) = self.z_index {
             element.style().z_index = Some(z_index);
+        }
+        if let Some(pointer_events) = self.pointer_events {
+            element.style().pointer_events = Some(match pointer_events {
+                StylePointerEvents::Auto => gpui::PointerEvents::Auto,
+                StylePointerEvents::None => gpui::PointerEvents::None,
+            });
+        }
+        if let Some(justify_self) = self.justify_self.and_then(StyleAlignSelf::to_gpui) {
+            element.style().justify_self = Some(justify_self);
         }
         if self.white_space.is_some() || self.line_clamp.is_some() || self.text_overflow.is_some() {
             let text_style = element.text_style().get_or_insert_default();

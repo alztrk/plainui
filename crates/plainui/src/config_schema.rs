@@ -535,6 +535,8 @@ fn negate_style_length(len: crate::style::StyleLength) -> Option<crate::style::S
         StyleLength::ContainerHeight(f) => StyleLength::ContainerHeight(-f),
         StyleLength::ContainerMin(f) => StyleLength::ContainerMin(-f),
         StyleLength::ContainerMax(f) => StyleLength::ContainerMax(-f),
+        StyleLength::ContainerInline(f) => StyleLength::ContainerInline(-f),
+        StyleLength::ContainerBlock(f) => StyleLength::ContainerBlock(-f),
         StyleLength::Auto | StyleLength::MinContent | StyleLength::MaxContent => return None,
         StyleLength::FitContent(_) => return None,
     })

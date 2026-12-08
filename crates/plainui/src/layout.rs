@@ -1438,6 +1438,8 @@ fn resolve_position_inset(
         StyleLength::ContainerHeight(f) => f * base_height,
         StyleLength::ContainerMin(f) => f * base_width.min(base_height),
         StyleLength::ContainerMax(f) => f * base_width.max(base_height),
+        StyleLength::ContainerInline(f) => f * base_width,
+        StyleLength::ContainerBlock(f) => f * base_height,
         StyleLength::Auto
         | StyleLength::MinContent
         | StyleLength::MaxContent
@@ -1445,29 +1447,61 @@ fn resolve_position_inset(
     })
 }
 
-fn resolve_position_inset_y(value: StyleLength, percent_base: f32, window: &Window) -> Option<f32> {
-    // Percent insets on the block axis resolve against height;
-    // reuse the width resolver with swapped bases via direct match.
+fn resolve_position_inset_y(
+    value: StyleLength,
+    base_width: f32,
+    base_height: f32,
+    window: &Window,
+) -> Option<f32> {
+    // Percent insets on the block axis resolve against height.
     let viewport = window.viewport_size();
     let vw = f32::from(viewport.width);
     let vh = f32::from(viewport.height);
     Some(match value {
         StyleLength::Px(p) => f32::from(p),
         StyleLength::Rems(r) => f32::from(r * window.rem_size()),
-        StyleLength::Percent(f) => f * percent_base,
+        StyleLength::Percent(f) => f * base_height,
         StyleLength::ViewportWidth(f) => f * vw,
         StyleLength::ViewportHeight(f) => f * vh,
         StyleLength::ViewportMin(f) => f * vw.min(vh),
         StyleLength::ViewportMax(f) => f * vw.max(vh),
-        StyleLength::ContainerWidth(f) => f * percent_base,
-        StyleLength::ContainerHeight(f) => f * percent_base,
-        StyleLength::ContainerMin(f) => f * percent_base.min(vw),
-        StyleLength::ContainerMax(f) => f * percent_base.max(vw),
+        StyleLength::ContainerWidth(f) => f * base_width,
+        StyleLength::ContainerHeight(f) => f * base_height,
+        StyleLength::ContainerMin(f) => f * base_width.min(base_height),
+        StyleLength::ContainerMax(f) => f * base_width.max(base_height),
+        StyleLength::ContainerInline(f) => f * base_width,
+        StyleLength::ContainerBlock(f) => f * base_height,
         StyleLength::Auto
         | StyleLength::MinContent
         | StyleLength::MaxContent
         | StyleLength::FitContent(_) => return None,
     })
+}
+
+/// Nearest scroll viewport bounds for `own_path`: longest proper
+/// path prefix among PlainUI `ScrollArea` publications and raw
+/// GPUI scroll contexts recorded this frame.
+fn nearest_scroll_bounds(
+    window: &Window,
+    own_path: &[ElementId],
+) -> Option<Bounds<Pixels>> {
+    let mut best: Option<(usize, Bounds<Pixels>)> = None;
+    if let Some(publish) =
+        crate::components::scrollbar::lookup_scroll_for_path(window, own_path)
+    {
+        best = Some((publish.path.len(), publish.bounds));
+    }
+    for context in window.scroll_contexts() {
+        if context.path.len() < own_path.len()
+            && own_path[..context.path.len()] == context.path[..]
+            && best
+                .as_ref()
+                .is_none_or(|(len, _)| context.path.len() > *len)
+        {
+            best = Some((context.path.len(), context.bounds));
+        }
+    }
+    best.map(|(_, bounds)| bounds)
 }
 
 fn position_insets_from_style(
@@ -1719,12 +1753,12 @@ impl Element for Fixed {
         }
         if let Some(top) = self
             .top
-            .and_then(|v| resolve_position_inset_y(v, vh, window))
+            .and_then(|v| resolve_position_inset_y(v, vw, vh, window))
         {
             desired.y = px(top);
         } else if let Some(bottom) = self
             .bottom
-            .and_then(|v| resolve_position_inset_y(v, vh, window))
+            .and_then(|v| resolve_position_inset_y(v, vw, vh, window))
         {
             desired.y = px(vh - f32::from(bounds.size.height) - bottom);
         }
@@ -1980,18 +2014,16 @@ impl Element for Sticky {
         };
         let mut shift = gpui::Point::default();
         let own_path: Vec<ElementId> = id.map_or_else(Vec::new, |gid| gid.to_vec());
-        if let Some(scroll) =
-            crate::components::scrollbar::lookup_scroll_for_path(window, &own_path)
-        {
+        if let Some(scroll_bounds) = nearest_scroll_bounds(window, &own_path) {
             let parent = window.parent_layout_bounds();
-            let base_w = f32::from(scroll.bounds.size.width);
-            let base_h = f32::from(scroll.bounds.size.height);
+            let base_w = f32::from(scroll_bounds.size.width);
+            let base_h = f32::from(scroll_bounds.size.height);
             // Vertical pinning.
             if let Some(top) = self
                 .top
-                .and_then(|v| resolve_position_inset_y(v, base_h, window))
+                .and_then(|v| resolve_position_inset_y(v, base_w, base_h, window))
             {
-                let limit = f32::from(scroll.bounds.origin.y) + top;
+                let limit = f32::from(scroll_bounds.origin.y) + top;
                 let natural = f32::from(bounds.origin.y);
                 if natural < limit {
                     let mut desired = limit;
@@ -2004,9 +2036,9 @@ impl Element for Sticky {
                 }
             } else if let Some(bottom) = self
                 .bottom
-                .and_then(|v| resolve_position_inset_y(v, base_h, window))
+                .and_then(|v| resolve_position_inset_y(v, base_w, base_h, window))
             {
-                let limit = f32::from(scroll.bounds.bottom()) - bottom;
+                let limit = f32::from(scroll_bounds.bottom()) - bottom;
                 let natural = f32::from(bounds.bottom());
                 if natural > limit {
                     let mut desired = limit;
@@ -2023,7 +2055,7 @@ impl Element for Sticky {
                 .left
                 .and_then(|v| resolve_position_inset(v, base_w, base_h, window))
             {
-                let limit = f32::from(scroll.bounds.origin.x) + left;
+                let limit = f32::from(scroll_bounds.origin.x) + left;
                 let natural = f32::from(bounds.origin.x);
                 if natural < limit {
                     let mut desired = limit;
@@ -2038,7 +2070,7 @@ impl Element for Sticky {
                 .right
                 .and_then(|v| resolve_position_inset(v, base_w, base_h, window))
             {
-                let limit = f32::from(scroll.bounds.bottom_right().x) - right;
+                let limit = f32::from(scroll_bounds.bottom_right().x) - right;
                 let natural = f32::from(bounds.bottom_right().x);
                 if natural > limit {
                     let mut desired = limit;
@@ -2684,6 +2716,8 @@ pub struct GridConfig {
     pub auto_rows: Vec<GridTrackSize>,
     /// Auto-placement flow.
     pub auto_flow: Option<GridFlow>,
+    /// Inline-axis alignment of grid items (`justify-items`).
+    pub justify_items: Option<LayoutAlignItems>,
     /// Named template areas (`. ` marks an empty cell). PlainUI
     /// translates each valid rectangular name into explicit GPUI
     /// grid lines; `child_in_area` resolves against the effective
@@ -2827,6 +2861,13 @@ impl GridConfig {
         self
     }
 
+    /// Inline-axis alignment of grid items.
+    #[must_use]
+    pub const fn justify_items(mut self, align: LayoutAlignItems) -> GridConfig {
+        self.justify_items = Some(align);
+        self
+    }
+
     /// Gap between tracks (logical px).
     #[must_use]
     pub const fn gap(mut self, value: f32) -> GridConfig {
@@ -2875,6 +2916,7 @@ impl GridConfig {
                 other.auto_rows
             },
             auto_flow: other.auto_flow.or(self.auto_flow),
+            justify_items: other.justify_items.or(self.justify_items),
             areas: if other.areas.is_empty() {
                 self.areas
             } else {
@@ -2938,6 +2980,9 @@ impl GridConfig {
         }
         if let Some(flow) = self.auto_flow {
             style.grid_auto_flow = Some(flow.to_gpui());
+        }
+        if let Some(justify) = self.justify_items {
+            style.justify_items = Some(justify.to_gpui());
         }
         if self.gap.is_some() || self.row_gap.is_some() || self.column_gap.is_some() {
             let gap = self.gap;
@@ -3078,6 +3123,13 @@ impl Grid {
     #[must_use]
     pub fn auto_flow(mut self, flow: GridFlow) -> Grid {
         self.config.auto_flow = Some(flow);
+        self
+    }
+
+    /// Inline-axis alignment of grid items (`justify-items`).
+    #[must_use]
+    pub fn justify_items(mut self, align: LayoutAlignItems) -> Grid {
+        self.config.justify_items = Some(align);
         self
     }
 
@@ -3328,6 +3380,9 @@ impl IntoElement for Grid {
         let theme = resolve_theme(self.theme.clone());
         let mut element = div().grid();
         element = self.style.apply(element, &theme);
+        if self.direction == Some(StyleDirection::Rtl) {
+            element.style().grid_rtl = Some(true);
+        }
         self.config.apply_to_style(element.style());
         for child in self.children {
             element = element.child(child);
@@ -3448,6 +3503,9 @@ impl crate::gpui::Element for GridElement {
             .collect();
         let mut refinement = self.grid.style.to_refinement(&theme);
         refinement.display = Some(Display::Grid);
+        if self.grid.direction == Some(StyleDirection::Rtl) {
+            refinement.grid_rtl = Some(true);
+        }
         config.apply_to_style(&mut refinement);
         let mut style = GpuiStyle::default();
         style.refine(&refinement);
@@ -3649,7 +3707,22 @@ impl IntoElement for Container {
                     .id_hint
                     .clone()
                     .or_else(|| Some(ElementId::Name(name.clone().into())));
-                ContainerMeasure::new(name, hint, inner).into_any_element()
+                // First-frame container-unit resolution: when the
+                // container style has definite px width+height the
+                // size is known at build time (no fallback frame).
+                let known = match (self.style.width, self.style.height) {
+                    (
+                        Some(crate::style::StyleLength::Px(w)),
+                        Some(crate::style::StyleLength::Px(h)),
+                    ) => Some(gpui::size(w, h)),
+                    _ => None,
+                };
+                let measure = ContainerMeasure::new(name, hint, inner);
+                let measure = match known {
+                    Some(size) => measure.known_size(size),
+                    None => measure,
+                };
+                measure.into_any_element()
             }
             None => inner,
         }

@@ -31,7 +31,7 @@ use crate::style::Style;
 use crate::theme::{Theme, resolve_theme};
 use gpui::{
     AnyElement, App, Bounds, Element, GlobalElementId, InspectorElementId, IntoElement, LayoutId,
-    Pixels, Refineable, Size, Style as GpuiStyle, Window,
+    Pixels, Refineable, Size, Style as GpuiStyle, Window, px,
 };
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -733,6 +733,233 @@ impl IntoElement for ContainerMeasure {
     type Element = ContainerMeasure;
 
     fn into_element(self) -> ContainerMeasure {
+        self
+    }
+}
+
+/// One observation published by [`Observed`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ObservedEntry {
+    /// Painted bounds of the observed element.
+    pub bounds: Bounds<Pixels>,
+    /// Painted size (same values as `bounds.size`).
+    pub size: Size<Pixels>,
+    /// Whether the bounds intersect the window viewport.
+    /// (Viewport intersection only — occlusion by ancestors is
+    /// not detected.)
+    pub visible: bool,
+    /// Current viewport size.
+    pub viewport: Size<Pixels>,
+}
+
+/// Resize/visibility callback.
+pub type ObservedHandler =
+    std::rc::Rc<dyn Fn(&ObservedEntry, &mut Window, &mut App)>;
+
+const OBSERVER_REGISTRY_CAP: usize = 512;
+
+thread_local! {
+    static OBSERVER_REGISTRY: RefCell<(
+        HashMap<String, ObservedEntry>,
+        std::collections::VecDeque<String>,
+    )> = RefCell::new((HashMap::new(), std::collections::VecDeque::new()));
+}
+
+fn bounds_intersect_viewport(bounds: Bounds<Pixels>, viewport: Size<Pixels>) -> bool {
+    let left = f32::from(bounds.origin.x);
+    let top = f32::from(bounds.origin.y);
+    let right = left + f32::from(bounds.size.width);
+    let bottom = top + f32::from(bounds.size.height);
+    right > 0.0
+        && bottom > 0.0
+        && left < f32::from(viewport.width)
+        && top < f32::from(viewport.height)
+        && bounds.size.width > px(0.0)
+        && bounds.size.height > px(0.0)
+}
+
+/// Element wrapper reporting resize and viewport-visibility
+/// changes (1px deadband, like container measurements). Handlers
+/// fire on the first frame and whenever the reported value
+/// changes; they run during prepaint, so state updates should
+/// notify the owning entity rather than mutate it directly.
+pub struct Observed {
+    child: AnyElement,
+    id_hint: Option<gpui::ElementId>,
+    on_resize: Option<ObservedHandler>,
+    on_visibility: Option<ObservedHandler>,
+}
+
+/// Resize observer (see [`Observed`]).
+pub type ResizeObserver = Observed;
+/// Visibility observer (see [`Observed`]).
+pub type VisibilityObserver = Observed;
+
+impl Observed {
+    /// Wrap `child` with observation handlers (none by default).
+    #[must_use]
+    pub fn new(child: impl IntoElement) -> Observed {
+        Observed {
+            child: child.into_any_element(),
+            id_hint: None,
+            on_resize: None,
+            on_visibility: None,
+        }
+    }
+
+    /// Stable element id (also the observation registry key).
+    #[must_use]
+    pub fn id(mut self, id: impl Into<gpui::ElementId>) -> Observed {
+        self.id_hint = Some(id.into());
+        self
+    }
+
+    /// Called when the size changes (1px deadband).
+    #[must_use]
+    pub fn on_resize(
+        mut self,
+        handler: impl Fn(&ObservedEntry, &mut Window, &mut App) + 'static,
+    ) -> Observed {
+        self.on_resize = Some(std::rc::Rc::new(handler));
+        self
+    }
+
+    /// Called when viewport visibility flips.
+    #[must_use]
+    pub fn on_visibility(
+        mut self,
+        handler: impl Fn(&ObservedEntry, &mut Window, &mut App) + 'static,
+    ) -> Observed {
+        self.on_visibility = Some(std::rc::Rc::new(handler));
+        self
+    }
+}
+
+impl Element for Observed {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<gpui::ElementId> {
+        self.id_hint.clone()
+    }
+
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        let child_layout = self.child.request_layout(window, cx);
+        let style = GpuiStyle {
+            position: gpui::Position::Relative,
+            display: gpui::Display::Flex,
+            ..GpuiStyle::default()
+        };
+        (window.request_layout(style, [child_layout], cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _request_layout: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let viewport = window.viewport_size();
+        let entry = ObservedEntry {
+            bounds,
+            size: bounds.size,
+            visible: bounds_intersect_viewport(bounds, viewport),
+            viewport,
+        };
+        let key = match id {
+            Some(global) => format!(
+                "{}@{}",
+                self.id_hint
+                    .as_ref()
+                    .map_or("observed".to_string(), |hint| hint.to_string()),
+                global
+                    .iter()
+                    .map(|part| part.to_string())
+                    .collect::<Vec<_>>()
+                    .join("/")
+            ),
+            None => self
+                .id_hint
+                .as_ref()
+                .map_or_else(|| "observed-root".to_string(), |hint| hint.to_string()),
+        };
+        let (resize_changed, visibility_changed) = OBSERVER_REGISTRY.with(|registry| {
+            let mut registry = registry.borrow_mut();
+            let previous = registry.0.get(&key).copied();
+            let size_differs = |a: Pixels, b: Pixels| (f32::from(a) - f32::from(b)).abs() > 1.0;
+            let resize = previous.is_none_or(|prev| {
+                size_differs(entry.size.width, prev.size.width)
+                    || size_differs(entry.size.height, prev.size.height)
+            });
+            let visibility =
+                previous.is_none_or(|prev| prev.visible != entry.visible);
+            let is_new = !registry.0.contains_key(&key);
+            registry.0.insert(key.clone(), entry);
+            if is_new {
+                registry.1.push_back(key);
+                while registry.0.len() > OBSERVER_REGISTRY_CAP {
+                    match registry.1.pop_front() {
+                        Some(evict) => {
+                            registry.0.remove(&evict);
+                        }
+                        None => break,
+                    }
+                }
+            }
+            (resize, visibility)
+        });
+        let mut fired = false;
+        if resize_changed {
+            if let Some(handler) = &self.on_resize {
+                let handler = handler.clone();
+                handler(&entry, window, cx);
+                fired = true;
+            }
+        }
+        if visibility_changed {
+            if let Some(handler) = &self.on_visibility {
+                let handler = handler.clone();
+                handler(&entry, window, cx);
+                fired = true;
+            }
+        }
+        if fired {
+            crate::motion::request_frame_coalesced(window);
+        }
+        self.child.prepaint(window, cx);
+    }
+
+    fn paint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        _bounds: Bounds<Pixels>,
+        _request_layout: &mut (),
+        _prepaint: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.child.paint(window, cx);
+    }
+}
+
+impl IntoElement for Observed {
+    type Element = Observed;
+
+    fn into_element(self) -> Observed {
         self
     }
 }

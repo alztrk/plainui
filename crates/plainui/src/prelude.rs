@@ -85,7 +85,8 @@ pub use crate::pointer_capture::{
 };
 pub use crate::rendering::{RendererCapabilities, RenderingConfig, Transform2D};
 pub use crate::responsive::{
-    ContainerCondition, Responsive, ResponsiveCondition, ResponsiveOrientation,
+    ContainerCondition, Observed, ObservedEntry, ObservedHandler, ResizeObserver, Responsive,
+    ResponsiveCondition, ResponsiveOrientation, VisibilityObserver,
 };
 pub use crate::semantic::SemanticColor;
 pub use crate::semantic_actions::{

@@ -34,6 +34,7 @@ pub struct SelectableTextState {
     focus_handle: FocusHandle,
     is_selecting: bool,
     last_lines: Vec<PaintLine>,
+    display_map_cache: Option<crate::text_mapping::TextIndexMap>,
     paint_transform: Option<crate::rendering::Transform2D>,
     styles: StyleProps,
 }
@@ -52,6 +53,7 @@ impl SelectableTextState {
             focus_handle: cx.focus_handle(),
             is_selecting: false,
             last_lines: Vec::new(),
+            display_map_cache: None,
             paint_transform: None,
         }
     }
@@ -175,6 +177,33 @@ impl SelectableTextState {
         &self.engine
     }
 
+    /// Display text + source->rendered map for the current
+    /// presentation: whitespace collapse (Normal/PreLine,
+    /// mirroring the vendored GPUI collapse) composed with
+    /// the case transform, when set. Source is never mutated.
+    fn display_map(&self) -> (String, crate::text_mapping::TextIndexMap) {
+        let source = &self.engine.content;
+        let (collapsed, map) = match self.styles.style.white_space {
+            Some(crate::style::StyleWhiteSpace::Normal) => {
+                crate::text_mapping::TextIndexMap::whitespace_collapsed(source, false)
+            }
+            Some(crate::style::StyleWhiteSpace::PreLine) => {
+                crate::text_mapping::TextIndexMap::whitespace_collapsed(source, true)
+            }
+            _ => (
+                source.clone(),
+                crate::text_mapping::TextIndexMap::identity(source),
+            ),
+        };
+        if let Some(transform) = self.styles.style.text_transform {
+            let (rendered, tmap) =
+                crate::text_mapping::TextIndexMap::case_transformed(&collapsed, transform);
+            (rendered, map.compose(&tmap))
+        } else {
+            (collapsed, map)
+        }
+    }
+
     /// Selected text slice.
     #[must_use]
     pub fn selected_text(&self) -> &str {
@@ -186,6 +215,7 @@ impl SelectableTextState {
         self.engine.set_programmatic(text);
         self.engine.move_to(0);
         self.last_lines.clear();
+        self.display_map_cache = None;
         cx.notify();
     }
 
@@ -247,7 +277,14 @@ impl SelectableTextState {
         let local = chosen
             .line
             .closest_index_for_x(position.x - chosen.bounds.left());
-        (chosen.range.start + local).min(self.engine.content.len())
+        // Line ranges are display ranges; convert back to a
+        // source offset through the shared index map.
+        let map = self
+            .display_map_cache
+            .clone()
+            .unwrap_or_else(|| self.display_map().1);
+        map.rendered_to_source(chosen.range.start + local)
+            .min(self.engine.content.len())
     }
 
     fn on_mouse_down(
@@ -330,7 +367,11 @@ impl IntoElement for SelectablePaintElement {
 
 impl gpui::Element for SelectablePaintElement {
     type RequestLayoutState = ();
-    type PrepaintState = (Vec<PaintLine>, Vec<gpui::PaintQuad>);
+    type PrepaintState = (
+        Vec<PaintLine>,
+        Vec<gpui::PaintQuad>,
+        crate::text_mapping::TextIndexMap,
+    );
 
     fn id(&self) -> Option<ElementId> {
         None
@@ -363,7 +404,11 @@ impl gpui::Element for SelectablePaintElement {
         _request_layout: &mut (),
         window: &mut Window,
         cx: &mut App,
-    ) -> (Vec<PaintLine>, Vec<gpui::PaintQuad>) {
+    ) -> (
+        Vec<PaintLine>,
+        Vec<gpui::PaintQuad>,
+        crate::text_mapping::TextIndexMap,
+    ) {
         let paint_transform = {
             let current = window.current_transform();
             crate::rendering::Transform2D {
@@ -391,9 +436,10 @@ impl gpui::Element for SelectablePaintElement {
             font
         };
         let text_colour = theme.colors.get(SemanticColor::Foreground);
+        let (display_text, display_map) = state.display_map();
         let shaped = wrap_lines(
             window,
-            &state.engine.content,
+            &display_text,
             bounds.size.width,
             true,
             font_size,
@@ -421,8 +467,10 @@ impl gpui::Element for SelectablePaintElement {
                 point(bounds.left(), top),
                 size(bounds.size.width, line_height_px),
             );
-            let sel_start = state.engine.selected_range.start.max(range.start);
-            let sel_end = state.engine.selected_range.end.min(range.end);
+            let display_selection = display_map
+                .source_range_to_rendered(&state.engine.selected_range);
+            let sel_start = display_selection.start.max(range.start);
+            let sel_end = display_selection.end.min(range.end);
             if sel_start < sel_end {
                 quads.push(gpui::fill(
                     Bounds::from_corners(
@@ -444,7 +492,7 @@ impl gpui::Element for SelectablePaintElement {
                 bounds: line_bounds,
             });
         }
-        (lines, quads)
+        (lines, quads, display_map)
     }
 
     fn paint(
@@ -453,7 +501,11 @@ impl gpui::Element for SelectablePaintElement {
         _inspector_id: Option<&InspectorElementId>,
         bounds: Bounds<Pixels>,
         _request_layout: &mut (),
-        prepaint: &mut (Vec<PaintLine>, Vec<gpui::PaintQuad>),
+        prepaint: &mut (
+            Vec<PaintLine>,
+            Vec<gpui::PaintQuad>,
+            crate::text_mapping::TextIndexMap,
+        ),
         window: &mut Window,
         cx: &mut App,
     ) {
@@ -467,6 +519,7 @@ impl gpui::Element for SelectablePaintElement {
         }
         self.state.update(cx, |state, _cx| {
             state.last_lines.clone_from(&prepaint.0);
+            state.display_map_cache = Some(prepaint.2.clone());
             let _ = bounds;
         });
     }
@@ -474,7 +527,7 @@ impl gpui::Element for SelectablePaintElement {
 
 impl Render for SelectableTextState {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let logical_lines = self.engine.content.matches('\n').count() + 1;
+        let logical_lines = self.display_map().0.matches('\n').count() + 1;
         let theme = resolve_theme(self.theme.clone());
         let height = theme.tokens.line_height(self.line_height, self.font_size) * logical_lines;
         let element = div()

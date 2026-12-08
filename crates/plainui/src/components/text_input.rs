@@ -1336,10 +1336,13 @@ impl TextInputState {
     }
 
     /// Source->rendered index map for the current display
-    /// mode (identity, or password bullets).
+    /// mode (identity, password bullets, or case transform).
     fn index_map(&self) -> crate::text_mapping::TextIndexMap {
         if self.password {
             crate::text_mapping::TextIndexMap::password(&self.engine.content)
+        } else if let Some(transform) = self.styles.style.text_transform {
+            crate::text_mapping::TextIndexMap::case_transformed(&self.engine.content, transform)
+                .1
         } else {
             crate::text_mapping::TextIndexMap::identity(&self.engine.content)
         }
@@ -1351,10 +1354,15 @@ impl TextInputState {
         // `index_map().source_to_rendered(..)`, computed
         // allocation-free for the per-frame paint path.
         let end = crate::text_mapping::floor_char_boundary(&self.engine.content, byte_offset);
-        if !self.password {
-            return end;
+        if self.password {
+            return self.engine.content[..end].chars().count() * '•'.len_utf8();
         }
-        self.engine.content[..end].chars().count() * '•'.len_utf8()
+        if self.styles.style.text_transform.is_some() {
+            // Case-transformed display: map through the
+            // shared index map (per-char expansion aware).
+            return self.index_map().source_to_rendered(end);
+        }
+        end
     }
 }
 
@@ -1608,6 +1616,8 @@ impl gpui::Element for TextPaintElement {
             state.placeholder.clone()
         } else if state.password {
             "•".repeat(state.engine.content.chars().count())
+        } else if let Some(transform) = state.styles.style.text_transform {
+            transform.apply(&state.engine.content)
         } else {
             state.engine.content.clone()
         };

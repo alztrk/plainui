@@ -95,7 +95,7 @@ impl TextIndexMap {
     #[must_use]
     pub fn from_rendered_lengths(
         source: &str,
-        rendered_len: impl Fn(char, usize) -> usize,
+        mut rendered_len: impl FnMut(char, usize) -> usize,
     ) -> TextIndexMap {
         let mut source_offsets = Vec::with_capacity(source.chars().count() + 1);
         let mut rendered_offsets = Vec::with_capacity(source_offsets.capacity());
@@ -142,10 +142,20 @@ impl TextIndexMap {
     fn char_index_floor(offsets: &[usize], byte_offset: usize) -> usize {
         // offsets[0] == 0 always (built above), so partition
         // point is >= 1 for any input; result is a char index.
-        offsets
+        // Duplicate offsets (collapsed whitespace runs,
+        // ellipsis-hidden chars) resolve to the FIRST char
+        // sharing the rendered offset (leading affinity):
+        // clicking a collapsed space or the ellipsis lands
+        // at the start of the hidden/collapsed span.
+        let mut index = offsets
             .partition_point(|&off| off <= byte_offset)
-            .saturating_sub(1)
+            .saturating_sub(1);
+        while index > 0 && offsets[index - 1] == offsets[index] {
+            index -= 1;
+        }
+        index
     }
+
 
     /// Source byte offset -> rendered byte offset.
     #[must_use]
@@ -187,6 +197,174 @@ impl TextIndexMap {
     #[must_use]
     pub fn rendered_range_to_source(&self, range: &Range<usize>) -> Range<usize> {
         self.rendered_to_source(range.start)..self.rendered_to_source(range.end)
+    }
+
+    /// Compose two maps: `self` (source -> intermediate)
+    /// then `other` (intermediate -> rendered). Source and
+    /// UTF-16 offsets come from `self`.
+    #[must_use]
+    pub fn compose(&self, other: &TextIndexMap) -> TextIndexMap {
+        let rendered_offsets = self
+            .rendered_offsets
+            .iter()
+            .map(|&mid| other.source_to_rendered(mid))
+            .collect();
+        TextIndexMap {
+            source_offsets: self.source_offsets.clone(),
+            rendered_offsets,
+            source_utf16_offsets: self.source_utf16_offsets.clone(),
+        }
+    }
+
+    /// Whitespace-collapsed mapping (CSS `white-space: normal`
+    /// with `keep_newlines = false`, or `pre-line` with
+    /// `true`), mirroring the vendored GPUI collapse
+    /// (`collapse_whitespace_runs`): horizontal whitespace
+    /// runs collapse to one space, leading/trailing runs are
+    /// trimmed, and (with newlines kept) spaces before a hard
+    /// newline drop. Returns `(rendered_text, map)`.
+    ///
+    /// Affinity: every source char in a collapsed run maps to
+    /// the run's single rendered space (leading affinity);
+    /// a rendered offset inside the collapsed span resolves
+    /// back to the run's first source char. Source text is
+    /// never modified.
+    #[must_use]
+    pub fn whitespace_collapsed(source: &str, keep_newlines: bool) -> (String, TextIndexMap) {
+        let mut rendered = String::with_capacity(source.len());
+        let mut rendered_offsets: Vec<usize> = Vec::with_capacity(source.chars().count() + 1);
+        let mut source_offsets: Vec<usize> = Vec::with_capacity(source.chars().count() + 1);
+        let mut source_utf16_offsets: Vec<usize> = Vec::with_capacity(source.chars().count() + 1);
+        source_offsets.push(0);
+        source_utf16_offsets.push(0);
+        rendered_offsets.push(0);
+        let mut pending_space = false;
+        let mut at_start = true;
+        for ch in source.chars() {
+            let is_newline = ch == '\n';
+            let collapsible = ch == ' ' || ch == '\t' || (is_newline && !keep_newlines);
+            if is_newline && keep_newlines {
+                pending_space = false;
+                rendered_offsets.push(rendered.len());
+                rendered.push(ch);
+                at_start = false;
+            } else if collapsible {
+                // Recorded at the position the collapsed
+                // space will occupy (or the current end when
+                // the run is trimmed/dropped).
+                rendered_offsets.push(rendered.len());
+                if !at_start && !pending_space {
+                    pending_space = true;
+                }
+            } else {
+                if pending_space {
+                    rendered.push(' ');
+                    pending_space = false;
+                }
+                rendered_offsets.push(rendered.len());
+                rendered.push(ch);
+                at_start = false;
+            }
+            source_offsets.push(source_offsets.last().copied().unwrap_or(0) + ch.len_utf8());
+            source_utf16_offsets
+                .push(source_utf16_offsets.last().copied().unwrap_or(0) + ch.len_utf16());
+        }
+        rendered_offsets.push(rendered.len());
+        (
+            rendered,
+            TextIndexMap {
+                source_offsets,
+                rendered_offsets,
+                source_utf16_offsets,
+            },
+        )
+    }
+
+    /// Case-transform mapping (`text-transform`): rendered
+    /// text via `TextTransform::apply`, per-char rendered
+    /// lengths from the same per-char expansion rules (a
+    /// source char may expand to several rendered chars,
+    /// e.g. `ß` -> `SS`). Returns `(rendered_text, map)`.
+    /// Locale-insensitive Unicode default case mapping (the
+    /// same mapping GPUI/`char` uses); grapheme clusters map
+    /// per char, so interior offsets land on char boundaries
+    /// inside the cluster.
+    #[must_use]
+    pub fn case_transformed(
+        source: &str,
+        transform: crate::style::TextTransform,
+    ) -> (String, TextIndexMap) {
+        let rendered = transform.apply(source);
+        let mut word_start = true;
+        let map = TextIndexMap::from_rendered_lengths(source, |ch, _index| {
+            let len = match transform {
+                crate::style::TextTransform::None => ch.len_utf8(),
+                crate::style::TextTransform::Uppercase => {
+                    ch.to_uppercase().map(|c| c.len_utf8()).sum()
+                }
+                crate::style::TextTransform::Lowercase => {
+                    ch.to_lowercase().map(|c| c.len_utf8()).sum()
+                }
+                crate::style::TextTransform::Capitalize => {
+                    if ch.is_whitespace() {
+                        word_start = true;
+                        ch.len_utf8()
+                    } else if word_start {
+                        word_start = false;
+                        ch.to_uppercase().map(|c| c.len_utf8()).sum()
+                    } else {
+                        ch.len_utf8()
+                    }
+                }
+            };
+            if !ch.is_whitespace() && transform != crate::style::TextTransform::Capitalize {
+                // word_start tracking only matters for Capitalize.
+            }
+            len
+        });
+        (rendered, map)
+    }
+
+    /// Ellipsis-truncated mapping: rendered text is the
+    /// source prefix of `visible_prefix_bytes` (floored to a
+    /// char boundary) followed by `…`. Source chars hidden
+    /// after the prefix all map to the ellipsis start;
+    /// rendered offsets inside the ellipsis resolve back to
+    /// the first hidden char (the deterministic truncation
+    /// boundary). Returns `(rendered_text, map)`.
+    #[must_use]
+    pub fn ellipsis(source: &str, visible_prefix_bytes: usize) -> (String, TextIndexMap) {
+        let prefix_len = floor_char_boundary(source, visible_prefix_bytes);
+        let mut rendered = String::with_capacity(prefix_len + 3);
+        rendered.push_str(&source[..prefix_len]);
+        rendered.push('…');
+        let mut rendered_offsets: Vec<usize> = Vec::with_capacity(source.chars().count() + 1);
+        let mut source_offsets: Vec<usize> = Vec::with_capacity(source.chars().count() + 1);
+        let mut source_utf16_offsets: Vec<usize> = Vec::with_capacity(source.chars().count() + 1);
+        source_offsets.push(0);
+        source_utf16_offsets.push(0);
+        rendered_offsets.push(0);
+        for ch in source.chars() {
+            let src_start = *source_offsets.last().unwrap_or(&0);
+            let off = if src_start < prefix_len {
+                src_start
+            } else {
+                prefix_len
+            };
+            rendered_offsets.push(off);
+            source_offsets.push(src_start + ch.len_utf8());
+            source_utf16_offsets
+                .push(source_utf16_offsets.last().copied().unwrap_or(0) + ch.len_utf16());
+        }
+        rendered_offsets.push(prefix_len + '…'.len_utf8());
+        (
+            rendered,
+            TextIndexMap {
+                source_offsets,
+                rendered_offsets,
+                source_utf16_offsets,
+            },
+        )
     }
 
     /// Rendered text for the password display of the given

@@ -2205,6 +2205,60 @@ impl Showcase {
             )
     }
 
+    pub(crate) fn shell_page(&self, cx: &mut Context<Self>) -> Div {
+        let theme = &self.theme;
+        let weak_about = Self::weak(cx);
+        let info = PlatformInfo::current();
+        let mut info_lines = div().flex().flex_col().gap(theme.tokens.spacing(1.0));
+        for line in info.about_lines() {
+            info_lines = info_lines.child(note(theme, &line));
+        }
+        let menu_bar = MenuBar::new("shell-menubar", global_registry())
+            .theme(theme.clone())
+            .menu(
+                MenuDef::new("menu-file", "File")
+                    .item(MenuItemDef::new("Increment").command("demo.increment"))
+                    .item(MenuItemDef::separator())
+                    .item(MenuItemDef::new("Reset counter").command("demo.reset"))
+                    .item(MenuItemDef::new("Always disabled").command("demo.disabled")),
+            )
+            .menu(
+                MenuDef::new("menu-counter", "Counter")
+                    .item(MenuItemDef::new("Increment").command("demo.increment"))
+                    .item(MenuItemDef::new("Decrement").command("demo.decrement")),
+            )
+            .menu(MenuDef::new("menu-help", "Help").item(
+                MenuItemDef::new("About PlainUI").on_select(move |_window, app| {
+                    let text = PlatformInfo::current().about_lines().join(" · ");
+                    let _ = weak_about.update(app, |this, cx| {
+                        this.last_event = format!("About: {text}");
+                        cx.notify();
+                    });
+                }),
+            ));
+        div()
+            .flex()
+            .flex_col()
+            .gap(theme.tokens.spacing(8.0))
+            .child(self.event_line())
+            .child(
+                self.section(
+                    "Menu bar (items dispatch registry commands; hints + enablement are live)",
+                    self.preview(menu_bar),
+                ),
+            )
+            .child(self.section("Platform capabilities (this process)", info_lines))
+            .child(
+                self.section(
+                    "Window config (ShellConfig → WindowOptions) + open helper",
+                    snippet(
+                        theme,
+                        "let config = ShellConfig::new()\n    .title(\"My App\")\n    .size(1100.0, 760.0)\n    .min_size(640.0, 480.0)\n    .app_id(\"com.example.myapp\");\nopen_shell_window(cx, &config, |_window, cx| {\n    cx.new(|_cx| RootView::default())\n})?;",
+                    ),
+                ),
+            )
+    }
+
     pub(crate) fn gpu_playground_page(&self) -> Div {
         let theme = &self.theme;
         let caps = plainui::rendering::RendererCapabilities::current();

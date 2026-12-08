@@ -8,6 +8,17 @@ compile verification is reported per change in `ROADMAP.md`.
 
 ## Unreleased
 
+### Application Shell
+
+- New `shell` module: `ShellConfig` → `WindowOptions`
+  mapping with `open_shell_window`/`close_window` helpers;
+  data-driven `MenuBar`/`MenuDef`/`MenuItemDef` composing the
+  shared dropdown menus with live command-registry
+  enablement and shortcut hints (direct handlers and nested
+  submenus supported); `PlatformInfo` capability snapshots
+  (OS/arch, reduced motion, high contrast, renderer facts)
+  with `about_lines()`. See `SHELL.md`.
+
 ### Routing & Persistence
 
 - New `routing` module: `match_route` pattern matching

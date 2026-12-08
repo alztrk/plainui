@@ -133,6 +133,9 @@ pub use crate::shaders::{
     SamplerMipFilter, ShaderConfig, ShaderError, ShaderMaterial, ShaderMaterialInstance,
     ShaderTextureBinding, ShaderUniform, distortion_material, register_shader_texture,
 };
+pub use crate::shell::{
+    MenuBar, MenuDef, MenuItemDef, PlatformInfo, ShellConfig, close_window, open_shell_window,
+};
 pub use crate::slots::{Slot, SlotContext};
 pub use crate::style::{
     Color, PlainStyleExt, StackingLayer, Style, StyleAlignSelf, StyleColor, StyleDirection,

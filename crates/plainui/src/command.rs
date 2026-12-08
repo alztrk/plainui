@@ -285,6 +285,16 @@ impl CommandRegistry {
         }
     }
 
+    /// Effective keybinding spec for `id` (TOML override wins),
+    /// when registered and bound.
+    #[must_use]
+    pub fn keybinding_of(&self, id: &str) -> Option<String> {
+        let entries = self.inner.borrow();
+        entries
+            .get(id)
+            .and_then(|entry| self.effective_keybinding(entry))
+    }
+
     /// Runtime enablement override. Returns whether the command exists.
     pub fn set_enabled(&self, id: &str, enabled: bool) -> bool {
         match self.inner.borrow_mut().get_mut(id) {

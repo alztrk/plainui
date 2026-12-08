@@ -117,6 +117,9 @@ pub mod semantic_actions;
 /// User custom fragment shaders (DirectX backend; see module docs
 /// for the binding contract and capability boundary).
 pub mod shaders;
+/// Application Shell: window config helpers, data-driven menu
+/// bar on the Command engine, platform capability snapshots.
+pub mod shell;
 /// Reusable slot factories (element/view/factory content slots).
 pub mod slots;
 /// Unified reusable styling: const-friendly `Style` bags shared by

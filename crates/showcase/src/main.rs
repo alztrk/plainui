@@ -44,6 +44,7 @@ pub enum Page {
     Reactive,
     Command,
     Routing,
+    Shell,
     // Foundation
     Colors,
     SemanticColors,
@@ -91,7 +92,7 @@ pub enum Page {
 }
 
 impl Page {
-    pub const GUIDE: [Page; 12] = [
+    pub const GUIDE: [Page; 13] = [
         Page::GettingStarted,
         Page::Configuration,
         Page::Styling,
@@ -104,6 +105,7 @@ impl Page {
         Page::Reactive,
         Page::Command,
         Page::Routing,
+        Page::Shell,
     ];
 
     pub const FOUNDATION: [Page; 14] = [
@@ -169,6 +171,7 @@ impl Page {
             Page::Reactive => "Reactive State & Forms",
             Page::Command => "Command Engine",
             Page::Routing => "Routing & Persistence",
+            Page::Shell => "Application Shell",
             Page::Colors => "Colors",
             Page::SemanticColors => "Semantic Colors",
             Page::Typography => "Typography",
@@ -252,6 +255,9 @@ impl Page {
             }
             Page::Routing => {
                 "History router with guards, pattern matching and params, plus signal persistence in memory/file stores."
+            }
+            Page::Shell => {
+                "Data-driven menu bar bound to the command registry (live shortcut hints + enablement), window config helpers, and platform capability facts."
             }
             Page::Colors => {
                 "The original OKLCH palette: 15 families × steps 50–950, gamut-mapped to sRGB. Click a swatch to copy its hex value."
@@ -1683,6 +1689,7 @@ impl Showcase {
             Page::Reactive => self.reactive_page(cx),
             Page::Command => self.command_page(cx),
             Page::Routing => self.routing_page(cx),
+            Page::Shell => self.shell_page(cx),
             Page::GpuPlayground => self.gpu_playground_page(),
             Page::Glass => self.glass_page(),
             Page::Colors => self.colors_page(cx),

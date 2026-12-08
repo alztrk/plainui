@@ -228,7 +228,17 @@ tests, benchmarks or the showcase); **planned** = not started.
     listener, `command_button` with semantic Invoke dispatch,
     fuzzy palette `query()`, TOML `[commands.<id>]` overrides
     (dotted ids supported). See `COMMAND.md`.
-11. Application Shell & Native Platform — planned.
+11. **Application Shell & Native Platform — ✅
+    implementation-complete (compile-verified).** `shell`
+    module: `ShellConfig` → `WindowOptions` mapping +
+    `open_shell_window`/`close_window` helpers, data-driven
+    `MenuBar`/`MenuDef`/`MenuItemDef` composing the shared
+    dropdown menus with live registry enablement/shortcut
+    hints (submenus included), and `PlatformInfo` capability
+    snapshots (OS/arch, reduced-motion, high-contrast,
+    renderer facts). See `SHELL.md`. Native tray/OS-menu
+    integration beyond GPUI remains future work (documented
+    there, not faked).
 12. **Routing & Persistence — ✅ implementation-complete
     (compile-verified).** `routing`: pattern matching
     (`:param`, `*`, query parsing, percent decoding) + history

@@ -925,6 +925,7 @@ impl Element for ToastHostElement {
                 motion: None,
                 effect: None,
             };
+            let toast_title = data.title.clone();
             let mut layer = build_toast_layer(
                 data,
                 config,
@@ -933,6 +934,34 @@ impl Element for ToastHostElement {
                 Some((window_id, id)),
             )
             .into_any_element();
+            // Semantic dismiss: Invoke/Dismiss removes this
+            // entry through the queue's single authoritative
+            // handle path (same as ToastHandle::dismiss).
+            let mut toast_info = crate::accessibility::AccessibilityInfo::for_role(
+                crate::accessibility::SemanticRole::Status,
+            );
+            toast_info.name = Some(toast_title.into());
+            let dismiss_handle = ToastHandle {
+                window_id: Some(window_id),
+                id,
+            };
+            let toast_handler: crate::semantic_actions::SemanticActionHandler =
+                std::rc::Rc::new(move |action, _bounds, _window, cx| {
+                    use crate::semantic_actions::{ActionError, SemanticAction};
+                    match action {
+                        SemanticAction::Dismiss | SemanticAction::Invoke => {
+                            dismiss_handle.dismiss(cx);
+                            Ok(())
+                        }
+                        _ => Err(ActionError::Unsupported),
+                    }
+                });
+            layer = crate::accessibility::wrap_accessible_with_actions(
+                layer,
+                toast_info,
+                None,
+                toast_handler,
+            );
             child_layouts.push(layer.request_layout(window, cx));
             self.layers.push(layer);
         }

@@ -165,7 +165,7 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         "Overlays",
         "Right-click anchored menu with keyboard navigation.",
         &["content"],
-        None,
+        Some("overlay-trigger"),
     ),
     entry(
         "Dialog",
@@ -204,7 +204,7 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         "Overlays",
         "Anchored dropdown menu with hover intent submenus.",
         &["content"],
-        None,
+        Some("overlay-trigger"),
     ),
     entry(
         "HoverCard",

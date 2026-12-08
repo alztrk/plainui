@@ -1117,6 +1117,124 @@ impl Showcase {
             ))
     }
 
+    pub(crate) fn virtualization_page(&self, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme.clone();
+        let weak_sort = Self::weak(cx);
+        let weak_select = Self::weak(cx);
+        let scroll_jump = self.virtual_scroll.clone();
+        div()
+            .flex()
+            .flex_col()
+            .gap(theme.tokens.spacing(8.0))
+            .child(self.event_line())
+            .child(
+                self.section(
+                    "Fixed virtual list (10,000 rows, only visible built)",
+                    self.preview(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(theme.tokens.spacing(2.0))
+                            .child(
+                                div().w(px(340.0)).h(px(220.0)).child(
+                                    VirtualList::new("virt-fixed", 10_000, 36.0)
+                                        .scroll_handle(self.virtual_scroll.clone())
+                                        .accessible_label("Virtual rows")
+                                        .item(|ix, _window, _cx| {
+                                            div()
+                                                .h(px(36.0))
+                                                .flex()
+                                                .items_center()
+                                                .px(px(12.0))
+                                                .child(format!("Row {ix}"))
+                                                .into_any_element()
+                                        }),
+                                ),
+                            )
+                            .child(
+                                Button::with_id("virt-jump", "Scroll to row 5000 (centered)")
+                                    .on_click(move |_event, _window, _cx| {
+                                        scroll_virtual_list_to(&scroll_jump, 5_000, VirtualAlign::Center);
+                                    }),
+                            ),
+                    ),
+                ),
+            )
+            .child(
+                self.section(
+                    "Variable-height list (GPUI list)",
+                    self.preview(
+                        div().w(px(340.0)).h(px(220.0)).child(
+                            VariableVirtualList::new(self.variable_state.clone())
+                                .accessible_label("Variable rows")
+                                .item(|ix, _window, _cx| {
+                                    let height = match ix % 3 {
+                                        0 => 56.0,
+                                        1 => 28.0,
+                                        _ => 42.0,
+                                    };
+                                    div()
+                                        .h(px(height))
+                                        .flex()
+                                        .items_center()
+                                        .px(px(12.0))
+                                        .child(format!("Variable row {ix} ({height:.0}px)"))
+                                        .into_any_element()
+                                }),
+                        ),
+                    ),
+                ),
+            )
+            .child(
+                self.section(
+                    "DataGrid (sortable headers, click + keyboard selection)",
+                    self.preview(
+                        div().w(px(480.0)).h(px(240.0)).child(
+                            DataGrid::new(
+                                "grid-demo",
+                                vec![
+                                    DataColumn::new("Name", 170.0).sortable(true),
+                                    DataColumn::new("Role", 190.0).sortable(true),
+                                    DataColumn::new("Score", 100.0)
+                                        .sortable(true)
+                                        .align(GridAlign::End),
+                                ],
+                                self.grid_rows.clone(),
+                            )
+                            .theme(theme.clone())
+                            .scroll_handle(self.grid_scroll.clone())
+                            .focus_handle(self.grid_focus.clone())
+                            .sort(self.grid_sort)
+                            .selected(self.grid_selected)
+                            .on_sort(move |column, direction, _window, app| {
+                                let _ = weak_sort.update(app, |this, cx| {
+                                    this.grid_sort = Some(SortState {
+                                        column: Some(column),
+                                        direction,
+                                    });
+                                    sort_rows(&mut this.grid_rows, column, direction);
+                                    this.last_event =
+                                        format!("Sorted by column {column} ({direction:?})");
+                                    cx.notify();
+                                });
+                            })
+                            .on_select(move |row, _window, app| {
+                                let _ = weak_select.update(app, |this, cx| {
+                                    this.grid_selected = Some(row);
+                                    this.last_event = format!("Grid row {row} selected");
+                                    cx.notify();
+                                });
+                            }),
+                        ),
+                    ),
+                ),
+            )
+            .child(super::guide_pages::note(
+                &theme,
+                "Headless windowing math (FixedWindow/VariableWindow in plainui::virtualization) mirrors the ranges GPUI renders; scroll handles are stored in this view and passed in per rebuild.",
+            ))
+    }
+
     pub(crate) fn select_page(&self, cx: &mut Context<Self>) -> Div {
         let theme = self.theme.clone();
         let weak = Self::weak(cx);

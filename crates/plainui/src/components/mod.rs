@@ -22,6 +22,8 @@ pub mod card;
 pub mod checkbox;
 /// Collapsible sections and grouped Accordion (expandable).
 pub mod collapsible;
+/// Sortable/selectable data grid on virtualized rows.
+pub mod datagrid;
 /// Focus transition watcher used for `on_focus`/`on_blur`.
 pub mod focus_watcher;
 /// Form label.
@@ -79,6 +81,10 @@ pub use checkbox::{Checkbox, CheckboxConfig, CheckboxHandle, CheckboxState, Labe
 pub use collapsible::{
     Accordion, AccordionConfig, AccordionHandle, AccordionItem, AccordionMode, Collapsible,
     CollapsibleConfig, CollapsibleHandle,
+};
+pub use datagrid::{
+    DataColumn, DataGrid, GridAlign, GridCellRenderer, GridSelectHandler, GridSortHandler,
+    SortDirection, SortState, sort_rows,
 };
 pub use focus_watcher::FocusHandler;
 pub use label::{Label, LabelConfig};

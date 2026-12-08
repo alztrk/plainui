@@ -106,11 +106,17 @@ pub enum SemanticRole {
     Status,
     /// Toolbar container.
     Toolbar,
+    /// Data grid container (rows/cells carry grid indices).
+    Grid,
+    /// Grid row.
+    GridRow,
+    /// Grid cell.
+    GridCell,
 }
 
 impl SemanticRole {
     /// All roles.
-    pub const ALL: [SemanticRole; 39] = [
+    pub const ALL: [SemanticRole; 42] = [
         SemanticRole::Window,
         SemanticRole::Application,
         SemanticRole::Group,
@@ -150,6 +156,9 @@ impl SemanticRole {
         SemanticRole::Heading,
         SemanticRole::Status,
         SemanticRole::Toolbar,
+        SemanticRole::Grid,
+        SemanticRole::GridRow,
+        SemanticRole::GridCell,
     ];
 
     /// Stable machine name (config/TOML).
@@ -195,6 +204,9 @@ impl SemanticRole {
             SemanticRole::Heading => "heading",
             SemanticRole::Status => "status",
             SemanticRole::Toolbar => "toolbar",
+            SemanticRole::Grid => "grid",
+            SemanticRole::GridRow => "grid-row",
+            SemanticRole::GridCell => "grid-cell",
         }
     }
 
@@ -570,7 +582,7 @@ pub struct AccessibilityInfo {
     pub scroll_content_width: Option<f64>,
     /// Scroll container: content height (logical px).
     pub scroll_content_height: Option<f64>,
-    /// Grid foundation: row index (no component emits this yet).
+    /// Grid row index (emitted by `DataGrid`; header row is -1).
     pub grid_row: Option<i32>,
     /// Grid foundation: column index.
     pub grid_column: Option<i32>,
@@ -928,6 +940,8 @@ pub fn uia_control_type(role: SemanticRole) -> i32 {
         R::ComboBox => 50003,                                             // ComboBox
         R::Separator => 50038,                                            // Separator
         R::Toolbar => 50021,                                              // ToolBar
+        R::Grid => 50029,                                                 // Grid
+        R::GridRow | R::GridCell => 50028,                                // DataItem
     }
 }
 
@@ -972,6 +986,7 @@ fn role_is_control(role: SemanticRole) -> bool {
             | SemanticRole::MenuBar
             | SemanticRole::Application
             | SemanticRole::Toolbar
+            | SemanticRole::Grid
     )
 }
 

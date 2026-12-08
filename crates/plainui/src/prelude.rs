@@ -29,21 +29,21 @@ pub use crate::components::{
     AvatarConfig, AvatarSize, Badge, BadgeConfig, BadgeSize, BadgeVariant, Button, ButtonBehavior,
     ButtonConfig, ButtonGroup, ButtonSize, ButtonStructure, ButtonStyleOverride, ButtonVariant,
     Card, CardConfig, Checkbox, CheckboxConfig, CheckboxHandle, CheckboxState, Collapsible,
-    CollapsibleConfig, CollapsibleHandle, ContentAlignment, ContextMenu, Dialog, DialogConfig,
-    DragSpec, Drawer, DrawerConfig, DropdownMenu, EdgeSide, HoverCard, HoverCardConfig, IconButton,
-    IconPosition, Input, Label, LabelConfig, LabelPosition, ListBox, ListBoxConfig, ListBoxHandle,
-    ListBoxItem, MenuConfig, MenuItem, NumberInputConfig, NumberInputState, Orientation,
-    OverscrollBehavior, Popover, PopoverConfig, ProgressBar, ProgressBarConfig, RadioButton,
-    RadioConfig, RadioGroup, ScrollArea, ScrollBehaviorConfig, ScrollMargin, ScrollOrientation,
-    ScrollPadding, ScrollSnapAlign, ScrollSnapConfig, ScrollSnapStrictness, Scrollbar,
-    ScrollbarStyle, ScrollbarVisibility, Select, SelectConfig, SelectableTextState, Separator,
-    SeparatorConfig, Sheet, SheetConfig, Skeleton, SkeletonConfig, SkeletonShape, Slider,
-    SliderConfig, SliderDragPolicy, SliderHandle, Spinner, SpinnerConfig, SplitButton, Switch,
-    SwitchConfig, SwitchHandle, Tabs, TabsConfig, TabsOrientation, TabsVariant, TextInputConfig,
-    TextInputState, Textarea, Toast, ToastConfig, ToastData, ToastHandle, ToastHost, ToastPosition,
-    ToastVariant, ToggleButton, ToggleHandle, Tooltip, TooltipConfig, TooltipExt, TooltipLayer,
-    TooltipPlacement, TriggerMode, ValidationState, WithTooltip, notify_toast,
-    scroll_item_into_view,
+    CollapsibleConfig, CollapsibleHandle, ContentAlignment, ContextMenu, DataColumn, DataGrid,
+    Dialog, DialogConfig, DragSpec, Drawer, DrawerConfig, DropdownMenu, EdgeSide, GridAlign,
+    HoverCard, HoverCardConfig, IconButton, IconPosition, Input, Label, LabelConfig, LabelPosition,
+    ListBox, ListBoxConfig, ListBoxHandle, ListBoxItem, MenuConfig, MenuItem, NumberInputConfig,
+    NumberInputState, Orientation, OverscrollBehavior, Popover, PopoverConfig, ProgressBar,
+    ProgressBarConfig, RadioButton, RadioConfig, RadioGroup, ScrollArea, ScrollBehaviorConfig,
+    ScrollMargin, ScrollOrientation, ScrollPadding, ScrollSnapAlign, ScrollSnapConfig,
+    ScrollSnapStrictness, Scrollbar, ScrollbarStyle, ScrollbarVisibility, Select, SelectConfig,
+    SelectableTextState, Separator, SeparatorConfig, Sheet, SheetConfig, Skeleton, SkeletonConfig,
+    SkeletonShape, Slider, SliderConfig, SliderDragPolicy, SliderHandle, SortDirection, SortState,
+    Spinner, SpinnerConfig, SplitButton, Switch, SwitchConfig, SwitchHandle, Tabs, TabsConfig,
+    TabsOrientation, TabsVariant, TextInputConfig, TextInputState, Textarea, Toast, ToastConfig,
+    ToastData, ToastHandle, ToastHost, ToastPosition, ToastVariant, ToggleButton, ToggleHandle,
+    Tooltip, TooltipConfig, TooltipExt, TooltipLayer, TooltipPlacement, TriggerMode,
+    ValidationState, WithTooltip, notify_toast, scroll_item_into_view, sort_rows,
 };
 pub use crate::config::{
     ButtonDefaults, ComponentConfigMerge, ConfigError, PalettePreset, PlainUI, PlainUIBuilder,
@@ -148,3 +148,7 @@ pub use crate::text_engine::TextEditingEngine;
 pub use crate::text_mapping::TextIndexMap;
 pub use crate::theme::{DesignSystem, Theme, ThemeMode};
 pub use crate::tokens::{ControlSize, IconSize, Radius, TextSize, Weight};
+pub use crate::virtualization::{
+    FixedWindow, VariableVirtualList, VariableWindow, VirtualAlign, VirtualItemRenderer,
+    VirtualList, scroll_strategy, scroll_virtual_list_to, variable_list_state,
+};

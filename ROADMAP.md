@@ -257,9 +257,23 @@ tests, benchmarks or the showcase); **planned** = not started.
     native drag sessions. See `DRAGDROP.md`. Keyboard drag
     equivalents remain recipe-level (no GPUI support in 0.2.2,
     documented).
-14. Virtualization & Data Engine — planned.
-15. Advanced Data Components — planned (Grid/Table accessibility
-    foundation from step 2 is consumed here).
+14. **Virtualization & Data Engine — ✅ implementation-complete
+    (compile-verified).** `virtualization` module: headless
+    `FixedWindow`/`VariableWindow` windowing math (measured
+    prefix cache, binary-search indexing) plus `VirtualList`
+    (GPUI `uniform_list`) and `VariableVirtualList` (GPUI
+    `list` + owned `ListState`) components with programmatic
+    scroll helpers. See `VIRTUALIZATION.md`.
+15. **Advanced Data Components — ✅ implementation-complete
+    (compile-verified).** `DataGrid`: sortable headers (owner
+    sort state + `sort_rows` helper), custom cell renderer,
+    single-row selection via mouse/keyboard/semantic Select,
+    virtualized uniform rows, and Grid/GridRow/GridCell
+    accessibility roles (new `SemanticRole` variants with UIA
+    control-type mapping 50029/50028; grid indices emitted on
+    every node — full UIA Grid *pattern* stays foundation-only
+    in the vendored provider, documented). See
+    `VIRTUALIZATION.md`.
 16. Chart & Visualization Engine — planned.
 17. Advanced Text & Content Engine — planned.
 18. Native Canvas & Vector Graphics — planned.

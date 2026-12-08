@@ -140,3 +140,6 @@ pub mod text_mapping;
 pub mod theme;
 /// Design tokens: spacing, typography, radii, shadows, motion, and more.
 pub mod tokens;
+/// Virtualization: headless windowing math + GPUI-backed
+/// virtual list components (fixed and variable heights).
+pub mod virtualization;

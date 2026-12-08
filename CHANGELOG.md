@@ -8,6 +8,22 @@ compile verification is reported per change in `ROADMAP.md`.
 
 ## Unreleased
 
+### Virtualization & Data
+
+- New `virtualization` module: headless `FixedWindow` /
+  `VariableWindow` windowing math (measured prefix-sum cache,
+  binary-search indexing, visible ranges with overdraw) and
+  `VirtualList` / `VariableVirtualList` components wrapping
+  GPUI's `uniform_list`/`list` primitives with programmatic
+  scroll helpers.
+- New `DataGrid` component: virtualized uniform rows,
+  sortable headers with owner sort state (`sort_rows`
+  helper), custom cell renderer, single-row selection by
+  mouse/keyboard/semantic Select, and Grid/GridRow/GridCell
+  accessibility roles (new `SemanticRole` variants, UIA
+  control types 50029/50028, grid indices on every node).
+  See `VIRTUALIZATION.md`.
+
 ### Drag & Drop
 
 - New `dragdrop` module: `DragSession<T>` (reactive payload +

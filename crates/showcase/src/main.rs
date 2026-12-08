@@ -88,6 +88,7 @@ pub enum Page {
     ListBox,
     NumberInput,
     DragDrop,
+    Virtualization,
     Accessibility,
     Overlays,
 }
@@ -128,7 +129,7 @@ impl Page {
 
     pub const OVERLAYS: [Page; 2] = [Page::Accessibility, Page::Overlays];
 
-    pub const COMPONENTS: [Page; 27] = [
+    pub const COMPONENTS: [Page; 28] = [
         Page::Button,
         Page::IconButton,
         Page::ButtonGroup,
@@ -156,6 +157,7 @@ impl Page {
         Page::ListBox,
         Page::NumberInput,
         Page::DragDrop,
+        Page::Virtualization,
     ];
 
     #[must_use]
@@ -215,6 +217,7 @@ impl Page {
             Page::ListBox => "ListBox",
             Page::NumberInput => "Number Input",
             Page::DragDrop => "Drag & Drop",
+            Page::Virtualization => "Virtualization & Data",
             Page::Accessibility => "Accessibility",
             Page::Overlays => "Overlays",
         }
@@ -331,6 +334,9 @@ impl Page {
             Page::DragDrop => {
                 "Typed drag sources and drop targets on GPUI drag sessions: drag a chip onto Basket (accepts all) or Favorites (C-names only); hover highlights from the shared session signal."
             }
+            Page::Virtualization => {
+                "10,000-row fixed virtual list, variable-height list, and a sortable/selectable DataGrid — only visible rows are built."
+            }
             Page::Accessibility => {
                 "Semantic roles, live accessibility tree inspector, accessible names, focus-visible, high contrast, and reduced motion."
             }
@@ -394,6 +400,13 @@ pub struct Showcase {
     pub(crate) listbox_multi_handle: ListBoxHandle,
     pub(crate) listbox_focus: FocusHandle,
     pub(crate) number_input: Entity<NumberInputState>,
+    pub(crate) virtual_scroll: plainui::gpui::UniformListScrollHandle,
+    pub(crate) variable_state: gpui::ListState,
+    pub(crate) grid_scroll: plainui::gpui::UniformListScrollHandle,
+    pub(crate) grid_rows: Vec<Vec<String>>,
+    pub(crate) grid_sort: Option<SortState>,
+    pub(crate) grid_selected: Option<usize>,
+    pub(crate) grid_focus: FocusHandle,
     pub(crate) dnd_session: DragSession<String>,
     pub(crate) dnd_basket: std::rc::Rc<std::cell::RefCell<Vec<String>>>,
     pub(crate) dnd_favorites: std::rc::Rc<std::cell::RefCell<Vec<String>>>,
@@ -1301,6 +1314,20 @@ impl Showcase {
             listbox_multi_handle: ListBoxHandle::new(),
             listbox_focus: cx.focus_handle(),
             number_input,
+            virtual_scroll: plainui::gpui::UniformListScrollHandle::new(),
+            variable_state: variable_list_state(200, gpui::ListAlignment::Top, 60.0),
+            grid_scroll: plainui::gpui::UniformListScrollHandle::new(),
+            grid_rows: vec![
+                vec!["Alice".into(), "Engineer".into(), "92".into()],
+                vec!["Bob".into(), "Designer".into(), "78".into()],
+                vec!["Carol".into(), "Engineer".into(), "88".into()],
+                vec!["Dan".into(), "Manager".into(), "64".into()],
+                vec!["Erin".into(), "Designer".into(), "95".into()],
+                vec!["Frank".into(), "Engineer".into(), "71".into()],
+            ],
+            grid_sort: None,
+            grid_selected: None,
+            grid_focus: cx.focus_handle(),
             dnd_session,
             dnd_basket,
             dnd_favorites,
@@ -1751,6 +1778,7 @@ impl Showcase {
             Page::ListBox => self.listbox_page(cx),
             Page::NumberInput => self.number_input_page(cx),
             Page::DragDrop => self.dragdrop_page(cx),
+            Page::Virtualization => self.virtualization_page(cx),
             Page::Accessibility => self.accessibility_page(cx),
             Page::Overlays => self.overlays_page(cx),
         }

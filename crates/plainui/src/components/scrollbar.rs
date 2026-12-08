@@ -755,6 +755,163 @@ pub enum ScrollbarStyle {
     Overlay,
 }
 
+/// Insets (logical px) kept clear at the scrollport edges for
+/// scroll-into-view and snap alignment — distinct from content
+/// padding.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ScrollPadding {
+    /// Top inset.
+    pub top: f32,
+    /// Right inset.
+    pub right: f32,
+    /// Bottom inset.
+    pub bottom: f32,
+    /// Left inset.
+    pub left: f32,
+}
+
+impl ScrollPadding {
+    /// Uniform padding on all sides.
+    #[must_use]
+    pub const fn all(value: f32) -> ScrollPadding {
+        ScrollPadding {
+            top: value,
+            right: value,
+            bottom: value,
+            left: value,
+        }
+    }
+
+    /// Top inset builder.
+    #[must_use]
+    pub const fn top(mut self, value: f32) -> ScrollPadding {
+        self.top = value.max(0.0);
+        self
+    }
+
+    /// Bottom inset builder.
+    #[must_use]
+    pub const fn bottom(mut self, value: f32) -> ScrollPadding {
+        self.bottom = value.max(0.0);
+        self
+    }
+
+    /// Left inset builder.
+    #[must_use]
+    pub const fn left(mut self, value: f32) -> ScrollPadding {
+        self.left = value.max(0.0);
+        self
+    }
+
+    /// Right inset builder.
+    #[must_use]
+    pub const fn right(mut self, value: f32) -> ScrollPadding {
+        self.right = value.max(0.0);
+        self
+    }
+}
+
+/// Per-target scroll margin (consumed by scroll-into-view
+/// helpers; does not affect layout margins).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ScrollMargin {
+    /// Top margin.
+    pub top: f32,
+    /// Right margin.
+    pub right: f32,
+    /// Bottom margin.
+    pub bottom: f32,
+    /// Left margin.
+    pub left: f32,
+}
+
+impl ScrollMargin {
+    /// Uniform margin on all sides.
+    #[must_use]
+    pub const fn all(value: f32) -> ScrollMargin {
+        ScrollMargin {
+            top: value,
+            right: value,
+            bottom: value,
+            left: value,
+        }
+    }
+
+    /// Resolve from a [`Style`](crate::style::Style)'s scroll-margin
+    /// fields (px values; percentages/units resolve to 0 — use px
+    /// margins for programmatic reveal).
+    #[must_use]
+    pub fn from_style(style: &crate::style::Style) -> ScrollMargin {
+        fn px_of(value: Option<crate::style::StyleLength>) -> f32 {
+            match value {
+                Some(crate::style::StyleLength::Px(p)) => f32::from(p),
+                _ => 0.0,
+            }
+        }
+        let ltr = crate::style::current_direction() == crate::style::StyleDirection::Ltr;
+        let inline_start = if ltr {
+            style.scroll_margin_inline_start
+        } else {
+            style.scroll_margin_inline_end
+        };
+        let inline_end = if ltr {
+            style.scroll_margin_inline_end
+        } else {
+            style.scroll_margin_inline_start
+        };
+        ScrollMargin {
+            top: px_of(style.scroll_margin_top.or(style.scroll_margin_block_start)),
+            right: px_of(style.scroll_margin_right.or(inline_end)),
+            bottom: px_of(style.scroll_margin_bottom.or(style.scroll_margin_block_end)),
+            left: px_of(style.scroll_margin_left.or(inline_start)),
+        }
+    }
+}
+
+/// Scroll the item at `item_index` into view (minimal movement),
+/// expanded by `margin`. No-op for unknown indices.
+pub fn scroll_item_into_view(handle: &ScrollHandle, item_index: usize, margin: ScrollMargin) {
+    let Some(bounds) = handle.bounds_for_item(item_index) else {
+        return;
+    };
+    let viewport = handle.bounds();
+    let offset = handle.offset();
+    let max_offset = handle.max_offset();
+    let mut ox = -f32::from(offset.x);
+    let mut oy = -f32::from(offset.y);
+    let content_left = f32::from(bounds.origin.x - viewport.origin.x) + ox;
+    let content_top = f32::from(bounds.origin.y - viewport.origin.y) + oy;
+    let content_right = content_left + f32::from(bounds.size.width);
+    let content_bottom = content_top + f32::from(bounds.size.height);
+    let view_w = f32::from(viewport.size.width);
+    let view_h = f32::from(viewport.size.height);
+    if content_left - margin.left < ox {
+        ox = content_left - margin.left;
+    } else if content_right + margin.right > ox + view_w {
+        ox = content_right + margin.right - view_w;
+    }
+    if content_top - margin.top < oy {
+        oy = content_top - margin.top;
+    } else if content_bottom + margin.bottom > oy + view_h {
+        oy = content_bottom + margin.bottom - view_h;
+    }
+    ox = ox.clamp(0.0, f32::from(max_offset.width));
+    oy = oy.clamp(0.0, f32::from(max_offset.height));
+    handle.set_offset(gpui::point(px(-ox), px(-oy)));
+}
+
+/// Overscroll/chaining policy at scroll boundaries.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+pub enum OverscrollBehavior {
+    /// GPUI default: chaining follows platform behaviour.
+    #[default]
+    Auto,
+    /// Stop propagation at the boundary in the scroll direction.
+    Contain,
+    /// Never propagate scroll gestures past this area.
+    None,
+}
+
 /// Scrollable viewport with optional side scrollbars.
 pub struct ScrollArea {
     id: ElementId,
@@ -768,6 +925,9 @@ pub struct ScrollArea {
     visibility: ScrollbarVisibility,
     style: ScrollbarStyle,
     behavior: ScrollBehaviorConfig,
+    scroll_padding: ScrollPadding,
+    overscroll_x: OverscrollBehavior,
+    overscroll_y: OverscrollBehavior,
     accessibility: crate::accessibility::AccessibilityInfo,
 }
 
@@ -796,6 +956,9 @@ impl ScrollArea {
             visibility: ScrollbarVisibility::Auto,
             style: ScrollbarStyle::Classic,
             behavior: ScrollBehaviorConfig::default(),
+            scroll_padding: ScrollPadding::default(),
+            overscroll_x: OverscrollBehavior::Auto,
+            overscroll_y: OverscrollBehavior::Auto,
             accessibility: crate::accessibility::AccessibilityInfo::for_role(
                 crate::accessibility::SemanticRole::Group,
             ),
@@ -908,6 +1071,36 @@ impl ScrollArea {
         self
     }
 
+    /// Scrollport insets kept clear for scroll-into-view and
+    /// snap alignment (distinct from content padding).
+    #[must_use]
+    pub fn scroll_padding(mut self, padding: ScrollPadding) -> ScrollArea {
+        self.scroll_padding = padding;
+        self
+    }
+
+    /// Overscroll policy for both axes.
+    #[must_use]
+    pub fn overscroll(mut self, behavior: OverscrollBehavior) -> ScrollArea {
+        self.overscroll_x = behavior;
+        self.overscroll_y = behavior;
+        self
+    }
+
+    /// Overscroll policy for the horizontal axis.
+    #[must_use]
+    pub fn overscroll_x(mut self, behavior: OverscrollBehavior) -> ScrollArea {
+        self.overscroll_x = behavior;
+        self
+    }
+
+    /// Overscroll policy for the vertical axis.
+    #[must_use]
+    pub fn overscroll_y(mut self, behavior: OverscrollBehavior) -> ScrollArea {
+        self.overscroll_y = behavior;
+        self
+    }
+
     /// Accessibility semantics (the container registers scroll
     /// state for UIA Scroll/ScrollItem patterns).
     #[must_use]
@@ -966,6 +1159,7 @@ struct ScrollAnimation {
 struct ScrollDriverState {
     behavior: ScrollBehaviorConfig,
     orientation: ScrollOrientation,
+    scroll_padding: ScrollPadding,
     animation: Option<ScrollAnimation>,
     last_offset: Option<Point<Pixels>>,
     last_change: std::time::Instant,
@@ -976,6 +1170,7 @@ impl ScrollDriverState {
         ScrollDriverState {
             behavior,
             orientation,
+            scroll_padding: ScrollPadding::default(),
             animation: None,
             last_offset: None,
             last_change: std::time::Instant::now(),
@@ -991,7 +1186,13 @@ impl ScrollDriverState {
         let mut out = offset;
         if self.orientation != ScrollOrientation::Horizontal {
             let amount = (-f32::from(offset.y)).max(0.0);
-            let snapped = snap.snap_amount(
+            // Scroll padding supplies the snap anchor offset when
+            // the snap config does not set its own padding.
+            let mut axis_snap = snap;
+            if axis_snap.padding.is_none() && self.scroll_padding.top > 0.0 {
+                axis_snap.padding = Some(px(self.scroll_padding.top));
+            }
+            let snapped = axis_snap.snap_amount(
                 amount,
                 f32::from(max_offset.height),
                 f32::from(bounds.size.height),
@@ -1000,7 +1201,11 @@ impl ScrollDriverState {
         }
         if self.orientation != ScrollOrientation::Vertical {
             let amount = (-f32::from(offset.x)).max(0.0);
-            let snapped = snap.snap_amount(
+            let mut axis_snap = snap;
+            if axis_snap.padding.is_none() && self.scroll_padding.left > 0.0 {
+                axis_snap.padding = Some(px(self.scroll_padding.left));
+            }
+            let snapped = axis_snap.snap_amount(
                 amount,
                 f32::from(max_offset.width),
                 f32::from(bounds.size.width),
@@ -1095,6 +1300,10 @@ pub(crate) struct ScrollPublish {
     pub(crate) window_key: String,
     pub(crate) path: Vec<ElementId>,
     pub(crate) bounds: Bounds<Pixels>,
+    /// Current scroll offset (components ≤ 0 as amount grows).
+    pub(crate) offset: Point<Pixels>,
+    /// Maximum scroll offset amounts (≥ 0).
+    pub(crate) max_offset: Size<Pixels>,
     generation: u64,
 }
 
@@ -1121,11 +1330,12 @@ fn publish_scroll_state(
     }
     let window_key = format!("{:?}", window.window_handle().window_id());
     let key = format!("{window_key}:{}", path_key(path));
-    let _ = handle;
     let entry = ScrollPublish {
         window_key,
         path: path.to_vec(),
         bounds,
+        offset: handle.offset(),
+        max_offset: handle.max_offset(),
         generation: crate::lifecycle::current_generation(),
     };
     SCROLL_PUBLISH.with(|registry| {
@@ -1225,6 +1435,7 @@ struct ScrollDriver {
     handle: ScrollHandle,
     behavior: ScrollBehaviorConfig,
     orientation: ScrollOrientation,
+    padding: ScrollPadding,
 }
 
 impl IntoElement for ScrollDriver {
@@ -1283,6 +1494,7 @@ impl GpuiElement for ScrollDriver {
             let mut state = state.borrow_mut();
             state.behavior = self.behavior;
             state.orientation = self.orientation;
+            state.scroll_padding = self.padding;
             state.tick(&handle, window);
         }
         // Publish viewport state for sticky positioning lookups
@@ -1344,6 +1556,7 @@ impl IntoElement for ScrollArea {
             }
         }
         let scroll_behavior = effective_behavior;
+        let scroll_padding = self.scroll_padding;
         let scroll_area_id = self.id.clone();
         let scroll_orientation = self.orientation;
         let wrap_root = move |root: Div| -> AnyElement {
@@ -1431,15 +1644,17 @@ impl IntoElement for ScrollArea {
                         let child_bottom = child_top + f32::from(child_bounds.size.height);
                         let view_w = f32::from(viewport.size.width);
                         let view_h = f32::from(viewport.size.height);
-                        if child_left < offset_x {
-                            offset_x = child_left;
-                        } else if child_right > offset_x + view_w {
-                            offset_x = child_right - view_w;
+                        // Scroll padding shrinks the effective
+                        // viewport for reveal purposes.
+                        if child_left - scroll_padding.left < offset_x {
+                            offset_x = child_left - scroll_padding.left;
+                        } else if child_right + scroll_padding.right > offset_x + view_w {
+                            offset_x = child_right + scroll_padding.right - view_w;
                         }
-                        if child_top < offset_y {
-                            offset_y = child_top;
-                        } else if child_bottom > offset_y + view_h {
-                            offset_y = child_bottom - view_h;
+                        if child_top - scroll_padding.top < offset_y {
+                            offset_y = child_top - scroll_padding.top;
+                        } else if child_bottom + scroll_padding.bottom > offset_y + view_h {
+                            offset_y = child_bottom + scroll_padding.bottom - view_h;
                         }
                         let new_x = (-offset_x).clamp(-f32::from(max_offset.width), 0.0);
                         let new_y = (-offset_y).clamp(-f32::from(max_offset.height), 0.0);
@@ -1491,6 +1706,52 @@ impl IntoElement for ScrollArea {
             ScrollOrientation::Vertical => viewport,
         };
         viewport = viewport.track_scroll(&self.handle).child(content);
+        if self.overscroll_x != OverscrollBehavior::Auto
+            || self.overscroll_y != OverscrollBehavior::Auto
+        {
+            let wheel_handle = self.handle.clone();
+            let overscroll_x = self.overscroll_x;
+            let overscroll_y = self.overscroll_y;
+            viewport = viewport.on_scroll_wheel(move |event, window, cx| {
+                let delta = event.delta.pixel_delta(window.line_height());
+                let offset = wheel_handle.offset();
+                let max_offset = wheel_handle.max_offset();
+                let mut stop = false;
+                if overscroll_y != OverscrollBehavior::Auto {
+                    if delta.y < px(0.0)
+                        && -f32::from(offset.y) >= f32::from(max_offset.height) - 0.5
+                    {
+                        stop = true;
+                    }
+                    if delta.y > px(0.0) && offset.y >= px(0.0) {
+                        stop = true;
+                    }
+                    if overscroll_y == OverscrollBehavior::None
+                        && (delta.y < px(0.0) || delta.y > px(0.0))
+                    {
+                        stop = true;
+                    }
+                }
+                if overscroll_x != OverscrollBehavior::Auto {
+                    if delta.x < px(0.0)
+                        && -f32::from(offset.x) >= f32::from(max_offset.width) - 0.5
+                    {
+                        stop = true;
+                    }
+                    if delta.x > px(0.0) && offset.x >= px(0.0) {
+                        stop = true;
+                    }
+                    if overscroll_x == OverscrollBehavior::None
+                        && (delta.x < px(0.0) || delta.x > px(0.0))
+                    {
+                        stop = true;
+                    }
+                }
+                if stop {
+                    cx.stop_propagation();
+                }
+            });
+        }
         // The driver always wraps the viewport: with behaviour
         // defaults it only tracks/publishes scroll state (used by
         // sticky positioning); smooth/snap tick only when enabled.
@@ -1500,6 +1761,7 @@ impl IntoElement for ScrollArea {
             handle: self.handle.clone(),
             behavior: effective_behavior,
             orientation: self.orientation,
+            padding: self.scroll_padding,
         }
         .into_any_element();
         let vbar = |id: ElementId, theme: &Theme, thickness: Option<Pixels>| {

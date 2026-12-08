@@ -1140,6 +1140,87 @@ impl AnimSample {
     }
 }
 
+/// Scroll-linked motion mapping: converts a scroll amount
+/// (logical px scrolled) inside `[range_start, range_end]` to a
+/// clamped, eased progress in `[0, 1]`. Pure data — evaluated by
+/// layout elements against the shared scroll registry, so no
+/// extra animation loop or frames are produced when scrolling
+/// is idle (reduced-motion: progress is forced to the end/final
+/// state by [`ScrollMotion::progress`]'s caller policy — see
+/// `MotionPreference`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ScrollMotion {
+    /// Scroll amount mapped to progress 0.
+    pub range_start: f32,
+    /// Scroll amount mapped to progress 1.
+    pub range_end: f32,
+    /// Easing applied to the raw progress.
+    pub easing: Easing,
+    /// Whether progress may exceed [0, 1] outside the range
+    /// (unclamped extrapolation; default false = clamped).
+    pub unclamped: bool,
+}
+
+impl Default for ScrollMotion {
+    fn default() -> ScrollMotion {
+        ScrollMotion {
+            range_start: 0.0,
+            range_end: 300.0,
+            easing: Easing::Linear,
+            unclamped: false,
+        }
+    }
+}
+
+impl ScrollMotion {
+    /// New mapping over `[range_start, range_end]` (linear).
+    #[must_use]
+    pub const fn new(range_start: f32, range_end: f32) -> ScrollMotion {
+        ScrollMotion {
+            range_start,
+            range_end,
+            easing: Easing::Linear,
+            unclamped: false,
+        }
+    }
+
+    /// Easing override.
+    #[must_use]
+    pub const fn easing(mut self, easing: Easing) -> ScrollMotion {
+        self.easing = easing;
+        self
+    }
+
+    /// Allow extrapolation outside the range.
+    #[must_use]
+    pub const fn unclamped(mut self, value: bool) -> ScrollMotion {
+        self.unclamped = value;
+        self
+    }
+
+    /// Progress for a scroll `amount` (logical px scrolled ≥ 0).
+    #[must_use]
+    pub fn progress(self, amount: f32) -> f32 {
+        let span = self.range_end - self.range_start;
+        if span == 0.0 || !span.is_finite() {
+            return if amount >= self.range_end { 1.0 } else { 0.0 };
+        }
+        let raw = (amount - self.range_start) / span;
+        let raw = if self.unclamped {
+            raw
+        } else {
+            raw.clamp(0.0, 1.0)
+        };
+        self.easing.eval(raw)
+    }
+
+    /// Map a scroll amount into `[from, to]` through this mapping.
+    #[must_use]
+    pub fn map(self, amount: f32, from: f32, to: f32) -> f32 {
+        from + (to - from) * self.progress(amount)
+    }
+}
+
 /// Reusable animation definition (const-friendly).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AnimationConfig {

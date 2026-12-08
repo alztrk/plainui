@@ -1481,27 +1481,45 @@ fn resolve_position_inset_y(
 /// Nearest scroll viewport bounds for `own_path`: longest proper
 /// path prefix among PlainUI `ScrollArea` publications and raw
 /// GPUI scroll contexts recorded this frame.
-fn nearest_scroll_bounds(
+pub(crate) fn nearest_scroll_bounds(
     window: &Window,
     own_path: &[ElementId],
 ) -> Option<Bounds<Pixels>> {
-    let mut best: Option<(usize, Bounds<Pixels>)> = None;
+    nearest_scroll_state(window, own_path).map(|(bounds, _, _)| bounds)
+}
+
+/// Nearest scroll state (bounds, offset, max offset) for a path.
+fn nearest_scroll_state(
+    window: &Window,
+    own_path: &[ElementId],
+) -> Option<(Bounds<Pixels>, gpui::Point<Pixels>, Size<Pixels>)> {
+    let mut best: Option<(usize, Bounds<Pixels>, gpui::Point<Pixels>, Size<Pixels>)> = None;
     if let Some(publish) =
         crate::components::scrollbar::lookup_scroll_for_path(window, own_path)
     {
-        best = Some((publish.path.len(), publish.bounds));
+        best = Some((
+            publish.path.len(),
+            publish.bounds,
+            publish.offset,
+            publish.max_offset,
+        ));
     }
     for context in window.scroll_contexts() {
         if context.path.len() < own_path.len()
             && own_path[..context.path.len()] == context.path[..]
             && best
                 .as_ref()
-                .is_none_or(|(len, _)| context.path.len() > *len)
+                .is_none_or(|(len, _, _, _)| context.path.len() > *len)
         {
-            best = Some((context.path.len(), context.bounds));
+            best = Some((
+                context.path.len(),
+                context.bounds,
+                context.offset,
+                context.max_offset,
+            ));
         }
     }
-    best.map(|(_, bounds)| bounds)
+    best.map(|(_, bounds, offset, max_offset)| (bounds, offset, max_offset))
 }
 
 fn position_insets_from_style(
@@ -2112,6 +2130,235 @@ impl IntoElement for Sticky {
     type Element = Sticky;
 
     fn into_element(self) -> Sticky {
+        self
+    }
+}
+
+/// Scroll axis for [`ScrollLinked`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+pub enum ScrollLinkedAxis {
+    /// Vertical scrolling (default).
+    #[default]
+    Vertical,
+    /// Horizontal scrolling.
+    Horizontal,
+}
+
+/// Scroll-linked motion element: maps the nearest ancestor
+/// scroll container's offset through a [`ScrollMotion`] range
+/// into opacity and/or a relative translation of the child.
+/// Evaluation happens at layout time against the shared scroll
+/// registry — no animation loop, no frames while scrolling is
+/// idle, and the child's layout slot is preserved (translation
+/// is a relative inset shift). Reduced motion: when the motion
+/// engine reports reduced motion, progress jumps to the final
+/// (range-end) state instead of tracking scroll.
+pub struct ScrollLinked {
+    child: Option<gpui::AnyElement>,
+    style: Style,
+    theme: Option<Theme>,
+    motion: crate::motion::ScrollMotion,
+    axis: ScrollLinkedAxis,
+    opacity: Option<(f32, f32)>,
+    translate_y: Option<(f32, f32)>,
+    translate_x: Option<(f32, f32)>,
+}
+
+impl ScrollLinked {
+    /// New empty scroll-linked element (range 0..300, vertical).
+    #[must_use]
+    pub fn new() -> ScrollLinked {
+        ScrollLinked {
+            child: None,
+            style: Style::new(),
+            theme: None,
+            motion: crate::motion::ScrollMotion::default(),
+            axis: ScrollLinkedAxis::Vertical,
+            opacity: None,
+            translate_y: None,
+            translate_x: None,
+        }
+    }
+
+    /// Wrap `child`.
+    #[must_use]
+    pub fn wrapped(child: impl IntoElement) -> ScrollLinked {
+        ScrollLinked::new().child(child)
+    }
+
+    /// Child content.
+    #[must_use]
+    pub fn child(mut self, child: impl IntoElement) -> ScrollLinked {
+        let theme = self.theme.clone();
+        self.child = Some(child_scoped(&theme, &None, || child.into_any_element()));
+        self
+    }
+
+    /// Base style for the wrapper box.
+    #[must_use]
+    pub fn style(mut self, style: Style) -> ScrollLinked {
+        self.style = self.style.merge(style);
+        self
+    }
+
+    /// Explicit theme.
+    #[must_use]
+    pub fn theme(mut self, theme: Theme) -> ScrollLinked {
+        self.theme = Some(theme);
+        self
+    }
+
+    /// Scroll-motion mapping (range + easing).
+    #[must_use]
+    pub fn motion(mut self, motion: crate::motion::ScrollMotion) -> ScrollLinked {
+        self.motion = motion;
+        self
+    }
+
+    /// Scroll amount range mapped to progress 0..1.
+    #[must_use]
+    pub fn range(mut self, start: f32, end: f32) -> ScrollLinked {
+        self.motion.range_start = start;
+        self.motion.range_end = end;
+        self
+    }
+
+    /// Axis to track.
+    #[must_use]
+    pub fn axis(mut self, axis: ScrollLinkedAxis) -> ScrollLinked {
+        self.axis = axis;
+        self
+    }
+
+    /// Opacity mapped from progress (from → to).
+    #[must_use]
+    pub fn opacity(mut self, from: f32, to: f32) -> ScrollLinked {
+        self.opacity = Some((from, to));
+        self
+    }
+
+    /// Vertical translation in px mapped from progress.
+    #[must_use]
+    pub fn translate_y(mut self, from: f32, to: f32) -> ScrollLinked {
+        self.translate_y = Some((from, to));
+        self
+    }
+
+    /// Horizontal translation in px mapped from progress.
+    #[must_use]
+    pub fn translate_x(mut self, from: f32, to: f32) -> ScrollLinked {
+        self.translate_x = Some((from, to));
+        self
+    }
+}
+
+impl Default for ScrollLinked {
+    fn default() -> ScrollLinked {
+        ScrollLinked::new()
+    }
+}
+
+impl Element for ScrollLinked {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        let theme = resolve_theme(self.theme.clone());
+        let own_path: Vec<ElementId> = id.map_or_else(Vec::new, |gid| gid.to_vec());
+        let amount = nearest_scroll_state(window, &own_path)
+            .map(|(_, offset, _)| match self.axis {
+                ScrollLinkedAxis::Vertical => -f32::from(offset.y),
+                ScrollLinkedAxis::Horizontal => -f32::from(offset.x),
+            })
+            .unwrap_or(0.0)
+            .max(0.0);
+        let reduced =
+            crate::config::current().motion.preference.effective()
+                != crate::motion::MotionPreference::Full;
+        let progress = if reduced {
+            1.0
+        } else {
+            self.motion.progress(amount)
+        };
+        let mut style = self.style;
+        if let Some((from, to)) = self.opacity {
+            style.opacity = Some(from + (to - from) * progress);
+        }
+        let mut refinement = style.to_refinement(&theme);
+        refinement.display = Some(Display::Flex);
+        refinement.position = Some(gpui::Position::Relative);
+        if let Some((from, to)) = self.translate_y {
+            let value = from + (to - from) * progress;
+            refinement.inset.top = Some(
+                DefiniteLength::Absolute(gpui::AbsoluteLength::Pixels(px(value))).into(),
+            );
+        }
+        if let Some((from, to)) = self.translate_x {
+            let value = from + (to - from) * progress;
+            refinement.inset.left = Some(
+                DefiniteLength::Absolute(gpui::AbsoluteLength::Pixels(px(value))).into(),
+            );
+        }
+        let mut gpui_style = GpuiStyle::default();
+        gpui_style.refine(&refinement);
+        let layout_id = match &mut self.child {
+            Some(child) => {
+                let child_layout = child.request_layout(window, cx);
+                window.request_layout(gpui_style, [child_layout], cx)
+            }
+            None => window.request_layout(gpui_style, [], cx),
+        };
+        (layout_id, ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        _bounds: Bounds<Pixels>,
+        _request_layout: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        if let Some(child) = &mut self.child {
+            child.prepaint(window, cx);
+        }
+    }
+
+    fn paint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        _bounds: Bounds<Pixels>,
+        _request_layout: &mut (),
+        _prepaint: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        if let Some(child) = &mut self.child {
+            child.paint(window, cx);
+        }
+    }
+}
+
+impl IntoElement for ScrollLinked {
+    type Element = ScrollLinked;
+
+    fn into_element(self) -> ScrollLinked {
         self
     }
 }

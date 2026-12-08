@@ -1020,6 +1020,91 @@ pub struct Style {
     pub strikethrough_style: Option<StyleStrikethrough>,
     /// Word-breaking behaviour.
     pub word_break: Option<StyleWordBreak>,
+    /// Property groups explicitly unset by this style (see
+    /// [`StyleUnset`]). Unset fields resolve to "no value at this
+    /// precedence level" — lower-precedence values do not
+    /// resurface, unlike an unspecified field.
+    pub unset_mask: u32,
+    /// Scroll-target margin top (consumed by scroll-into-view
+    /// helpers; does not affect layout margins).
+    pub scroll_margin_top: Option<StyleLength>,
+    /// Scroll-target margin right.
+    pub scroll_margin_right: Option<StyleLength>,
+    /// Scroll-target margin bottom.
+    pub scroll_margin_bottom: Option<StyleLength>,
+    /// Scroll-target margin left.
+    pub scroll_margin_left: Option<StyleLength>,
+    /// Logical inline-start scroll margin.
+    pub scroll_margin_inline_start: Option<StyleLength>,
+    /// Logical inline-end scroll margin.
+    pub scroll_margin_inline_end: Option<StyleLength>,
+    /// Logical block-start scroll margin.
+    pub scroll_margin_block_start: Option<StyleLength>,
+    /// Logical block-end scroll margin.
+    pub scroll_margin_block_end: Option<StyleLength>,
+}
+
+/// A property group that [`Style::unset`] can explicitly clear.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum StyleUnset {
+    /// `width`.
+    Width,
+    /// `height`.
+    Height,
+    /// `min_width` + `min_height`.
+    MinSize,
+    /// `max_width` + `max_height`.
+    MaxSize,
+    /// All padding fields.
+    Padding,
+    /// All margin fields (incl. auto margins).
+    Margin,
+    /// `background`.
+    Background,
+    /// `foreground`.
+    Foreground,
+    /// `border_color`.
+    BorderColor,
+    /// All border widths.
+    BorderWidth,
+    /// All corner radii.
+    Radius,
+    /// `font_size`.
+    FontSize,
+    /// `letter_spacing` + `word_spacing`.
+    Spacing,
+    /// `gap` + row/column gaps.
+    Gap,
+    /// `overflow_x/y`.
+    Overflow,
+    /// `z_index`.
+    ZIndex,
+    /// `opacity`.
+    Opacity,
+}
+
+impl StyleUnset {
+    const fn bit(self) -> u32 {
+        match self {
+            StyleUnset::Width => 1 << 0,
+            StyleUnset::Height => 1 << 1,
+            StyleUnset::MinSize => 1 << 2,
+            StyleUnset::MaxSize => 1 << 3,
+            StyleUnset::Padding => 1 << 4,
+            StyleUnset::Margin => 1 << 5,
+            StyleUnset::Background => 1 << 6,
+            StyleUnset::Foreground => 1 << 7,
+            StyleUnset::BorderColor => 1 << 8,
+            StyleUnset::BorderWidth => 1 << 9,
+            StyleUnset::Radius => 1 << 10,
+            StyleUnset::FontSize => 1 << 11,
+            StyleUnset::Spacing => 1 << 12,
+            StyleUnset::Gap => 1 << 13,
+            StyleUnset::Overflow => 1 << 14,
+            StyleUnset::ZIndex => 1 << 15,
+            StyleUnset::Opacity => 1 << 16,
+        }
+    }
 }
 
 /// Decoration line kind for under/overlines.
@@ -1733,6 +1818,15 @@ impl Style {
             underline_style: None,
             strikethrough_style: None,
             word_break: None,
+            unset_mask: 0,
+            scroll_margin_top: None,
+            scroll_margin_right: None,
+            scroll_margin_bottom: None,
+            scroll_margin_left: None,
+            scroll_margin_inline_start: None,
+            scroll_margin_inline_end: None,
+            scroll_margin_block_start: None,
+            scroll_margin_block_end: None,
         }
     }
 
@@ -1740,7 +1834,7 @@ impl Style {
     /// unset in `other` keep `self`'s values.
     #[must_use]
     pub const fn merge(self, other: Style) -> Style {
-        Style {
+        let mut merged = Style {
             background: match other.background {
                 Some(v) => Some(v),
                 None => self.background,
@@ -2141,7 +2235,294 @@ impl Style {
                 Some(v) => Some(v),
                 None => self.word_break,
             },
+            unset_mask: self.unset_mask | other.unset_mask,
+            scroll_margin_top: match other.scroll_margin_top {
+                Some(v) => Some(v),
+                None => self.scroll_margin_top,
+            },
+            scroll_margin_right: match other.scroll_margin_right {
+                Some(v) => Some(v),
+                None => self.scroll_margin_right,
+            },
+            scroll_margin_bottom: match other.scroll_margin_bottom {
+                Some(v) => Some(v),
+                None => self.scroll_margin_bottom,
+            },
+            scroll_margin_left: match other.scroll_margin_left {
+                Some(v) => Some(v),
+                None => self.scroll_margin_left,
+            },
+            scroll_margin_inline_start: match other.scroll_margin_inline_start {
+                Some(v) => Some(v),
+                None => self.scroll_margin_inline_start,
+            },
+            scroll_margin_inline_end: match other.scroll_margin_inline_end {
+                Some(v) => Some(v),
+                None => self.scroll_margin_inline_end,
+            },
+            scroll_margin_block_start: match other.scroll_margin_block_start {
+                Some(v) => Some(v),
+                None => self.scroll_margin_block_start,
+            },
+            scroll_margin_block_end: match other.scroll_margin_block_end {
+                Some(v) => Some(v),
+                None => self.scroll_margin_block_end,
+            },
+        };
+        // Explicit unsets in `other` clear lower-precedence values
+        // (they do not resurface), and the merged mask retains
+        // only groups that are still unset after the merge.
+        merged = merged.apply_unset_mask(other.unset_mask);
+        merged.prune_unset_mask()
+    }
+
+    /// Clear the fields selected by `mask` (see [`StyleUnset`]).
+    pub const fn apply_unset_mask(mut self, mask: u32) -> Style {
+        if mask & StyleUnset::Width.bit() != 0 {
+            self.width = None;
         }
+        if mask & StyleUnset::Height.bit() != 0 {
+            self.height = None;
+        }
+        if mask & StyleUnset::MinSize.bit() != 0 {
+            self.min_width = None;
+            self.min_height = None;
+        }
+        if mask & StyleUnset::MaxSize.bit() != 0 {
+            self.max_width = None;
+            self.max_height = None;
+        }
+        if mask & StyleUnset::Padding.bit() != 0 {
+            self.padding = None;
+            self.padding_x = None;
+            self.padding_y = None;
+            self.padding_top = None;
+            self.padding_right = None;
+            self.padding_bottom = None;
+            self.padding_left = None;
+            self.padding_inline_start = None;
+            self.padding_inline_end = None;
+            self.padding_block_start = None;
+            self.padding_block_end = None;
+        }
+        if mask & StyleUnset::Margin.bit() != 0 {
+            self.margin = None;
+            self.margin_x = None;
+            self.margin_y = None;
+            self.margin_top = None;
+            self.margin_right = None;
+            self.margin_bottom = None;
+            self.margin_left = None;
+            self.margin_inline_start = None;
+            self.margin_inline_end = None;
+            self.margin_block_start = None;
+            self.margin_block_end = None;
+            self.margin_left_auto = None;
+            self.margin_right_auto = None;
+            self.margin_top_auto = None;
+            self.margin_bottom_auto = None;
+        }
+        if mask & StyleUnset::Background.bit() != 0 {
+            self.background = None;
+        }
+        if mask & StyleUnset::Foreground.bit() != 0 {
+            self.foreground = None;
+        }
+        if mask & StyleUnset::BorderColor.bit() != 0 {
+            self.border_color = None;
+        }
+        if mask & StyleUnset::BorderWidth.bit() != 0 {
+            self.border_width = None;
+            self.border_top = None;
+            self.border_right = None;
+            self.border_bottom = None;
+            self.border_left = None;
+            self.border_inline_start = None;
+            self.border_inline_end = None;
+            self.border_block_start = None;
+            self.border_block_end = None;
+        }
+        if mask & StyleUnset::Radius.bit() != 0 {
+            self.radius = None;
+            self.radius_tl = None;
+            self.radius_tr = None;
+            self.radius_br = None;
+            self.radius_bl = None;
+            self.radius_ss = None;
+            self.radius_se = None;
+            self.radius_es = None;
+            self.radius_ee = None;
+        }
+        if mask & StyleUnset::FontSize.bit() != 0 {
+            self.font_size = None;
+        }
+        if mask & StyleUnset::Spacing.bit() != 0 {
+            self.letter_spacing = None;
+            self.word_spacing = None;
+        }
+        if mask & StyleUnset::Gap.bit() != 0 {
+            self.gap = None;
+            self.row_gap = None;
+            self.column_gap = None;
+        }
+        if mask & StyleUnset::Overflow.bit() != 0 {
+            self.overflow_x = None;
+            self.overflow_y = None;
+        }
+        if mask & StyleUnset::ZIndex.bit() != 0 {
+            self.z_index = None;
+        }
+        if mask & StyleUnset::Opacity.bit() != 0 {
+            self.opacity = None;
+        }
+        self
+    }
+
+    /// Drop unset bits whose group ended up set again.
+    pub const fn prune_unset_mask(mut self) -> Style {
+        if self.width.is_some() {
+            self.unset_mask &= !StyleUnset::Width.bit();
+        }
+        if self.height.is_some() {
+            self.unset_mask &= !StyleUnset::Height.bit();
+        }
+        if self.min_width.is_some() || self.min_height.is_some() {
+            self.unset_mask &= !StyleUnset::MinSize.bit();
+        }
+        if self.max_width.is_some() || self.max_height.is_some() {
+            self.unset_mask &= !StyleUnset::MaxSize.bit();
+        }
+        if self.padding.is_some()
+            || self.padding_x.is_some()
+            || self.padding_y.is_some()
+            || self.padding_top.is_some()
+            || self.padding_right.is_some()
+            || self.padding_bottom.is_some()
+            || self.padding_left.is_some()
+            || self.padding_inline_start.is_some()
+            || self.padding_inline_end.is_some()
+            || self.padding_block_start.is_some()
+            || self.padding_block_end.is_some()
+        {
+            self.unset_mask &= !StyleUnset::Padding.bit();
+        }
+        if self.margin.is_some()
+            || self.margin_x.is_some()
+            || self.margin_y.is_some()
+            || self.margin_top.is_some()
+            || self.margin_right.is_some()
+            || self.margin_bottom.is_some()
+            || self.margin_left.is_some()
+            || self.margin_inline_start.is_some()
+            || self.margin_inline_end.is_some()
+            || self.margin_block_start.is_some()
+            || self.margin_block_end.is_some()
+            || self.margin_left_auto.is_some()
+            || self.margin_right_auto.is_some()
+            || self.margin_top_auto.is_some()
+            || self.margin_bottom_auto.is_some()
+        {
+            self.unset_mask &= !StyleUnset::Margin.bit();
+        }
+        if self.background.is_some() {
+            self.unset_mask &= !StyleUnset::Background.bit();
+        }
+        if self.foreground.is_some() {
+            self.unset_mask &= !StyleUnset::Foreground.bit();
+        }
+        if self.border_color.is_some() {
+            self.unset_mask &= !StyleUnset::BorderColor.bit();
+        }
+        if self.border_width.is_some()
+            || self.border_top.is_some()
+            || self.border_right.is_some()
+            || self.border_bottom.is_some()
+            || self.border_left.is_some()
+            || self.border_inline_start.is_some()
+            || self.border_inline_end.is_some()
+            || self.border_block_start.is_some()
+            || self.border_block_end.is_some()
+        {
+            self.unset_mask &= !StyleUnset::BorderWidth.bit();
+        }
+        if self.radius.is_some()
+            || self.radius_tl.is_some()
+            || self.radius_tr.is_some()
+            || self.radius_br.is_some()
+            || self.radius_bl.is_some()
+            || self.radius_ss.is_some()
+            || self.radius_se.is_some()
+            || self.radius_es.is_some()
+            || self.radius_ee.is_some()
+        {
+            self.unset_mask &= !StyleUnset::Radius.bit();
+        }
+        if self.font_size.is_some() {
+            self.unset_mask &= !StyleUnset::FontSize.bit();
+        }
+        if self.letter_spacing.is_some() || self.word_spacing.is_some() {
+            self.unset_mask &= !StyleUnset::Spacing.bit();
+        }
+        if self.gap.is_some() || self.row_gap.is_some() || self.column_gap.is_some() {
+            self.unset_mask &= !StyleUnset::Gap.bit();
+        }
+        if self.overflow_x.is_some() || self.overflow_y.is_some() {
+            self.unset_mask &= !StyleUnset::Overflow.bit();
+        }
+        if self.z_index.is_some() {
+            self.unset_mask &= !StyleUnset::ZIndex.bit();
+        }
+        if self.opacity.is_some() {
+            self.unset_mask &= !StyleUnset::Opacity.bit();
+        }
+        self
+    }
+
+    /// Explicitly unset a property group: lower-precedence values
+    /// do not resurface (deterministic reset semantics).
+    #[must_use]
+    pub const fn unset(mut self, prop: StyleUnset) -> Style {
+        self.unset_mask |= prop.bit();
+        self.apply_unset_mask(prop.bit())
+    }
+
+    /// Scroll-target margin on all sides (logical px).
+    #[must_use]
+    pub const fn scroll_margin(mut self, value: f32) -> Style {
+        let len = StyleLength::Px(px(value));
+        self.scroll_margin_top = Some(len);
+        self.scroll_margin_right = Some(len);
+        self.scroll_margin_bottom = Some(len);
+        self.scroll_margin_left = Some(len);
+        self
+    }
+
+    /// Scroll-target margin top (logical px).
+    #[must_use]
+    pub const fn scroll_margin_top(mut self, value: f32) -> Style {
+        self.scroll_margin_top = Some(StyleLength::Px(px(value)));
+        self
+    }
+
+    /// Scroll-target margin right (logical px).
+    #[must_use]
+    pub const fn scroll_margin_right(mut self, value: f32) -> Style {
+        self.scroll_margin_right = Some(StyleLength::Px(px(value)));
+        self
+    }
+
+    /// Scroll-target margin bottom (logical px).
+    #[must_use]
+    pub const fn scroll_margin_bottom(mut self, value: f32) -> Style {
+        self.scroll_margin_bottom = Some(StyleLength::Px(px(value)));
+        self
+    }
+
+    /// Scroll-target margin left (logical px).
+    #[must_use]
+    pub const fn scroll_margin_left(mut self, value: f32) -> Style {
+        self.scroll_margin_left = Some(StyleLength::Px(px(value)));
+        self
     }
 
     /// Whether no field is set.
@@ -3428,7 +3809,10 @@ impl Style {
     /// Apply this style onto a GPUI `Styled` element (or a
     /// `StyleRefinement`, which also implements `Styled`), resolving
     /// colours against `theme`. Only set fields are written.
-    pub fn apply<E: Styled>(self, mut element: E, theme: &Theme) -> E {
+    pub fn apply<E: Styled>(mut self, mut element: E, theme: &Theme) -> E {
+        // Explicit unsets clear their property groups even when
+        // this style is applied without a merge.
+        self = self.apply_unset_mask(self.unset_mask);
         if let Some(color) = self.background {
             element = element.bg(color.resolve(theme));
         }

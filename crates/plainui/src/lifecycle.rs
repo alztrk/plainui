@@ -47,6 +47,7 @@ fn register_sweep(window: &Window) {
         FRAME_GENERATION.with(|cell| cell.set(cell.get() + 1));
         let generation = current_generation();
         crate::responsive::sweep_containers(generation);
+        crate::responsive::sweep_observers(generation);
         crate::components::tooltip::sweep_tooltips(generation);
         crate::accessibility::sweep_accessibility(generation);
         crate::semantic_actions::sweep_semantic_actions(generation);

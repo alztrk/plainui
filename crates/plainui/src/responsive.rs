@@ -32,7 +32,7 @@ use crate::theme::{Theme, resolve_theme};
 use gpui::{
     AnyElement, App, Bounds, Element, FocusHandle, GlobalElementId, InspectorElementId,
     InteractiveElement, IntoElement, LayoutId, ParentElement, Pixels, Refineable, Size,
-    StatefulInteractiveElement, Style as GpuiStyle, Window, px,
+    StatefulInteractiveElement, Style as GpuiStyle, Window,
 };
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -788,6 +788,17 @@ impl IntoElement for ContainerMeasure {
     }
 }
 
+/// Visibility classification from clipping intersection.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ObservedVisibility {
+    /// Fully inside the effective clip region.
+    Visible,
+    /// Partially inside.
+    PartiallyVisible,
+    /// Outside (or zero-area).
+    Hidden,
+}
+
 /// One observation published by [`Observed`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ObservedEntry {
@@ -795,10 +806,24 @@ pub struct ObservedEntry {
     pub bounds: Bounds<Pixels>,
     /// Painted size (same values as `bounds.size`).
     pub size: Size<Pixels>,
-    /// Whether the bounds intersect the window viewport.
-    /// (Viewport intersection only — occlusion by ancestors is
-    /// not detected.)
+    /// Border box (painted bounds; GPUI has no separate border
+    /// box reporting at this layer).
+    pub border_box: Bounds<Pixels>,
+    /// Content box (painted bounds; padding is not subtracted —
+    /// GPUI reports only the laid-out box here).
+    pub content_box: Bounds<Pixels>,
+    /// Logical size (same as `size` in horizontal writing).
+    pub logical_size: Size<Pixels>,
+    /// Whether any part intersects the effective clip region
+    /// (window ∪ nearest scroll viewport ∩ ancestor masks
+    /// approximated by the scroll viewport). Occlusion by
+    /// opaque siblings is NOT detected.
     pub visible: bool,
+    /// Classified visibility against the effective clip region.
+    pub visibility: ObservedVisibility,
+    /// Fraction of the element's area inside the effective clip
+    /// region (0.0–1.0).
+    pub intersection_ratio: f32,
     /// Current viewport size.
     pub viewport: Size<Pixels>,
 }
@@ -810,22 +835,22 @@ const OBSERVER_REGISTRY_CAP: usize = 512;
 
 thread_local! {
     static OBSERVER_REGISTRY: RefCell<(
-        HashMap<String, ObservedEntry>,
+        HashMap<String, (ObservedEntry, u64)>,
         std::collections::VecDeque<String>,
     )> = RefCell::new((HashMap::new(), std::collections::VecDeque::new()));
 }
 
-fn bounds_intersect_viewport(bounds: Bounds<Pixels>, viewport: Size<Pixels>) -> bool {
-    let left = f32::from(bounds.origin.x);
-    let top = f32::from(bounds.origin.y);
-    let right = left + f32::from(bounds.size.width);
-    let bottom = top + f32::from(bounds.size.height);
-    right > 0.0
-        && bottom > 0.0
-        && left < f32::from(viewport.width)
-        && top < f32::from(viewport.height)
-        && bounds.size.width > px(0.0)
-        && bounds.size.height > px(0.0)
+/// Lifecycle sweep: drop observer entries not published within
+/// the last frame generation (unmounted observers). Active
+/// observers re-publish every frame and are never evicted by
+/// the sweep; the FIFO cap only bounds churn.
+pub(crate) fn sweep_observers(generation: u64) {
+    OBSERVER_REGISTRY.with(|registry| {
+        let mut registry = registry.borrow_mut();
+        let (map, order) = &mut *registry;
+        map.retain(|_, (_, gen_val)| generation.saturating_sub(*gen_val) <= 1);
+        order.retain(|k| map.contains_key(k));
+    });
 }
 
 /// Element wrapper reporting resize and viewport-visibility
@@ -923,10 +948,41 @@ impl Element for Observed {
         cx: &mut App,
     ) {
         let viewport = window.viewport_size();
+        // Effective clip region: window ∩ nearest scroll viewport
+        // (ancestor overflow clipping, not occlusion).
+        let mut clip = Bounds::new(gpui::Point::default(), viewport);
+        if let Some(global) = id {
+            let own_path: Vec<gpui::ElementId> = global.to_vec();
+            if let Some(scroll_bounds) =
+                crate::layout::nearest_scroll_bounds(window, &own_path)
+            {
+                clip = clip.intersect(&scroll_bounds);
+            }
+        }
+        let intersected = bounds.intersect(&clip);
+        let area = |b: Bounds<Pixels>| f32::from(b.size.width) * f32::from(b.size.height);
+        let bounds_area = area(bounds);
+        let intersection_ratio = if bounds_area > 0.0 {
+            (area(intersected) / bounds_area).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let visibility = if intersection_ratio >= 0.999 {
+            ObservedVisibility::Visible
+        } else if intersection_ratio > 0.0 {
+            ObservedVisibility::PartiallyVisible
+        } else {
+            ObservedVisibility::Hidden
+        };
         let entry = ObservedEntry {
             bounds,
             size: bounds.size,
-            visible: bounds_intersect_viewport(bounds, viewport),
+            border_box: bounds,
+            content_box: bounds,
+            logical_size: bounds.size,
+            visible: intersection_ratio > 0.0,
+            visibility,
+            intersection_ratio,
             viewport,
         };
         let key = match id {
@@ -946,17 +1002,19 @@ impl Element for Observed {
                 .as_ref()
                 .map_or_else(|| "observed-root".to_string(), |hint| hint.to_string()),
         };
+        let generation = crate::lifecycle::current_generation();
         let (resize_changed, visibility_changed) = OBSERVER_REGISTRY.with(|registry| {
             let mut registry = registry.borrow_mut();
-            let previous = registry.0.get(&key).copied();
+            let previous = registry.0.get(&key).map(|(entry, _)| *entry);
             let size_differs = |a: Pixels, b: Pixels| (f32::from(a) - f32::from(b)).abs() > 1.0;
             let resize = previous.is_none_or(|prev| {
                 size_differs(entry.size.width, prev.size.width)
                     || size_differs(entry.size.height, prev.size.height)
             });
-            let visibility = previous.is_none_or(|prev| prev.visible != entry.visible);
+            let visibility =
+                previous.is_none_or(|prev| prev.visibility != entry.visibility);
             let is_new = !registry.0.contains_key(&key);
-            registry.0.insert(key.clone(), entry);
+            registry.0.insert(key.clone(), (entry, generation));
             if is_new {
                 registry.1.push_back(key);
                 while registry.0.len() > OBSERVER_REGISTRY_CAP {
@@ -1022,6 +1080,9 @@ pub enum ScopeCondition {
     Hover,
     /// The scope's focus handle (if provided) is focused.
     Focus,
+    /// A descendant of the scope (via its focus handle's group)
+    /// is focused.
+    FocusWithin,
     /// Owner-supplied checked state.
     Checked,
     /// Owner-supplied selected state.
@@ -1032,10 +1093,266 @@ pub enum ScopeCondition {
     Disabled,
     /// Owner-supplied invalid state.
     Invalid,
+    /// Owner-supplied loading state.
+    Loading,
     /// Data attribute equals a value.
     DataEquals(&'static str, &'static str),
     /// Data attribute is present.
     DataPresent(&'static str),
+    /// Both conditions match.
+    And(Box<ScopeCondition>, Box<ScopeCondition>),
+    /// Either condition matches.
+    Or(Box<ScopeCondition>, Box<ScopeCondition>),
+    /// The inner condition does not match.
+    Not(Box<ScopeCondition>),
+    /// A peer element published under `id` is in `state`.
+    Peer {
+        /// Peer registry id (see [`publish_peer_state`]).
+        id: &'static str,
+        /// Required peer state.
+        state: PeerState,
+    },
+    /// First child (1-based position 1).
+    FirstChild,
+    /// Last child.
+    LastChild,
+    /// Only child.
+    OnlyChild,
+    /// Odd-positioned child (1-based).
+    OddChild,
+    /// Even-positioned child (1-based).
+    EvenChild,
+    /// Child at 1-based position `n`.
+    NthChild(usize),
+    /// Child matching `An+B` (1-based; exists k ≥ 0 with
+    /// `a·k + b = position`).
+    NthChildAnB {
+        /// Step.
+        a: i32,
+        /// Offset.
+        b: i32,
+    },
+}
+
+impl ScopeCondition {
+    /// Logical AND combinator.
+    #[must_use]
+    pub fn and(self, other: ScopeCondition) -> ScopeCondition {
+        ScopeCondition::And(Box::new(self), Box::new(other))
+    }
+
+    /// Logical OR combinator.
+    #[must_use]
+    pub fn or(self, other: ScopeCondition) -> ScopeCondition {
+        ScopeCondition::Or(Box::new(self), Box::new(other))
+    }
+
+    /// Logical NOT.
+    #[must_use]
+    pub fn not(self) -> ScopeCondition {
+        ScopeCondition::Not(Box::new(self))
+    }
+
+    fn collect_peer_ids<'a>(&'a self, out: &mut Vec<&'a str>) {
+        match self {
+            ScopeCondition::And(a, b) | ScopeCondition::Or(a, b) => {
+                a.collect_peer_ids(out);
+                b.collect_peer_ids(out);
+            }
+            ScopeCondition::Not(inner) => inner.collect_peer_ids(out),
+            ScopeCondition::Peer { id, .. } => {
+                if !out.contains(id) {
+                    out.push(id);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// A single peer state (for [`ScopeCondition::Peer`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum PeerState {
+    /// Peer hovered.
+    Hover,
+    /// Peer focused.
+    Focus,
+    /// Peer focus-visible.
+    FocusVisible,
+    /// Peer checked.
+    Checked,
+    /// Peer selected.
+    Selected,
+    /// Peer open.
+    Open,
+    /// Peer disabled.
+    Disabled,
+    /// Peer invalid.
+    Invalid,
+    /// Peer loading.
+    Loading,
+}
+
+/// Published peer state snapshot (see [`publish_peer_state`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PeerSnapshot {
+    /// Hovered.
+    pub hovered: bool,
+    /// Focused.
+    pub focused: bool,
+    /// Focus-visible.
+    pub focus_visible: bool,
+    /// Checked.
+    pub checked: bool,
+    /// Selected.
+    pub selected: bool,
+    /// Open.
+    pub open: bool,
+    /// Disabled.
+    pub disabled: bool,
+    /// Invalid.
+    pub invalid: bool,
+    /// Loading.
+    pub loading: bool,
+}
+
+impl PeerSnapshot {
+    fn matches(self, state: PeerState) -> bool {
+        match state {
+            PeerState::Hover => self.hovered,
+            PeerState::Focus => self.focused,
+            PeerState::FocusVisible => self.focus_visible,
+            PeerState::Checked => self.checked,
+            PeerState::Selected => self.selected,
+            PeerState::Open => self.open,
+            PeerState::Disabled => self.disabled,
+            PeerState::Invalid => self.invalid,
+            PeerState::Loading => self.loading,
+        }
+    }
+
+    /// Builder-style setter for `hovered`.
+    #[must_use]
+    pub const fn hovered(mut self, value: bool) -> PeerSnapshot {
+        self.hovered = value;
+        self
+    }
+
+    /// Builder-style setter for `focused`.
+    #[must_use]
+    pub const fn focused(mut self, value: bool) -> PeerSnapshot {
+        self.focused = value;
+        self
+    }
+
+    /// Builder-style setter for `checked`.
+    #[must_use]
+    pub const fn checked(mut self, value: bool) -> PeerSnapshot {
+        self.checked = value;
+        self
+    }
+
+    /// Builder-style setter for `selected`.
+    #[must_use]
+    pub const fn selected(mut self, value: bool) -> PeerSnapshot {
+        self.selected = value;
+        self
+    }
+
+    /// Builder-style setter for `open`.
+    #[must_use]
+    pub const fn open(mut self, value: bool) -> PeerSnapshot {
+        self.open = value;
+        self
+    }
+
+    /// Builder-style setter for `disabled`.
+    #[must_use]
+    pub const fn disabled(mut self, value: bool) -> PeerSnapshot {
+        self.disabled = value;
+        self
+    }
+
+    /// Builder-style setter for `invalid`.
+    #[must_use]
+    pub const fn invalid(mut self, value: bool) -> PeerSnapshot {
+        self.invalid = value;
+        self
+    }
+
+    /// Builder-style setter for `loading`.
+    #[must_use]
+    pub const fn loading(mut self, value: bool) -> PeerSnapshot {
+        self.loading = value;
+        self
+    }
+}
+
+const PEER_REGISTRY_CAP: usize = 256;
+
+thread_local! {
+    static PEER_REGISTRY: RefCell<(HashMap<String, PeerSnapshot>, std::collections::VecDeque<String>)> =
+        RefCell::new((HashMap::new(), std::collections::VecDeque::new()));
+}
+
+/// Publish (or replace) the state of a peer element under `id`
+/// for [`ScopeCondition::Peer`] resolution. Publishers should
+/// call this on state changes (hover/focus/check events) and
+/// [`clear_peer_state`] on unmount. Bounded registry.
+pub fn publish_peer_state(window: &Window, id: &str, snapshot: PeerSnapshot) {
+    let key = format!("{:?}:{id}", window.window_handle().window_id());
+    PEER_REGISTRY.with(|registry| {
+        let mut registry = registry.borrow_mut();
+        let is_new = !registry.0.contains_key(&key);
+        registry.0.insert(key, snapshot);
+        if is_new {
+            registry.1.push_back({
+                let key = format!("{:?}:{id}", window.window_handle().window_id());
+                key
+            });
+            while registry.0.len() > PEER_REGISTRY_CAP {
+                match registry.1.pop_front() {
+                    Some(evict) => {
+                        registry.0.remove(&evict);
+                    }
+                    None => break,
+                }
+            }
+        }
+    });
+}
+
+/// Clear a peer's published state (unmount cleanup).
+pub fn clear_peer_state(window: &Window, id: &str) {
+    let key = format!("{:?}:{id}", window.window_handle().window_id());
+    PEER_REGISTRY.with(|registry| {
+        registry.borrow_mut().0.remove(&key);
+    });
+}
+
+fn lookup_peer_state(window: &Window, id: &str) -> Option<PeerSnapshot> {
+    let key = format!("{:?}:{id}", window.window_handle().window_id());
+    PEER_REGISTRY.with(|registry| registry.borrow().0.get(&key).copied())
+}
+
+fn update_peer_hover(window: &Window, id: &str, hovered: bool) {
+    let key = format!("{:?}:{id}", window.window_handle().window_id());
+    PEER_REGISTRY.with(|registry| {
+        let mut registry = registry.borrow_mut();
+        let entry = registry.0.entry(key.clone()).or_default();
+        entry.hovered = hovered;
+        if !registry.1.contains(&key) {
+            registry.1.push_back(key);
+            while registry.0.len() > PEER_REGISTRY_CAP {
+                match registry.1.pop_front() {
+                    Some(evict) => {
+                        registry.0.remove(&evict);
+                    }
+                    None => break,
+                }
+            }
+        }
+    });
 }
 
 /// Runtime snapshot a [`ScopeCondition`] matches against.
@@ -1055,6 +1372,16 @@ pub struct ScopeSnapshot {
     pub disabled: bool,
     /// Invalid state supplied by the owner.
     pub invalid: bool,
+    /// Loading state supplied by the owner.
+    pub loading: bool,
+    /// A descendant (focus group) is focused.
+    pub focus_within: bool,
+    /// 0-based structural index within the parent, if supplied.
+    pub index: Option<usize>,
+    /// Sibling count for structural selectors, if supplied.
+    pub sibling_count: Option<usize>,
+    /// Resolved peer snapshots for `Peer` conditions in scope.
+    pub peers: Vec<(String, PeerSnapshot)>,
     /// Data attributes supplied by the owner.
     pub data: Vec<(String, String)>,
 }
@@ -1072,10 +1399,41 @@ impl ScopeCondition {
             ScopeCondition::Open => snapshot.open,
             ScopeCondition::Disabled => snapshot.disabled,
             ScopeCondition::Invalid => snapshot.invalid,
+            ScopeCondition::FocusWithin => snapshot.focus_within,
+            ScopeCondition::Loading => snapshot.loading,
             ScopeCondition::DataEquals(key, value) => {
                 snapshot.data.iter().any(|(k, v)| k == key && v == value)
             }
             ScopeCondition::DataPresent(key) => snapshot.data.iter().any(|(k, _)| k == key),
+            ScopeCondition::And(a, b) => a.matches(snapshot) && b.matches(snapshot),
+            ScopeCondition::Or(a, b) => a.matches(snapshot) || b.matches(snapshot),
+            ScopeCondition::Not(inner) => !inner.matches(snapshot),
+            ScopeCondition::Peer { id, state } => snapshot
+                .peers
+                .iter()
+                .find(|(peer_id, _)| peer_id == id)
+                .is_some_and(|(_, peer)| peer.matches(*state)),
+            ScopeCondition::FirstChild => snapshot.index == Some(0),
+            ScopeCondition::LastChild => {
+                snapshot.index.is_some()
+                    && snapshot.sibling_count.is_some()
+                    && snapshot.index.unwrap() + 1 == snapshot.sibling_count.unwrap()
+            }
+            ScopeCondition::OnlyChild => snapshot.sibling_count == Some(1),
+            ScopeCondition::OddChild => snapshot.index.is_some_and(|ix| ix % 2 == 0),
+            ScopeCondition::EvenChild => snapshot.index.is_some_and(|ix| ix % 2 == 1),
+            ScopeCondition::NthChild(n) => snapshot.index.is_some_and(|ix| ix + 1 == *n),
+            ScopeCondition::NthChildAnB { a, b } => {
+                snapshot.index.is_some_and(|ix| {
+                    let position = (ix + 1) as i32;
+                    if *a == 0 {
+                        position == *b
+                    } else {
+                        let k = position - *b;
+                        k % *a == 0 && k / *a >= 0
+                    }
+                })
+            }
         }
     }
 }
@@ -1133,6 +1491,9 @@ pub struct StyleScope {
     open: bool,
     disabled: bool,
     invalid: bool,
+    loading: bool,
+    index: Option<usize>,
+    sibling_count: Option<usize>,
     focus_handle: Option<FocusHandle>,
 }
 
@@ -1152,6 +1513,9 @@ impl StyleScope {
             open: false,
             disabled: false,
             invalid: false,
+            loading: false,
+            index: None,
+            sibling_count: None,
             focus_handle: None,
         }
     }
@@ -1244,6 +1608,47 @@ impl StyleScope {
         self.invalid = value;
         self
     }
+
+    /// Owner-supplied loading state.
+    #[must_use]
+    pub const fn loading(mut self, value: bool) -> StyleScope {
+        self.loading = value;
+        self
+    }
+
+    /// Structural position (0-based index + sibling count) for
+    /// First/Last/Odd/Even/Nth conditions.
+    #[must_use]
+    pub const fn at(mut self, index: usize, sibling_count: usize) -> StyleScope {
+        self.index = Some(index);
+        self.sibling_count = Some(sibling_count);
+        self
+    }
+
+    /// Structural index (0-based) without a known sibling count.
+    #[must_use]
+    pub const fn index(mut self, index: usize) -> StyleScope {
+        self.index = Some(index);
+        self
+    }
+
+    /// Sibling count for structural selectors.
+    #[must_use]
+    pub const fn sibling_count(mut self, count: usize) -> StyleScope {
+        self.sibling_count = Some(count);
+        self
+    }
+
+    /// Peer-state style shorthand (see [`ScopeCondition::Peer`]).
+    #[must_use]
+    pub fn when_peer(
+        self,
+        peer_id: &'static str,
+        state: PeerState,
+        style: Style,
+    ) -> StyleScope {
+        self.when(ScopeCondition::Peer { id: peer_id, state }, style)
+    }
 }
 
 struct ScopedStyleElement {
@@ -1289,6 +1694,21 @@ impl Element for ScopedStyleElement {
             .focus_handle
             .as_ref()
             .is_some_and(|handle| handle.is_focused(window));
+        snapshot.focus_within = self
+            .focus_handle
+            .as_ref()
+            .is_some_and(|handle| handle.within_focused(window, cx));
+        // Resolve peer states referenced by this scope's rules.
+        {
+            let mut peer_ids: Vec<&str> = Vec::new();
+            for (condition, _) in &self.rules {
+                condition.collect_peer_ids(&mut peer_ids);
+            }
+            snapshot.peers = peer_ids
+                .iter()
+                .filter_map(|id| lookup_peer_state(window, id).map(|state| (id.to_string(), state)))
+                .collect();
+        }
         let mut merged = self.base;
         for (condition, style) in &self.rules {
             if condition.matches(&snapshot) {
@@ -1350,6 +1770,11 @@ impl IntoElement for StyleScope {
             open: self.open,
             disabled: self.disabled,
             invalid: self.invalid,
+            loading: self.loading,
+            focus_within: false,
+            index: self.index,
+            sibling_count: self.sibling_count,
+            peers: Vec::new(),
             data: self.data.clone(),
         };
         let inner = ScopedStyleElement {
@@ -1368,6 +1793,9 @@ impl IntoElement for StyleScope {
         )
         .on_hover(move |hovered, window, cx| {
             set_scope_hover(scope_key(window, &scope_id), *hovered);
+            // Scopes also publish themselves as peers under their
+            // id (hover bit merged into any existing peer state).
+            update_peer_hover(window, &scope_id, *hovered);
             crate::motion::request_frame_coalesced(window);
             let _ = cx;
         })

@@ -308,6 +308,20 @@ impl<V> RadioButton<V> {
         self
     }
 
+    /// Leading slot content (before the ring).
+    #[must_use]
+    pub fn leading(mut self, element: impl IntoElement) -> RadioButton<V> {
+        self.leading_slot = Some(element.into_any_element());
+        self
+    }
+
+    /// Trailing slot content (after the label).
+    #[must_use]
+    pub fn trailing(mut self, element: impl IntoElement) -> RadioButton<V> {
+        self.trailing_slot = Some(element.into_any_element());
+        self
+    }
+
     /// Adjacent label.
     #[must_use]
     pub fn label(mut self, label: impl Into<gpui::SharedString>) -> RadioButton<V> {

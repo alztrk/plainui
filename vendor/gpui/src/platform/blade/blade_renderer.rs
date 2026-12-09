@@ -106,6 +106,11 @@ struct ShaderFxData {
     b_fx_quads: gpu::BufferPiece,
     t_sprite: gpu::TextureView,
     s_sprite: gpu::Sampler,
+    // PlainUI patch: fx blend backdrop (`t_blend`/`s_blend` in WGSL).
+    // Only sampled when a quad's `pad2` blend code is non-zero; bound
+    // to a dummy texture otherwise (never to the pass's own target).
+    t_blend: gpu::TextureView,
+    s_blend: gpu::Sampler,
 }
 
 // PlainUI patch: procedural gradient pipeline data.
@@ -1011,6 +1016,11 @@ impl BladeRenderer {
                             b_fx_quads: instance_buf,
                             t_sprite: self.fx_capture_texture_view,
                             s_sprite: self.atlas_sampler,
+                            // PlainUI patch: backdrop fx quads carry no
+                            // blend code (`FxQuadInput` has none), so
+                            // `t_blend` is a never-sampled dummy here.
+                            t_blend: self.fx_blur_texture_view,
+                            s_blend: self.atlas_sampler,
                         },
                     );
                     encoder.draw(0, 4, 0, fx_quads.len() as u32);
@@ -1193,6 +1203,10 @@ impl BladeRenderer {
                     b_fx_quads: instance_buf,
                     t_sprite: self.fx_capture_texture_view,
                     s_sprite: self.atlas_sampler,
+                    // PlainUI patch: blur-pass quads have `pad2 == 0`;
+                    // dummy must not be this pass's target (blur tex).
+                    t_blend: self.path_intermediate_texture_view,
+                    s_blend: self.atlas_sampler,
                 },
             );
             encoder.draw(0, 4, 0, 1);
@@ -1223,6 +1237,10 @@ impl BladeRenderer {
                     b_fx_quads: instance_buf,
                     t_sprite: self.fx_blur_texture_view,
                     s_sprite: self.atlas_sampler,
+                    // PlainUI patch: as above; dummy must not be this
+                    // pass's target (capture tex).
+                    t_blend: self.path_intermediate_texture_view,
+                    s_blend: self.atlas_sampler,
                 },
             );
             encoder.draw(0, 4, 0, 1);
@@ -1252,6 +1270,25 @@ impl BladeRenderer {
         if capture.blur_quality >= 2 && capture.blur_radius > 0.5 {
             self.blur_fx_capture(capture.blur_radius, globals);
         }
+        // PlainUI patch: blend modes composite against the
+        // already-painted backdrop (mirrors DX
+        // `copy_region_to_blur_bounds`, post-blur): copy the frame
+        // built so far into the blur scratch at screen coordinates
+        // as the WGSL `t_blend` source. Blade's copy is whole-texture
+        // (no region copy in the used API), so this is a full-frame
+        // copy per blend capture — bounded by the window size.
+        // Linux/macOS runtime unverified (source-verified port only).
+        if capture.blend_mode != 0 {
+            self.command_encoder.copy_texture_to_texture(
+                frame_texture,
+                self.fx_blur_texture,
+                gpu::Extent {
+                    width: self.surface_config.size.width,
+                    height: self.surface_config.size.height,
+                    depth: 1,
+                },
+            );
+        }
         let quad = FxQuad {
             order: 0,
             pad: 0,
@@ -1259,7 +1296,8 @@ impl BladeRenderer {
             opacity: capture.opacity,
             blur_quality: capture.blur_quality,
             inner_kind: capture.inner_kind,
-            pad2: 0,
+            // PlainUI patch: `pad2` carries the blend code (as on DX).
+            pad2: capture.blend_mode,
             pad3: 0,
             bounds: capture.dest,
             content_mask: ContentMask {
@@ -1290,7 +1328,6 @@ impl BladeRenderer {
                 depth_stencil: None,
             },
         );
-        let _ = frame_texture;
         let instance_buf = unsafe {
             self.instance_belt
                 .alloc_typed(std::slice::from_ref(&quad), &self.gpu)
@@ -1303,6 +1340,14 @@ impl BladeRenderer {
                 b_fx_quads: instance_buf,
                 t_sprite: self.fx_capture_texture_view,
                 s_sprite: self.atlas_sampler,
+                // PlainUI patch: backdrop copy prepared above when
+                // blending; never-sampled dummy otherwise.
+                t_blend: if capture.blend_mode != 0 {
+                    self.fx_blur_texture_view
+                } else {
+                    self.path_intermediate_texture_view
+                },
+                s_blend: self.atlas_sampler,
             },
         );
         encoder.draw(0, 4, 0, 1);

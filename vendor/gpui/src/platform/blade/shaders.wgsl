@@ -68,6 +68,13 @@ var<uniform> gamma_ratios: vec4<f32>;
 var<uniform> grayscale_enhanced_contrast: f32;
 var t_sprite: texture_2d<f32>;
 var s_sprite: sampler;
+// PlainUI patch: fx blend backdrop copy (screen-coordinates copy of the
+// already-painted frame, mirroring DX `t_blend`). Only sampled by
+// `fs_fx_quad` when the quad's blend code (`pad2`) is non-zero; bound to a
+// dummy texture otherwise. Linux/macOS runtime is unverified — this is a
+// source-verified port of the DirectX path only.
+var t_blend: texture_2d<f32>;
+var s_blend: sampler;
 
 const M_PI_F: f32 = 3.1415926;
 const GRAYSCALE_FACTORS: vec3<f32> = vec3<f32>(0.2126, 0.7152, 0.0722);
@@ -1357,6 +1364,59 @@ fn vs_fx_quad(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index) in
     return out;
 }
 
+// PlainUI patch: fx blend modes, ported verbatim from
+// `fx_blend_mode_color` in platform/windows/shaders.hlsl (modes 1-16;
+// note modes 12 and 14 are identical formulas in that source and are
+// kept identical here). `pad2` on FxQuad carries the blend code.
+fn fx_lum(c: vec3<f32>) -> f32 { return dot(c, vec3<f32>(0.3, 0.59, 0.11)); }
+fn fx_sat(c: vec3<f32>) -> f32 { return max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b)); }
+fn fx_clip_color(input: vec3<f32>) -> vec3<f32> {
+    var c = input;
+    let l = fx_lum(c);
+    let n = min(c.r, min(c.g, c.b));
+    let x = max(c.r, max(c.g, c.b));
+    if (n < 0.0) { c = l + ((c - l) * l) / max(l - n, 0.0001); }
+    if (x > 1.0) { c = l + ((c - l) * (1.0 - l)) / max(x - l, 0.0001); }
+    return c;
+}
+fn fx_set_lum(c: vec3<f32>, l: f32) -> vec3<f32> {
+    return fx_clip_color(c + (l - fx_lum(c)));
+}
+fn fx_set_sat(c: vec3<f32>, s: f32) -> vec3<f32> {
+    let mn = min(c.r, min(c.g, c.b));
+    let mx = max(c.r, max(c.g, c.b));
+    if (mx > mn) {
+        return (c - mn) * (s / (mx - mn));
+    }
+    return vec3<f32>(0.0, 0.0, 0.0);
+}
+fn fx_blend_mode_color(mode: u32, cs: vec3<f32>, cb: vec3<f32>) -> vec3<f32> {
+    if (mode == 1u) { return cs * cb; }
+    if (mode == 2u) { return vec3<f32>(1.0) - (vec3<f32>(1.0) - cs) * (vec3<f32>(1.0) - cb); }
+    if (mode == 3u) { return select(vec3<f32>(1.0) - 2.0 * (vec3<f32>(1.0) - cs) * (vec3<f32>(1.0) - cb), 2.0 * cs * cb, cb < vec3<f32>(0.5)); }
+    if (mode == 4u) { return min(cs, cb); }
+    if (mode == 5u) { return max(cs, cb); }
+    if (mode == 6u) { return select(vec3<f32>(1.0), min(cb / max(vec3<f32>(1.0) - cs, vec3<f32>(0.0001)), vec3<f32>(1.0)), cs >= vec3<f32>(1.0)); }
+    if (mode == 7u) { return select(vec3<f32>(0.0), max(vec3<f32>(1.0) - (vec3<f32>(1.0) - cb) / max(cs, vec3<f32>(0.0001)), vec3<f32>(0.0)), cs <= vec3<f32>(0.0)); }
+    if (mode == 8u) { return select(vec3<f32>(1.0) - 2.0 * (vec3<f32>(1.0) - cs) * (vec3<f32>(1.0) - cb), 2.0 * cs * cb, cs < vec3<f32>(0.5)); }
+    if (mode == 9u) {
+        // W3C soft-light.
+        let d = select(sqrt(max(cb, vec3<f32>(0.0))), (((16.0 * cb - 12.0) * cb + 4.0) * cb), cb < vec3<f32>(0.25));
+        return select(
+            cb + (2.0 * cs - 1.0) * (d - cb),
+            cb - (1.0 - 2.0 * cs) * cb * (1.0 - cb),
+            cs <= vec3<f32>(0.5));
+    }
+    if (mode == 10u) { return abs(cb - cs); }
+    if (mode == 11u) { return cb + cs - 2.0 * cb * cs; }
+    if (mode == 12u) { let blended = fx_set_sat(cs, fx_sat(cb)); return fx_set_lum(blended, fx_lum(cb)); }
+    if (mode == 13u) { return fx_set_lum(fx_set_sat(cb, fx_sat(cs)), fx_lum(cb)); }
+    if (mode == 14u) { let blended = fx_set_sat(cs, fx_sat(cb)); return fx_set_lum(blended, fx_lum(cb)); }
+    if (mode == 15u) { return fx_set_lum(cb, fx_lum(cs)); }
+    if (mode == 16u) { return saturate(cs + cb); }
+    return cs;
+}
+
 fn fx_blur_sample(uv: vec2<f32>, fx: FxQuad) -> vec4<f32> {
     let radius = fx.blur_radius;
     let texel = 1.0 / globals.viewport_size;
@@ -1445,6 +1505,21 @@ fn fs_fx_quad(input: FxQuadVarying) -> @location(0) vec4<f32> {
     }
     let distance = quad_sdf(src, fx.bounds, fx.corner_radii);
     let alpha = mcol.a * fx.opacity * saturate(0.5 - distance);
+    // PlainUI patch: CSS blend against the backdrop copy (mirrors the
+    // DX `fx.pad2 != 0u` block; `t_blend` holds the frame-so-far at
+    // screen coordinates, sampled at the same `uv` as the capture).
+    if (fx.pad2 != 0u) {
+        let dst_premult = textureSample(t_blend, s_blend, uv);
+        let cb = select(dst_premult.rgb, dst_premult.rgb / max(dst_premult.a, 0.0001), dst_premult.a > 0.0001);
+        let ab = dst_premult.a;
+        let as_ = alpha;
+        let blended = fx_blend_mode_color(fx.pad2, saturate(mcol.rgb), saturate(cb));
+        let co = as_ * (1.0 - ab) * saturate(mcol.rgb)
+            + as_ * ab * blended
+            + (1.0 - as_) * ab * saturate(cb);
+        let ao = as_ + ab * (1.0 - as_);
+        return vec4<f32>(co, ao);
+    }
     return vec4<f32>(mcol.rgb * alpha, alpha);
 }
 

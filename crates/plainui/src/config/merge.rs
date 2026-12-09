@@ -326,6 +326,70 @@ impl PlainUIConfig {
             *overrides.dockable_panel,
         );
         *self.sheet = merge_component_config(std::mem::take(&mut *self.sheet), *overrides.sheet);
+        *self.combobox =
+            merge_component_config(std::mem::take(&mut *self.combobox), *overrides.combobox);
+        *self.multi_select = merge_component_config(
+            std::mem::take(&mut *self.multi_select),
+            *overrides.multi_select,
+        );
+        *self.autocomplete = merge_component_config(
+            std::mem::take(&mut *self.autocomplete),
+            *overrides.autocomplete,
+        );
+        *self.toggle_group = merge_component_config(
+            std::mem::take(&mut *self.toggle_group),
+            *overrides.toggle_group,
+        );
+        *self.segmented_control = merge_component_config(
+            std::mem::take(&mut *self.segmented_control),
+            *overrides.segmented_control,
+        );
+        *self.input_group = merge_component_config(
+            std::mem::take(&mut *self.input_group),
+            *overrides.input_group,
+        );
+        *self.otp_input =
+            merge_component_config(std::mem::take(&mut *self.otp_input), *overrides.otp_input);
+        *self.range_slider = merge_component_config(
+            std::mem::take(&mut *self.range_slider),
+            *overrides.range_slider,
+        );
+        *self.calendar =
+            merge_component_config(std::mem::take(&mut *self.calendar), *overrides.calendar);
+        *self.date_picker = merge_component_config(
+            std::mem::take(&mut *self.date_picker),
+            *overrides.date_picker,
+        );
+        *self.time_picker = merge_component_config(
+            std::mem::take(&mut *self.time_picker),
+            *overrides.time_picker,
+        );
+        *self.date_range_picker = merge_component_config(
+            std::mem::take(&mut *self.date_range_picker),
+            *overrides.date_range_picker,
+        );
+        *self.command_palette = merge_component_config(
+            std::mem::take(&mut *self.command_palette),
+            *overrides.command_palette,
+        );
+        *self.list_view =
+            merge_component_config(std::mem::take(&mut *self.list_view), *overrides.list_view);
+        *self.table = merge_component_config(std::mem::take(&mut *self.table), *overrides.table);
+        *self.data_table =
+            merge_component_config(std::mem::take(&mut *self.data_table), *overrides.data_table);
+        *self.tree_view =
+            merge_component_config(std::mem::take(&mut *self.tree_view), *overrides.tree_view);
+        *self.tree_grid =
+            merge_component_config(std::mem::take(&mut *self.tree_grid), *overrides.tree_grid);
+        *self.property_grid = merge_component_config(
+            std::mem::take(&mut *self.property_grid),
+            *overrides.property_grid,
+        );
+        *self.file_explorer = merge_component_config(
+            std::mem::take(&mut *self.file_explorer),
+            *overrides.file_explorer,
+        );
+        *self.kanban = merge_component_config(std::mem::take(&mut *self.kanban), *overrides.kanban);
         self
     }
 }
@@ -446,6 +510,10 @@ impl ComponentConfigMerge for crate::components::dockable_panel::DockablePanelCo
             closable: other.closable.or(self.closable),
             pinnable: other.pinnable.or(self.pinnable),
             resizable_edge: other.resizable_edge.or(self.resizable_edge),
+            floating: other.floating.or(self.floating),
+            float_position: other.float_position.or(self.float_position),
+            float_bounds: other.float_bounds.or(self.float_bounds),
+            float_size: other.float_size.or(self.float_size),
             styles: self.styles.merge(other.styles),
             accessibility: self.accessibility.merged(other.accessibility),
             custom_variant: other.custom_variant.or(self.custom_variant),

@@ -395,6 +395,49 @@ pub struct PlainUIConfig {
     pub dockable_panel: Box<crate::components::dockable_panel::DockablePanelConfig>,
     /// Sheet defaults ([components.sheet]).
     pub sheet: Box<crate::components::overlays::SheetConfig>,
+    /// Combobox defaults ([components.combobox]).
+    pub combobox: Box<crate::components::forms::combobox::ComboboxConfig>,
+    /// Multi-select defaults ([components.multi_select]).
+    pub multi_select: Box<crate::components::forms::multi_select::MultiSelectConfig>,
+    /// Autocomplete defaults ([components.autocomplete]).
+    pub autocomplete: Box<crate::components::forms::autocomplete::AutocompleteConfig>,
+    /// Toggle-group defaults ([components.toggle_group]).
+    pub toggle_group: Box<crate::components::button::ToggleGroupConfig>,
+    /// Segmented-control defaults ([components.segmented_control]).
+    pub segmented_control: Box<crate::components::button::SegmentedControlConfig>,
+    /// Input-group defaults ([components.input_group]).
+    pub input_group: Box<crate::components::forms::input_group::InputGroupConfig>,
+    /// OTP-input defaults ([components.otp_input]).
+    pub otp_input: Box<crate::components::forms::otp_input::OTPInputConfig>,
+    /// Range-slider defaults ([components.range_slider]).
+    pub range_slider: Box<crate::components::forms::range_slider::RangeSliderConfig>,
+    /// Calendar defaults ([components.calendar]).
+    pub calendar: Box<crate::components::forms::date_time::CalendarConfig>,
+    /// Date-picker defaults ([components.date_picker]).
+    pub date_picker: Box<crate::components::forms::date_time::DatePickerConfig>,
+    /// Time-picker defaults ([components.time_picker]).
+    pub time_picker: Box<crate::components::forms::date_time::TimePickerConfig>,
+    /// Date-range-picker defaults ([components.date_range_picker]).
+    pub date_range_picker: Box<crate::components::forms::date_time::DateRangePickerConfig>,
+    /// Command-palette defaults ([components.command_palette]).
+    pub command_palette:
+        Box<crate::components::overlay_components::command_palette::CommandPaletteConfig>,
+    /// List-view defaults ([components.list_view]).
+    pub list_view: Box<crate::components::data::listview::ListViewConfig>,
+    /// Table defaults ([components.table]).
+    pub table: Box<crate::components::data::table::TableConfig>,
+    /// Data-table defaults ([components.data_table]).
+    pub data_table: Box<crate::components::data::datatable::DataTableConfig>,
+    /// Tree-view defaults ([components.tree_view]).
+    pub tree_view: Box<crate::components::data::treeview::TreeViewConfig>,
+    /// Tree-grid defaults ([components.tree_grid]).
+    pub tree_grid: Box<crate::components::data::treeview::TreeGridConfig>,
+    /// Property-grid defaults ([components.property_grid]).
+    pub property_grid: Box<crate::components::data::propertygrid::PropertyGridConfig>,
+    /// File-explorer defaults ([components.file_explorer]).
+    pub file_explorer: Box<crate::components::data::fileexplorer::FileExplorerConfig>,
+    /// Kanban defaults ([components.kanban]).
+    pub kanban: Box<crate::components::data::kanban::KanbanConfig>,
     /// Named typography presets.
     pub typographies: Vec<(String, TypographyPreset)>,
     /// Named shadow presets.

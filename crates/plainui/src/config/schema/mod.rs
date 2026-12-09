@@ -1337,6 +1337,163 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
         if let Some(raw) = want_str(&mut values, "components.masked_input.placeholder")? {
             config.masked_input.placeholder = Some(Box::leak(raw.into_boxed_str()) as &'static str);
         }
+        config.combobox.disabled = want_bool(&mut values, "components.combobox.disabled")?;
+        config.combobox.allow_custom = want_bool(&mut values, "components.combobox.allow_custom")?;
+        if let Some(raw) = want_str(&mut values, "components.combobox.empty_text")? {
+            config.combobox.empty_text = Some(Box::leak(raw.into_boxed_str()) as &'static str);
+        }
+        config.multi_select.disabled = want_bool(&mut values, "components.multi_select.disabled")?;
+        if let Some(raw) = want_str(&mut values, "components.multi_select.placeholder")? {
+            config.multi_select.placeholder = Some(Box::leak(raw.into_boxed_str()) as &'static str);
+        }
+        config.autocomplete.disabled = want_bool(&mut values, "components.autocomplete.disabled")?;
+        config.autocomplete.max_visible =
+            want_u64(&mut values, "components.autocomplete.max_visible")?.map(|v| v as usize);
+        if let Some(raw) = want_str(&mut values, "components.autocomplete.empty_text")? {
+            config.autocomplete.empty_text = Some(Box::leak(raw.into_boxed_str()) as &'static str);
+        }
+
+        // --- Round-4 config families (actions/forms/date/data) ---
+        for disabled_key in [
+            "toggle_group",
+            "segmented_control",
+            "input_group",
+            "otp_input",
+            "range_slider",
+        ] {
+            let v = want_bool(&mut values, &format!("components.{disabled_key}.disabled"))?;
+            match disabled_key {
+                "toggle_group" => config.toggle_group.disabled = v,
+                "segmented_control" => config.segmented_control.disabled = v,
+                "input_group" => config.input_group.disabled = v,
+                "otp_input" => config.otp_input.disabled = v,
+                _ => config.range_slider.disabled = v,
+            }
+        }
+        config.calendar.disabled = want_bool(&mut values, "components.calendar.disabled")?;
+        config.date_picker.disabled = want_bool(&mut values, "components.date_picker.disabled")?;
+        config.time_picker.disabled = want_bool(&mut values, "components.time_picker.disabled")?;
+        config.date_range_picker.disabled =
+            want_bool(&mut values, "components.date_range_picker.disabled")?;
+        fn weekday_from(
+            raw: &str,
+            key: &str,
+        ) -> Result<crate::components::forms::date_time::Weekday> {
+            use crate::components::forms::date_time::Weekday;
+            Ok(match raw.trim().to_lowercase().as_str() {
+                "monday" | "mon" => Weekday::Monday,
+                "tuesday" | "tue" => Weekday::Tuesday,
+                "wednesday" | "wed" => Weekday::Wednesday,
+                "thursday" | "thu" => Weekday::Thursday,
+                "friday" | "fri" => Weekday::Friday,
+                "saturday" | "sat" => Weekday::Saturday,
+                "sunday" | "sun" => Weekday::Sunday,
+                other => {
+                    return Err(validation(format!("{key}: unknown weekday {other:?}")));
+                }
+            })
+        }
+        if let Some(raw) = want_str(&mut values, "components.calendar.first_weekday")? {
+            config.calendar.first_weekday =
+                Some(weekday_from(&raw, "components.calendar.first_weekday")?);
+        }
+        if let Some(raw) = want_str(&mut values, "components.date_picker.first_weekday")? {
+            config.date_picker.first_weekday =
+                Some(weekday_from(&raw, "components.date_picker.first_weekday")?);
+        }
+        if let Some(raw) = want_str(&mut values, "components.date_range_picker.first_weekday")? {
+            config.date_range_picker.first_weekday = Some(weekday_from(
+                &raw,
+                "components.date_range_picker.first_weekday",
+            )?);
+        }
+        if let Some(raw) = want_str(&mut values, "components.date_picker.placeholder")? {
+            config.date_picker.placeholder = Some(Box::leak(raw.into_boxed_str()) as &'static str);
+        }
+        if let Some(raw) = want_str(&mut values, "components.time_picker.placeholder")? {
+            config.time_picker.placeholder = Some(Box::leak(raw.into_boxed_str()) as &'static str);
+        }
+        if let Some(raw) = want_str(&mut values, "components.date_range_picker.placeholder")? {
+            config.date_range_picker.placeholder =
+                Some(Box::leak(raw.into_boxed_str()) as &'static str);
+        }
+        config.command_palette.disabled =
+            want_bool(&mut values, "components.command_palette.disabled")?;
+        if let Some(raw) = want_str(&mut values, "components.command_palette.placeholder")? {
+            config.command_palette.placeholder =
+                Some(Box::leak(raw.into_boxed_str()) as &'static str);
+        }
+        config.time_picker.show_seconds =
+            want_bool(&mut values, "components.time_picker.show_seconds")?;
+        config.time_picker.step =
+            want_u64(&mut values, "components.time_picker.step")?.map(|v| v as u32);
+        config.list_view.row_height =
+            want_positive(&mut values, "components.list_view.row_height")?;
+        config.table.row_height = want_positive(&mut values, "components.table.row_height")?;
+        config.table.zebra = want_bool(&mut values, "components.table.zebra")?;
+        config.table.hover_rows = want_bool(&mut values, "components.table.hover_rows")?;
+        config.data_table.row_height =
+            want_positive(&mut values, "components.data_table.row_height")?;
+        config.data_table.page_size =
+            want_u64(&mut values, "components.data_table.page_size")?.map(|v| v as usize);
+        config.data_table.zebra = want_bool(&mut values, "components.data_table.zebra")?;
+        config.data_table.hover_rows = want_bool(&mut values, "components.data_table.hover_rows")?;
+        config.tree_view.row_height =
+            want_positive(&mut values, "components.tree_view.row_height")?;
+        config.tree_view.indent_px =
+            want_nonnegative(&mut values, "components.tree_view.indent_px")?;
+        config.tree_grid.row_height =
+            want_positive(&mut values, "components.tree_grid.row_height")?;
+        config.tree_grid.indent_px =
+            want_nonnegative(&mut values, "components.tree_grid.indent_px")?;
+        config.property_grid.label_width =
+            want_positive(&mut values, "components.property_grid.label_width")?;
+        if let Some(raw) = want_str(&mut values, "components.file_explorer.view_mode")? {
+            config.file_explorer.view_mode = Some(match raw.trim().to_lowercase().as_str() {
+                "list" => crate::components::fileexplorer::FileViewMode::List,
+                "grid" => crate::components::fileexplorer::FileViewMode::Grid,
+                other => {
+                    return Err(validation(format!(
+                        "components.file_explorer.view_mode: unknown value {other:?} (expected list or grid)"
+                    )));
+                }
+            });
+        }
+        config.file_explorer.breadcrumbs =
+            want_bool(&mut values, "components.file_explorer.breadcrumbs")?;
+        config.file_explorer.row_height =
+            want_positive(&mut values, "components.file_explorer.row_height")?;
+        {
+            let field_raw = want_str(&mut values, "components.file_explorer.sort_field")?;
+            let dir_raw = want_str(&mut values, "components.file_explorer.sort_direction")?;
+            if field_raw.is_some() || dir_raw.is_some() {
+                let field = match field_raw.as_deref().map(str::trim) {
+                    None | Some("name") => crate::components::fileexplorer::FileSortField::Name,
+                    Some("size") => crate::components::fileexplorer::FileSortField::Size,
+                    Some("modified") => crate::components::fileexplorer::FileSortField::Modified,
+                    Some(other) => {
+                        return Err(validation(format!(
+                            "components.file_explorer.sort_field: unknown value {other:?} (expected name, size, or modified)"
+                        )));
+                    }
+                };
+                let direction = match dir_raw.as_deref().map(str::trim) {
+                    None | Some("ascending") => {
+                        crate::components::fileexplorer::FileSortDirection::Ascending
+                    }
+                    Some("descending") => {
+                        crate::components::fileexplorer::FileSortDirection::Descending
+                    }
+                    Some(other) => {
+                        return Err(validation(format!(
+                            "components.file_explorer.sort_direction: unknown value {other:?} (expected ascending or descending)"
+                        )));
+                    }
+                };
+                config.file_explorer.sort = Some((field, direction));
+            }
+        }
+        config.kanban.column_width = want_positive(&mut values, "components.kanban.column_width")?;
         config.sidebar.collapsed = want_bool(&mut values, "components.sidebar.collapsed")?;
         config.sidebar.width = want_positive(&mut values, "components.sidebar.width")?;
         config.sidebar.collapsed_width =
@@ -1707,6 +1864,24 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
             "pagination",
             "stepper",
             "navigation_menu",
+            "toggle_group",
+            "segmented_control",
+            "input_group",
+            "otp_input",
+            "range_slider",
+            "calendar",
+            "date_picker",
+            "time_picker",
+            "date_range_picker",
+            "command_palette",
+            "list_view",
+            "table",
+            "data_table",
+            "tree_view",
+            "tree_grid",
+            "property_grid",
+            "file_explorer",
+            "kanban",
         ] {
             if let Some(raw) = want_str(&mut values, &format!("components.{name}.motion"))? {
                 component_motion_refs.push((name.to_string(), raw));
@@ -1747,6 +1922,23 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
                     | "select"
                     | "radio"
                     | "input"
+                    | "toggle_group"
+                    | "segmented_control"
+                    | "input_group"
+                    | "otp_input"
+                    | "range_slider"
+                    | "calendar"
+                    | "date_picker"
+                    | "time_picker"
+                    | "date_range_picker"
+                    | "list_view"
+                    | "table"
+                    | "data_table"
+                    | "tree_view"
+                    | "tree_grid"
+                    | "property_grid"
+                    | "file_explorer"
+                    | "kanban"
             ) {
                 if let Some(raw) = want_str(&mut values, &format!("components.{name}.variant"))? {
                     component_variant_refs.push((name.to_string(), raw));
@@ -1757,6 +1949,9 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
         // no motion/effect fields, so only the accessible
         // label/description keys are consumed for them here.
         for name in [
+            "combobox",
+            "multi_select",
+            "autocomplete",
             "sidebar",
             "toolbar",
             "status_bar",

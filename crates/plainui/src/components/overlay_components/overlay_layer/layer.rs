@@ -814,7 +814,10 @@ impl Element for AnchoredLayer {
             let shared_drag = shared.clone();
             let gid_down = gid.clone();
             let owner_down = capture_owner.clone();
-            window.on_mouse_event(move |event: &MouseDownEvent, _phase, window, _cx| {
+            window.on_mouse_event(move |event: &MouseDownEvent, phase, window, _cx| {
+                if phase != gpui::DispatchPhase::Bubble {
+                    return;
+                }
                 if event.button != MouseButton::Left {
                     return;
                 }
@@ -875,7 +878,10 @@ impl Element for AnchoredLayer {
             });
             let shared_move = shared.clone();
             let gid_move = gid.clone();
-            window.on_mouse_event(move |_event: &gpui::MouseMoveEvent, _phase, window, _cx| {
+            window.on_mouse_event(move |_event: &gpui::MouseMoveEvent, phase, window, _cx| {
+                if phase != gpui::DispatchPhase::Bubble {
+                    return;
+                }
                 let pos = window.mouse_position();
                 let viewport = window.viewport_size();
                 let max_thickness = match spec.edge {
@@ -923,7 +929,10 @@ impl Element for AnchoredLayer {
             let actions_up = actions.clone();
             let gid_up = gid.clone();
             let owner_up = capture_owner.clone();
-            window.on_mouse_event(move |event: &MouseUpEvent, _phase, window, cx| {
+            window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
+                if phase != gpui::DispatchPhase::Bubble {
+                    return;
+                }
                 if event.button != MouseButton::Left {
                     return;
                 }

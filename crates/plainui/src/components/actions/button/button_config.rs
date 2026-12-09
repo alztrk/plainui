@@ -21,7 +21,7 @@ use super::core_types::*;
 ///     .style(PRIMARY_STYLE)
 ///     .tooltip(SAVE_TOOLTIP);
 /// ```
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct ButtonConfig {
     /// Visual variant.
     pub variant: Option<ButtonVariant>,
@@ -50,7 +50,7 @@ pub struct ButtonConfig {
     pub motion_trigger: AnimationTrigger,
     /// Surface effect stack (gradient/shadows/border/radius/
     /// opacity/translate; see `EFFECTS.md`).
-    pub effect: Option<EffectConfig>,
+    pub effect: Option<Box<EffectConfig>>,
     /// Accessibility defaults.
     pub accessibility: crate::accessibility::AccessibilityConfig,
 }
@@ -205,8 +205,8 @@ impl ButtonConfig {
 
     /// Surface effect stack.
     #[must_use]
-    pub const fn effect(mut self, effect: EffectConfig) -> ButtonConfig {
-        self.effect = Some(effect);
+    pub fn effect(mut self, effect: EffectConfig) -> ButtonConfig {
+        self.effect = Some(Box::new(effect));
         self
     }
 
@@ -215,7 +215,7 @@ impl ButtonConfig {
     #[must_use]
     pub fn effect_preset(mut self, name: &str) -> ButtonConfig {
         if let Some(effect) = crate::config::current().effect_named(name) {
-            self.effect = Some(effect);
+            self.effect = Some(Box::new(effect));
         }
         self
     }

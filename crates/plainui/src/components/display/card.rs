@@ -10,7 +10,7 @@ use gpui::{AnyElement, ElementId, Hsla, IntoElement, ParentElement, Styled, div}
 /// Reusable card configuration (static data only; callbacks and
 /// runtime state stay on the builder). Apply with `.config(..)`:
 /// only set fields are applied, later builders override the config.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct CardConfig {
     /// Elevated shadow.
     pub elevated: Option<bool>,
@@ -25,7 +25,7 @@ pub struct CardConfig {
     /// Trigger for `motion`.
     pub motion_trigger: crate::motion::AnimationTrigger,
     /// Surface effect applied to the whole component.
-    pub effect: Option<crate::effects::EffectConfig>,
+    pub effect: Option<Box<crate::effects::EffectConfig>>,
     /// Accessibility defaults.
     pub accessibility: crate::accessibility::AccessibilityConfig,
 }
@@ -96,8 +96,8 @@ impl CardConfig {
 
     /// Surface effect.
     #[must_use]
-    pub const fn effect(mut self, effect: crate::effects::EffectConfig) -> CardConfig {
-        self.effect = Some(effect);
+    pub fn effect(mut self, effect: crate::effects::EffectConfig) -> CardConfig {
+        self.effect = Some(Box::new(effect));
         self
     }
 
@@ -117,7 +117,7 @@ impl CardConfig {
     #[must_use]
     pub fn effect_preset(mut self, name: &str) -> CardConfig {
         if let Some(effect) = crate::config::current().effect_named(name) {
-            self.effect = Some(effect);
+            self.effect = Some(Box::new(effect));
         }
         self
     }
@@ -177,7 +177,7 @@ impl Card {
             motion: None,
             effect: None,
         };
-        let defaults = crate::config::current().card;
+        let defaults = crate::config::current().card.clone();
         if let Some(elevated) = defaults.elevated {
             card.elevated = elevated;
         }
@@ -191,7 +191,7 @@ impl Card {
             card.motion = Some((motion, defaults.motion_trigger));
         }
         if let Some(effect) = defaults.effect {
-            card.effect = Some(effect);
+            card.effect = Some(*effect);
         }
         card
     }
@@ -271,7 +271,7 @@ impl Card {
             self.motion = Some((motion, config.motion_trigger));
         }
         if let Some(effect) = config.effect {
-            self.effect = Some(effect);
+            self.effect = Some(*effect);
         }
         self
     }

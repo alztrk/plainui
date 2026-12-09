@@ -227,10 +227,10 @@ impl DesignSystem {
         system.theme = theme;
         if let Some(radius) = kind.button_radius() {
             let mut config = PlainUIConfig::default();
-            config.button = ButtonDefaults {
+            config.button = Box::new(ButtonDefaults {
                 radius: Some(radius),
                 ..ButtonDefaults::default()
-            };
+            });
             system = system.with_config(config);
         }
         system

@@ -19,7 +19,7 @@ use std::time::Duration;
 use super::helpers::*;
 
 /// Reusable dialog configuration (const-friendly).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct DialogConfig {
     /// Modal (blocks background interaction + traps focus).
     pub modal: bool,
@@ -36,7 +36,7 @@ pub struct DialogConfig {
     /// Exit animation (duration drives exit fade; `None` = motion's).
     pub exit_animation: Option<AnimationConfig>,
     /// Surface effect stack.
-    pub effect: Option<EffectConfig>,
+    pub effect: Option<Box<EffectConfig>>,
     /// Maximum width in logical px.
     pub max_width: Option<f32>,
     /// Maximum height in logical px.
@@ -118,8 +118,8 @@ impl DialogConfig {
 
     /// Surface effect stack.
     #[must_use]
-    pub const fn effect(mut self, effect: EffectConfig) -> DialogConfig {
-        self.effect = Some(effect);
+    pub fn effect(mut self, effect: EffectConfig) -> DialogConfig {
+        self.effect = Some(Box::new(effect));
         self
     }
 
@@ -201,7 +201,9 @@ impl Dialog {
             accessibility: AccessibilityInfo::for_role(SemanticRole::Dialog),
             kind: OverlayKind::ModalDialog,
         };
-        dialog.config = dialog.config.merged(crate::config::current().dialog);
+        dialog.config = dialog
+            .config
+            .merged((*crate::config::current().dialog).clone());
         if let Some(preset) = crate::config::current().dialog_preset_name() {
             if let Some(config) = crate::config::current().dialog_named(preset) {
                 dialog.config = dialog.config.merged(config);
@@ -417,7 +419,7 @@ impl IntoElement for Dialog {
         let description = self.description.clone();
         let close_button = self.close_button;
         let motion_cfg = self.config.motion;
-        let effect_cfg = self.config.effect;
+        let effect_cfg = self.config.effect.as_deref().copied();
         let max_w = self.config.max_width;
         let max_h = self.config.max_height;
         let builder: OverlayContentBuilder = Rc::new(move |ctx: &LayerContext| {

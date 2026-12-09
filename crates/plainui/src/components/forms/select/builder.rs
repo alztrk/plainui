@@ -101,7 +101,7 @@ impl<V> Select<V> {
             wrap_navigation: true,
             typeahead_enabled: true,
         };
-        let defaults = crate::config::current().select;
+        let defaults = crate::config::current().select.clone();
         if let Some(placeholder) = defaults.placeholder {
             select.placeholder = placeholder.into();
         }
@@ -112,7 +112,7 @@ impl<V> Select<V> {
             select.motion = Some((motion, defaults.motion_trigger));
         }
         if let Some(effect) = defaults.effect {
-            select.effect = Some(effect);
+            select.effect = Some(*effect);
         }
         if defaults.overlay != crate::overlay::OverlayConfig::default() {
             select.overlay = defaults.overlay;
@@ -249,7 +249,7 @@ impl<V> Select<V> {
             self.motion = Some((motion, config.motion_trigger));
         }
         if let Some(effect) = config.effect {
-            self.effect = Some(effect);
+            self.effect = Some(*effect);
         }
         self
     }

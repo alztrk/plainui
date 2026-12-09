@@ -36,7 +36,8 @@ pub struct SelectableTextState {
     last_lines: Vec<PaintLine>,
     display_map_cache: Option<crate::text_mapping::TextIndexMap>,
     paint_transform: Option<crate::rendering::Transform2D>,
-    styles: StyleProps,
+    // Boxed: StyleProps is ~6 KiB (see TextInputState).
+    styles: Box<StyleProps>,
 }
 
 impl SelectableTextState {
@@ -44,7 +45,7 @@ impl SelectableTextState {
     #[must_use]
     pub fn new(cx: &mut Context<Self>, text: impl Into<String>) -> SelectableTextState {
         SelectableTextState {
-            styles: StyleProps::default(),
+            styles: Box::new(StyleProps::default()),
             engine: crate::text_engine::TextEditingEngine::with_content(text),
             theme: None,
             font_size: TextSize::Base,
@@ -622,7 +623,7 @@ impl Render for SelectableTextState {
             .on_action(cx.listener(|_this: &mut Self, _event: &Cut, _w, _cx| {}))
             .on_action(cx.listener(|_this: &mut Self, _event: &Paste, _w, _cx| {}))
             .child(SelectablePaintElement { state: cx.entity() });
-        let styled = self.styles.apply_all(element, &theme, false);
+        let styled = (*self.styles).apply_all(element, &theme, false);
         let info = crate::accessibility::AccessibilityInfo::for_role(
             crate::accessibility::SemanticRole::StaticText,
         );

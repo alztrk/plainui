@@ -48,7 +48,9 @@ impl Popover {
             theme: None,
             accessibility: AccessibilityInfo::for_role(SemanticRole::Group),
         };
-        popover.config = popover.config.merged(crate::config::current().popover);
+        popover.config = popover
+            .config
+            .merged((*crate::config::current().popover).clone());
         if let Some(preset) = crate::config::current().popover_preset_name() {
             if let Some(config) = crate::config::current().popover_named(preset) {
                 popover.config = popover.config.merged(config);
@@ -222,7 +224,7 @@ impl IntoElement for Popover {
         let header = slot_cell(self.header);
         let footer = slot_cell(self.footer);
         let motion_cfg = self.config.motion;
-        let effect_cfg = self.config.effect;
+        let effect_cfg = self.config.effect.as_deref().copied();
         let builder: OverlayContentBuilder = Rc::new(move |ctx: &LayerContext| {
             let theme = &ctx.theme;
             let mut col = surface(theme, Radius::Lg)

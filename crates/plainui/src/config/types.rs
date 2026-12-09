@@ -287,7 +287,7 @@ pub struct PlainUIConfig {
     /// Scrollbar defaults.
     pub scrollbar: ScrollbarDefaults,
     /// Button defaults.
-    pub button: ButtonDefaults,
+    pub button: Box<ButtonDefaults>,
     /// Named style presets.
     pub styles: Vec<(String, StylePreset)>,
     /// Named headless behaviour presets.
@@ -306,43 +306,43 @@ pub struct PlainUIConfig {
     pub breakpoints: Vec<(String, f32)>,
     /// Per-component defaults (applied at construction where the
     /// component has no explicit constructor value for the field).
-    pub badge: crate::components::badge::BadgeConfig,
+    pub badge: Box<crate::components::badge::BadgeConfig>,
     /// Card defaults.
-    pub card: crate::components::card::CardConfig,
+    pub card: Box<crate::components::card::CardConfig>,
     /// Checkbox defaults.
-    pub checkbox: crate::components::checkbox::CheckboxConfig,
+    pub checkbox: Box<crate::components::checkbox::CheckboxConfig>,
     /// Switch defaults.
-    pub switch: crate::components::switch::SwitchConfig,
+    pub switch: Box<crate::components::switch::SwitchConfig>,
     /// Slider defaults.
-    pub slider: crate::components::slider::SliderConfig,
+    pub slider: Box<crate::components::slider::SliderConfig>,
     /// Separator defaults.
-    pub separator: crate::components::separator::SeparatorConfig,
+    pub separator: Box<crate::components::separator::SeparatorConfig>,
     /// Progress bar defaults.
-    pub progress: crate::components::progress::ProgressBarConfig,
+    pub progress: Box<crate::components::progress::ProgressBarConfig>,
     /// Label defaults.
-    pub label: crate::components::label::LabelConfig,
+    pub label: Box<crate::components::label::LabelConfig>,
     /// Avatar defaults.
-    pub avatar: crate::components::avatar::AvatarConfig,
+    pub avatar: Box<crate::components::avatar::AvatarConfig>,
     /// Spinner defaults.
-    pub spinner: crate::components::spinner::SpinnerConfig,
+    pub spinner: Box<crate::components::spinner::SpinnerConfig>,
     /// Skeleton defaults.
-    pub skeleton: crate::components::skeleton::SkeletonConfig,
+    pub skeleton: Box<crate::components::skeleton::SkeletonConfig>,
     /// Tabs defaults.
-    pub tabs: crate::components::tabs::TabsConfig,
+    pub tabs: Box<crate::components::tabs::TabsConfig>,
     /// Select defaults.
-    pub select: crate::components::select::SelectConfig,
+    pub select: Box<crate::components::select::SelectConfig>,
     /// Radio defaults (button + group).
-    pub radio: crate::components::radio::RadioConfig,
+    pub radio: Box<crate::components::radio::RadioConfig>,
     /// Text input defaults.
-    pub input: crate::components::text_input::TextInputConfig,
+    pub input: Box<crate::components::text_input::TextInputConfig>,
     /// Collapsible defaults.
-    pub collapsible: crate::components::collapsible::CollapsibleConfig,
+    pub collapsible: Box<crate::components::collapsible::CollapsibleConfig>,
     /// Accordion defaults.
-    pub accordion: crate::components::collapsible::AccordionConfig,
+    pub accordion: Box<crate::components::collapsible::AccordionConfig>,
     /// ListBox defaults.
-    pub listbox: crate::components::listbox::ListBoxConfig,
+    pub listbox: Box<crate::components::listbox::ListBoxConfig>,
     /// Number input defaults.
-    pub number_input: crate::components::number_input::NumberInputConfig,
+    pub number_input: Box<crate::components::number_input::NumberInputConfig>,
     /// Named typography presets.
     pub typographies: Vec<(String, TypographyPreset)>,
     /// Named shadow presets.
@@ -398,15 +398,15 @@ pub struct PlainUIConfig {
     /// Default select preset name (`[components.select] preset`).
     pub select_preset: Option<String>,
     /// Popover defaults ([components.popover]).
-    pub popover: crate::components::overlays::PopoverConfig,
+    pub popover: Box<crate::components::overlays::PopoverConfig>,
     /// Dialog defaults ([components.dialog]).
-    pub dialog: crate::components::overlays::DialogConfig,
+    pub dialog: Box<crate::components::overlays::DialogConfig>,
     /// Drawer defaults ([components.drawer]).
-    pub drawer: crate::components::overlays::DrawerConfig,
+    pub drawer: Box<crate::components::overlays::DrawerConfig>,
     /// Dropdown-menu defaults ([components.dropdown_menu]).
-    pub menu: crate::components::menus::MenuConfig,
+    pub menu: Box<crate::components::menus::MenuConfig>,
     /// Hover-card defaults ([components.hover_card]).
-    pub hover_card: crate::components::overlays::HoverCardConfig,
+    pub hover_card: Box<crate::components::overlays::HoverCardConfig>,
     /// Global default icon pack for semantic icons ([icons] pack).
     pub icon_pack: Option<crate::icons::IconPack>,
     /// Semantic icon overrides ([icons.semantic]).

@@ -18,7 +18,7 @@ pub enum Orientation {
 /// Reusable separator configuration (static data only; callbacks and
 /// runtime state stay on the builder). Apply with `.config(..)`:
 /// only set fields are applied, later builders override the config.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 /// A thin divider between content sections.
 pub struct SeparatorConfig {
     /// Orientation.
@@ -34,7 +34,7 @@ pub struct SeparatorConfig {
     /// Trigger for `motion`.
     pub motion_trigger: crate::motion::AnimationTrigger,
     /// Surface effect applied to the whole component.
-    pub effect: Option<crate::effects::EffectConfig>,
+    pub effect: Option<Box<crate::effects::EffectConfig>>,
     /// Accessibility defaults.
     pub accessibility: crate::accessibility::AccessibilityConfig,
     /// Custom visual variant style (merged under explicit styles).
@@ -114,8 +114,8 @@ impl SeparatorConfig {
 
     /// Surface effect.
     #[must_use]
-    pub const fn effect(mut self, effect: crate::effects::EffectConfig) -> SeparatorConfig {
-        self.effect = Some(effect);
+    pub fn effect(mut self, effect: crate::effects::EffectConfig) -> SeparatorConfig {
+        self.effect = Some(Box::new(effect));
         self
     }
 
@@ -135,7 +135,7 @@ impl SeparatorConfig {
     #[must_use]
     pub fn effect_preset(mut self, name: &str) -> SeparatorConfig {
         if let Some(effect) = crate::config::current().effect_named(name) {
-            self.effect = Some(effect);
+            self.effect = Some(Box::new(effect));
         }
         self
     }
@@ -177,7 +177,7 @@ impl Separator {
             motion: None,
             effect: None,
         };
-        let defaults = crate::config::current().separator;
+        let defaults = crate::config::current().separator.clone();
         if let Some(orientation) = defaults.orientation {
             separator.orientation = orientation;
         }
@@ -191,7 +191,7 @@ impl Separator {
             separator.motion = Some((motion, defaults.motion_trigger));
         }
         if let Some(effect) = defaults.effect {
-            separator.effect = Some(effect);
+            separator.effect = Some(*effect);
         }
         separator
     }
@@ -274,7 +274,7 @@ impl Separator {
             self.motion = Some((motion, config.motion_trigger));
         }
         if let Some(effect) = config.effect {
-            self.effect = Some(effect);
+            self.effect = Some(*effect);
         }
         self
     }
@@ -380,7 +380,8 @@ impl IntoElement for Separator {
 
     fn into_element(self) -> AnyElement {
         let comp_id = self.identity.clone();
-        let a11y_info = self.accessibility.clone();
+        let mut a11y_info = self.accessibility.clone();
+        a11y_info.decorative = self.decorative;
         let a11y_focus = None;
         let motion_cfg = self.motion;
         let effect_cfg = self.effect;

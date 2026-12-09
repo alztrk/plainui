@@ -18,7 +18,7 @@ use std::time::Duration;
 /// Reusable spinner configuration (static data only; callbacks and
 /// runtime state stay on the builder). Apply with `.config(..)`:
 /// only set fields are applied, later builders override the config.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 /// Rotating loading spinner.
 pub struct SpinnerConfig {
     /// Size in logical px.
@@ -34,7 +34,7 @@ pub struct SpinnerConfig {
     /// Trigger for `motion`.
     pub motion_trigger: crate::motion::AnimationTrigger,
     /// Surface effect applied to the whole component.
-    pub effect: Option<crate::effects::EffectConfig>,
+    pub effect: Option<Box<crate::effects::EffectConfig>>,
     /// Accessibility defaults.
     pub accessibility: crate::accessibility::AccessibilityConfig,
     /// Custom visual variant style (merged under explicit styles).
@@ -108,8 +108,8 @@ impl SpinnerConfig {
 
     /// Surface effect.
     #[must_use]
-    pub const fn effect(mut self, effect: crate::effects::EffectConfig) -> Self {
-        self.effect = Some(effect);
+    pub fn effect(mut self, effect: crate::effects::EffectConfig) -> Self {
+        self.effect = Some(Box::new(effect));
         self
     }
 }
@@ -232,7 +232,7 @@ impl Spinner {
             self.motion = Some((motion, config.motion_trigger));
         }
         if let Some(effect) = config.effect {
-            self.effect = Some(effect);
+            self.effect = Some(*effect);
         }
         self
     }

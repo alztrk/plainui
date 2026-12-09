@@ -82,13 +82,21 @@ pub(super) fn apply_config(config: PlainUIConfig) {
         _ => {}
     }
     set_current(config);
+    // Re-apply `[commands.*]` overrides to the global registry so
+    // reloads take effect on already-registered commands (scoped
+    // registries are owned by callers and not reached here).
+    let current = current();
+    let _ = crate::command::global_registry().apply_overrides(&current);
 }
 
 /// Customizable initialization.
 pub struct PlainUIBuilder {
     pub(super) auto_discover: bool,
     pub(super) path: Option<PathBuf>,
-    pub(super) overrides: Option<PlainUIConfig>,
+    // Boxed: PlainUIConfig is large (hundreds of KiB with inline
+    // per-component configs); keeping it on the stack through the
+    // whole builder chain overflowed small thread stacks.
+    pub(super) overrides: Option<Box<PlainUIConfig>>,
 }
 
 impl PlainUIBuilder {
@@ -111,23 +119,34 @@ impl PlainUIBuilder {
     /// Programmatic overrides merged over the discovered config.
     #[must_use]
     pub fn overrides(mut self, config: PlainUIConfig) -> PlainUIBuilder {
+        self.overrides = Some(Box::new(config));
+        self
+    }
+
+    /// Programmatic overrides supplied already heap-boxed (avoids
+    /// moving the large config through stack frames).
+    #[must_use]
+    pub fn overrides_boxed(mut self, config: Box<PlainUIConfig>) -> PlainUIBuilder {
         self.overrides = Some(config);
         self
     }
 
     /// Initialize the library.
     pub fn init(self) -> Result<(), ConfigError> {
-        let mut config = if let Some(path) = &self.path {
+        // Boxed end-to-end: PlainUIConfig is large; moving it by
+        // value through init/merge/apply on the stack overflowed
+        // default-sized thread stacks.
+        let mut config = Box::new(if let Some(path) = &self.path {
             load_config_file(path)?
         } else if self.auto_discover {
             discover_config()?
         } else {
             PlainUIConfig::default()
-        };
+        });
         if let Some(overrides) = self.overrides {
-            config = config.merge_overrides(overrides);
+            config = Box::new((*config).merge_overrides(*overrides));
         }
-        apply_config(config);
+        apply_config(*config);
         Ok(())
     }
 }

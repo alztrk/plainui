@@ -270,7 +270,7 @@ impl Button {
             self.motion = Some((motion, config.motion_trigger));
         }
         if let Some(effect) = config.effect {
-            self.effect = Some(effect);
+            self.effect = Some(*effect);
         }
         self
     }

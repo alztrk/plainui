@@ -267,35 +267,36 @@ fn exercise_page(
 pub fn run() -> i32 {
     // Keep stderr clean: failures are reported by the harness.
     std::panic::set_hook(Box::new(|_| {}));
-
     let mut cx = TestAppContext::single();
     // Same demo configuration as the GUI entry point.
-    let demo_overrides = plainui::config::PlainUIConfig::default()
-        .animation_preset(
-            "demo-enter",
-            plainui::motion::AnimationConfig::new()
-                .duration(500)
-                .translate_y(-8.0)
-                .fill_forwards(),
-        )
-        .effect_preset(
-            "demo-glow",
-            plainui::effects::EffectConfig::glow(plainui::style::StyleColor::Custom(
-                plainui::theme::Theme::light()
-                    .colors
-                    .get(plainui::semantic::SemanticColor::Primary),
-            )),
-        );
+    // Boxed: see main.rs (390 KiB config on the stack overflows).
+    let demo_overrides = Box::new(
+        plainui::config::PlainUIConfig::default()
+            .animation_preset(
+                "demo-enter",
+                plainui::motion::AnimationConfig::new()
+                    .duration(500)
+                    .translate_y(-8.0)
+                    .fill_forwards(),
+            )
+            .effect_preset(
+                "demo-glow",
+                plainui::effects::EffectConfig::glow(plainui::style::StyleColor::Custom(
+                    plainui::theme::Theme::light()
+                        .colors
+                        .get(plainui::semantic::SemanticColor::Primary),
+                )),
+            ),
+    );
     cx.update(|app| {
         if let Err(error) = plainui::config::PlainUI::builder()
-            .overrides(demo_overrides)
+            .overrides_boxed(demo_overrides)
             .init()
         {
             eprintln!("config init: {error}");
         }
         plainui::components::bind_text_input_keys(app);
     });
-
     let (showcase, cx) = cx.add_window_view(|_window, cx| Showcase::new(cx));
 
     let only = std::env::var("PLAINUI_HEADLESS_ONLY").ok();

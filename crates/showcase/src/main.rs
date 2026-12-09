@@ -81,22 +81,27 @@ fn main() {
             // Demo presets for the Motion/Effects pages (merged
             // over plainui.toml discovery; same names as the
             // example [animations.*]/[effects.*] tables).
-            let demo_overrides = plainui::config::PlainUIConfig::default()
-                .animation_preset(
-                    "demo-enter",
-                    AnimationConfig::new()
-                        .duration(500)
-                        .translate_y(-8.0)
-                        .fill_forwards(),
-                )
-                .effect_preset(
-                    "demo-glow",
-                    EffectConfig::glow(StyleColor::Custom(
-                        Theme::light().colors.get(SemanticColor::Primary),
-                    )),
-                );
+            // Boxed: PlainUIConfig is ~390 KiB; constructing and
+            // moving it through the builder chain on the stack
+            // overflowed the default main-thread stack.
+            let demo_overrides = Box::new(
+                plainui::config::PlainUIConfig::default()
+                    .animation_preset(
+                        "demo-enter",
+                        AnimationConfig::new()
+                            .duration(500)
+                            .translate_y(-8.0)
+                            .fill_forwards(),
+                    )
+                    .effect_preset(
+                        "demo-glow",
+                        EffectConfig::glow(StyleColor::Custom(
+                            Theme::light().colors.get(SemanticColor::Primary),
+                        )),
+                    ),
+            );
             if let Err(error) = plainui::config::PlainUI::builder()
-                .overrides(demo_overrides)
+                .overrides_boxed(demo_overrides)
                 .init()
             {
                 eprintln!("PlainUI configuration: {error}");

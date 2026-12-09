@@ -62,20 +62,20 @@ impl PlainUIConfig {
         if overrides.select_preset.is_some() {
             self.select_preset = overrides.select_preset;
         }
-        if overrides.popover != crate::components::overlays::PopoverConfig::new() {
-            self.popover = self.popover.merged(overrides.popover);
+        if *overrides.popover != crate::components::overlays::PopoverConfig::new() {
+            *self.popover = std::mem::take(&mut *self.popover).merged(*overrides.popover);
         }
-        if overrides.dialog != crate::components::overlays::DialogConfig::new() {
-            self.dialog = self.dialog.merged(overrides.dialog);
+        if *overrides.dialog != crate::components::overlays::DialogConfig::new() {
+            *self.dialog = std::mem::take(&mut *self.dialog).merged(*overrides.dialog);
         }
-        if overrides.drawer != crate::components::overlays::DrawerConfig::new() {
-            self.drawer = self.drawer.merged(overrides.drawer);
+        if *overrides.drawer != crate::components::overlays::DrawerConfig::new() {
+            *self.drawer = std::mem::take(&mut *self.drawer).merged(*overrides.drawer);
         }
-        if overrides.menu != crate::components::menus::MenuConfig::new() {
-            self.menu = self.menu.merged(overrides.menu);
+        if *overrides.menu != crate::components::menus::MenuConfig::new() {
+            *self.menu = std::mem::take(&mut *self.menu).merged(*overrides.menu);
         }
-        if overrides.hover_card != crate::components::overlays::HoverCardConfig::new() {
-            self.hover_card = self.hover_card.merged(overrides.hover_card);
+        if *overrides.hover_card != crate::components::overlays::HoverCardConfig::new() {
+            *self.hover_card = std::mem::take(&mut *self.hover_card).merged(*overrides.hover_card);
         }
         if overrides.icon_pack.is_some() {
             self.icon_pack = overrides.icon_pack;
@@ -231,25 +231,38 @@ impl PlainUIConfig {
         merge_vec(&mut self.badge_variants, overrides.badge_variants);
         merge_vec(&mut self.shaders, overrides.shaders);
         merge_vec(&mut self.tabs_variants, overrides.tabs_variants);
-        self.badge = merge_component_config(self.badge, overrides.badge);
-        self.card = merge_component_config(self.card, overrides.card);
-        self.checkbox = merge_component_config(self.checkbox, overrides.checkbox);
-        self.switch = merge_component_config(self.switch, overrides.switch);
-        self.slider = merge_component_config(self.slider, overrides.slider);
-        self.separator = merge_component_config(self.separator, overrides.separator);
-        self.progress = merge_component_config(self.progress, overrides.progress);
-        self.label = merge_component_config(self.label, overrides.label);
-        self.avatar = merge_component_config(self.avatar, overrides.avatar);
-        self.spinner = merge_component_config(self.spinner, overrides.spinner);
-        self.skeleton = merge_component_config(self.skeleton, overrides.skeleton);
-        self.tabs = merge_component_config(self.tabs, overrides.tabs);
-        self.select = merge_component_config(self.select, overrides.select);
-        self.radio = merge_component_config(self.radio, overrides.radio);
-        self.input = merge_component_config(self.input, overrides.input);
-        self.collapsible = merge_component_config(self.collapsible, overrides.collapsible);
-        self.accordion = merge_component_config(self.accordion, overrides.accordion);
-        self.listbox = merge_component_config(self.listbox, overrides.listbox);
-        self.number_input = merge_component_config(self.number_input, overrides.number_input);
+        *self.badge = merge_component_config(std::mem::take(&mut *self.badge), *overrides.badge);
+        *self.card = merge_component_config(std::mem::take(&mut *self.card), *overrides.card);
+        *self.checkbox =
+            merge_component_config(std::mem::take(&mut *self.checkbox), *overrides.checkbox);
+        *self.switch = merge_component_config(std::mem::take(&mut *self.switch), *overrides.switch);
+        *self.slider = merge_component_config(std::mem::take(&mut *self.slider), *overrides.slider);
+        *self.separator =
+            merge_component_config(std::mem::take(&mut *self.separator), *overrides.separator);
+        *self.progress =
+            merge_component_config(std::mem::take(&mut *self.progress), *overrides.progress);
+        *self.label = merge_component_config(std::mem::take(&mut *self.label), *overrides.label);
+        *self.avatar = merge_component_config(std::mem::take(&mut *self.avatar), *overrides.avatar);
+        *self.spinner =
+            merge_component_config(std::mem::take(&mut *self.spinner), *overrides.spinner);
+        *self.skeleton =
+            merge_component_config(std::mem::take(&mut *self.skeleton), *overrides.skeleton);
+        *self.tabs = merge_component_config(std::mem::take(&mut *self.tabs), *overrides.tabs);
+        *self.select = merge_component_config(std::mem::take(&mut *self.select), *overrides.select);
+        *self.radio = merge_component_config(std::mem::take(&mut *self.radio), *overrides.radio);
+        *self.input = merge_component_config(std::mem::take(&mut *self.input), *overrides.input);
+        *self.collapsible = merge_component_config(
+            std::mem::take(&mut *self.collapsible),
+            *overrides.collapsible,
+        );
+        *self.accordion =
+            merge_component_config(std::mem::take(&mut *self.accordion), *overrides.accordion);
+        *self.listbox =
+            merge_component_config(std::mem::take(&mut *self.listbox), *overrides.listbox);
+        *self.number_input = merge_component_config(
+            std::mem::take(&mut *self.number_input),
+            *overrides.number_input,
+        );
         self
     }
 }

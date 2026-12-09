@@ -202,12 +202,12 @@ impl Render for TextInputState {
         let semantic_entity = cx.entity();
         crate::accessibility::AccessibleElement::with_dynamic(
             crate::motion::wrap_config_motion_effect(
-                self.styles
+                (*self.styles)
                     .apply_all(element, &theme, self.disabled)
                     .into_any_element(),
                 self.identity.as_ref(),
                 self.motion,
-                self.effect,
+                self.effect.as_deref().copied(),
                 self.theme.clone(),
             ),
             self.accessibility.clone(),

@@ -60,7 +60,7 @@ impl SwitchHandle {
 /// Reusable switch configuration (static data only; callbacks and
 /// runtime state stay on the builder). Apply with `.config(..)`:
 /// only set fields are applied, later builders override the config.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct SwitchConfig {
     /// Initial checked state.
     pub checked: Option<bool>,
@@ -73,7 +73,7 @@ pub struct SwitchConfig {
     /// Trigger for `motion`.
     pub motion_trigger: crate::motion::AnimationTrigger,
     /// Surface effect applied to the whole component.
-    pub effect: Option<crate::effects::EffectConfig>,
+    pub effect: Option<Box<crate::effects::EffectConfig>>,
     /// Accessibility defaults.
     pub accessibility: crate::accessibility::AccessibilityConfig,
     /// Custom visual variant style (merged under explicit styles).
@@ -139,8 +139,8 @@ impl SwitchConfig {
 
     /// Surface effect.
     #[must_use]
-    pub const fn effect(mut self, effect: crate::effects::EffectConfig) -> SwitchConfig {
-        self.effect = Some(effect);
+    pub fn effect(mut self, effect: crate::effects::EffectConfig) -> SwitchConfig {
+        self.effect = Some(Box::new(effect));
         self
     }
 
@@ -160,7 +160,7 @@ impl SwitchConfig {
     #[must_use]
     pub fn effect_preset(mut self, name: &str) -> SwitchConfig {
         if let Some(effect) = crate::config::current().effect_named(name) {
-            self.effect = Some(effect);
+            self.effect = Some(Box::new(effect));
         }
         self
     }
@@ -234,7 +234,7 @@ impl Switch {
             label_position: crate::components::checkbox::LabelPosition::Trailing,
             read_only: false,
         };
-        let defaults = crate::config::current().switch;
+        let defaults = crate::config::current().switch.clone();
         if let Some(v) = defaults.checked {
             switch.checked = v;
         }
@@ -245,7 +245,7 @@ impl Switch {
             switch.motion = Some((motion, defaults.motion_trigger));
         }
         if let Some(effect) = defaults.effect {
-            switch.effect = Some(effect);
+            switch.effect = Some(*effect);
         }
         switch
     }
@@ -382,7 +382,7 @@ impl Switch {
             self.motion = Some((motion, config.motion_trigger));
         }
         if let Some(effect) = config.effect {
-            self.effect = Some(effect);
+            self.effect = Some(*effect);
         }
         self
     }

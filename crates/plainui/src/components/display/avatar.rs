@@ -45,7 +45,7 @@ impl AvatarSize {
 /// Reusable avatar configuration (static data only; callbacks and
 /// runtime state stay on the builder). Apply with `.config(..)`:
 /// only set fields are applied, later builders override the config.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 /// Circular avatar showing initials (or custom content).
 pub struct AvatarConfig {
     /// Size.
@@ -57,7 +57,7 @@ pub struct AvatarConfig {
     /// Trigger for `motion`.
     pub motion_trigger: crate::motion::AnimationTrigger,
     /// Surface effect applied to the whole component.
-    pub effect: Option<crate::effects::EffectConfig>,
+    pub effect: Option<Box<crate::effects::EffectConfig>>,
     /// Accessibility defaults.
     pub accessibility: crate::accessibility::AccessibilityConfig,
     /// Custom visual variant style (merged under explicit styles).
@@ -115,8 +115,8 @@ impl AvatarConfig {
 
     /// Surface effect.
     #[must_use]
-    pub const fn effect(mut self, effect: crate::effects::EffectConfig) -> AvatarConfig {
-        self.effect = Some(effect);
+    pub fn effect(mut self, effect: crate::effects::EffectConfig) -> AvatarConfig {
+        self.effect = Some(Box::new(effect));
         self
     }
 
@@ -136,7 +136,7 @@ impl AvatarConfig {
     #[must_use]
     pub fn effect_preset(mut self, name: &str) -> AvatarConfig {
         if let Some(effect) = crate::config::current().effect_named(name) {
-            self.effect = Some(effect);
+            self.effect = Some(Box::new(effect));
         }
         self
     }
@@ -187,7 +187,7 @@ impl Avatar {
             motion: None,
             effect: None,
         };
-        let defaults = crate::config::current().avatar;
+        let defaults = crate::config::current().avatar.clone();
         if let Some(size) = defaults.size {
             avatar.size = size;
         }
@@ -195,7 +195,7 @@ impl Avatar {
             avatar.motion = Some((motion, defaults.motion_trigger));
         }
         if let Some(effect) = defaults.effect {
-            avatar.effect = Some(effect);
+            avatar.effect = Some(*effect);
         }
         avatar
     }
@@ -272,7 +272,7 @@ impl Avatar {
             self.motion = Some((motion, config.motion_trigger));
         }
         if let Some(effect) = config.effect {
-            self.effect = Some(effect);
+            self.effect = Some(*effect);
         }
         self
     }

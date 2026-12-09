@@ -18,7 +18,7 @@ use super::helpers::*;
 
 /// Reusable hover-card configuration (const-friendly; Rich,
 /// interactive content with hover/focus intent delays).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct HoverCardConfig {
     /// Placement/collision + show/hide delays.
     pub overlay: OverlayConfig,
@@ -27,7 +27,7 @@ pub struct HoverCardConfig {
     /// Enter animation.
     pub motion: Option<AnimationConfig>,
     /// Surface effect stack.
-    pub effect: Option<EffectConfig>,
+    pub effect: Option<Box<EffectConfig>>,
 }
 
 impl Default for HoverCardConfig {
@@ -80,8 +80,8 @@ impl HoverCardConfig {
 
     /// Surface effect stack.
     #[must_use]
-    pub const fn effect(mut self, effect: EffectConfig) -> HoverCardConfig {
-        self.effect = Some(effect);
+    pub fn effect(mut self, effect: EffectConfig) -> HoverCardConfig {
+        self.effect = Some(Box::new(effect));
         self
     }
 
@@ -126,7 +126,9 @@ impl HoverCard {
             theme: None,
             accessibility: AccessibilityInfo::for_role(SemanticRole::Group),
         };
-        card.config = card.config.merged(crate::config::current().hover_card);
+        card.config = card
+            .config
+            .merged((*crate::config::current().hover_card).clone());
         if let Some(preset) = crate::config::current().hover_card_preset_name() {
             if let Some(config) = crate::config::current().hover_card_named(preset) {
                 card.config = card.config.merged(config);
@@ -266,7 +268,7 @@ impl IntoElement for HoverCard {
         let trigger_el = self.trigger.resolve(&theme);
         let content = slot_cell(self.content);
         let motion_cfg = self.config.motion;
-        let effect_cfg = self.config.effect;
+        let effect_cfg = self.config.effect.as_deref().copied();
         let builder: OverlayContentBuilder = Rc::new(move |ctx: &LayerContext| {
             let theme = &ctx.theme;
             let mut col = surface(theme, Radius::Lg)

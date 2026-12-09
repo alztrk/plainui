@@ -109,7 +109,7 @@ impl CheckboxHandle {
 /// Reusable checkbox configuration (static data only; callbacks and
 /// runtime state stay on the builder). Apply with `.config(..)`:
 /// only set fields are applied, later builders override the config.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct CheckboxConfig {
     /// Initial checked state.
     pub checked: Option<bool>,
@@ -124,7 +124,7 @@ pub struct CheckboxConfig {
     /// Trigger for `motion`.
     pub motion_trigger: crate::motion::AnimationTrigger,
     /// Surface effect applied to the whole component.
-    pub effect: Option<crate::effects::EffectConfig>,
+    pub effect: Option<Box<crate::effects::EffectConfig>>,
     /// Accessibility defaults.
     pub accessibility: crate::accessibility::AccessibilityConfig,
     /// Custom visual variant style (merged under explicit styles).
@@ -204,8 +204,8 @@ impl CheckboxConfig {
 
     /// Surface effect.
     #[must_use]
-    pub const fn effect(mut self, effect: crate::effects::EffectConfig) -> CheckboxConfig {
-        self.effect = Some(effect);
+    pub fn effect(mut self, effect: crate::effects::EffectConfig) -> CheckboxConfig {
+        self.effect = Some(Box::new(effect));
         self
     }
 
@@ -225,7 +225,7 @@ impl CheckboxConfig {
     #[must_use]
     pub fn effect_preset(mut self, name: &str) -> CheckboxConfig {
         if let Some(effect) = crate::config::current().effect_named(name) {
-            self.effect = Some(effect);
+            self.effect = Some(Box::new(effect));
         }
         self
     }
@@ -317,7 +317,7 @@ impl Checkbox {
             allow_indeterminate: false,
             read_only: false,
         };
-        let defaults = crate::config::current().checkbox;
+        let defaults = crate::config::current().checkbox.clone();
         if let Some(v) = defaults.checked {
             checkbox.checked = v;
         }
@@ -331,7 +331,7 @@ impl Checkbox {
             checkbox.motion = Some((motion, defaults.motion_trigger));
         }
         if let Some(effect) = defaults.effect {
-            checkbox.effect = Some(effect);
+            checkbox.effect = Some(*effect);
         }
         checkbox
     }
@@ -473,7 +473,7 @@ impl Checkbox {
             self.motion = Some((motion, config.motion_trigger));
         }
         if let Some(effect) = config.effect {
-            self.effect = Some(effect);
+            self.effect = Some(*effect);
         }
         self
     }

@@ -35,7 +35,7 @@ pub(super) fn overlay_semantic_handler(
 }
 
 /// Reusable popover configuration (const-friendly static data).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PopoverConfig {
     /// Placement/collision configuration.
     pub overlay: OverlayConfig,
@@ -46,7 +46,7 @@ pub struct PopoverConfig {
     /// Enter animation for the content surface.
     pub motion: Option<AnimationConfig>,
     /// Content surface effect stack.
-    pub effect: Option<EffectConfig>,
+    pub effect: Option<Box<EffectConfig>>,
 }
 
 impl Default for PopoverConfig {
@@ -112,8 +112,8 @@ impl PopoverConfig {
 
     /// Content effect stack.
     #[must_use]
-    pub const fn effect(mut self, effect: EffectConfig) -> PopoverConfig {
-        self.effect = Some(effect);
+    pub fn effect(mut self, effect: EffectConfig) -> PopoverConfig {
+        self.effect = Some(Box::new(effect));
         self
     }
 }

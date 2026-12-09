@@ -174,7 +174,7 @@ impl<V> MenuItem<V> {
 }
 
 /// Reusable dropdown-menu configuration (const-friendly).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct MenuConfig {
     /// Placement/collision configuration.
     pub overlay: OverlayConfig,
@@ -183,7 +183,7 @@ pub struct MenuConfig {
     /// Enter animation.
     pub motion: Option<AnimationConfig>,
     /// Surface effect stack.
-    pub effect: Option<EffectConfig>,
+    pub effect: Option<Box<EffectConfig>>,
     /// Typeahead search while open.
     pub typeahead: bool,
     /// Close after a selection (per-item override available).
@@ -250,8 +250,8 @@ impl MenuConfig {
 
     /// Surface effect stack.
     #[must_use]
-    pub const fn effect(mut self, effect: EffectConfig) -> MenuConfig {
-        self.effect = Some(effect);
+    pub fn effect(mut self, effect: EffectConfig) -> MenuConfig {
+        self.effect = Some(Box::new(effect));
         self
     }
 
@@ -350,7 +350,7 @@ impl<V> DropdownMenu<V> {
             theme: None,
             accessibility: AccessibilityInfo::for_role(SemanticRole::Menu),
         };
-        menu.config = menu.config.merged(crate::config::current().menu);
+        menu.config = menu.config.merged((*crate::config::current().menu).clone());
         if let Some(preset) = crate::config::current().menu_preset_name() {
             if let Some(config) = crate::config::current().menu_named(preset) {
                 menu.config = menu.config.merged(config);
@@ -952,7 +952,7 @@ where
         items,
         on_select,
         config.motion,
-        config.effect,
+        config.effect.as_deref().copied(),
         config.typeahead,
         close_on_select_default,
         theme,
@@ -976,7 +976,7 @@ where
             self.trigger.resolve(&theme)
         };
         let motion_cfg = self.config.motion;
-        let effect_cfg = self.config.effect;
+        let effect_cfg = self.config.effect.as_deref().copied();
         let builder = menu_content_builder(
             std::mem::take(&mut self.items),
             self.on_select.clone(),

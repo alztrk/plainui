@@ -226,7 +226,7 @@ impl Default for NotificationDefaults {
 }
 
 /// Reusable toast configuration (const-friendly).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ToastConfig {
     /// Stack position.
     pub position: ToastPosition,
@@ -237,7 +237,7 @@ pub struct ToastConfig {
     /// Enter animation.
     pub motion: Option<AnimationConfig>,
     /// Surface effect stack.
-    pub effect: Option<EffectConfig>,
+    pub effect: Option<Box<EffectConfig>>,
 }
 
 impl Default for ToastConfig {
@@ -289,14 +289,14 @@ impl ToastConfig {
 
     /// Surface effect stack.
     #[must_use]
-    pub const fn effect(mut self, effect: EffectConfig) -> ToastConfig {
-        self.effect = Some(effect);
+    pub fn effect(mut self, effect: EffectConfig) -> ToastConfig {
+        self.effect = Some(Box::new(effect));
         self
     }
 
     /// Merge `other` over `self`.
     #[must_use]
-    pub const fn merged(self, other: ToastConfig) -> ToastConfig {
+    pub fn merged(self, other: ToastConfig) -> ToastConfig {
         ToastConfig {
             position: other.position,
             duration: match other.duration {
@@ -486,7 +486,7 @@ fn build_toast_layer(
     manager_entry: Option<(WindowId, u64)>,
 ) -> AnchoredLayer {
     let motion_cfg = config.motion;
-    let effect_cfg = config.effect;
+    let effect_cfg = config.effect.as_deref().copied();
     let builder_data = data.clone();
     let builder: OverlayContentBuilder = Rc::new(move |ctx: &LayerContext| {
         let theme = &ctx.theme;

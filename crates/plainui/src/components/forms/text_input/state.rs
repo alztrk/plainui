@@ -48,7 +48,10 @@ pub struct TextInputState {
     pub(super) focus_subscriptions: Vec<gpui::Subscription>,
     pub(super) focus_registered: bool,
     pub(super) scroll_handle: ScrollHandle,
-    pub(super) styles: StyleProps,
+    // Boxed: StyleProps is ~6 KiB and EffectConfig ~10 KiB; keeping
+    // them inline made every TextInputState ~20 KiB, which blew up
+    // stack frames in builders constructing several inputs.
+    pub(super) styles: Box<StyleProps>,
     pub(super) leading: Option<AnyView>,
     pub(super) trailing: Option<AnyView>,
     pub(super) identity: Option<ElementId>,
@@ -56,7 +59,7 @@ pub struct TextInputState {
         crate::motion::AnimationConfig,
         crate::motion::AnimationTrigger,
     )>,
-    pub(super) effect: Option<crate::effects::EffectConfig>,
+    pub(super) effect: Option<Box<crate::effects::EffectConfig>>,
     pub(super) peer_id: Option<String>,
     pub(super) accessibility: crate::accessibility::AccessibilityInfo,
 }
@@ -102,7 +105,7 @@ impl TextInputState {
             focus_registered: false,
             scroll_handle: ScrollHandle::new(),
             leading: None,
-            styles: StyleProps::default(),
+            styles: Box::new(StyleProps::default()),
             accessibility: crate::accessibility::AccessibilityInfo::for_role(
                 crate::accessibility::SemanticRole::TextInput,
             ),
@@ -112,7 +115,7 @@ impl TextInputState {
             effect: None,
             peer_id: None,
         };
-        let defaults = crate::config::current().input;
+        let defaults = crate::config::current().input.clone();
         if let Some(v) = defaults.placeholder {
             state.placeholder = v.to_string();
         }
@@ -308,7 +311,7 @@ impl TextInputState {
         if let Some(v) = config.font_size {
             self.font_size = v;
         }
-        self.styles = self.styles.merge(config.styles);
+        self.styles = Box::new(std::mem::take(&mut self.styles).merge(config.styles));
         self.accessibility.merge_config(&config.accessibility);
         if let Some(custom) = config.custom_variant {
             self.styles.style = custom.merge(self.styles.style);

@@ -280,7 +280,7 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
     }
     button.motion = want_str(&mut values, "components.button.motion")?;
     button.effect = want_str(&mut values, "components.button.effect")?;
-    config.button = button.clone();
+    config.button = Box::new(button.clone());
 
     // Breakpoints.
     for key in direct_keys(&values, "breakpoints.") {
@@ -1051,13 +1051,12 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
         // named preset registries, applied at construction under
         // any named preset.
         if let Some(raw) = want_str(&mut values, "components.popover.placement")? {
-            config.popover = config.popover.placement(parse_overlay_placement(
-                &raw,
-                "components.popover.placement",
-            )?);
+            *config.popover = std::mem::take(&mut *config.popover).placement(
+                parse_overlay_placement(&raw, "components.popover.placement")?,
+            );
         }
         if let Some(gap) = want_nonnegative(&mut values, "components.popover.gap")? {
-            config.popover = config.popover.gap_px(gap);
+            *config.popover = std::mem::take(&mut *config.popover).gap_px(gap);
         }
         if let Some(ms) = want_u64(&mut values, "components.popover.hover_delay_ms")? {
             config.popover.overlay = config
@@ -1153,13 +1152,13 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
             config.drawer.backdrop_blur = Some(blur);
         }
         if let Some(v) = want_bool(&mut values, "components.drawer.drag_dismiss")? {
-            config.drawer = config.drawer.drag_dismiss(v);
+            *config.drawer = std::mem::take(&mut *config.drawer).drag_dismiss(v);
         }
         if let Some(v) = want_bool(&mut values, "components.drawer.resizable")? {
-            config.drawer = config.drawer.resizable(v);
+            *config.drawer = std::mem::take(&mut *config.drawer).resizable(v);
         }
         if let Some(v) = want_nonnegative(&mut values, "components.drawer.drag_threshold_px")? {
-            config.drawer = config.drawer.drag_threshold_px(v);
+            *config.drawer = std::mem::take(&mut *config.drawer).drag_threshold_px(v);
         }
         if let Some(v) = want_nonnegative(&mut values, "components.drawer.drag_velocity_px_per_ms")?
         {
@@ -1200,7 +1199,7 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
         }
 
         if let Some(raw) = want_str(&mut values, "components.dropdown_menu.placement")? {
-            config.menu = config.menu.placement(parse_overlay_placement(
+            *config.menu = std::mem::take(&mut *config.menu).placement(parse_overlay_placement(
                 &raw,
                 "components.dropdown_menu.placement",
             )?);
@@ -1218,16 +1217,14 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
             &mut values,
             "components.dropdown_menu.submenu_open_delay_ms",
         )? {
-            config.menu = config
-                .menu
+            *config.menu = std::mem::take(&mut *config.menu)
                 .submenu_open_delay(std::time::Duration::from_millis(ms));
         }
         if let Some(ms) = want_u64(
             &mut values,
             "components.dropdown_menu.submenu_close_delay_ms",
         )? {
-            config.menu = config
-                .menu
+            *config.menu = std::mem::take(&mut *config.menu)
                 .submenu_close_delay(std::time::Duration::from_millis(ms));
         }
         if let Some(v) = want_bool(&mut values, "components.dropdown_menu.dismiss_on_escape")? {
@@ -1241,22 +1238,19 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
         }
 
         if let Some(raw) = want_str(&mut values, "components.hover_card.placement")? {
-            config.hover_card = config.hover_card.placement(parse_overlay_placement(
-                &raw,
-                "components.hover_card.placement",
-            )?);
+            *config.hover_card = std::mem::take(&mut *config.hover_card).placement(
+                parse_overlay_placement(&raw, "components.hover_card.placement")?,
+            );
         }
         if let Some(gap) = want_nonnegative(&mut values, "components.hover_card.gap")? {
             config.hover_card.overlay = config.hover_card.overlay.gap_px(gap);
         }
         if let Some(ms) = want_u64(&mut values, "components.hover_card.show_delay_ms")? {
-            config.hover_card = config
-                .hover_card
+            *config.hover_card = std::mem::take(&mut *config.hover_card)
                 .show_delay(std::time::Duration::from_millis(ms));
         }
         if let Some(ms) = want_u64(&mut values, "components.hover_card.hide_delay_ms")? {
-            config.hover_card = config
-                .hover_card
+            *config.hover_card = std::mem::take(&mut *config.hover_card)
                 .hide_delay(std::time::Duration::from_millis(ms));
         }
         if let Some(v) = want_bool(&mut values, "components.hover_card.dismiss_on_escape")? {

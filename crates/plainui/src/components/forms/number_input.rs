@@ -224,7 +224,7 @@ impl NumberInputState {
         } else {
             (min, min + 1.0)
         };
-        let defaults = crate::config::current().number_input;
+        let defaults = (*crate::config::current().number_input).clone();
         let mut initial_range = RangeBehavior::new(min, max, value);
         if let Some(step) = defaults.step.filter(|step| *step > 0.0) {
             initial_range = initial_range.with_step(step);

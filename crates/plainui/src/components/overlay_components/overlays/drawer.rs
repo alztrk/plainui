@@ -18,7 +18,7 @@ use super::dialog::*;
 use super::helpers::*;
 
 /// Reusable drawer configuration (const-friendly).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct DrawerConfig {
     /// Docked edge.
     pub side: EdgeSide,
@@ -37,7 +37,7 @@ pub struct DrawerConfig {
     /// Enter animation.
     pub motion: Option<AnimationConfig>,
     /// Panel effect stack.
-    pub effect: Option<EffectConfig>,
+    pub effect: Option<Box<EffectConfig>>,
     /// Drag-to-dismiss / resize behaviour (`None` = no gesture
     /// handling). The spec's edge is overridden by `side` when the
     /// layer is built, so presets stay side-agnostic.
@@ -126,8 +126,8 @@ impl DrawerConfig {
 
     /// Panel effect stack.
     #[must_use]
-    pub const fn effect(mut self, effect: EffectConfig) -> DrawerConfig {
-        self.effect = Some(effect);
+    pub fn effect(mut self, effect: EffectConfig) -> DrawerConfig {
+        self.effect = Some(Box::new(effect));
         self
     }
 
@@ -229,7 +229,9 @@ impl Drawer {
             theme: None,
             accessibility: AccessibilityInfo::for_role(SemanticRole::Dialog),
         };
-        drawer.config = drawer.config.merged(crate::config::current().drawer);
+        drawer.config = drawer
+            .config
+            .merged((*crate::config::current().drawer).clone());
         if let Some(preset) = crate::config::current().drawer_preset_name() {
             if let Some(config) = crate::config::current().drawer_named(preset) {
                 drawer.config = drawer.config.merged(config);
@@ -405,7 +407,7 @@ impl IntoElement for Drawer {
         let width = self.config.width;
         let height = self.config.height;
         let motion_cfg = self.config.motion;
-        let effect_cfg = self.config.effect;
+        let effect_cfg = self.config.effect.as_deref().copied();
         let builder: OverlayContentBuilder = Rc::new(move |ctx: &LayerContext| {
             let theme = &ctx.theme;
             let mut col = surface(theme, Radius::None)

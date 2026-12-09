@@ -44,7 +44,7 @@ impl CollapsibleHandle {
 }
 
 /// Reusable collapsible configuration (static data only).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct CollapsibleConfig {
     /// Disabled state.
     pub disabled: Option<bool>,
@@ -55,7 +55,7 @@ pub struct CollapsibleConfig {
     /// Trigger for `motion`.
     pub motion_trigger: crate::motion::AnimationTrigger,
     /// Surface effect applied to the whole component.
-    pub effect: Option<crate::effects::EffectConfig>,
+    pub effect: Option<Box<crate::effects::EffectConfig>>,
     /// Accessibility defaults.
     pub accessibility: crate::accessibility::AccessibilityConfig,
     /// Custom visual variant style (merged under explicit styles).
@@ -120,8 +120,8 @@ impl CollapsibleConfig {
 
     /// Surface effect.
     #[must_use]
-    pub const fn effect(mut self, effect: crate::effects::EffectConfig) -> CollapsibleConfig {
-        self.effect = Some(effect);
+    pub fn effect(mut self, effect: crate::effects::EffectConfig) -> CollapsibleConfig {
+        self.effect = Some(Box::new(effect));
         self
     }
 
@@ -139,7 +139,7 @@ impl CollapsibleConfig {
     #[must_use]
     pub fn effect_preset(mut self, name: &str) -> CollapsibleConfig {
         if let Some(effect) = crate::config::current().effect_named(name) {
-            self.effect = Some(effect);
+            self.effect = Some(Box::new(effect));
         }
         self
     }
@@ -225,7 +225,7 @@ impl Collapsible {
                 crate::accessibility::SemanticRole::Group,
             ),
         };
-        let defaults = crate::config::current().collapsible;
+        let defaults = crate::config::current().collapsible.clone();
         if let Some(v) = defaults.disabled {
             collapsible.disabled = v;
         }
@@ -233,7 +233,7 @@ impl Collapsible {
             collapsible.motion = Some((motion, defaults.motion_trigger));
         }
         if let Some(effect) = defaults.effect {
-            collapsible.effect = Some(effect);
+            collapsible.effect = Some(*effect);
         }
         collapsible
     }
@@ -314,7 +314,7 @@ impl Collapsible {
             self.motion = Some((motion, config.motion_trigger));
         }
         if let Some(effect) = config.effect {
-            self.effect = Some(effect);
+            self.effect = Some(*effect);
         }
         self
     }
@@ -570,7 +570,7 @@ impl AccordionItem {
 }
 
 /// Reusable accordion configuration (static data only).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct AccordionConfig {
     /// Disabled state (whole group).
     pub disabled: Option<bool>,
@@ -583,7 +583,7 @@ pub struct AccordionConfig {
     /// Trigger for `motion`.
     pub motion_trigger: crate::motion::AnimationTrigger,
     /// Surface effect applied to the whole component.
-    pub effect: Option<crate::effects::EffectConfig>,
+    pub effect: Option<Box<crate::effects::EffectConfig>>,
     /// Accessibility defaults.
     pub accessibility: crate::accessibility::AccessibilityConfig,
     /// Custom visual variant style (merged under explicit styles).
@@ -656,8 +656,8 @@ impl AccordionConfig {
 
     /// Surface effect.
     #[must_use]
-    pub const fn effect(mut self, effect: crate::effects::EffectConfig) -> AccordionConfig {
-        self.effect = Some(effect);
+    pub fn effect(mut self, effect: crate::effects::EffectConfig) -> AccordionConfig {
+        self.effect = Some(Box::new(effect));
         self
     }
 
@@ -675,7 +675,7 @@ impl AccordionConfig {
     #[must_use]
     pub fn effect_preset(mut self, name: &str) -> AccordionConfig {
         if let Some(effect) = crate::config::current().effect_named(name) {
-            self.effect = Some(effect);
+            self.effect = Some(Box::new(effect));
         }
         self
     }
@@ -765,7 +765,7 @@ impl Accordion {
                 crate::accessibility::SemanticRole::Group,
             ),
         };
-        let defaults = crate::config::current().accordion;
+        let defaults = crate::config::current().accordion.clone();
         if let Some(v) = defaults.disabled {
             accordion.disabled = v;
         }
@@ -776,7 +776,7 @@ impl Accordion {
             accordion.motion = Some((motion, defaults.motion_trigger));
         }
         if let Some(effect) = defaults.effect {
-            accordion.effect = Some(effect);
+            accordion.effect = Some(*effect);
         }
         accordion
     }
@@ -879,7 +879,7 @@ impl Accordion {
             self.motion = Some((motion, config.motion_trigger));
         }
         if let Some(effect) = config.effect {
-            self.effect = Some(effect);
+            self.effect = Some(*effect);
         }
         self
     }

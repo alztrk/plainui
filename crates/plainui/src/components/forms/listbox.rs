@@ -87,7 +87,7 @@ impl ListBoxItem {
 }
 
 /// Reusable listbox configuration (static data only).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct ListBoxConfig {
     /// Disabled state (whole list).
     pub disabled: Option<bool>,
@@ -104,7 +104,7 @@ pub struct ListBoxConfig {
     /// Trigger for `motion`.
     pub motion_trigger: crate::motion::AnimationTrigger,
     /// Surface effect applied to the whole component.
-    pub effect: Option<crate::effects::EffectConfig>,
+    pub effect: Option<Box<crate::effects::EffectConfig>>,
     /// Accessibility defaults.
     pub accessibility: crate::accessibility::AccessibilityConfig,
     /// Custom visual variant style (merged under explicit styles).
@@ -193,8 +193,8 @@ impl ListBoxConfig {
 
     /// Surface effect.
     #[must_use]
-    pub const fn effect(mut self, effect: crate::effects::EffectConfig) -> ListBoxConfig {
-        self.effect = Some(effect);
+    pub fn effect(mut self, effect: crate::effects::EffectConfig) -> ListBoxConfig {
+        self.effect = Some(Box::new(effect));
         self
     }
 
@@ -212,7 +212,7 @@ impl ListBoxConfig {
     #[must_use]
     pub fn effect_preset(mut self, name: &str) -> ListBoxConfig {
         if let Some(effect) = crate::config::current().effect_named(name) {
-            self.effect = Some(effect);
+            self.effect = Some(Box::new(effect));
         }
         self
     }
@@ -314,7 +314,7 @@ impl ListBox {
                 crate::accessibility::SemanticRole::ListBox,
             ),
         };
-        let defaults = crate::config::current().listbox;
+        let defaults = crate::config::current().listbox.clone();
         if let Some(v) = defaults.disabled {
             listbox.disabled = v;
         }
@@ -331,7 +331,7 @@ impl ListBox {
             listbox.motion = Some((motion, defaults.motion_trigger));
         }
         if let Some(effect) = defaults.effect {
-            listbox.effect = Some(effect);
+            listbox.effect = Some(*effect);
         }
         listbox
     }
@@ -476,7 +476,7 @@ impl ListBox {
             self.motion = Some((motion, config.motion_trigger));
         }
         if let Some(effect) = config.effect {
-            self.effect = Some(effect);
+            self.effect = Some(*effect);
         }
         self
     }

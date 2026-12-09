@@ -37,7 +37,7 @@ pub enum TabsVariant {
 /// Reusable tabs configuration (static data only; callbacks and
 /// runtime state stay on the builder). Apply with `.config(..)`:
 /// only set fields are applied, later builders override the config.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 /// Controlled tabs: header row + caller-provided panel content.
 pub struct TabsConfig {
     /// Visual variant.
@@ -51,7 +51,7 @@ pub struct TabsConfig {
     /// Trigger for `motion`.
     pub motion_trigger: crate::motion::AnimationTrigger,
     /// Surface effect applied to the whole component.
-    pub effect: Option<crate::effects::EffectConfig>,
+    pub effect: Option<Box<crate::effects::EffectConfig>>,
     /// Accessibility defaults.
     pub accessibility: crate::accessibility::AccessibilityConfig,
 }
@@ -114,8 +114,8 @@ impl TabsConfig {
 
     /// Surface effect.
     #[must_use]
-    pub const fn effect(mut self, effect: crate::effects::EffectConfig) -> TabsConfig {
-        self.effect = Some(effect);
+    pub fn effect(mut self, effect: crate::effects::EffectConfig) -> TabsConfig {
+        self.effect = Some(Box::new(effect));
         self
     }
 
@@ -135,7 +135,7 @@ impl TabsConfig {
     #[must_use]
     pub fn effect_preset(mut self, name: &str) -> TabsConfig {
         if let Some(effect) = crate::config::current().effect_named(name) {
-            self.effect = Some(effect);
+            self.effect = Some(Box::new(effect));
         }
         self
     }
@@ -201,7 +201,7 @@ impl Tabs {
             wrap_navigation: true,
             typeahead_enabled: true,
         };
-        let defaults = crate::config::current().tabs;
+        let defaults = crate::config::current().tabs.clone();
         if let Some(variant) = defaults.variant {
             tabs.variant = variant;
         }
@@ -212,7 +212,7 @@ impl Tabs {
             tabs.motion = Some((motion, defaults.motion_trigger));
         }
         if let Some(effect) = defaults.effect {
-            tabs.effect = Some(effect);
+            tabs.effect = Some(*effect);
         }
         tabs
     }
@@ -289,7 +289,7 @@ impl Tabs {
             self.motion = Some((motion, config.motion_trigger));
         }
         if let Some(effect) = config.effect {
-            self.effect = Some(effect);
+            self.effect = Some(*effect);
         }
         self
     }

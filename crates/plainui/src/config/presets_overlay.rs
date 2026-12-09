@@ -21,7 +21,7 @@ impl PlainUIConfig {
         self.popovers
             .iter()
             .find(|(n, _)| n == name)
-            .map(|(_, v)| *v)
+            .map(|(_, v)| v.clone())
     }
 
     /// The `[components.popover] preset` name, if set.
@@ -47,7 +47,7 @@ impl PlainUIConfig {
         self.dialogs
             .iter()
             .find(|(n, _)| n == name)
-            .map(|(_, v)| *v)
+            .map(|(_, v)| v.clone())
     }
 
     /// The `[components.dialog] preset` name, if set.
@@ -73,7 +73,7 @@ impl PlainUIConfig {
         self.drawers
             .iter()
             .find(|(n, _)| n == name)
-            .map(|(_, v)| *v)
+            .map(|(_, v)| v.clone())
     }
 
     /// The `[components.drawer] preset` name, if set.
@@ -102,7 +102,7 @@ impl PlainUIConfig {
         self.hover_cards
             .iter()
             .find(|(n, _)| n == name)
-            .map(|(_, v)| *v)
+            .map(|(_, v)| v.clone())
     }
 
     /// The `[components.hover_card] preset` name, if set.
@@ -125,7 +125,10 @@ impl PlainUIConfig {
     /// Look up a named menu preset.
     #[must_use]
     pub fn menu_named(&self, name: &str) -> Option<crate::components::menus::MenuConfig> {
-        self.menus.iter().find(|(n, _)| n == name).map(|(_, v)| *v)
+        self.menus
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| v.clone())
     }
 
     /// The `[components.dropdown_menu] preset` name, if set.
@@ -151,7 +154,7 @@ impl PlainUIConfig {
         mut self,
         config: crate::components::overlays::PopoverConfig,
     ) -> PlainUIConfig {
-        self.popover = self.popover.merged(config);
+        *self.popover = std::mem::take(&mut *self.popover).merged(config);
         self
     }
 
@@ -161,7 +164,7 @@ impl PlainUIConfig {
         mut self,
         config: crate::components::overlays::DialogConfig,
     ) -> PlainUIConfig {
-        self.dialog = self.dialog.merged(config);
+        *self.dialog = std::mem::take(&mut *self.dialog).merged(config);
         self
     }
 
@@ -171,14 +174,14 @@ impl PlainUIConfig {
         mut self,
         config: crate::components::overlays::DrawerConfig,
     ) -> PlainUIConfig {
-        self.drawer = self.drawer.merged(config);
+        *self.drawer = std::mem::take(&mut *self.drawer).merged(config);
         self
     }
 
     /// Dropdown-menu defaults (merged over built-ins at construction).
     #[must_use]
     pub fn menu_defaults(mut self, config: crate::components::menus::MenuConfig) -> PlainUIConfig {
-        self.menu = self.menu.merged(config);
+        *self.menu = std::mem::take(&mut *self.menu).merged(config);
         self
     }
 
@@ -188,7 +191,7 @@ impl PlainUIConfig {
         mut self,
         config: crate::components::overlays::HoverCardConfig,
     ) -> PlainUIConfig {
-        self.hover_card = self.hover_card.merged(config);
+        *self.hover_card = std::mem::take(&mut *self.hover_card).merged(config);
         self
     }
 
@@ -229,7 +232,7 @@ impl PlainUIConfig {
         self.selects
             .iter()
             .find(|(n, _)| n == name)
-            .map(|(_, v)| *v)
+            .map(|(_, v)| v.clone())
     }
 
     /// The `[components.select] preset` name, if set.

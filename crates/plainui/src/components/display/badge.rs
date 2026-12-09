@@ -40,7 +40,7 @@ pub enum BadgeSize {
 /// Reusable badge configuration (static data only; callbacks and
 /// runtime state stay on the builder). Apply with `.config(..)`:
 /// only set fields are applied, later builders override the config.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct BadgeConfig {
     /// Visual variant.
     pub variant: Option<BadgeVariant>,
@@ -57,7 +57,7 @@ pub struct BadgeConfig {
     /// Trigger for `motion`.
     pub motion_trigger: crate::motion::AnimationTrigger,
     /// Surface effect applied to the whole component.
-    pub effect: Option<crate::effects::EffectConfig>,
+    pub effect: Option<Box<crate::effects::EffectConfig>>,
     /// Accessibility defaults.
     pub accessibility: crate::accessibility::AccessibilityConfig,
 }
@@ -136,8 +136,8 @@ impl BadgeConfig {
 
     /// Surface effect.
     #[must_use]
-    pub const fn effect(mut self, effect: crate::effects::EffectConfig) -> BadgeConfig {
-        self.effect = Some(effect);
+    pub fn effect(mut self, effect: crate::effects::EffectConfig) -> BadgeConfig {
+        self.effect = Some(Box::new(effect));
         self
     }
 
@@ -157,7 +157,7 @@ impl BadgeConfig {
     #[must_use]
     pub fn effect_preset(mut self, name: &str) -> BadgeConfig {
         if let Some(effect) = crate::config::current().effect_named(name) {
-            self.effect = Some(effect);
+            self.effect = Some(Box::new(effect));
         }
         self
     }
@@ -210,7 +210,7 @@ impl Badge {
             motion: None,
             effect: None,
         };
-        let defaults = crate::config::current().badge;
+        let defaults = crate::config::current().badge.clone();
         if let Some(variant) = defaults.variant {
             badge.variant = variant;
         }
@@ -227,7 +227,7 @@ impl Badge {
             badge.motion = Some((motion, defaults.motion_trigger));
         }
         if let Some(effect) = defaults.effect {
-            badge.effect = Some(effect);
+            badge.effect = Some(*effect);
         }
         badge
     }
@@ -310,7 +310,7 @@ impl Badge {
             self.motion = Some((motion, config.motion_trigger));
         }
         if let Some(effect) = config.effect {
-            self.effect = Some(effect);
+            self.effect = Some(*effect);
         }
         self
     }

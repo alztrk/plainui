@@ -43,8 +43,8 @@ pub use data::{
     datagrid, fileexplorer, kanban, listview, propertygrid, scrollbar, table, treeview,
 };
 pub use display::{
-    alert, aspect_ratio, avatar, avatar_group, badge, card, chip, empty_state, image, kbd,
-    progress, separator, skeleton, spinner, timeline, typography,
+    alert, aspect_ratio, avatar, avatar_group, badge, card, carousel, chip, empty_state, image,
+    kbd, progress, rating, separator, skeleton, spinner, timeline, typography,
 };
 pub use forms::date_time;
 pub use forms::{
@@ -73,14 +73,23 @@ pub use application::status_bar::{StatusBar, StatusBarConfig};
 pub use application::title_bar::{TitleBar, TitleBarConfig};
 pub use application::toolbar::{Toolbar, ToolbarConfig, ToolbarDensity, ToolbarGroup};
 pub use data::datagrid::{
-    DataColumn, DataGrid, GridAlign, GridCellRenderer, GridMultiSelectHandler, GridSelectHandler,
-    GridSortHandler, SortDirection, SortState, sort_rows,
+    DataColumn, DataGrid, GRID_MIN_COLUMN_WIDTH, GridAlign, GridCellEditHandler,
+    GridCellEditorRenderer, GridEditCancel, GridEditCommit, GridMultiSelectHandler,
+    GridMultiSortHandler, GridSelectHandler, GridSortHandler, SortDirection, SortState, sort_rows,
+    sort_rows_multi,
+};
+pub use data::datatable::{
+    DataTable, DataTableColumn, DataTablePageHandler, DataTableSortHandler, data_table_next_sort,
+    data_table_page_count,
 };
 pub use data::fileexplorer::{
     FileEntry, FileExplorer, FileNavigateHandler, FileOpenHandler, FileSelectHandler,
-    format_file_size, format_file_time,
+    FileSortDirection, FileSortField, FileSortHandler, FileViewMode, format_file_size,
+    format_file_time,
 };
-pub use data::kanban::{Kanban, KanbanCard, KanbanColumn, KanbanMoveHandler};
+pub use data::kanban::{
+    Kanban, KanbanCard, KanbanColumn, KanbanFocusCardHandler, KanbanMoveHandler,
+};
 pub use data::listview::{ListView, ListViewHandle, ListViewRowRenderer, ListViewSelectHandler};
 pub use data::propertygrid::{PropertyChangeHandler, PropertyGrid, PropertyRow, PropertyValue};
 pub use data::scrollbar::{
@@ -99,18 +108,28 @@ pub use display::avatar::{Avatar, AvatarConfig, AvatarSize};
 pub use display::avatar_group::{AvatarGroup, AvatarGroupConfig, AvatarStacking};
 pub use display::badge::{Badge, BadgeConfig, BadgeSize, BadgeVariant};
 pub use display::card::{Card, CardConfig};
+pub use display::carousel::{Carousel, CarouselConfig, CarouselHandle, CarouselHandler};
 pub use display::chip::{Chip, ChipConfig, ChipRemoveHandler, ChipSize};
 pub use display::empty_state::{EmptyState, EmptyStateConfig};
 pub use display::image::{Image, ImageConfig, ImageFit};
 pub use display::kbd::{Kbd, KbdConfig};
 pub use display::progress::{ProgressBar, ProgressBarConfig};
+pub use display::rating::{Rating, RatingConfig, RatingHandle, RatingHandler, RatingPrecision};
 pub use display::separator::{Orientation, Separator, SeparatorConfig};
 pub use display::skeleton::{Skeleton, SkeletonConfig, SkeletonShape};
 pub use display::spinner::{Spinner, SpinnerConfig, SpinnerElement};
 pub use display::timeline::{Timeline, TimelineConfig, TimelineEvent, TimelineOrientation};
 pub use display::typography::{Typography, TypographyConfig, TypographyVariant};
 pub use focus_watcher::FocusHandler;
+pub use forms::autocomplete::{
+    Autocomplete, AutocompleteConfig, AutocompleteHandle, AutocompleteHighlightHandler,
+    AutocompleteOpenHandler, AutocompleteSelectHandler,
+};
 pub use forms::checkbox::{Checkbox, CheckboxConfig, CheckboxHandle, CheckboxState, LabelPosition};
+pub use forms::combobox::{
+    Combobox, ComboboxChangeHandler, ComboboxConfig, ComboboxCustomHandler, ComboboxHandle,
+    ComboboxHighlightHandler, ComboboxOpenHandler,
+};
 pub use forms::date_time::{
     Calendar, CalendarHandle, DateChangeHandler, DateClearHandler, DateFocusChangeHandler,
     DateMonthChangeHandler, DatePicker, DatePickerHandle, DateRangeChangeHandler, DateRangeHandle,
@@ -120,6 +139,10 @@ pub use forms::date_time::{
 };
 pub use forms::label::{Label, LabelConfig};
 pub use forms::listbox::{ListBox, ListBoxConfig, ListBoxHandle, ListBoxItem};
+pub use forms::multi_select::{
+    MultiSelect, MultiSelectChangeHandler, MultiSelectConfig, MultiSelectHandle,
+    MultiSelectHighlightHandler, MultiSelectOpenHandler,
+};
 pub use forms::number_input::{NumberHandler, NumberInputConfig, NumberInputState};
 pub use forms::radio::{RadioButton, RadioConfig, RadioGroup, RadioGroupHandle};
 pub use forms::select::{Select, SelectConfig, SelectHandle};

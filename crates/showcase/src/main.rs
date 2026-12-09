@@ -23,7 +23,52 @@ use plainui::theme::Theme;
 
 use app::Showcase;
 
+/// Write panic reports to `plainui-showcase-panic.log` next to the
+/// executable (falling back to the working directory). The showcase
+/// is a GUI binary: when launched from Explorer there is no console
+/// to copy stderr from, and a panic aborts the process before any
+/// manual capture is possible. The hook never panics itself.
+fn install_panic_log() {
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let location = info
+            .location()
+            .map(|loc| format!("{}:{}:{}", loc.file(), loc.line(), loc.column()))
+            .unwrap_or_else(|| "<unknown>".to_string());
+        let payload = if let Some(text) = info.payload().downcast_ref::<&str>() {
+            (*text).to_string()
+        } else if let Some(text) = info.payload().downcast_ref::<String>() {
+            text.clone()
+        } else {
+            "<non-string payload>".to_string()
+        };
+        let backtrace = std::backtrace::Backtrace::force_capture();
+        let report = format!("=== panic at {location} ===\n{payload}\n\n{backtrace}\n\n");
+        let exe_dir = std::env::current_exe()
+            .ok()
+            .and_then(|path| path.parent().map(|dir| dir.to_path_buf()));
+        let mut candidates = Vec::new();
+        if let Some(dir) = exe_dir {
+            candidates.push(dir.join("plainui-showcase-panic.log"));
+        }
+        candidates.push(std::path::PathBuf::from("plainui-showcase-panic.log"));
+        for path in candidates {
+            use std::io::Write as _;
+            if let Ok(mut file) = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&path)
+            {
+                let _ = file.write_all(report.as_bytes());
+                break;
+            }
+        }
+        previous(info);
+    }));
+}
+
 fn main() {
+    install_panic_log();
     Application::new()
         .with_assets(plainui::icons::PlainUiAssets::new())
         .run(|cx: &mut App| {

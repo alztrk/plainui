@@ -1579,3 +1579,190 @@ fn paint_pie(
         }
     }
 }
+
+/// Mini trend line without axes (table cells, dashboards, list
+/// rows). Pure canvas paint over normalized values; no listeners,
+/// no hover state, zero idle cost.
+#[derive(Clone, Debug)]
+pub struct Sparkline {
+    values: Vec<f64>,
+    color: Option<crate::style::StyleColor>,
+    width: f32,
+    height: f32,
+    stroke_width: f32,
+    filled: bool,
+    accessibility: crate::accessibility::AccessibilityInfo,
+}
+
+impl Sparkline {
+    /// New sparkline over `values`.
+    #[must_use]
+    pub fn new(values: Vec<f64>) -> Sparkline {
+        Sparkline {
+            values,
+            color: None,
+            width: 96.0,
+            height: 28.0,
+            stroke_width: 1.5,
+            filled: false,
+            accessibility: crate::accessibility::AccessibilityInfo::for_role(
+                crate::accessibility::SemanticRole::Image,
+            ),
+        }
+    }
+
+    /// Line color (theme semantic cycle primary when unset).
+    #[must_use]
+    pub fn color(mut self, color: crate::style::StyleColor) -> Sparkline {
+        self.color = Some(color);
+        self
+    }
+
+    /// Fixed size in logical px (default 96×28).
+    #[must_use]
+    pub fn size(mut self, width: f32, height: f32) -> Sparkline {
+        self.width = width.max(8.0);
+        self.height = height.max(8.0);
+        self
+    }
+
+    /// Line stroke width in logical px (default 1.5).
+    #[must_use]
+    pub fn stroke_width(mut self, width: f32) -> Sparkline {
+        self.stroke_width = width.max(0.5);
+        self
+    }
+
+    /// Fill the area under the line (translucent).
+    #[must_use]
+    pub fn filled(mut self, filled: bool) -> Sparkline {
+        self.filled = filled;
+        self
+    }
+
+    /// Accessible name (defaults to a values summary).
+    #[must_use]
+    pub fn accessible_label(mut self, label: impl Into<gpui::SharedString>) -> Sparkline {
+        self.accessibility.name = Some(label.into());
+        self
+    }
+}
+
+impl Default for Sparkline {
+    fn default() -> Sparkline {
+        Sparkline::new(Vec::new())
+    }
+}
+
+impl IntoElement for Sparkline {
+    type Element = AnyElement;
+
+    fn into_element(self) -> AnyElement {
+        let theme = resolve_theme(None);
+        let mut color = self
+            .color
+            .as_ref()
+            .map_or_else(|| theme.colors.primary, |c| c.resolve(&theme));
+        let values: Rc<Vec<f64>> = Rc::new(
+            self.values
+                .iter()
+                .copied()
+                .filter(|v| v.is_finite())
+                .collect(),
+        );
+        let summary = values
+            .iter()
+            .map(|v| format!("{v:.2}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let width = self.width;
+        let height = self.height;
+        let stroke_width = self.stroke_width;
+        let filled = self.filled;
+        let element = div().w(px(width)).h(px(height)).child(
+            canvas(
+                |_bounds, _window, _cx| (),
+                move |bounds: Bounds<Pixels>, _state, window: &mut Window, _cx: &mut App| {
+                    if values.is_empty() || bounds.size.width <= px(0.0) {
+                        return;
+                    }
+                    let (lo, hi) = values
+                        .iter()
+                        .fold((f64::INFINITY, f64::NEG_INFINITY), |acc, v| {
+                            (acc.0.min(*v), acc.1.max(*v))
+                        });
+                    let span = if (hi - lo).abs() < f64::EPSILON {
+                        1.0
+                    } else {
+                        hi - lo
+                    };
+                    let pad = (hi - lo).abs() * 0.05 + f64::EPSILON;
+                    let lo = lo - pad;
+                    let span = span + pad * 2.0;
+                    let w = f32::from(bounds.size.width);
+                    let h = f32::from(bounds.size.height);
+                    let point_at = |ix: usize, v: f64| {
+                        let x = if values.len() == 1 {
+                            w / 2.0
+                        } else {
+                            w * (ix as f32) / ((values.len() - 1) as f32)
+                        };
+                        let y = h - (((v - lo) / span) as f32 * h);
+                        point(
+                            bounds.origin.x + px(x),
+                            bounds.origin.y + px(y.clamp(0.0, h)),
+                        )
+                    };
+                    if filled {
+                        let mut fill_builder = PathBuilder::fill();
+                        for (ix, v) in values.iter().enumerate() {
+                            let p = point_at(ix, *v);
+                            if ix == 0 {
+                                fill_builder.move_to(p);
+                            } else {
+                                fill_builder.line_to(p);
+                            }
+                        }
+                        let first = point_at(0, values[0]);
+                        let last = point_at(values.len() - 1, values[values.len() - 1]);
+                        fill_builder.line_to(point(last.x, bounds.bottom()));
+                        fill_builder.line_to(point(first.x, bounds.bottom()));
+                        fill_builder.close();
+                        if let Ok(path) = fill_builder.build() {
+                            let mut fill_color = color;
+                            fill_color.a *= 0.25;
+                            window.paint_path(path, fill_color);
+                        }
+                    }
+                    if values.len() == 1 {
+                        let p = point_at(0, values[0]);
+                        let r = px(stroke_width);
+                        window.paint_quad(fill(
+                            Bounds::new(point(p.x - r, p.y - r), gpui::size(r * 2.0, r * 2.0)),
+                            color,
+                        ));
+                        return;
+                    }
+                    let mut builder = PathBuilder::stroke(px(stroke_width));
+                    for (ix, v) in values.iter().enumerate() {
+                        let p = point_at(ix, *v);
+                        if ix == 0 {
+                            builder.move_to(p);
+                        } else {
+                            builder.line_to(p);
+                        }
+                    }
+                    if let Ok(path) = builder.build() {
+                        window.paint_path(path, color);
+                    }
+                },
+            )
+            .size_full(),
+        );
+        let mut info = self.accessibility.clone();
+        if info.name.is_none() {
+            info.name = Some(format!("Sparkline: {summary}").into());
+        }
+        crate::accessibility::wrap_accessible(element.into_any_element(), info, None)
+    }
+}

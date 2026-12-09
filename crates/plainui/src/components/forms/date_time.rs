@@ -1338,6 +1338,128 @@ fn wrap_commit_for_cal(
 // Calendar
 // ---------------------------------------------------------------------------
 
+/// Reusable calendar configuration (static data only; callbacks and
+/// runtime state stay on the builder). Apply with `.config(..)`:
+/// only set fields are applied, later builders override the config.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CalendarConfig {
+    /// Disabled state.
+    pub disabled: Option<bool>,
+    /// First column of the weekday header.
+    pub first_weekday: Option<Weekday>,
+    /// Base + conditional styles.
+    pub styles: StyleProps,
+    /// Motion applied to the whole component (config-level).
+    pub motion: Option<crate::motion::AnimationConfig>,
+    /// Trigger for `motion`.
+    pub motion_trigger: crate::motion::AnimationTrigger,
+    /// Surface effect applied to the whole component.
+    pub effect: Option<Box<crate::effects::EffectConfig>>,
+    /// Accessibility defaults.
+    pub accessibility: crate::accessibility::AccessibilityConfig,
+    /// Custom visual variant style (merged under explicit styles).
+    pub custom_variant: Option<crate::style::Style>,
+}
+
+impl CalendarConfig {
+    /// Empty configuration (no fields set).
+    pub const fn new() -> CalendarConfig {
+        CalendarConfig {
+            disabled: None,
+            first_weekday: None,
+            styles: StyleProps::new(),
+            accessibility: crate::accessibility::AccessibilityConfig::new(),
+            custom_variant: None,
+            motion: None,
+            motion_trigger: crate::motion::AnimationTrigger::Mount,
+            effect: None,
+        }
+    }
+
+    /// Set disabled.
+    #[must_use]
+    pub const fn disabled(mut self, value: bool) -> CalendarConfig {
+        self.disabled = Some(value);
+        self
+    }
+
+    /// Set first weekday column.
+    #[must_use]
+    pub const fn first_weekday(mut self, value: Weekday) -> CalendarConfig {
+        self.first_weekday = Some(value);
+        self
+    }
+
+    /// Motion with explicit trigger.
+    #[must_use]
+    pub const fn motion(
+        mut self,
+        config: crate::motion::AnimationConfig,
+        trigger: crate::motion::AnimationTrigger,
+    ) -> CalendarConfig {
+        self.motion = Some(config);
+        self.motion_trigger = trigger;
+        self
+    }
+
+    /// Enter (mount) motion.
+    #[must_use]
+    pub const fn enter_animation(
+        mut self,
+        config: crate::motion::AnimationConfig,
+    ) -> CalendarConfig {
+        self.motion = Some(config);
+        self.motion_trigger = crate::motion::AnimationTrigger::Mount;
+        self
+    }
+
+    /// Hover-scrubbed motion.
+    #[must_use]
+    pub const fn hover_animation(
+        mut self,
+        config: crate::motion::AnimationConfig,
+    ) -> CalendarConfig {
+        self.motion = Some(config);
+        self.motion_trigger = crate::motion::AnimationTrigger::Hover;
+        self
+    }
+
+    /// Surface effect.
+    #[must_use]
+    pub fn effect(mut self, effect: crate::effects::EffectConfig) -> CalendarConfig {
+        self.effect = Some(Box::new(effect));
+        self
+    }
+
+    /// Named animation from the active config (`[animations.<name>]`,
+    /// resolved at call time; unknown names leave motion unset).
+    #[must_use]
+    pub fn animation_preset(mut self, name: &str) -> CalendarConfig {
+        if let Some(animation) = crate::config::current().animation_named(name) {
+            self.motion = Some(animation);
+            self.motion_trigger = crate::motion::AnimationTrigger::Mount;
+        }
+        self
+    }
+
+    /// Named effect from the active config (`[effects.<name>]`,
+    /// resolved at call time; unknown names leave effect unset).
+    #[must_use]
+    pub fn effect_preset(mut self, name: &str) -> CalendarConfig {
+        if let Some(effect) = crate::config::current().effect_named(name) {
+            self.effect = Some(Box::new(effect));
+        }
+        self
+    }
+
+    /// Custom visual variant style (merged under `.style(..)` overrides).
+    #[must_use]
+    pub const fn custom_variant(mut self, style: crate::style::Style) -> CalendarConfig {
+        self.custom_variant = Some(style);
+        self
+    }
+}
+
 /// Month-grid calendar: weekday header, day cells, today marker,
 /// selected day, min/max bounds, an optional disabled-dates
 /// predicate, prev/next month navigation, and keyboard navigation
@@ -1379,6 +1501,11 @@ pub struct Calendar {
     on_focus_date_change: Option<DateFocusChangeHandler>,
     styles: StyleProps,
     accessibility: AccessibilityInfo,
+    motion: Option<(
+        crate::motion::AnimationConfig,
+        crate::motion::AnimationTrigger,
+    )>,
+    effect: Option<crate::effects::EffectConfig>,
 }
 
 impl std::fmt::Debug for Calendar {
@@ -1394,7 +1521,7 @@ impl Calendar {
     /// New calendar with the controlled `value` (`None` = no selection).
     #[must_use]
     pub fn new(id: impl Into<ElementId>, value: Option<PlainDate>) -> Calendar {
-        Calendar {
+        let mut calendar = Calendar {
             id: id.into(),
             theme: None,
             value,
@@ -1413,7 +1540,23 @@ impl Calendar {
             on_focus_date_change: None,
             styles: StyleProps::default(),
             accessibility: AccessibilityInfo::for_role(SemanticRole::Grid),
+            motion: None,
+            effect: None,
+        };
+        let defaults = crate::config::current().calendar.clone();
+        if let Some(v) = defaults.disabled {
+            calendar.disabled = v;
         }
+        if let Some(v) = defaults.first_weekday {
+            calendar.first_weekday = v;
+        }
+        if let Some(motion) = defaults.motion {
+            calendar.motion = Some((motion, defaults.motion_trigger));
+        }
+        if let Some(effect) = defaults.effect {
+            calendar.effect = Some(*effect);
+        }
+        calendar
     }
 
     /// Uncontrolled calendar backed by a shared [`CalendarHandle`]:
@@ -1430,6 +1573,30 @@ impl Calendar {
     }
 
     common_builders!(Calendar);
+
+    /// Apply a reusable [`CalendarConfig`]: only set fields are applied;
+    /// later builders override the config.
+    #[must_use]
+    pub fn config(mut self, config: CalendarConfig) -> Calendar {
+        if let Some(v) = config.disabled {
+            self.disabled = v;
+        }
+        if let Some(v) = config.first_weekday {
+            self.first_weekday = v;
+        }
+        self.styles = self.styles.merge(config.styles);
+        self.accessibility.merge_config(&config.accessibility);
+        if let Some(custom) = config.custom_variant {
+            self.styles.style = custom.merge(self.styles.style);
+        }
+        if let Some(motion) = config.motion {
+            self.motion = Some((motion, config.motion_trigger));
+        }
+        if let Some(effect) = config.effect {
+            self.effect = Some(*effect);
+        }
+        self
+    }
 
     /// Disabled state (no selection, no navigation, no keyboard).
     #[must_use]
@@ -1576,7 +1743,21 @@ impl IntoElement for Calendar {
             on_focus_change,
         });
         let core = self.styles.apply_all(core, &theme, self.disabled);
-        crate::accessibility::wrap_accessible(core.into_any_element(), a11y_info, a11y_focus)
+        let comp_id = self.id.clone();
+        let motion_cfg = self.motion;
+        let effect_cfg = self.effect;
+        let comp_theme = self.theme.clone();
+        crate::accessibility::wrap_accessible(
+            crate::motion::wrap_config_motion_effect(
+                core.into_any_element(),
+                Some(&comp_id),
+                motion_cfg,
+                effect_cfg,
+                comp_theme,
+            ),
+            a11y_info,
+            a11y_focus,
+        )
     }
 }
 
@@ -1755,6 +1936,138 @@ fn picker_panel(theme: &Theme) -> Div {
 // DatePicker
 // ---------------------------------------------------------------------------
 
+/// Reusable date-picker configuration (static data only; callbacks
+/// and runtime state stay on the builder). Apply with `.config(..)`:
+/// only set fields are applied, later builders override the config.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DatePickerConfig {
+    /// Placeholder text shown with no value.
+    pub placeholder: Option<&'static str>,
+    /// Disabled state.
+    pub disabled: Option<bool>,
+    /// First column of the calendar weekday header.
+    pub first_weekday: Option<Weekday>,
+    /// Base + conditional styles.
+    pub styles: StyleProps,
+    /// Motion applied to the whole component (config-level).
+    pub motion: Option<crate::motion::AnimationConfig>,
+    /// Trigger for `motion`.
+    pub motion_trigger: crate::motion::AnimationTrigger,
+    /// Surface effect applied to the whole component.
+    pub effect: Option<Box<crate::effects::EffectConfig>>,
+    /// Accessibility defaults.
+    pub accessibility: crate::accessibility::AccessibilityConfig,
+    /// Custom visual variant style (merged under explicit styles).
+    pub custom_variant: Option<crate::style::Style>,
+}
+
+impl DatePickerConfig {
+    /// Empty configuration (no fields set).
+    pub const fn new() -> DatePickerConfig {
+        DatePickerConfig {
+            placeholder: None,
+            disabled: None,
+            first_weekday: None,
+            styles: StyleProps::new(),
+            accessibility: crate::accessibility::AccessibilityConfig::new(),
+            custom_variant: None,
+            motion: None,
+            motion_trigger: crate::motion::AnimationTrigger::Mount,
+            effect: None,
+        }
+    }
+
+    /// Set placeholder.
+    #[must_use]
+    pub const fn placeholder(mut self, value: &'static str) -> DatePickerConfig {
+        self.placeholder = Some(value);
+        self
+    }
+
+    /// Set disabled.
+    #[must_use]
+    pub const fn disabled(mut self, value: bool) -> DatePickerConfig {
+        self.disabled = Some(value);
+        self
+    }
+
+    /// Set first weekday column.
+    #[must_use]
+    pub const fn first_weekday(mut self, value: Weekday) -> DatePickerConfig {
+        self.first_weekday = Some(value);
+        self
+    }
+
+    /// Motion with explicit trigger.
+    #[must_use]
+    pub const fn motion(
+        mut self,
+        config: crate::motion::AnimationConfig,
+        trigger: crate::motion::AnimationTrigger,
+    ) -> DatePickerConfig {
+        self.motion = Some(config);
+        self.motion_trigger = trigger;
+        self
+    }
+
+    /// Enter (mount) motion.
+    #[must_use]
+    pub const fn enter_animation(
+        mut self,
+        config: crate::motion::AnimationConfig,
+    ) -> DatePickerConfig {
+        self.motion = Some(config);
+        self.motion_trigger = crate::motion::AnimationTrigger::Mount;
+        self
+    }
+
+    /// Hover-scrubbed motion.
+    #[must_use]
+    pub const fn hover_animation(
+        mut self,
+        config: crate::motion::AnimationConfig,
+    ) -> DatePickerConfig {
+        self.motion = Some(config);
+        self.motion_trigger = crate::motion::AnimationTrigger::Hover;
+        self
+    }
+
+    /// Surface effect.
+    #[must_use]
+    pub fn effect(mut self, effect: crate::effects::EffectConfig) -> DatePickerConfig {
+        self.effect = Some(Box::new(effect));
+        self
+    }
+
+    /// Named animation from the active config (`[animations.<name>]`,
+    /// resolved at call time; unknown names leave motion unset).
+    #[must_use]
+    pub fn animation_preset(mut self, name: &str) -> DatePickerConfig {
+        if let Some(animation) = crate::config::current().animation_named(name) {
+            self.motion = Some(animation);
+            self.motion_trigger = crate::motion::AnimationTrigger::Mount;
+        }
+        self
+    }
+
+    /// Named effect from the active config (`[effects.<name>]`,
+    /// resolved at call time; unknown names leave effect unset).
+    #[must_use]
+    pub fn effect_preset(mut self, name: &str) -> DatePickerConfig {
+        if let Some(effect) = crate::config::current().effect_named(name) {
+            self.effect = Some(Box::new(effect));
+        }
+        self
+    }
+
+    /// Custom visual variant style (merged under `.style(..)` overrides).
+    #[must_use]
+    pub const fn custom_variant(mut self, style: crate::style::Style) -> DatePickerConfig {
+        self.custom_variant = Some(style);
+        self
+    }
+}
+
 /// Date picker: a trigger showing the formatted date (or a
 /// placeholder) that opens a [`Calendar`] popover. Selecting a day
 /// commits via `on_change` and closes.
@@ -1789,6 +2102,11 @@ pub struct DatePicker {
     on_focus_date_change: Option<DateFocusChangeHandler>,
     styles: StyleProps,
     accessibility: AccessibilityInfo,
+    motion: Option<(
+        crate::motion::AnimationConfig,
+        crate::motion::AnimationTrigger,
+    )>,
+    effect: Option<crate::effects::EffectConfig>,
 }
 
 impl std::fmt::Debug for DatePicker {
@@ -1805,7 +2123,7 @@ impl DatePicker {
     /// New picker with the controlled `value` (`None` = placeholder).
     #[must_use]
     pub fn new(id: impl Into<ElementId>, value: Option<PlainDate>) -> DatePicker {
-        DatePicker {
+        let mut picker = DatePicker {
             id: id.into(),
             theme: None,
             value,
@@ -1827,7 +2145,26 @@ impl DatePicker {
             on_focus_date_change: None,
             styles: StyleProps::default(),
             accessibility: AccessibilityInfo::for_role(SemanticRole::ComboBox),
+            motion: None,
+            effect: None,
+        };
+        let defaults = crate::config::current().date_picker.clone();
+        if let Some(placeholder) = defaults.placeholder {
+            picker.placeholder = placeholder.into();
         }
+        if let Some(v) = defaults.disabled {
+            picker.disabled = v;
+        }
+        if let Some(v) = defaults.first_weekday {
+            picker.first_weekday = v;
+        }
+        if let Some(motion) = defaults.motion {
+            picker.motion = Some((motion, defaults.motion_trigger));
+        }
+        if let Some(effect) = defaults.effect {
+            picker.effect = Some(*effect);
+        }
+        picker
     }
 
     /// Uncontrolled picker backed by a shared [`DatePickerHandle`]:
@@ -1844,6 +2181,33 @@ impl DatePicker {
     }
 
     common_builders!(DatePicker);
+
+    /// Apply a reusable [`DatePickerConfig`]: only set fields are applied;
+    /// later builders override the config.
+    #[must_use]
+    pub fn config(mut self, config: DatePickerConfig) -> DatePicker {
+        if let Some(v) = config.placeholder {
+            self.placeholder = v.into();
+        }
+        if let Some(v) = config.disabled {
+            self.disabled = v;
+        }
+        if let Some(v) = config.first_weekday {
+            self.first_weekday = v;
+        }
+        self.styles = self.styles.merge(config.styles);
+        self.accessibility.merge_config(&config.accessibility);
+        if let Some(custom) = config.custom_variant {
+            self.styles.style = custom.merge(self.styles.style);
+        }
+        if let Some(motion) = config.motion {
+            self.motion = Some((motion, config.motion_trigger));
+        }
+        if let Some(effect) = config.effect {
+            self.effect = Some(*effect);
+        }
+        self
+    }
 
     /// Placeholder shown with no value.
     #[must_use]
@@ -2094,8 +2458,18 @@ impl IntoElement for DatePicker {
             self.theme.clone(),
             "date-picker",
         );
+        let comp_id = self.id.clone();
+        let motion_cfg = self.motion;
+        let effect_cfg = self.effect;
+        let comp_theme = self.theme.clone();
         crate::accessibility::wrap_accessible_with_actions(
-            layer,
+            crate::motion::wrap_config_motion_effect(
+                layer,
+                Some(&comp_id),
+                motion_cfg,
+                effect_cfg,
+                comp_theme,
+            ),
             a11y_info,
             self.focus_handle.clone(),
             semantic_handler,
@@ -2106,6 +2480,148 @@ impl IntoElement for DatePicker {
 // ---------------------------------------------------------------------------
 // TimePicker
 // ---------------------------------------------------------------------------
+
+/// Reusable time-picker configuration (static data only; callbacks
+/// and runtime state stay on the builder). Apply with `.config(..)`:
+/// only set fields are applied, later builders override the config.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TimePickerConfig {
+    /// Placeholder text shown with no value.
+    pub placeholder: Option<&'static str>,
+    /// Disabled state.
+    pub disabled: Option<bool>,
+    /// Show the seconds column.
+    pub show_seconds: Option<bool>,
+    /// Minute/second stepper increment (hours always step by 1).
+    pub step: Option<u32>,
+    /// Base + conditional styles.
+    pub styles: StyleProps,
+    /// Motion applied to the whole component (config-level).
+    pub motion: Option<crate::motion::AnimationConfig>,
+    /// Trigger for `motion`.
+    pub motion_trigger: crate::motion::AnimationTrigger,
+    /// Surface effect applied to the whole component.
+    pub effect: Option<Box<crate::effects::EffectConfig>>,
+    /// Accessibility defaults.
+    pub accessibility: crate::accessibility::AccessibilityConfig,
+    /// Custom visual variant style (merged under explicit styles).
+    pub custom_variant: Option<crate::style::Style>,
+}
+
+impl TimePickerConfig {
+    /// Empty configuration (no fields set).
+    pub const fn new() -> TimePickerConfig {
+        TimePickerConfig {
+            placeholder: None,
+            disabled: None,
+            show_seconds: None,
+            step: None,
+            styles: StyleProps::new(),
+            accessibility: crate::accessibility::AccessibilityConfig::new(),
+            custom_variant: None,
+            motion: None,
+            motion_trigger: crate::motion::AnimationTrigger::Mount,
+            effect: None,
+        }
+    }
+
+    /// Set placeholder.
+    #[must_use]
+    pub const fn placeholder(mut self, value: &'static str) -> TimePickerConfig {
+        self.placeholder = Some(value);
+        self
+    }
+
+    /// Set disabled.
+    #[must_use]
+    pub const fn disabled(mut self, value: bool) -> TimePickerConfig {
+        self.disabled = Some(value);
+        self
+    }
+
+    /// Set whether the seconds column is shown.
+    #[must_use]
+    pub const fn show_seconds(mut self, value: bool) -> TimePickerConfig {
+        self.show_seconds = Some(value);
+        self
+    }
+
+    /// Set minute/second stepper increment.
+    #[must_use]
+    pub const fn step(mut self, value: u32) -> TimePickerConfig {
+        self.step = Some(value);
+        self
+    }
+
+    /// Motion with explicit trigger.
+    #[must_use]
+    pub const fn motion(
+        mut self,
+        config: crate::motion::AnimationConfig,
+        trigger: crate::motion::AnimationTrigger,
+    ) -> TimePickerConfig {
+        self.motion = Some(config);
+        self.motion_trigger = trigger;
+        self
+    }
+
+    /// Enter (mount) motion.
+    #[must_use]
+    pub const fn enter_animation(
+        mut self,
+        config: crate::motion::AnimationConfig,
+    ) -> TimePickerConfig {
+        self.motion = Some(config);
+        self.motion_trigger = crate::motion::AnimationTrigger::Mount;
+        self
+    }
+
+    /// Hover-scrubbed motion.
+    #[must_use]
+    pub const fn hover_animation(
+        mut self,
+        config: crate::motion::AnimationConfig,
+    ) -> TimePickerConfig {
+        self.motion = Some(config);
+        self.motion_trigger = crate::motion::AnimationTrigger::Hover;
+        self
+    }
+
+    /// Surface effect.
+    #[must_use]
+    pub fn effect(mut self, effect: crate::effects::EffectConfig) -> TimePickerConfig {
+        self.effect = Some(Box::new(effect));
+        self
+    }
+
+    /// Named animation from the active config (`[animations.<name>]`,
+    /// resolved at call time; unknown names leave motion unset).
+    #[must_use]
+    pub fn animation_preset(mut self, name: &str) -> TimePickerConfig {
+        if let Some(animation) = crate::config::current().animation_named(name) {
+            self.motion = Some(animation);
+            self.motion_trigger = crate::motion::AnimationTrigger::Mount;
+        }
+        self
+    }
+
+    /// Named effect from the active config (`[effects.<name>]`,
+    /// resolved at call time; unknown names leave effect unset).
+    #[must_use]
+    pub fn effect_preset(mut self, name: &str) -> TimePickerConfig {
+        if let Some(effect) = crate::config::current().effect_named(name) {
+            self.effect = Some(Box::new(effect));
+        }
+        self
+    }
+
+    /// Custom visual variant style (merged under `.style(..)` overrides).
+    #[must_use]
+    pub const fn custom_variant(mut self, style: crate::style::Style) -> TimePickerConfig {
+        self.custom_variant = Some(style);
+        self
+    }
+}
 
 /// Time picker: a trigger showing the formatted time (or a
 /// placeholder) that opens a popover with +/- steppers per field
@@ -2134,6 +2650,11 @@ pub struct TimePicker {
     on_open_change: Option<PickerOpenHandler>,
     styles: StyleProps,
     accessibility: AccessibilityInfo,
+    motion: Option<(
+        crate::motion::AnimationConfig,
+        crate::motion::AnimationTrigger,
+    )>,
+    effect: Option<crate::effects::EffectConfig>,
 }
 
 impl std::fmt::Debug for TimePicker {
@@ -2151,7 +2672,7 @@ impl TimePicker {
     /// steppers then start from midnight).
     #[must_use]
     pub fn new(id: impl Into<ElementId>, value: Option<PlainTime>) -> TimePicker {
-        TimePicker {
+        let mut picker = TimePicker {
             id: id.into(),
             theme: None,
             value,
@@ -2166,7 +2687,29 @@ impl TimePicker {
             on_open_change: None,
             styles: StyleProps::default(),
             accessibility: AccessibilityInfo::for_role(SemanticRole::ComboBox),
+            motion: None,
+            effect: None,
+        };
+        let defaults = crate::config::current().time_picker.clone();
+        if let Some(placeholder) = defaults.placeholder {
+            picker.placeholder = placeholder.into();
         }
+        if let Some(v) = defaults.disabled {
+            picker.disabled = v;
+        }
+        if let Some(v) = defaults.show_seconds {
+            picker.show_seconds = v;
+        }
+        if let Some(v) = defaults.step {
+            picker.step = v.max(1);
+        }
+        if let Some(motion) = defaults.motion {
+            picker.motion = Some((motion, defaults.motion_trigger));
+        }
+        if let Some(effect) = defaults.effect {
+            picker.effect = Some(*effect);
+        }
+        picker
     }
 
     /// Uncontrolled picker backed by a shared [`TimePickerHandle`].
@@ -2180,6 +2723,36 @@ impl TimePicker {
     }
 
     common_builders!(TimePicker);
+
+    /// Apply a reusable [`TimePickerConfig`]: only set fields are applied;
+    /// later builders override the config.
+    #[must_use]
+    pub fn config(mut self, config: TimePickerConfig) -> TimePicker {
+        if let Some(v) = config.placeholder {
+            self.placeholder = v.into();
+        }
+        if let Some(v) = config.disabled {
+            self.disabled = v;
+        }
+        if let Some(v) = config.show_seconds {
+            self.show_seconds = v;
+        }
+        if let Some(v) = config.step {
+            self.step = v.max(1);
+        }
+        self.styles = self.styles.merge(config.styles);
+        self.accessibility.merge_config(&config.accessibility);
+        if let Some(custom) = config.custom_variant {
+            self.styles.style = custom.merge(self.styles.style);
+        }
+        if let Some(motion) = config.motion {
+            self.motion = Some((motion, config.motion_trigger));
+        }
+        if let Some(effect) = config.effect {
+            self.effect = Some(*effect);
+        }
+        self
+    }
 
     /// Placeholder shown with no value.
     #[must_use]
@@ -2470,8 +3043,18 @@ impl IntoElement for TimePicker {
             self.theme.clone(),
             "time-picker",
         );
+        let comp_id = self.id.clone();
+        let motion_cfg = self.motion;
+        let effect_cfg = self.effect;
+        let comp_theme = self.theme.clone();
         crate::accessibility::wrap_accessible_with_actions(
-            layer,
+            crate::motion::wrap_config_motion_effect(
+                layer,
+                Some(&comp_id),
+                motion_cfg,
+                effect_cfg,
+                comp_theme,
+            ),
             a11y_info,
             self.focus_handle.clone(),
             semantic_handler,
@@ -2482,6 +3065,139 @@ impl IntoElement for TimePicker {
 // ---------------------------------------------------------------------------
 // DateRangePicker
 // ---------------------------------------------------------------------------
+
+/// Reusable date-range-picker configuration (static data only;
+/// callbacks and runtime state stay on the builder). Apply with
+/// `.config(..)`: only set fields are applied, later builders
+/// override the config.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DateRangePickerConfig {
+    /// Placeholder text shown with no value and no pending start.
+    pub placeholder: Option<&'static str>,
+    /// Disabled state.
+    pub disabled: Option<bool>,
+    /// First column of the calendars' weekday headers.
+    pub first_weekday: Option<Weekday>,
+    /// Base + conditional styles.
+    pub styles: StyleProps,
+    /// Motion applied to the whole component (config-level).
+    pub motion: Option<crate::motion::AnimationConfig>,
+    /// Trigger for `motion`.
+    pub motion_trigger: crate::motion::AnimationTrigger,
+    /// Surface effect applied to the whole component.
+    pub effect: Option<Box<crate::effects::EffectConfig>>,
+    /// Accessibility defaults.
+    pub accessibility: crate::accessibility::AccessibilityConfig,
+    /// Custom visual variant style (merged under explicit styles).
+    pub custom_variant: Option<crate::style::Style>,
+}
+
+impl DateRangePickerConfig {
+    /// Empty configuration (no fields set).
+    pub const fn new() -> DateRangePickerConfig {
+        DateRangePickerConfig {
+            placeholder: None,
+            disabled: None,
+            first_weekday: None,
+            styles: StyleProps::new(),
+            accessibility: crate::accessibility::AccessibilityConfig::new(),
+            custom_variant: None,
+            motion: None,
+            motion_trigger: crate::motion::AnimationTrigger::Mount,
+            effect: None,
+        }
+    }
+
+    /// Set placeholder.
+    #[must_use]
+    pub const fn placeholder(mut self, value: &'static str) -> DateRangePickerConfig {
+        self.placeholder = Some(value);
+        self
+    }
+
+    /// Set disabled.
+    #[must_use]
+    pub const fn disabled(mut self, value: bool) -> DateRangePickerConfig {
+        self.disabled = Some(value);
+        self
+    }
+
+    /// Set first weekday column.
+    #[must_use]
+    pub const fn first_weekday(mut self, value: Weekday) -> DateRangePickerConfig {
+        self.first_weekday = Some(value);
+        self
+    }
+
+    /// Motion with explicit trigger.
+    #[must_use]
+    pub const fn motion(
+        mut self,
+        config: crate::motion::AnimationConfig,
+        trigger: crate::motion::AnimationTrigger,
+    ) -> DateRangePickerConfig {
+        self.motion = Some(config);
+        self.motion_trigger = trigger;
+        self
+    }
+
+    /// Enter (mount) motion.
+    #[must_use]
+    pub const fn enter_animation(
+        mut self,
+        config: crate::motion::AnimationConfig,
+    ) -> DateRangePickerConfig {
+        self.motion = Some(config);
+        self.motion_trigger = crate::motion::AnimationTrigger::Mount;
+        self
+    }
+
+    /// Hover-scrubbed motion.
+    #[must_use]
+    pub const fn hover_animation(
+        mut self,
+        config: crate::motion::AnimationConfig,
+    ) -> DateRangePickerConfig {
+        self.motion = Some(config);
+        self.motion_trigger = crate::motion::AnimationTrigger::Hover;
+        self
+    }
+
+    /// Surface effect.
+    #[must_use]
+    pub fn effect(mut self, effect: crate::effects::EffectConfig) -> DateRangePickerConfig {
+        self.effect = Some(Box::new(effect));
+        self
+    }
+
+    /// Named animation from the active config (`[animations.<name>]`,
+    /// resolved at call time; unknown names leave motion unset).
+    #[must_use]
+    pub fn animation_preset(mut self, name: &str) -> DateRangePickerConfig {
+        if let Some(animation) = crate::config::current().animation_named(name) {
+            self.motion = Some(animation);
+            self.motion_trigger = crate::motion::AnimationTrigger::Mount;
+        }
+        self
+    }
+
+    /// Named effect from the active config (`[effects.<name>]`,
+    /// resolved at call time; unknown names leave effect unset).
+    #[must_use]
+    pub fn effect_preset(mut self, name: &str) -> DateRangePickerConfig {
+        if let Some(effect) = crate::config::current().effect_named(name) {
+            self.effect = Some(Box::new(effect));
+        }
+        self
+    }
+
+    /// Custom visual variant style (merged under `.style(..)` overrides).
+    #[must_use]
+    pub const fn custom_variant(mut self, style: crate::style::Style) -> DateRangePickerConfig {
+        self.custom_variant = Some(style);
+        self
+    }
+}
 
 /// Date range picker: a trigger showing `start → end` (or a
 /// placeholder) that opens a popover with two calendars side by
@@ -2523,6 +3239,11 @@ pub struct DateRangePicker {
     on_focus_date_change: Option<DateFocusChangeHandler>,
     styles: StyleProps,
     accessibility: AccessibilityInfo,
+    motion: Option<(
+        crate::motion::AnimationConfig,
+        crate::motion::AnimationTrigger,
+    )>,
+    effect: Option<crate::effects::EffectConfig>,
 }
 
 impl std::fmt::Debug for DateRangePicker {
@@ -2540,7 +3261,7 @@ impl DateRangePicker {
     /// New picker with the controlled completed `value`.
     #[must_use]
     pub fn new(id: impl Into<ElementId>, value: Option<(PlainDate, PlainDate)>) -> DateRangePicker {
-        DateRangePicker {
+        let mut picker = DateRangePicker {
             id: id.into(),
             theme: None,
             value,
@@ -2565,7 +3286,26 @@ impl DateRangePicker {
             on_focus_date_change: None,
             styles: StyleProps::default(),
             accessibility: AccessibilityInfo::for_role(SemanticRole::ComboBox),
+            motion: None,
+            effect: None,
+        };
+        let defaults = crate::config::current().date_range_picker.clone();
+        if let Some(placeholder) = defaults.placeholder {
+            picker.placeholder = placeholder.into();
         }
+        if let Some(v) = defaults.disabled {
+            picker.disabled = v;
+        }
+        if let Some(v) = defaults.first_weekday {
+            picker.first_weekday = v;
+        }
+        if let Some(motion) = defaults.motion {
+            picker.motion = Some((motion, defaults.motion_trigger));
+        }
+        if let Some(effect) = defaults.effect {
+            picker.effect = Some(*effect);
+        }
+        picker
     }
 
     /// Uncontrolled picker backed by a shared [`DateRangeHandle`]:
@@ -2582,6 +3322,33 @@ impl DateRangePicker {
     }
 
     common_builders!(DateRangePicker);
+
+    /// Apply a reusable [`DateRangePickerConfig`]: only set fields are
+    /// applied; later builders override the config.
+    #[must_use]
+    pub fn config(mut self, config: DateRangePickerConfig) -> DateRangePicker {
+        if let Some(v) = config.placeholder {
+            self.placeholder = v.into();
+        }
+        if let Some(v) = config.disabled {
+            self.disabled = v;
+        }
+        if let Some(v) = config.first_weekday {
+            self.first_weekday = v;
+        }
+        self.styles = self.styles.merge(config.styles);
+        self.accessibility.merge_config(&config.accessibility);
+        if let Some(custom) = config.custom_variant {
+            self.styles.style = custom.merge(self.styles.style);
+        }
+        if let Some(motion) = config.motion {
+            self.motion = Some((motion, config.motion_trigger));
+        }
+        if let Some(effect) = config.effect {
+            self.effect = Some(*effect);
+        }
+        self
+    }
 
     /// Placeholder shown with no value and no pending start.
     #[must_use]
@@ -3034,11 +3801,125 @@ impl IntoElement for DateRangePicker {
             self.theme.clone(),
             "date-range-picker",
         );
+        let comp_id = self.id.clone();
+        let motion_cfg = self.motion;
+        let effect_cfg = self.effect;
+        let comp_theme = self.theme.clone();
         crate::accessibility::wrap_accessible_with_actions(
-            layer,
+            crate::motion::wrap_config_motion_effect(
+                layer,
+                Some(&comp_id),
+                motion_cfg,
+                effect_cfg,
+                comp_theme,
+            ),
             a11y_info,
             self.focus_handle.clone(),
             semantic_handler,
         )
+    }
+}
+
+impl crate::accessibility::ComponentAccessibilityConfig for CalendarConfig {
+    fn accessibility_field(&mut self) -> &mut crate::accessibility::AccessibilityConfig {
+        &mut self.accessibility
+    }
+}
+
+impl crate::config::ComponentConfigMerge for CalendarConfig {
+    fn merged(self, other: CalendarConfig) -> CalendarConfig {
+        CalendarConfig {
+            disabled: other.disabled.or(self.disabled),
+            first_weekday: other.first_weekday.or(self.first_weekday),
+            styles: self.styles.merge(other.styles),
+            accessibility: self.accessibility.merged(other.accessibility),
+            custom_variant: other.custom_variant.or(self.custom_variant),
+            motion: other.motion.or(self.motion),
+            motion_trigger: if other.motion.is_some() {
+                other.motion_trigger
+            } else {
+                self.motion_trigger
+            },
+            effect: other.effect.or(self.effect),
+        }
+    }
+}
+
+impl crate::accessibility::ComponentAccessibilityConfig for DatePickerConfig {
+    fn accessibility_field(&mut self) -> &mut crate::accessibility::AccessibilityConfig {
+        &mut self.accessibility
+    }
+}
+
+impl crate::config::ComponentConfigMerge for DatePickerConfig {
+    fn merged(self, other: DatePickerConfig) -> DatePickerConfig {
+        DatePickerConfig {
+            placeholder: other.placeholder.or(self.placeholder),
+            disabled: other.disabled.or(self.disabled),
+            first_weekday: other.first_weekday.or(self.first_weekday),
+            styles: self.styles.merge(other.styles),
+            accessibility: self.accessibility.merged(other.accessibility),
+            custom_variant: other.custom_variant.or(self.custom_variant),
+            motion: other.motion.or(self.motion),
+            motion_trigger: if other.motion.is_some() {
+                other.motion_trigger
+            } else {
+                self.motion_trigger
+            },
+            effect: other.effect.or(self.effect),
+        }
+    }
+}
+
+impl crate::accessibility::ComponentAccessibilityConfig for TimePickerConfig {
+    fn accessibility_field(&mut self) -> &mut crate::accessibility::AccessibilityConfig {
+        &mut self.accessibility
+    }
+}
+
+impl crate::config::ComponentConfigMerge for TimePickerConfig {
+    fn merged(self, other: TimePickerConfig) -> TimePickerConfig {
+        TimePickerConfig {
+            placeholder: other.placeholder.or(self.placeholder),
+            disabled: other.disabled.or(self.disabled),
+            show_seconds: other.show_seconds.or(self.show_seconds),
+            step: other.step.or(self.step),
+            styles: self.styles.merge(other.styles),
+            accessibility: self.accessibility.merged(other.accessibility),
+            custom_variant: other.custom_variant.or(self.custom_variant),
+            motion: other.motion.or(self.motion),
+            motion_trigger: if other.motion.is_some() {
+                other.motion_trigger
+            } else {
+                self.motion_trigger
+            },
+            effect: other.effect.or(self.effect),
+        }
+    }
+}
+
+impl crate::accessibility::ComponentAccessibilityConfig for DateRangePickerConfig {
+    fn accessibility_field(&mut self) -> &mut crate::accessibility::AccessibilityConfig {
+        &mut self.accessibility
+    }
+}
+
+impl crate::config::ComponentConfigMerge for DateRangePickerConfig {
+    fn merged(self, other: DateRangePickerConfig) -> DateRangePickerConfig {
+        DateRangePickerConfig {
+            placeholder: other.placeholder.or(self.placeholder),
+            disabled: other.disabled.or(self.disabled),
+            first_weekday: other.first_weekday.or(self.first_weekday),
+            styles: self.styles.merge(other.styles),
+            accessibility: self.accessibility.merged(other.accessibility),
+            custom_variant: other.custom_variant.or(self.custom_variant),
+            motion: other.motion.or(self.motion),
+            motion_trigger: if other.motion.is_some() {
+                other.motion_trigger
+            } else {
+                self.motion_trigger
+            },
+            effect: other.effect.or(self.effect),
+        }
     }
 }

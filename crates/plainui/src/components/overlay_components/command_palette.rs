@@ -84,6 +84,130 @@ fn palette_matches(query: &str, item: &CommandPaletteItem) -> bool {
     })
 }
 
+/// Reusable command-palette configuration (static data only;
+/// callbacks and runtime state stay on the builder). Apply with
+/// `.config(..)`: only set fields are applied, later builders
+/// override the config.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CommandPaletteConfig {
+    /// Search placeholder text.
+    pub placeholder: Option<&'static str>,
+    /// Disabled state (palette cannot open).
+    pub disabled: Option<bool>,
+    /// Base + conditional styles (base/disabled styles apply to the
+    /// panel surface).
+    pub styles: crate::style::StyleProps,
+    /// Motion applied to the whole component (config-level).
+    pub motion: Option<crate::motion::AnimationConfig>,
+    /// Trigger for `motion`.
+    pub motion_trigger: crate::motion::AnimationTrigger,
+    /// Surface effect applied to the whole component.
+    pub effect: Option<Box<crate::effects::EffectConfig>>,
+    /// Accessibility defaults.
+    pub accessibility: crate::accessibility::AccessibilityConfig,
+    /// Custom visual variant style (merged under explicit styles).
+    pub custom_variant: Option<crate::style::Style>,
+}
+
+impl CommandPaletteConfig {
+    /// Empty configuration (no fields set).
+    pub const fn new() -> CommandPaletteConfig {
+        CommandPaletteConfig {
+            placeholder: None,
+            disabled: None,
+            styles: crate::style::StyleProps::new(),
+            accessibility: crate::accessibility::AccessibilityConfig::new(),
+            custom_variant: None,
+            motion: None,
+            motion_trigger: crate::motion::AnimationTrigger::Mount,
+            effect: None,
+        }
+    }
+
+    /// Set placeholder.
+    #[must_use]
+    pub const fn placeholder(mut self, value: &'static str) -> CommandPaletteConfig {
+        self.placeholder = Some(value);
+        self
+    }
+
+    /// Set disabled.
+    #[must_use]
+    pub const fn disabled(mut self, value: bool) -> CommandPaletteConfig {
+        self.disabled = Some(value);
+        self
+    }
+
+    /// Custom visual variant style (merged under `.style(..)` overrides).
+    #[must_use]
+    pub const fn custom_variant(mut self, style: crate::style::Style) -> CommandPaletteConfig {
+        self.custom_variant = Some(style);
+        self
+    }
+
+    /// Motion with explicit trigger.
+    #[must_use]
+    pub const fn motion(
+        mut self,
+        config: crate::motion::AnimationConfig,
+        trigger: crate::motion::AnimationTrigger,
+    ) -> CommandPaletteConfig {
+        self.motion = Some(config);
+        self.motion_trigger = trigger;
+        self
+    }
+
+    /// Enter (mount) motion.
+    #[must_use]
+    pub const fn enter_animation(
+        mut self,
+        config: crate::motion::AnimationConfig,
+    ) -> CommandPaletteConfig {
+        self.motion = Some(config);
+        self.motion_trigger = crate::motion::AnimationTrigger::Mount;
+        self
+    }
+
+    /// Hover-scrubbed motion.
+    #[must_use]
+    pub const fn hover_animation(
+        mut self,
+        config: crate::motion::AnimationConfig,
+    ) -> CommandPaletteConfig {
+        self.motion = Some(config);
+        self.motion_trigger = crate::motion::AnimationTrigger::Hover;
+        self
+    }
+
+    /// Surface effect.
+    #[must_use]
+    pub fn effect(mut self, effect: crate::effects::EffectConfig) -> CommandPaletteConfig {
+        self.effect = Some(Box::new(effect));
+        self
+    }
+
+    /// Named animation from the active config (`[animations.<name>]`,
+    /// resolved at call time; unknown names leave motion unset).
+    #[must_use]
+    pub fn animation_preset(mut self, name: &str) -> CommandPaletteConfig {
+        if let Some(animation) = crate::config::current().animation_named(name) {
+            self.motion = Some(animation);
+            self.motion_trigger = crate::motion::AnimationTrigger::Mount;
+        }
+        self
+    }
+
+    /// Named effect from the active config (`[effects.<name>]`,
+    /// resolved at call time; unknown names leave effect unset).
+    #[must_use]
+    pub fn effect_preset(mut self, name: &str) -> CommandPaletteConfig {
+        if let Some(effect) = crate::config::current().effect_named(name) {
+            self.effect = Some(Box::new(effect));
+        }
+        self
+    }
+}
+
 /// Centered command palette (search + filtered list) on the shared
 /// overlay layer. Controlled `open` + `on_open_change` like Dialog;
 /// pass `focus_handle` and focus it when opening so typing and
@@ -96,17 +220,25 @@ pub struct CommandPalette {
     on_select: Option<CommandPaletteHandler>,
     focus_handle: Option<FocusHandle>,
     placeholder: String,
+    disabled: bool,
+    styles: crate::style::StyleProps,
     identity: Option<ElementId>,
     theme: Option<Theme>,
     query: Rc<RefCell<TextEditingEngine>>,
     selected: Rc<Cell<usize>>,
+    accessibility: crate::accessibility::AccessibilityInfo,
+    motion: Option<(
+        crate::motion::AnimationConfig,
+        crate::motion::AnimationTrigger,
+    )>,
+    effect: Option<crate::effects::EffectConfig>,
 }
 
 impl CommandPalette {
     /// New palette (closed until `.open(true)` or controlled state).
     #[must_use]
     pub fn new() -> CommandPalette {
-        CommandPalette {
+        let mut palette = CommandPalette {
             trigger: Slot::Empty,
             items: Vec::new(),
             open: None,
@@ -114,11 +246,32 @@ impl CommandPalette {
             on_select: None,
             focus_handle: None,
             placeholder: "Type a command…".to_string(),
+            disabled: false,
+            styles: crate::style::StyleProps::default(),
             identity: None,
             theme: None,
             query: Rc::new(RefCell::new(TextEditingEngine::new())),
             selected: Rc::new(Cell::new(0)),
+            accessibility: crate::accessibility::AccessibilityInfo::for_role(
+                crate::accessibility::SemanticRole::Group,
+            ),
+            motion: None,
+            effect: None,
+        };
+        let defaults = crate::config::current().command_palette.clone();
+        if let Some(placeholder) = defaults.placeholder {
+            palette.placeholder = placeholder.into();
         }
+        if let Some(v) = defaults.disabled {
+            palette.disabled = v;
+        }
+        if let Some(motion) = defaults.motion {
+            palette.motion = Some((motion, defaults.motion_trigger));
+        }
+        if let Some(effect) = defaults.effect {
+            palette.effect = Some(*effect);
+        }
+        palette
     }
 
     /// Trigger element shown in place (empty = programmatic only).
@@ -196,6 +349,47 @@ impl CommandPalette {
         self.theme = Some(theme);
         self
     }
+
+    /// Apply a reusable [`CommandPaletteConfig`]: only set fields are
+    /// applied; later builders override the config.
+    #[must_use]
+    pub fn config(mut self, config: CommandPaletteConfig) -> CommandPalette {
+        if let Some(v) = config.placeholder {
+            self.placeholder = v.into();
+        }
+        if let Some(v) = config.disabled {
+            self.disabled = v;
+        }
+        self.styles = self.styles.merge(config.styles);
+        self.accessibility.merge_config(&config.accessibility);
+        if let Some(custom) = config.custom_variant {
+            self.styles.style = custom.merge(self.styles.style);
+        }
+        if let Some(motion) = config.motion {
+            self.motion = Some((motion, config.motion_trigger));
+        }
+        if let Some(effect) = config.effect {
+            self.effect = Some(*effect);
+        }
+        self
+    }
+
+    /// Disabled state (trigger inert, palette cannot open).
+    #[must_use]
+    pub fn disabled(mut self, disabled: bool) -> CommandPalette {
+        self.disabled = disabled;
+        self
+    }
+
+    /// Accessibility semantics (role/name/state + tree registration).
+    #[must_use]
+    pub fn accessibility(
+        mut self,
+        config: crate::accessibility::AccessibilityConfig,
+    ) -> CommandPalette {
+        self.accessibility.merge_config(&config);
+        self
+    }
 }
 
 impl Default for CommandPalette {
@@ -220,6 +414,8 @@ impl IntoElement for CommandPalette {
         let query = self.query.clone();
         let selected = self.selected.clone();
         let focus_handle = self.focus_handle.clone();
+        let panel_styles = self.styles;
+        let panel_disabled = self.disabled;
         let builder: OverlayContentBuilder = Rc::new(move |ctx: &LayerContext| {
             let theme = &ctx.theme;
             let tokens = &theme.tokens;
@@ -390,6 +586,7 @@ impl IntoElement for CommandPalette {
                 list = list.child(row);
             }
             col = col.child(list);
+            let col = panel_styles.effective(panel_disabled).apply(col, theme);
             let opacity = ctx.opacity;
             if opacity < 0.999 {
                 div().opacity(opacity).child(col).into_any_element()
@@ -405,16 +602,65 @@ impl IntoElement for CommandPalette {
             OverlayKind::Menu,
             crate::components::overlay_layer::LayerMode::Center,
         )
-        .controlled(self.open, self.on_open_change.clone())
-        .trigger_mode(TriggerMode::Click)
+        .controlled(
+            if self.disabled {
+                Some(false)
+            } else {
+                self.open
+            },
+            self.on_open_change.clone(),
+        )
+        .trigger_mode(if self.disabled {
+            TriggerMode::Programmatic
+        } else {
+            TriggerMode::Click
+        })
         .trigger_focus(self.focus_handle.clone())
         .id_hint(self.identity.clone())
         .theme(self.theme.clone())
         .stack_name("command-palette")
         .exit_duration(std::time::Duration::from_millis(120));
-        let info = crate::accessibility::AccessibilityInfo::for_role(
-            crate::accessibility::SemanticRole::Group,
-        );
-        crate::accessibility::wrap_accessible(layer.into_any_element(), info, self.focus_handle)
+        let motion_cfg = self.motion;
+        let effect_cfg = self.effect;
+        let comp_theme = self.theme.clone();
+        let identity = self.identity.clone();
+        let mut info = self.accessibility.clone();
+        info.disabled = self.disabled;
+        crate::accessibility::wrap_accessible(
+            crate::motion::wrap_config_motion_effect(
+                layer.into_any_element(),
+                identity.as_ref(),
+                motion_cfg,
+                effect_cfg,
+                comp_theme,
+            ),
+            info,
+            self.focus_handle.clone(),
+        )
+    }
+}
+
+impl crate::accessibility::ComponentAccessibilityConfig for CommandPaletteConfig {
+    fn accessibility_field(&mut self) -> &mut crate::accessibility::AccessibilityConfig {
+        &mut self.accessibility
+    }
+}
+
+impl crate::config::ComponentConfigMerge for CommandPaletteConfig {
+    fn merged(self, other: CommandPaletteConfig) -> CommandPaletteConfig {
+        CommandPaletteConfig {
+            placeholder: other.placeholder.or(self.placeholder),
+            disabled: other.disabled.or(self.disabled),
+            styles: self.styles.merge(other.styles),
+            custom_variant: other.custom_variant.or(self.custom_variant),
+            accessibility: self.accessibility.merged(other.accessibility),
+            motion: other.motion.or(self.motion),
+            motion_trigger: if other.motion.is_some() {
+                other.motion_trigger
+            } else {
+                self.motion_trigger
+            },
+            effect: other.effect.or(self.effect),
+        }
     }
 }

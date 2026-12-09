@@ -11,14 +11,35 @@
 //! registers as an image with a text summary for assistive
 //! tech; pair with a data table (recipes) for full tabular
 //! access to the same numbers.
+//!
+//! ## Hover & keyboard interaction
+//!
+//! Opt in with [`Chart::on_hover`] (mouse) and/or
+//! [`Chart::focus_handle`] (keyboard). Mouse position over the
+//! plot area resolves to the nearest bar / line point / pie
+//! slice; the hovered item is highlighted (brightened bar or
+//! slice fill, enlarged line marker) and the callback receives
+//! `Some(`[`ChartHover`]`)`, or `None` when the pointer leaves
+//! the plot / all points. Pie hovers report the slice as
+//! `point_index` within the first series. With a focus handle
+//! the chart is tabbable and ←/→/↑/↓ cycle points (Home/End
+//! jump to the first/last), driving the same highlight and
+//! callback. When neither builder is used no mouse/key
+//! listeners are attached and no hover state is kept, so the
+//! idle cost is unchanged; when interaction is enabled a
+//! redraw is requested only when the hovered item changes.
 
 use crate::semantic::SemanticColor;
 use crate::style::{Style, StyleProps};
 use crate::theme::{Theme, resolve_theme};
 use gpui::{
-    AnyElement, App, Bounds, ElementId, Hsla, InteractiveElement, IntoElement, ParentElement,
-    PathBuilder, Pixels, Point, Styled, Window, canvas, div, fill, point, px,
+    AnyElement, App, Bounds, ElementId, FocusHandle, Hsla, InteractiveElement, IntoElement,
+    KeyDownEvent, MouseMoveEvent, ParentElement, PathBuilder, Pixels, Point,
+    StatefulInteractiveElement, Styled, Window, canvas, div, fill, point, px,
 };
+use std::cell::RefCell;
+use std::collections::{HashMap, VecDeque};
+use std::rc::Rc;
 
 /// A linear domain→range scale (f64 domain, px range).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -155,6 +176,28 @@ impl ChartSeries {
     }
 }
 
+/// The data point currently hovered (mouse) or focused
+/// (keyboard) in a [`Chart`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct ChartHover {
+    /// Index into the chart's series. Always `0` for pie
+    /// charts (slices come from the first series).
+    pub series_index: usize,
+    /// Category index for bar/line/area; slice index for pie.
+    pub point_index: usize,
+    /// Name of the hovered series (pie: the first series).
+    pub series_name: String,
+    /// Category label at `point_index`, when the chart has
+    /// category labels (for pie: the slice label).
+    pub category: Option<String>,
+    /// The data value at the hovered point.
+    pub value: f64,
+}
+
+/// Callback receiving the hovered point (`Some`) or `None`
+/// when the pointer leaves the plot area / no point is hit.
+pub type ChartHoverHandler = Rc<dyn Fn(Option<ChartHover>, &mut Window, &mut App) + 'static>;
+
 const PALETTE: [SemanticColor; 6] = [
     SemanticColor::Primary,
     SemanticColor::Accent,
@@ -186,6 +229,8 @@ pub struct Chart {
     theme: Option<Theme>,
     styles: StyleProps,
     accessibility: crate::accessibility::AccessibilityInfo,
+    on_hover: Option<ChartHoverHandler>,
+    focus_handle: Option<FocusHandle>,
 }
 
 impl std::fmt::Debug for Chart {
@@ -215,6 +260,8 @@ impl Chart {
             accessibility: crate::accessibility::AccessibilityInfo::for_role(
                 crate::accessibility::SemanticRole::Image,
             ),
+            on_hover: None,
+            focus_handle: None,
         }
     }
 
@@ -285,6 +332,32 @@ impl Chart {
     #[must_use]
     pub fn accessible_label(mut self, label: impl Into<gpui::SharedString>) -> Chart {
         self.accessibility.name = Some(label.into());
+        self
+    }
+
+    /// Hover callback: mouse position over the plot area
+    /// resolves to the nearest bar / line point / pie slice,
+    /// highlights it, and invokes the handler with the
+    /// hovered point (`None` off-plot). Also receives
+    /// keyboard-driven changes when a focus handle is set.
+    /// Without this (and without [`Chart::focus_handle`]) the
+    /// chart attaches no listeners and keeps no hover state.
+    #[must_use]
+    pub fn on_hover(
+        mut self,
+        handler: impl Fn(Option<ChartHover>, &mut Window, &mut App) + 'static,
+    ) -> Chart {
+        self.on_hover = Some(Rc::new(handler));
+        self
+    }
+
+    /// Focus handle: makes the chart tabbable; ←/→/↑/↓ cycle
+    /// the hovered point (wrapping), Home/End jump to the
+    /// first/last point, with the same highlight and callback
+    /// as mouse hover.
+    #[must_use]
+    pub fn focus_handle(mut self, handle: FocusHandle) -> Chart {
+        self.focus_handle = Some(handle);
         self
     }
 
@@ -366,6 +439,328 @@ impl Chart {
     }
 }
 
+/// Shared hover state for one chart id. GPUI rebuilds the
+/// element tree (and this builder) every frame, so the state
+/// lives in a bounded thread-local registry keyed by element
+/// id — the same pattern as the scrollbar driver — instead
+/// of in the consumed builder. Entries are only created for
+/// charts with interaction enabled.
+#[derive(Default)]
+struct ChartHoverState {
+    hover: Option<ChartHover>,
+    bounds: Option<Bounds<Pixels>>,
+}
+
+const CHART_HOVER_STATE_CAP: usize = 64;
+
+thread_local! {
+    static CHART_HOVER_STATES: RefCell<(HashMap<String, Rc<RefCell<ChartHoverState>>>, VecDeque<String>)> =
+        RefCell::new((HashMap::new(), VecDeque::new()));
+}
+
+fn chart_hover_state(id: &ElementId) -> Rc<RefCell<ChartHoverState>> {
+    let key = format!("chart-hover:{id:?}");
+    CHART_HOVER_STATES.with(|states| {
+        let mut states = states.borrow_mut();
+        if let Some(state) = states.0.get(&key) {
+            return Rc::clone(state);
+        }
+        let state = Rc::new(RefCell::new(ChartHoverState::default()));
+        states.0.insert(key.clone(), Rc::clone(&state));
+        states.1.push_back(key);
+        while states.0.len() > CHART_HOVER_STATE_CAP {
+            match states.1.pop_front() {
+                Some(evict) => {
+                    states.0.remove(&evict);
+                }
+                None => break,
+            }
+        }
+        state
+    })
+}
+
+/// Update the shared hover, invoking the callback and
+/// requesting a frame only when the hovered point changed.
+fn set_hover(
+    state: &Rc<RefCell<ChartHoverState>>,
+    next: Option<ChartHover>,
+    handler: &Option<ChartHoverHandler>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let changed = {
+        let mut state = state.borrow_mut();
+        if state.hover == next {
+            false
+        } else {
+            state.hover = next.clone();
+            true
+        }
+    };
+    if changed {
+        if let Some(handler) = handler {
+            handler(next, window, cx);
+        }
+        crate::motion::request_frame_coalesced(window);
+    }
+}
+
+/// Data needed for hit-testing (mirrors [`PlotData`] plus names).
+#[derive(Clone)]
+struct HoverGeom {
+    kind: ChartKind,
+    series_values: Vec<Vec<f64>>,
+    series_names: Vec<String>,
+    categories: Vec<String>,
+}
+
+fn make_hover(geom: &HoverGeom, series_index: usize, point_index: usize) -> Option<ChartHover> {
+    let value = *geom.series_values.get(series_index)?.get(point_index)?;
+    if !value.is_finite() {
+        return None;
+    }
+    Some(ChartHover {
+        series_index,
+        point_index,
+        series_name: geom
+            .series_names
+            .get(series_index)
+            .cloned()
+            .unwrap_or_default(),
+        category: geom.categories.get(point_index).cloned(),
+        value,
+    })
+}
+
+/// All hoverable points in keyboard-cycle order (series-major;
+/// pie: positive slices of the first series).
+fn hover_points(geom: &HoverGeom) -> Vec<ChartHover> {
+    let mut points = Vec::new();
+    match geom.kind {
+        ChartKind::Pie => {
+            if let Some(values) = geom.series_values.first() {
+                for point_index in 0..values.len() {
+                    if let Some(hover) = make_hover(geom, 0, point_index)
+                        && hover.value > 0.0
+                    {
+                        points.push(hover);
+                    }
+                }
+            }
+        }
+        _ => {
+            for (series_index, values) in geom.series_values.iter().enumerate() {
+                for point_index in 0..values.len() {
+                    if let Some(hover) = make_hover(geom, series_index, point_index) {
+                        points.push(hover);
+                    }
+                }
+            }
+        }
+    }
+    points
+}
+
+fn y_scale_for(domain: (f64, f64), bounds: Bounds<Pixels>) -> LinearScale {
+    let plot_top = bounds.top() + px(6.0);
+    let plot_bottom = bounds.bottom() - px(6.0);
+    LinearScale::new(
+        domain.0,
+        domain.1,
+        f32::from(plot_bottom),
+        f32::from(plot_top),
+    )
+}
+
+/// Bar layout shared by painting and hit-testing:
+/// `(group_w, bar_w, gap, total_w)`.
+fn bar_layout(
+    bounds: Bounds<Pixels>,
+    category_count: usize,
+    series_count: usize,
+) -> (Pixels, Pixels, Pixels, Pixels) {
+    let group_w = bounds.size.width / category_count as f32;
+    let series_count_f = series_count.max(1) as f32;
+    let bar_w = group_w * 0.7 / series_count_f;
+    let gap = bar_w * 0.15;
+    let total_w = bar_w * series_count_f + gap * (series_count_f - 1.0).max(0.0);
+    (group_w, bar_w, gap, total_w)
+}
+
+/// Positive pie slices as `(slice_index, value, start_angle, sweep)`.
+#[allow(clippy::cast_precision_loss)] // slice fractions are small by construction
+fn pie_slices(values: &[f64], total: f64) -> Vec<(usize, f64, f32, f32)> {
+    let mut slices = Vec::new();
+    let mut start_angle = -std::f32::consts::FRAC_PI_2;
+    for (ix, value) in values.iter().enumerate() {
+        let slice = if value.is_finite() && *value > 0.0 {
+            *value / total
+        } else {
+            0.0
+        };
+        if slice <= 0.0 {
+            continue;
+        }
+        let sweep = (slice as f32) * std::f32::consts::TAU;
+        slices.push((ix, *value, start_angle, sweep));
+        start_angle += sweep;
+    }
+    slices
+}
+
+fn pie_total(values: &[f64]) -> f64 {
+    values
+        .iter()
+        .map(|value| {
+            if value.is_finite() && *value > 0.0 {
+                *value
+            } else {
+                0.0
+            }
+        })
+        .sum()
+}
+
+/// Resolve a pointer position to the hovered point, using
+/// exactly the geometry the painters use.
+#[allow(clippy::cast_precision_loss, clippy::cast_sign_loss)] // category indexes are small by construction
+fn hover_at(
+    geom: &HoverGeom,
+    bounds: Bounds<Pixels>,
+    position: Point<Pixels>,
+    y_scale: &LinearScale,
+) -> Option<ChartHover> {
+    if !bounds.contains(&position) {
+        return None;
+    }
+    match geom.kind {
+        ChartKind::Pie => {
+            let values = geom.series_values.first()?;
+            let total = pie_total(values);
+            if total <= 0.0 {
+                return None;
+            }
+            let center = bounds.center();
+            let radius = bounds.size.width.min(bounds.size.height) * 0.5 - px(4.0);
+            if radius <= px(0.0) {
+                return None;
+            }
+            let dx = f32::from(position.x - center.x);
+            let dy = f32::from(position.y - center.y);
+            let radius_f = f32::from(radius);
+            if dx * dx + dy * dy > radius_f * radius_f {
+                return None;
+            }
+            let rel =
+                (dy.atan2(dx) + std::f32::consts::FRAC_PI_2).rem_euclid(std::f32::consts::TAU);
+            let mut cumulative = 0.0f32;
+            for (ix, _value, _start, sweep) in pie_slices(values, total) {
+                cumulative += sweep;
+                if rel < cumulative {
+                    return make_hover(geom, 0, ix);
+                }
+            }
+            // Rounding at the wrap point: last positive slice.
+            pie_slices(values, total)
+                .last()
+                .and_then(|(ix, _, _, _)| make_hover(geom, 0, *ix))
+        }
+        ChartKind::Bars => {
+            let category_count = geom.series_values.iter().map(Vec::len).max().unwrap_or(0);
+            if category_count == 0 {
+                return None;
+            }
+            let zero_y = px(y_scale.map(0.0));
+            let (group_w, bar_w, gap, total_w) =
+                bar_layout(bounds, category_count, geom.series_values.len());
+            for (series_index, values) in geom.series_values.iter().enumerate() {
+                for (point_index, value) in values.iter().enumerate() {
+                    if !value.is_finite() {
+                        continue;
+                    }
+                    let group_x =
+                        bounds.left() + group_w * point_index as f32 + (group_w - total_w) * 0.5;
+                    let x = group_x + (bar_w + gap) * series_index as f32;
+                    let y = px(y_scale.map(*value));
+                    let (top, height) = if y <= zero_y {
+                        (y, zero_y - y)
+                    } else {
+                        (zero_y, y - zero_y)
+                    };
+                    if height <= px(0.0) {
+                        continue;
+                    }
+                    let rect =
+                        Bounds::new(point(x, top.max(bounds.top())), gpui::size(bar_w, height));
+                    if position.x >= rect.left()
+                        && position.x < rect.right()
+                        && position.y >= rect.top()
+                        && position.y < rect.bottom()
+                    {
+                        return make_hover(geom, series_index, point_index);
+                    }
+                }
+            }
+            None
+        }
+        ChartKind::Lines | ChartKind::Area => {
+            let category_count = geom.series_values.iter().map(Vec::len).max().unwrap_or(0);
+            if category_count == 0 {
+                return None;
+            }
+            let step_x = if category_count > 1 {
+                bounds.size.width / (category_count - 1) as f32
+            } else {
+                bounds.size.width * 0.5
+            };
+            let rel_x = f32::from(position.x - bounds.left());
+            let step_f = f32::from(step_x);
+            let point_index = if category_count == 1 || step_f <= 0.0 {
+                0
+            } else {
+                #[allow(clippy::cast_sign_loss)]
+                let nearest = (rel_x / step_f)
+                    .round()
+                    .clamp(0.0, (category_count - 1) as f32);
+                nearest as usize
+            };
+            // Nearest series point in this category column,
+            // within a small vertical tolerance of the pointer.
+            let mut best: Option<(usize, Pixels)> = None;
+            for (series_index, values) in geom.series_values.iter().enumerate() {
+                let Some(value) = values.get(point_index) else {
+                    continue;
+                };
+                if !value.is_finite() {
+                    continue;
+                }
+                let y = px(y_scale.map(*value));
+                let dy = (position.y - y).abs();
+                if best.is_none_or(|(_, best_dy)| dy < best_dy) {
+                    best = Some((series_index, dy));
+                }
+            }
+            match best {
+                Some((series_index, dy)) if dy <= px(24.0) => {
+                    make_hover(geom, series_index, point_index)
+                }
+                _ => None,
+            }
+        }
+    }
+}
+
+fn brighten(color: Hsla) -> Hsla {
+    let mut bright = color;
+    bright.l = (bright.l + (1.0 - bright.l) * 0.35).clamp(0.0, 1.0);
+    bright
+}
+
+fn is_hovered(hover: Option<&ChartHover>, series_index: usize, point_index: usize) -> bool {
+    hover.is_some_and(|h| h.series_index == series_index && h.point_index == point_index)
+}
+
 struct PlotData {
     kind: ChartKind,
     series_values: Vec<Vec<f64>>,
@@ -425,10 +820,39 @@ impl IntoElement for Chart {
             zero_color: theme.colors.get(SemanticColor::Border),
             show_grid: self.show_grid,
         };
+        // Interaction is opt-in: without a hover callback or a
+        // focus handle no state is kept and no listeners are
+        // attached (zero idle cost). State is shared via the
+        // id-keyed registry so it survives per-frame rebuilds.
+        let interactive = self.on_hover.is_some() || self.focus_handle.is_some();
+        let hover_state = if interactive {
+            Some(chart_hover_state(&comp_id))
+        } else {
+            None
+        };
+        let hover_geom = if interactive {
+            Some(HoverGeom {
+                kind: self.kind,
+                series_values: self.series.iter().map(|s| s.values.clone()).collect(),
+                series_names: self.series.iter().map(|s| s.name.clone()).collect(),
+                categories: self.categories.clone(),
+            })
+        } else {
+            None
+        };
+        let bounds_sink = hover_state.clone();
+        let paint_state = hover_state.clone();
         let plot_canvas = canvas(
-            |_bounds: Bounds<Pixels>, _window, _cx| {},
+            move |bounds: Bounds<Pixels>, _window, _cx| {
+                if let Some(state) = &bounds_sink {
+                    state.borrow_mut().bounds = Some(bounds);
+                }
+            },
             move |bounds: Bounds<Pixels>, _state, window: &mut Window, _cx: &mut App| {
-                paint_plot(&plot, bounds, window);
+                let hover = paint_state
+                    .as_ref()
+                    .and_then(|state| state.borrow().hover.clone());
+                paint_plot(&plot, bounds, window, hover.as_ref());
             },
         )
         .h(px(self.height.max(24.0)))
@@ -519,11 +943,72 @@ impl IntoElement for Chart {
             }
             column = column.child(legend);
         }
+        if let (Some(state), Some(geom)) = (&hover_state, &hover_geom) {
+            let handler = self.on_hover.clone();
+            let y_scale_domain = self.domain();
+            let mouse_state = state.clone();
+            let mouse_geom = geom.clone();
+            let mouse_handler = handler.clone();
+            column = column.on_mouse_move(move |event: &MouseMoveEvent, window, cx| {
+                let bounds = mouse_state.borrow().bounds;
+                let next = bounds.and_then(|b| {
+                    hover_at(
+                        &mouse_geom,
+                        b,
+                        event.position,
+                        &y_scale_for(y_scale_domain, b),
+                    )
+                });
+                set_hover(&mouse_state, next, &mouse_handler, window, cx);
+            });
+            let leave_state = state.clone();
+            let leave_handler = handler.clone();
+            column = column.on_hover(move |hovered: &bool, window, cx| {
+                if !*hovered {
+                    set_hover(&leave_state, None, &leave_handler, window, cx);
+                }
+            });
+            if let Some(handle) = &self.focus_handle {
+                column = column.track_focus(handle).tab_stop(true);
+                let key_state = state.clone();
+                let key_handler = handler.clone();
+                let points = hover_points(geom);
+                column = column.on_key_down(move |event: &KeyDownEvent, window, cx| {
+                    if points.is_empty() {
+                        return;
+                    }
+                    let current = key_state.borrow().hover.clone();
+                    let position = current.as_ref().and_then(|hover| {
+                        points.iter().position(|point| {
+                            point.series_index == hover.series_index
+                                && point.point_index == hover.point_index
+                        })
+                    });
+                    let index = match event.keystroke.key.as_str() {
+                        "right" | "down" => position.map_or(0, |ix| (ix + 1) % points.len()),
+                        "left" | "up" => position.map_or(points.len() - 1, |ix| {
+                            (ix + points.len() - 1) % points.len()
+                        }),
+                        "home" => 0,
+                        "end" => points.len() - 1,
+                        _ => return,
+                    };
+                    set_hover(
+                        &key_state,
+                        Some(points[index].clone()),
+                        &key_handler,
+                        window,
+                        cx,
+                    );
+                });
+            }
+        }
+        let a11y_focus = self.focus_handle.clone();
         let element = self
             .styles
             .apply_all(column, &theme, false)
             .into_any_element();
-        crate::accessibility::wrap_accessible(element, a11y_info, None)
+        crate::accessibility::wrap_accessible(element, a11y_info, a11y_focus)
     }
 }
 
@@ -542,20 +1027,16 @@ fn legend_chip(theme: &Theme, color: Hsla, label: String) -> AnyElement {
         .into_any_element()
 }
 
-fn paint_plot(plot: &PlotData, bounds: Bounds<Pixels>, window: &mut Window) {
+fn paint_plot(
+    plot: &PlotData,
+    bounds: Bounds<Pixels>,
+    window: &mut Window,
+    hover: Option<&ChartHover>,
+) {
     if bounds.size.width <= px(0.0) || bounds.size.height <= px(0.0) {
         return;
     }
-    let pad_top = px(6.0);
-    let pad_bottom = px(6.0);
-    let plot_top = bounds.top() + pad_top;
-    let plot_bottom = bounds.bottom() - pad_bottom;
-    let y_scale = LinearScale::new(
-        plot.domain.0,
-        plot.domain.1,
-        f32::from(plot_bottom),
-        f32::from(plot_top),
-    );
+    let y_scale = y_scale_for(plot.domain, bounds);
     if plot.show_grid {
         for tick in &plot.ticks {
             let y = point(bounds.left(), px(y_scale.map(*tick)));
@@ -568,15 +1049,21 @@ fn paint_plot(plot: &PlotData, bounds: Bounds<Pixels>, window: &mut Window) {
         }
     }
     match plot.kind {
-        ChartKind::Pie => paint_pie(plot, bounds, window),
-        ChartKind::Bars => paint_bars(plot, bounds, window, &y_scale),
-        ChartKind::Lines => paint_lines(plot, bounds, window, &y_scale, false),
-        ChartKind::Area => paint_lines(plot, bounds, window, &y_scale, true),
+        ChartKind::Pie => paint_pie(plot, bounds, window, hover),
+        ChartKind::Bars => paint_bars(plot, bounds, window, &y_scale, hover),
+        ChartKind::Lines => paint_lines(plot, bounds, window, &y_scale, false, hover),
+        ChartKind::Area => paint_lines(plot, bounds, window, &y_scale, true, hover),
     }
     let _ = plot.zero_color;
 }
 
-fn paint_bars(plot: &PlotData, bounds: Bounds<Pixels>, window: &mut Window, y_scale: &LinearScale) {
+fn paint_bars(
+    plot: &PlotData,
+    bounds: Bounds<Pixels>,
+    window: &mut Window,
+    y_scale: &LinearScale,
+    hover: Option<&ChartHover>,
+) {
     let category_count = plot.series_values.iter().map(Vec::len).max().unwrap_or(0);
     if category_count == 0 || bounds.size.width <= px(0.0) {
         return;
@@ -590,13 +1077,10 @@ fn paint_bars(plot: &PlotData, bounds: Bounds<Pixels>, window: &mut Window, y_sc
         ),
         plot.zero_color,
     ));
-    let group_w = bounds.size.width / category_count as f32;
-    let series_count = plot.series_values.len().max(1) as f32;
-    let bar_w = group_w * 0.7 / series_count;
-    let gap = bar_w * 0.15;
-    let total_w = bar_w * series_count + gap * (series_count - 1.0).max(0.0);
+    let (group_w, bar_w, gap, total_w) =
+        bar_layout(bounds, category_count, plot.series_values.len());
     for (series_ix, values) in plot.series_values.iter().enumerate() {
-        let color = plot.series_colors[series_ix % plot.series_colors.len().max(1)];
+        let base_color = plot.series_colors[series_ix % plot.series_colors.len().max(1)];
         for (cat_ix, value) in values.iter().enumerate() {
             if !value.is_finite() {
                 continue;
@@ -612,6 +1096,11 @@ fn paint_bars(plot: &PlotData, bounds: Bounds<Pixels>, window: &mut Window, y_sc
             if height <= px(0.0) {
                 continue;
             }
+            let color = if is_hovered(hover, series_ix, cat_ix) {
+                brighten(base_color)
+            } else {
+                base_color
+            };
             window.paint_quad(
                 fill(
                     Bounds::new(point(x, top.max(bounds.top())), gpui::size(bar_w, height)),
@@ -629,6 +1118,7 @@ fn paint_lines(
     window: &mut Window,
     y_scale: &LinearScale,
     filled: bool,
+    hover: Option<&ChartHover>,
 ) {
     let category_count = plot.series_values.iter().map(Vec::len).max().unwrap_or(0);
     if category_count == 0 || bounds.size.width <= px(0.0) {
@@ -641,26 +1131,31 @@ fn paint_lines(
     };
     for (series_ix, values) in plot.series_values.iter().enumerate() {
         let color = plot.series_colors[series_ix % plot.series_colors.len().max(1)];
-        let points: Vec<Point<Pixels>> = values
+        let points: Vec<(usize, Point<Pixels>)> = values
             .iter()
             .enumerate()
             .filter(|(_, value)| value.is_finite())
-            .map(|(ix, value)| point(bounds.left() + step_x * ix as f32, px(y_scale.map(*value))))
+            .map(|(ix, value)| {
+                (
+                    ix,
+                    point(bounds.left() + step_x * ix as f32, px(y_scale.map(*value))),
+                )
+            })
             .collect();
         if points.len() < 2 {
             continue;
         }
         if filled {
             let mut builder = PathBuilder::fill();
-            builder.move_to(points[0]);
+            builder.move_to(points[0].1);
             for p in &points[1..] {
-                builder.line_to(*p);
+                builder.line_to(p.1);
             }
             let Some(last) = points.last().copied() else {
                 continue;
             };
-            let first = points[0];
-            builder.line_to(point(last.x, bounds.bottom()));
+            let first = points[0].1;
+            builder.line_to(point(last.1.x, bounds.bottom()));
             builder.line_to(point(first.x, bounds.bottom()));
             builder.close();
             if let Ok(path) = builder.build() {
@@ -670,43 +1165,45 @@ fn paint_lines(
             }
         }
         let mut builder = PathBuilder::stroke(px(2.0));
-        builder.move_to(points[0]);
+        builder.move_to(points[0].1);
         for p in &points[1..] {
-            builder.line_to(*p);
+            builder.line_to(p.1);
         }
         if let Ok(path) = builder.build() {
             window.paint_path(path, color);
         }
-        for p in &points {
+        for (point_ix, p) in &points {
+            let hovered = is_hovered(hover, series_ix, *point_ix);
+            let (half, diameter, marker_color) = if hovered {
+                (px(6.0), px(12.0), brighten(color))
+            } else {
+                (px(3.0), px(6.0), color)
+            };
             window.paint_quad(
                 fill(
                     Bounds::new(
-                        point(p.x - px(3.0), p.y - px(3.0)),
-                        gpui::size(px(6.0), px(6.0)),
+                        point(p.x - half, p.y - half),
+                        gpui::size(diameter, diameter),
                     ),
-                    color,
+                    marker_color,
                 )
-                .corner_radii(px(3.0)),
+                .corner_radii(half),
             );
         }
     }
 }
 
 #[allow(clippy::cast_precision_loss)] // segment counts are small by construction
-fn paint_pie(plot: &PlotData, bounds: Bounds<Pixels>, window: &mut Window) {
+fn paint_pie(
+    plot: &PlotData,
+    bounds: Bounds<Pixels>,
+    window: &mut Window,
+    hover: Option<&ChartHover>,
+) {
     let Some(values) = plot.series_values.first() else {
         return;
     };
-    let total: f64 = values
-        .iter()
-        .map(|value| {
-            if value.is_finite() && *value > 0.0 {
-                *value
-            } else {
-                0.0
-            }
-        })
-        .sum();
+    let total: f64 = pie_total(values);
     if total <= 0.0 || bounds.size.width <= px(0.0) || bounds.size.height <= px(0.0) {
         return;
     }
@@ -715,19 +1212,13 @@ fn paint_pie(plot: &PlotData, bounds: Bounds<Pixels>, window: &mut Window) {
     if radius <= px(0.0) {
         return;
     }
-    let mut start_angle = -std::f32::consts::FRAC_PI_2;
-    for (ix, value) in values.iter().enumerate() {
-        let slice = if value.is_finite() && *value > 0.0 {
-            *value / total
+    for (ix, _value, start_angle, sweep) in pie_slices(values, total) {
+        let base_color = plot.series_colors[ix % plot.series_colors.len().max(1)];
+        let color = if is_hovered(hover, 0, ix) {
+            brighten(base_color)
         } else {
-            0.0
+            base_color
         };
-        if slice <= 0.0 {
-            continue;
-        }
-        let sweep = (slice as f32) * std::f32::consts::TAU;
-        let end_angle = start_angle + sweep;
-        let color = plot.series_colors[ix % plot.series_colors.len().max(1)];
         let steps = ((sweep / 0.15).ceil() as usize).max(2);
         let mut builder = PathBuilder::fill();
         builder.move_to(center);
@@ -743,6 +1234,5 @@ fn paint_pie(plot: &PlotData, bounds: Bounds<Pixels>, window: &mut Window) {
         if let Ok(path) = builder.build() {
             window.paint_path(path, color);
         }
-        start_angle = end_angle;
     }
 }

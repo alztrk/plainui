@@ -12,11 +12,41 @@ use std::rc::Rc;
 use super::config::*;
 use super::*;
 
+/// Shared uncontrolled value state for [`Select::uncontrolled`].
+#[derive(Debug)]
+pub struct SelectHandle<V>(pub Rc<std::cell::RefCell<Option<V>>>);
+
+impl<V: Clone> SelectHandle<V> {
+    /// New handle holding `value`.
+    #[must_use]
+    pub fn new(value: Option<V>) -> SelectHandle<V> {
+        SelectHandle(Rc::new(std::cell::RefCell::new(value)))
+    }
+
+    /// Current selected value.
+    #[must_use]
+    pub fn get(&self) -> Option<V> {
+        self.0.borrow().clone()
+    }
+
+    /// Set the selected value.
+    pub fn set(&self, value: Option<V>) {
+        *self.0.borrow_mut() = value;
+    }
+}
+
+impl<V: Clone> Clone for SelectHandle<V> {
+    fn clone(&self) -> Self {
+        SelectHandle(self.0.clone())
+    }
+}
+
 /// Controlled select dropdown.
 pub struct Select<V> {
     pub(super) id: ElementId,
     pub(super) theme: Option<Theme>,
     pub(super) value: Option<V>,
+    pub(super) handle: Option<SelectHandle<V>>,
     pub(super) placeholder: gpui::SharedString,
     pub(super) options: Vec<(V, gpui::SharedString)>,
     pub(super) open: bool,
@@ -70,6 +100,7 @@ impl<V> Select<V> {
             id: id.into(),
             theme: None,
             value,
+            handle: None,
             placeholder: "Select…".into(),
             options: Vec::new(),
             open: false,
@@ -126,6 +157,21 @@ impl<V> Select<V> {
                 select.dismiss = preset_config.dismiss;
             }
         }
+        select
+    }
+
+    /// Uncontrolled select backed by a shared [`SelectHandle`]:
+    /// selection writes through the handle (and still fires
+    /// `on_change` when set); open/highlight state remains
+    /// builder-owned props as with [`Select::new`].
+    #[must_use]
+    pub fn uncontrolled(id: impl Into<ElementId>, handle: SelectHandle<V>) -> Select<V>
+    where
+        V: Clone,
+    {
+        let value = handle.get();
+        let mut select = Select::new(id, value);
+        select.handle = Some(handle);
         select
     }
 

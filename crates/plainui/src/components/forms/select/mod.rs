@@ -19,5 +19,5 @@ pub type HighlightHandler = Rc<dyn Fn(usize, &mut Window, &mut App) + 'static>;
 mod builder;
 mod config;
 mod render;
-pub use builder::Select;
+pub use builder::{Select, SelectHandle};
 pub use config::SelectConfig;

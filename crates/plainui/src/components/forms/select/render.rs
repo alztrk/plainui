@@ -20,6 +20,19 @@ where
 
     #[allow(clippy::too_many_lines)] // trigger + panel assembly in one pass
     fn into_element(mut self) -> AnyElement {
+        // Uncontrolled: effective value reads from the handle and
+        // selections write through it (before the user handler).
+        if let Some(handle) = &self.handle {
+            self.value = handle.get();
+            let original = self.on_change.take();
+            let handle = handle.clone();
+            self.on_change = Some(std::rc::Rc::new(move |value, window, cx| {
+                handle.set(Some(value.clone()));
+                if let Some(handler) = &original {
+                    handler(value, window, cx);
+                }
+            }));
+        }
         let comp_id = self.id.clone();
         let mut a11y_info = self.accessibility.clone();
         a11y_info.expanded = Some(self.open);

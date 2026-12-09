@@ -71,7 +71,7 @@ pub use forms::label::{Label, LabelConfig};
 pub use forms::listbox::{ListBox, ListBoxConfig, ListBoxHandle, ListBoxItem};
 pub use forms::number_input::{NumberHandler, NumberInputConfig, NumberInputState};
 pub use forms::radio::{RadioButton, RadioConfig, RadioGroup, RadioGroupHandle};
-pub use forms::select::{Select, SelectConfig};
+pub use forms::select::{Select, SelectConfig, SelectHandle};
 pub use forms::selectable_text::SelectableTextState;
 pub use forms::slider::{Slider, SliderConfig, SliderDragPolicy, SliderHandle};
 pub use forms::switch::{Switch, SwitchConfig, SwitchHandle};

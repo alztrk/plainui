@@ -58,49 +58,58 @@ pub use overlay_components::{menus, overlays, toast, tooltip};
 pub use actions::button::{
     Button, ButtonBehavior, ButtonConfig, ButtonGroup, ButtonSize, ButtonStructure,
     ButtonStyleOverride, ButtonVariant, ClickHandler, ContentAlignment, IconButton, IconPosition,
-    InteractionConfig, KeyDownHandler, KeyUpHandler, MouseMoveHandler, SplitButton,
-    SplitButtonHandle, ToggleButton, ToggleHandle, ToggleHandler,
+    InteractionConfig, KeyDownHandler, KeyUpHandler, MouseMoveHandler, SegmentedChangeHandler,
+    SegmentedControl, SegmentedControlConfig, SegmentedControlHandle, SplitButton,
+    SplitButtonHandle, ToggleButton, ToggleGroup, ToggleGroupConfig, ToggleGroupHandle,
+    ToggleGroupHandler, ToggleHandle, ToggleHandler,
 };
-pub use application::dockable_panel::{DockablePanel, DockablePanelConfig};
+pub use application::dockable_panel::{
+    DockFloatHandler, DockLayout, DockablePanel, DockablePanelConfig, DockablePanelHandle,
+};
 pub use application::resizable_panel::{
     ResizablePanel, ResizablePanelConfig, ResizablePanelHandle,
 };
 pub use application::sidebar::{
-    Sidebar, SidebarConfig, SidebarHandle, SidebarItem, SidebarSection,
+    Sidebar, SidebarCollapsedHandler, SidebarConfig, SidebarHandle, SidebarItem, SidebarSection,
 };
-pub use application::split_panel::{SplitPanel, SplitPanelConfig};
+pub use application::split_panel::{SplitPanel, SplitPanelConfig, SplitRatioChangeHandler};
 pub use application::status_bar::{StatusBar, StatusBarConfig};
 pub use application::title_bar::{TitleBar, TitleBarConfig};
 pub use application::toolbar::{Toolbar, ToolbarConfig, ToolbarDensity, ToolbarGroup};
 pub use data::datagrid::{
-    DataColumn, DataGrid, GRID_MIN_COLUMN_WIDTH, GridAlign, GridCellEditHandler,
+    DataColumn, DataGrid, DataGridViewEntry, GRID_MIN_COLUMN_WIDTH, GridAlign, GridCellEditHandler,
     GridCellEditorRenderer, GridEditCancel, GridEditCommit, GridMultiSelectHandler,
-    GridMultiSortHandler, GridSelectHandler, GridSortHandler, SortDirection, SortState, sort_rows,
-    sort_rows_multi,
+    GridMultiSortHandler, GridReorderHandler, GridSelectHandler, GridSortHandler, SortDirection,
+    SortState, data_grid_filter_indices, data_grid_view_entries, sort_rows, sort_rows_multi,
 };
 pub use data::datatable::{
-    DataTable, DataTableColumn, DataTablePageHandler, DataTableSortHandler, data_table_next_sort,
+    DataTable, DataTableColumn, DataTableConfig, DataTablePageHandler,
+    DataTableSelectGlobalHandler, DataTableSortHandler, data_table_next_sort,
     data_table_page_count,
 };
 pub use data::fileexplorer::{
-    FileEntry, FileExplorer, FileNavigateHandler, FileOpenHandler, FileSelectHandler,
-    FileSortDirection, FileSortField, FileSortHandler, FileViewMode, format_file_size,
-    format_file_time,
+    FileEntry, FileExplorer, FileExplorerConfig, FileNavigateHandler, FileOpenHandler,
+    FileSelectHandler, FileSortDirection, FileSortField, FileSortHandler, FileViewMode,
+    format_file_size, format_file_time,
 };
 pub use data::kanban::{
-    Kanban, KanbanCard, KanbanColumn, KanbanFocusCardHandler, KanbanMoveHandler,
+    Kanban, KanbanCard, KanbanColumn, KanbanConfig, KanbanFocusCardHandler, KanbanMoveHandler,
 };
-pub use data::listview::{ListView, ListViewHandle, ListViewRowRenderer, ListViewSelectHandler};
-pub use data::propertygrid::{PropertyChangeHandler, PropertyGrid, PropertyRow, PropertyValue};
+pub use data::listview::{
+    ListView, ListViewConfig, ListViewHandle, ListViewRowRenderer, ListViewSelectHandler,
+};
+pub use data::propertygrid::{
+    PropertyChangeHandler, PropertyGrid, PropertyGridConfig, PropertyRow, PropertyValue,
+};
 pub use data::scrollbar::{
     AUTO_HIDE_QUIET, OverscrollBehavior, ScrollArea, ScrollBehaviorConfig, ScrollMargin,
     ScrollOrientation, ScrollPadding, ScrollSnapAlign, ScrollSnapConfig, ScrollSnapStrictness,
     Scrollbar, ScrollbarConfig, ScrollbarStyle, ScrollbarVisibility, scroll_item_into_view,
 };
-pub use data::table::{Table, TableColumn, TableSelectHandler};
+pub use data::table::{Table, TableColumn, TableConfig, TableSelectHandler};
 pub use data::treeview::{
-    TreeGrid, TreeItem, TreeMultiSelectHandler, TreeSelectHandler, TreeToggleExpandHandler,
-    TreeView, TreeViewHandle,
+    TreeGrid, TreeGridConfig, TreeItem, TreeMultiSelectHandler, TreeSelectHandler,
+    TreeToggleExpandHandler, TreeView, TreeViewConfig, TreeViewHandle,
 };
 pub use display::alert::{Alert, AlertConfig, AlertVariant, Banner, NoticeHandler};
 pub use display::aspect_ratio::{AspectRatio, AspectRatioConfig};
@@ -131,20 +140,25 @@ pub use forms::combobox::{
     ComboboxHighlightHandler, ComboboxOpenHandler,
 };
 pub use forms::date_time::{
-    Calendar, CalendarHandle, DateChangeHandler, DateClearHandler, DateFocusChangeHandler,
-    DateMonthChangeHandler, DatePicker, DatePickerHandle, DateRangeChangeHandler, DateRangeHandle,
-    DateRangePicker, DateSelectHandler, DisabledDatePredicate, PendingStartHandler,
-    PickerOpenHandler, PlainDate, PlainTime, TimeChangeHandler, TimePicker, TimePickerHandle,
-    Weekday,
+    Calendar, CalendarConfig, CalendarHandle, DateChangeHandler, DateClearHandler,
+    DateFocusChangeHandler, DateMonthChangeHandler, DatePicker, DatePickerConfig, DatePickerHandle,
+    DateRangeChangeHandler, DateRangeHandle, DateRangePicker, DateRangePickerConfig,
+    DateSelectHandler, DisabledDatePredicate, PendingStartHandler, PickerOpenHandler, PlainDate,
+    PlainTime, TimeChangeHandler, TimePicker, TimePickerConfig, TimePickerHandle, Weekday,
 };
+pub use forms::input_group::{InputGroup, InputGroupConfig};
 pub use forms::label::{Label, LabelConfig};
 pub use forms::listbox::{ListBox, ListBoxConfig, ListBoxHandle, ListBoxItem};
+pub use forms::masked_input::{MaskedInputConfig, MaskedInputState};
 pub use forms::multi_select::{
     MultiSelect, MultiSelectChangeHandler, MultiSelectConfig, MultiSelectHandle,
     MultiSelectHighlightHandler, MultiSelectOpenHandler,
 };
 pub use forms::number_input::{NumberHandler, NumberInputConfig, NumberInputState};
+pub use forms::otp_input::{OTPInput, OTPInputConfig};
+pub use forms::password_input::{PasswordInputConfig, PasswordInputState};
 pub use forms::radio::{RadioButton, RadioConfig, RadioGroup, RadioGroupHandle};
+pub use forms::range_slider::{RangeSlider, RangeSliderConfig};
 pub use forms::select::{Select, SelectConfig, SelectHandle};
 pub use forms::selectable_text::SelectableTextState;
 pub use forms::slider::{Slider, SliderConfig, SliderDragPolicy, SliderHandle};
@@ -172,7 +186,7 @@ pub use navigation::stepper::{
 };
 pub use navigation::tabs::{Tabs, TabsConfig, TabsHandle, TabsOrientation, TabsVariant};
 pub use overlay_components::command_palette::{
-    CommandPalette, CommandPaletteHandler, CommandPaletteItem,
+    CommandPalette, CommandPaletteConfig, CommandPaletteHandler, CommandPaletteItem,
 };
 pub use overlay_components::menus::{ContextMenu, DropdownMenu, MenuConfig, MenuItem};
 pub use overlay_components::overlay_layer::{DragSpec, EdgeSide, ToastPosition, TriggerMode};

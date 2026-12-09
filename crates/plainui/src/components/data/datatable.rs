@@ -20,12 +20,32 @@
 //!   `Table::header_visible(bool)`-style switch in `table.rs`
 //!   would remove that strip; it is outside this file's scope.
 //!
-//! Selection indices are **page-local** (into the current
-//! page's rows, exactly what the inner `Table` reports);
-//! convert with `page * page_size + index` owner-side when a
-//! global index is needed. Sorting is global (applied to all
-//! rows before slicing), paging is controlled
-//! (`page` + `on_page_change`, 0-based like `Pagination`).
+//! Selection indices are **page-local** by default (into
+//! the current page's rows, exactly what the inner `Table`
+//! reports via [`DataTable::selected`] /
+//! [`DataTable::on_select`]); convert with
+//! `page * page_size + index` owner-side when a global
+//! index is needed, or use the additive global pair
+//! [`DataTable::selected_global`] /
+//! [`DataTable::on_select_global`]: a global index is into
+//! the globally sorted row list (sorting is applied to all
+//! rows before paging, so `page * page_size + index` in
+//! that sorted order), the controlled global prop renders
+//! selected only while the global row is on the current
+//! page, and the global handler reports it on every
+//! selection change (mouse, keyboard, semantic Select).
+//! The page-local pair keeps its exact historical meaning
+//! and both handlers may be registered together. Sorting
+//! is global (applied to all rows before slicing), paging
+//! is controlled (`page` + `on_page_change`, 0-based like
+//! `Pagination`).
+//!
+//! Migration: callers that used `page * page_size + index`
+//! owner-side can switch the controlled prop to
+//! `selected_global(Some(global))` and the callback to
+//! `on_select_global` without changing what the owner
+//! stores; callers that keep page-local state need no
+//! change at all.
 
 use crate::components::data::datagrid::{GridAlign, SortDirection, SortState, sort_rows};
 use crate::components::data::table::{Table, TableColumn, TableSelectHandler};
@@ -45,6 +65,13 @@ pub type DataTableSortHandler = Rc<dyn Fn(Option<SortState>, &mut Window, &mut A
 
 /// Page-change handler receiving the new 0-based page index.
 pub type DataTablePageHandler = Rc<dyn Fn(usize, &mut Window, &mut App) + 'static>;
+
+/// Global selection handler receiving the row index into
+/// the globally sorted row list (`page * page_size +
+/// page_local_index`, where `page` is the rendered page).
+/// Additive counterpart of the page-local
+/// [`TableSelectHandler`]; see [`DataTable::on_select_global`].
+pub type DataTableSelectGlobalHandler = Rc<dyn Fn(usize, &mut Window, &mut App) + 'static>;
 
 /// One data-table column. Unlike [`TableColumn`] it carries a
 /// `sortable` flag because the header is clickable here.
@@ -129,6 +156,11 @@ pub struct DataTable {
     on_sort: Option<DataTableSortHandler>,
     selected: Option<usize>,
     on_select: Option<TableSelectHandler>,
+    /// `None` = unset (fall back to `selected`);
+    /// `Some(global)` = driven by global index (`Some(None)`
+    /// explicitly clears, overriding `selected`).
+    selected_global: Option<Option<usize>>,
+    on_select_global: Option<DataTableSelectGlobalHandler>,
     zebra: bool,
     hover_rows: bool,
     focus_handle: Option<FocusHandle>,
@@ -169,6 +201,8 @@ impl DataTable {
             on_sort: None,
             selected: None,
             on_select: None,
+            selected_global: None,
+            on_select_global: None,
             zebra: true,
             hover_rows: true,
             focus_handle: None,
@@ -224,7 +258,8 @@ impl DataTable {
     }
 
     /// Controlled selected row (**page-local** index into the
-    /// current page; see the module docs).
+    /// current page; see the module docs). For cross-page
+    /// selection use [`Self::selected_global`] instead.
     #[must_use]
     pub fn selected(mut self, selected: Option<usize>) -> DataTable {
         self.selected = selected;
@@ -240,6 +275,37 @@ impl DataTable {
         handler: impl Fn(usize, &mut Window, &mut App) + 'static,
     ) -> DataTable {
         self.on_select = Some(Rc::new(handler));
+        self
+    }
+
+    /// Controlled selected row by **global** index (into
+    /// the globally sorted rows; see the module docs).
+    /// Additive alternative to [`Self::selected`]: when
+    /// this builder is used it takes precedence for
+    /// rendering — the row renders selected only while it
+    /// is on the current page, and `Some(None)` clears the
+    /// selection even if `selected` is also set. When this
+    /// builder is never called, `selected` behaves exactly
+    /// as before.
+    #[must_use]
+    pub fn selected_global(mut self, selected: Option<usize>) -> DataTable {
+        self.selected_global = Some(selected);
+        self
+    }
+
+    /// Global selection handler receiving the global row
+    /// index (`page * page_size + page_local_index` in
+    /// globally sorted order) for mouse click, keyboard,
+    /// and semantic Select. Additive to [`Self::on_select`]
+    /// (which keeps reporting the page-local index); both
+    /// handlers fire, in that order, when both are
+    /// registered.
+    #[must_use]
+    pub fn on_select_global(
+        mut self,
+        handler: impl Fn(usize, &mut Window, &mut App) + 'static,
+    ) -> DataTable {
+        self.on_select_global = Some(Rc::new(handler));
         self
     }
 
@@ -394,14 +460,31 @@ impl IntoElement for DataTable {
             .iter()
             .map(DataTableColumn::to_table_column)
             .collect();
+        // Effective page-local selection: a set
+        // `selected_global` wins (mapped into this page or
+        // cleared off-page); unset falls back to `selected`.
+        let effective_selected = match self.selected_global {
+            Some(Some(global)) if global >= start && global < end => Some(global - start),
+            Some(_) => None,
+            None => self.selected,
+        };
         let mut table = Table::new((comp_id.clone(), "table"), table_columns, page_rows)
             .row_height(self.row_height)
             .zebra(self.zebra)
             .hover_rows(self.hover_rows)
-            .selected(self.selected);
-        if let Some(handler) = &self.on_select {
-            let handler = handler.clone();
-            table = table.on_select(move |row, window, cx| handler(row, window, cx));
+            .selected(effective_selected);
+        if self.on_select.is_some() || self.on_select_global.is_some() {
+            let local_handler = self.on_select.clone();
+            let global_handler = self.on_select_global.clone();
+            let base = start;
+            table = table.on_select(move |row, window, cx| {
+                if let Some(handler) = &local_handler {
+                    handler(row, window, cx);
+                }
+                if let Some(handler) = &global_handler {
+                    handler(base + row, window, cx);
+                }
+            });
         }
         if let Some(theme) = &self.theme {
             table = table.theme(theme.clone());

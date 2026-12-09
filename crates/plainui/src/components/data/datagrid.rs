@@ -35,6 +35,44 @@
 //!   Enter/blur to the commit closure it is handed and
 //!   Escape to the cancel closure — the grid only renders
 //!   the editor and clears the editing cell on either.
+//! - Column reorder ([`DataGrid::reorderable`] +
+//!   [`DataGrid::on_reorder`]): dragging a header cell
+//!   horizontally (same GPUI drag + pointer-capture
+//!   mechanics as resize) moves the column; the display
+//!   order lives in the same element state as the widths
+//!   and persists for the element's lifetime. On drop the
+//!   grid reports the new order (a permutation of the
+//!   original column indices, in display order) through
+//!   `on_reorder`. Sort keys, the cell renderer, and the
+//!   editor keep receiving **original** column indices;
+//!   only the visual order and the accessibility
+//!   `grid_column` follow the display position. A plain
+//!   header click still sorts (a completed drag suppresses
+//!   the click that ends it). Off by default.
+//! - Filtering ([`DataGrid::filter_text`]): a controlled,
+//!   view-side prop only (no callback — the caller owns the
+//!   search input, typically a `TextInputState` it filters
+//!   with; this grid never constructs entities). When set
+//!   to a non-empty string, only rows with a
+//!   case-insensitive substring match in any cell render.
+//!   Selection indices (`selected`, `multi_selected`,
+//!   `on_select`, `on_multi_select`, and keyboard
+//!   navigation) refer to **filtered positions** in this
+//!   view; the cell renderer, cell editor, and
+//!   `on_cell_edit` keep receiving indices into the
+//!   `rows` slice given to [`DataGrid::new`] so an owner
+//!   applying an edit never writes to the wrong underlying
+//!   row while a filter is active.
+//!
+//! Grouping is intentionally not provided: a group header
+//! is an entry that is not a data row, so inserting one
+//! would split the index space above (filtered positions)
+//! from the rendered-entry space and would require every
+//! interaction site (click, multi-select range, semantic
+//! actions, keyboard skips) to special-case it. Row
+//! grouping is better expressed owner-side (pre-grouped
+//! rows, or a separator row in the data itself) until the
+//! grid grows a dedicated entry-index contract.
 
 use crate::semantic::SemanticColor;
 use crate::style::StyleProps;
@@ -209,6 +247,85 @@ pub type GridEditCommit = Rc<dyn Fn(String, &mut Window, &mut App) + 'static>;
 /// reporting a value (the editor's Escape contract).
 pub type GridEditCancel = Rc<dyn Fn(&mut Window, &mut App) + 'static>;
 
+/// Column-reorder handler receiving the new column order
+/// as a permutation of the original column indices in
+/// display order (see [`DataGrid::reorderable`]).
+pub type GridReorderHandler = Rc<dyn Fn(Vec<usize>, &mut Window, &mut App) + 'static>;
+
+/// Whether `row` matches an already-lowercased,
+/// already-trimmed filter needle (case-insensitive
+/// substring in any cell). An empty needle matches
+/// every row.
+#[must_use]
+pub fn data_grid_row_matches(row: &[String], needle_lower: &str) -> bool {
+    needle_lower.is_empty()
+        || row
+            .iter()
+            .any(|cell| cell.to_lowercase().contains(needle_lower))
+}
+
+/// Indices (into `rows`) of the rows kept by `filter`:
+/// `None`/empty/whitespace-only keeps every row,
+/// otherwise rows matching [`data_grid_row_matches`].
+/// This is the view map the grid renders through
+/// [`DataGrid::filter_text`]; owners may use it
+/// owner-side for the same view.
+#[must_use]
+pub fn data_grid_filter_indices(rows: &[Vec<String>], filter: Option<&str>) -> Vec<usize> {
+    let needle = filter.map(str::trim).unwrap_or("").to_lowercase();
+    rows.iter()
+        .enumerate()
+        .filter_map(|(ix, row)| {
+            if data_grid_row_matches(row, &needle) {
+                Some(ix)
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+/// Display position a header drag ending `delta_x` px
+/// from its start should drop at, for a column starting
+/// at `start_pos` among `display_widths` (left-to-right):
+/// the segment containing the dragged column's centre
+/// moved by `delta_x`, clamped to the row. Pure helper
+/// behind [`DataGrid::reorderable`].
+#[must_use]
+pub fn data_grid_reorder_target(start_pos: usize, delta_x: f32, display_widths: &[f32]) -> usize {
+    let len = display_widths.len();
+    if len == 0 || !delta_x.is_finite() {
+        return start_pos.min(len.saturating_sub(1));
+    }
+    let start_pos = start_pos.min(len - 1);
+    let centre: f32 =
+        display_widths[..start_pos].iter().sum::<f32>() + display_widths[start_pos].max(0.0) / 2.0;
+    let x = centre + delta_x;
+    let mut edge = 0.0f32;
+    for (pos, &width) in display_widths.iter().enumerate() {
+        edge += width.max(0.0);
+        if x < edge {
+            return pos;
+        }
+    }
+    len - 1
+}
+
+/// New column order after moving the entry at display
+/// position `from` to display position `to` in `order`
+/// (out-of-range positions leave `order` unchanged).
+/// Pure helper behind [`DataGrid::on_reorder`].
+#[must_use]
+pub fn data_grid_apply_column_reorder(order: &[usize], from: usize, to: usize) -> Vec<usize> {
+    let mut next = order.to_vec();
+    if from >= next.len() || to >= next.len() || from == to {
+        return next;
+    }
+    let moved = next.remove(from);
+    next.insert(to, moved);
+    next
+}
+
 /// Cell editor renderer:
 /// `(row, column, current text, commit, cancel, window, cx)`.
 /// The owner builds its editor element here from its own
@@ -236,6 +353,9 @@ pub struct DataGrid {
     multi_sort_keys: Vec<(usize, SortDirection)>,
     on_multi_sort: Option<GridMultiSortHandler>,
     resizable: bool,
+    reorderable: bool,
+    on_reorder: Option<GridReorderHandler>,
+    filter_text: Option<String>,
     render_cell: Option<GridCellRenderer>,
     render_editor: Option<GridCellEditorRenderer>,
     on_cell_edit: Option<GridCellEditHandler>,
@@ -282,6 +402,9 @@ impl DataGrid {
             multi_sort_keys: Vec::new(),
             on_multi_sort: None,
             resizable: false,
+            reorderable: false,
+            on_reorder: None,
+            filter_text: None,
             render_cell: None,
             render_editor: None,
             on_cell_edit: None,
@@ -310,7 +433,8 @@ impl DataGrid {
         self
     }
 
-    /// Controlled selected row.
+    /// Controlled selected row (a filtered position while
+    /// [`Self::filter_text`] is active; see the module docs).
     #[must_use]
     pub fn selected(mut self, selected: Option<usize>) -> DataGrid {
         self.selected = selected;
@@ -400,6 +524,53 @@ impl DataGrid {
     #[must_use]
     pub fn resizable(mut self, resizable: bool) -> DataGrid {
         self.resizable = resizable;
+        self
+    }
+
+    /// Enable dragging header cells horizontally to
+    /// reorder columns (default `false`, so existing
+    /// header-click behaviour is untouched). The display
+    /// order lives in element state keyed by the grid id
+    /// (like the resize widths) and persists across frames
+    /// until the element unmounts; it is seeded with the
+    /// identity order of [`DataGrid::new`]'s columns. A
+    /// plain click (no drag) still sorts. Independent of
+    /// [`Self::resizable`]; when both are on, the resize
+    /// handle at a header's right edge still resizes
+    /// (its drag takes precedence over the cell drag).
+    #[must_use]
+    pub fn reorderable(mut self, reorderable: bool) -> DataGrid {
+        self.reorderable = reorderable;
+        self
+    }
+
+    /// Column-reorder handler: fired on drop with the new
+    /// column order (permutation of the original column
+    /// indices in display order). The grid applies the
+    /// reorder itself (element state, like resize widths);
+    /// the handler is for owners that persist/sync the
+    /// order themselves. Fires only when the drop position
+    /// differs from the grab position.
+    #[must_use]
+    pub fn on_reorder(
+        mut self,
+        handler: impl Fn(Vec<usize>, &mut Window, &mut App) + 'static,
+    ) -> DataGrid {
+        self.on_reorder = Some(Rc::new(handler));
+        self
+    }
+
+    /// Controlled view-side filter text (see the module
+    /// docs): `None`, empty, or whitespace-only shows all
+    /// rows; otherwise only rows with a case-insensitive
+    /// substring match in any cell render. Controlled-prop
+    /// only — there is deliberately no change callback;
+    /// the caller owns the search input and echoes the
+    /// text back here. While set, selection indices refer
+    /// to filtered positions (see the module docs).
+    #[must_use]
+    pub fn filter_text(mut self, filter: Option<String>) -> DataGrid {
+        self.filter_text = filter;
         self
     }
 
@@ -531,8 +702,34 @@ struct DataGridRuntime {
     widths: Vec<f32>,
     /// Active resize drag: `(column, start x, base width)`.
     resize: Option<(usize, f32, f32)>,
+    /// Display order: original column indices in display
+    /// order. Empty until the first reorder drop, then a
+    /// permutation (validated against the column count).
+    column_order: Vec<usize>,
+    /// Active reorder drag:
+    /// `(start display position, start x, current target)`.
+    reorder: Option<(usize, f32, usize)>,
+    /// A reorder drag just ended on a different position:
+    /// swallow the sort click that mouse-up synthesizes
+    /// for the header cell. Cleared by any header
+    /// mouse-down, so a click GPUI suppresses itself
+    /// cannot leave a stale flag behind.
+    suppress_sort_click: bool,
     /// Cell currently in edit mode, if any.
     editing: Option<(usize, usize)>,
+}
+
+/// Effective display order: `runtime` where it is a
+/// permutation of `0..count`, the identity otherwise.
+fn effective_order(runtime: &[usize], count: usize) -> Vec<usize> {
+    if runtime.len() == count {
+        let mut sorted = runtime.to_vec();
+        sorted.sort_unstable();
+        if sorted == (0..count).collect::<Vec<usize>>() {
+            return runtime.to_vec();
+        }
+    }
+    (0..count).collect()
 }
 
 /// Effective widths: the runtime values where present (same
@@ -560,6 +757,19 @@ fn effective_widths(runtime: &[f32], defaults: &[f32]) -> Vec<f32> {
 /// slider/resizable-panel pattern).
 struct GridColumnResizeDrag;
 
+/// Drag payload for the header-cell reorder drag (same
+/// pointer-capture pattern as the resize drag).
+struct GridColumnReorderDrag;
+
+/// Invisible drag ghost rendered at the cursor during a reorder.
+struct GridColumnReorderGhost;
+
+impl Render for GridColumnReorderGhost {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+    }
+}
+
 /// Invisible drag ghost rendered at the cursor during a resize.
 struct GridColumnResizeGhost;
 
@@ -578,7 +788,9 @@ impl Render for GridColumnResizeGhost {
 struct DataGridElement {
     id: ElementId,
     default_widths: Vec<f32>,
-    build: Rc<dyn Fn(Vec<f32>, Option<GlobalElementId>, &mut Window, &mut App) -> AnyElement>,
+    build: Rc<
+        dyn Fn(Vec<f32>, Vec<usize>, Option<GlobalElementId>, &mut Window, &mut App) -> AnyElement,
+    >,
     child: Option<AnyElement>,
 }
 
@@ -601,16 +813,29 @@ impl GpuiElement for DataGridElement {
         window: &mut Window,
         cx: &mut App,
     ) -> (LayoutId, ()) {
-        let widths = match id {
+        let (widths, order) = match id {
             Some(gid) => {
-                window.with_element_state::<DataGridRuntime, Vec<f32>>(gid, |state, _window| {
-                    let state = state.unwrap_or_default();
-                    (effective_widths(&state.widths, &self.default_widths), state)
-                })
+                let count = self.default_widths.len();
+                window.with_element_state::<DataGridRuntime, (Vec<f32>, Vec<usize>)>(
+                    gid,
+                    |state, _window| {
+                        let state = state.unwrap_or_default();
+                        (
+                            (
+                                effective_widths(&state.widths, &self.default_widths),
+                                effective_order(&state.column_order, count),
+                            ),
+                            state,
+                        )
+                    },
+                )
             }
-            None => self.default_widths.clone(),
+            None => (
+                self.default_widths.clone(),
+                (0..self.default_widths.len()).collect(),
+            ),
         };
-        let mut child = (self.build)(widths, id.cloned(), window, cx);
+        let mut child = (self.build)(widths, order, id.cloned(), window, cx);
         let child_layout = child.request_layout(window, cx);
         self.child = Some(child);
         let mut style = gpui::Style::default();
@@ -679,7 +904,16 @@ impl IntoElement for DataGrid {
         // `DataGridElement::request_layout` (element state
         // has no window at `into_element` time; see there).
         let columns_cap = self.columns.clone();
-        let rows_cap = self.rows.clone();
+        // Filtered view: `view_map` (filtered position ->
+        // original row index) + the view rows themselves.
+        // Selection/keyboard/a11y use filtered positions;
+        // renderer/editor/edit callbacks use original rows.
+        let view_map = data_grid_filter_indices(&self.rows, self.filter_text.as_deref());
+        let rows_cap: Vec<Vec<String>> = view_map
+            .iter()
+            .map(|&orig_ix| self.rows[orig_ix].clone())
+            .collect();
+        let view_map_cap = view_map;
         let scroll_handle_cap = self.scroll_handle.clone();
         let focus_handle_cap = self.focus_handle.clone();
         let styles_cap = self.styles;
@@ -687,10 +921,13 @@ impl IntoElement for DataGrid {
         let multi_sort_keys_cap = self.multi_sort_keys.clone();
         let on_multi_sort_cap = self.on_multi_sort.clone();
         let resizable_cap = self.resizable;
+        let reorderable_cap = self.reorderable;
+        let on_reorder_cap = self.on_reorder.clone();
         let render_cell_cap = self.render_cell.clone();
         let render_editor_cap = self.render_editor.clone();
         let on_cell_edit_cap = self.on_cell_edit.clone();
         let capture_owner = format!("datagrid-column-resize:{comp_id:?}");
+        let reorder_capture_owner = format!("datagrid-column-reorder:{comp_id:?}");
         let default_widths: Vec<f32> = self
             .columns
             .iter()
@@ -698,9 +935,16 @@ impl IntoElement for DataGrid {
             .collect();
         let defaults_cap = default_widths.clone();
         let build: Rc<
-            dyn Fn(Vec<f32>, Option<GlobalElementId>, &mut Window, &mut App) -> AnyElement,
+            dyn Fn(
+                Vec<f32>,
+                Vec<usize>,
+                Option<GlobalElementId>,
+                &mut Window,
+                &mut App,
+            ) -> AnyElement,
         > = Rc::new(
             move |widths: Vec<f32>,
+                  order: Vec<usize>,
                   gid: Option<GlobalElementId>,
                   _window: &mut Window,
                   _cx: &mut App|
@@ -715,7 +959,12 @@ impl IntoElement for DataGrid {
                     .items_center()
                     .border_b_1()
                     .border_color(colors.get(SemanticColor::Border));
-                for (column_ix, column) in columns_cap.iter().enumerate() {
+                for (display_ix, &column_ix) in order.iter().enumerate() {
+                    // `order` is validated against the column
+                    // count in `DataGridElement::request_layout`.
+                    let Some(column) = columns_cap.get(column_ix) else {
+                        continue;
+                    };
                     let column_width = widths
                         .get(column_ix)
                         .copied()
@@ -760,7 +1009,9 @@ impl IntoElement for DataGrid {
                         .py(tokens.spacing(2.0))
                         .text_color(colors.get(SemanticColor::MutedForeground))
                         .cursor(
-                            if column.sortable && (on_sort.is_some() || on_multi_sort_cap.is_some())
+                            if reorderable_cap
+                                || (column.sortable
+                                    && (on_sort.is_some() || on_multi_sort_cap.is_some()))
                             {
                                 CursorStyle::PointingHand
                             } else {
@@ -773,6 +1024,38 @@ impl IntoElement for DataGrid {
                         GridAlign::Center => cell.justify_center(),
                         GridAlign::End => cell.justify_end(),
                     };
+                    if reorderable_cap {
+                        if let Some(cell_gid) = &gid {
+                            let reorder_gid = cell_gid.clone();
+                            let reorder_owner = reorder_capture_owner.clone();
+                            cell = cell
+                                .on_mouse_down(
+                                    MouseButton::Left,
+                                    move |event: &MouseDownEvent, window, _cx| {
+                                        crate::pointer_capture::acquire(
+                                            window,
+                                            reorder_owner.clone(),
+                                            |_w, _c| {},
+                                        );
+                                        let start_x = f32::from(event.position.x);
+                                        window.with_element_state::<DataGridRuntime, ()>(
+                                            &reorder_gid,
+                                            |state, _window| {
+                                                let mut state = state.unwrap_or_default();
+                                                state.reorder =
+                                                    Some((display_ix, start_x, display_ix));
+                                                state.suppress_sort_click = false;
+                                                ((), state)
+                                            },
+                                        );
+                                        crate::motion::request_frame_coalesced(window);
+                                    },
+                                )
+                                .on_drag(GridColumnReorderDrag, |_value, _offset, _window, cx| {
+                                    cx.new(|_cx| GridColumnReorderGhost)
+                                });
+                        }
+                    }
                     if resizable_cap {
                         cell = cell.relative();
                         let hover_bg = colors.get(SemanticColor::Muted);
@@ -790,7 +1073,10 @@ impl IntoElement for DataGrid {
                             let resize_owner = capture_owner.clone();
                             handle = handle.on_mouse_down(
                                 MouseButton::Left,
-                                move |event: &MouseDownEvent, window, _cx| {
+                                move |event: &MouseDownEvent, window, cx| {
+                                    // A resize grab must not also start a
+                                    // header-cell reorder drag (bubbling).
+                                    cx.stop_propagation();
                                     crate::pointer_capture::acquire(
                                         window,
                                         resize_owner.clone(),
@@ -836,7 +1122,25 @@ impl IntoElement for DataGrid {
                                 }
                                 _ => SortDirection::Ascending,
                             };
+                            let sort_gid = gid.clone();
                             cell = cell.on_click(move |event, window, cx| {
+                                // A completed reorder drag suppresses
+                                // the click its mouse-up synthesized.
+                                if let Some(gid) = &sort_gid {
+                                    let suppressed = window
+                                        .with_element_state::<DataGridRuntime, bool>(
+                                            gid,
+                                            |state, _window| {
+                                                let mut state = state.unwrap_or_default();
+                                                let suppressed = state.suppress_sort_click;
+                                                state.suppress_sort_click = false;
+                                                (suppressed, state)
+                                            },
+                                        );
+                                    if suppressed {
+                                        return;
+                                    }
+                                }
                                 let modifiers = match event {
                                     gpui::ClickEvent::Mouse(mouse) => mouse.up.modifiers,
                                     _ => gpui::Modifiers::default(),
@@ -867,7 +1171,7 @@ impl IntoElement for DataGrid {
                     );
                     cell_info.name = Some(label.into());
                     cell_info.grid_row = Some(-1);
-                    cell_info.grid_column = Some(column_ix as i32);
+                    cell_info.grid_column = Some(display_ix as i32);
                     cell_info.grid_row_span = Some(1);
                     cell_info.grid_column_span = Some(1);
                     header = header.child(crate::accessibility::wrap_accessible(
@@ -879,6 +1183,8 @@ impl IntoElement for DataGrid {
 
                 // Body rows via GPUI uniform_list virtualization.
                 let rows = rows_cap.clone();
+                let view_map = view_map_cap.clone();
+                let body_order = order.clone();
                 let columns = columns_cap.clone();
                 let body_widths = widths.clone();
                 let body_gid = gid.clone();
@@ -926,8 +1232,14 @@ impl IntoElement for DataGrid {
                                     .flex()
                                     .flex_row()
                                     .items_center()
-                                    .children(columns.iter().enumerate().map(
-                                        |(column_ix, column)| {
+                                    .children(body_order.iter().enumerate().filter_map(
+                                        |(display_ix, &column_ix)| {
+                                            let column = columns.get(column_ix)?;
+                                            // Renderer/editor/edit callbacks
+                                            // keep original row indices; only
+                                            // selection/a11y use filtered `row_ix`.
+                                            let original_row_ix =
+                                                view_map.get(row_ix).copied().unwrap_or(row_ix);
                                             let text =
                                                 row.get(column_ix).cloned().unwrap_or_default();
                                             let cell_width = body_widths
@@ -942,7 +1254,8 @@ impl IntoElement for DataGrid {
                                             |state, _window| {
                                                 let state = state.unwrap_or_default();
                                                 (
-                                                    state.editing == Some((row_ix, column_ix)),
+                                                    state.editing
+                                                        == Some((original_row_ix, column_ix)),
                                                     state,
                                                 )
                                             },
@@ -967,8 +1280,11 @@ impl IntoElement for DataGrid {
                                                         }
                                                         if let Some(handler) = &commit_handler {
                                                             handler(
-                                                                row_ix, column_ix, new_text,
-                                                                window, cx,
+                                                                original_row_ix,
+                                                                column_ix,
+                                                                new_text,
+                                                                window,
+                                                                cx,
                                                             );
                                                         }
                                                         crate::motion::request_frame_coalesced(
@@ -993,13 +1309,22 @@ impl IntoElement for DataGrid {
                                                         );
                                                     });
                                                 editor(
-                                                    row_ix, column_ix, &text, commit, cancel,
-                                                    window, cx,
+                                                    original_row_ix,
+                                                    column_ix,
+                                                    &text,
+                                                    commit,
+                                                    cancel,
+                                                    window,
+                                                    cx,
                                                 )
                                             } else {
                                                 match &render_cell {
                                                     Some(renderer) => renderer(
-                                                        &text, row_ix, column_ix, window, cx,
+                                                        &text,
+                                                        original_row_ix,
+                                                        column_ix,
+                                                        window,
+                                                        cx,
                                                     ),
                                                     None => {
                                                         let mut cell_div = div()
@@ -1050,8 +1375,10 @@ impl IntoElement for DataGrid {
                                                     |state, _window| {
                                                         let mut state =
                                                             state.unwrap_or_default();
-                                                        state.editing =
-                                                            Some((row_ix, column_ix));
+                                                        state.editing = Some((
+                                                            original_row_ix,
+                                                            column_ix,
+                                                        ));
                                                         ((), state)
                                                     },
                                                 );
@@ -1069,14 +1396,14 @@ impl IntoElement for DataGrid {
                                                 );
                                             cell_info.name = Some(text.into());
                                             cell_info.grid_row = Some(row_ix as i32);
-                                            cell_info.grid_column = Some(column_ix as i32);
+                                            cell_info.grid_column = Some(display_ix as i32);
                                             cell_info.grid_row_span = Some(1);
                                             cell_info.grid_column_span = Some(1);
-                                            crate::accessibility::wrap_accessible(
+                                            Some(crate::accessibility::wrap_accessible(
                                                 cell_element,
                                                 cell_info,
                                                 None,
-                                            )
+                                            ))
                                         },
                                     )),
                             );
@@ -1192,13 +1519,13 @@ impl IntoElement for DataGrid {
                     .min_h(px(0.0))
                     .child(header)
                     .child(body_wrap);
-                if resizable_cap && let Some(drag_gid) = &gid {
-                    let move_gid = drag_gid.clone();
-                    let move_defaults = defaults_cap.clone();
-                    let up_gid = drag_gid.clone();
-                    let up_owner = capture_owner.clone();
-                    column = column
-                        .on_drag_move::<GridColumnResizeDrag>({
+                if (resizable_cap || reorderable_cap)
+                    && let Some(drag_gid) = &gid
+                {
+                    if resizable_cap {
+                        let move_gid = drag_gid.clone();
+                        let move_defaults = defaults_cap.clone();
+                        column = column.on_drag_move::<GridColumnResizeDrag>({
                             move |event: &DragMoveEvent<GridColumnResizeDrag>, window, _cx| {
                                 let pos_x = f32::from(event.event.position.x);
                                 window.with_element_state::<DataGridRuntime, ()>(
@@ -1222,21 +1549,86 @@ impl IntoElement for DataGrid {
                                 );
                                 crate::motion::request_frame_coalesced(window);
                             }
-                        })
-                        .on_mouse_up(
-                            MouseButton::Left,
-                            move |_event: &MouseUpEvent, window, _cx| {
-                                crate::pointer_capture::release(window, &up_owner);
+                        });
+                    }
+                    if reorderable_cap {
+                        let reorder_move_gid = drag_gid.clone();
+                        // Effective widths, original-indexed; mapped
+                        // through the order in effect at drag start
+                        // (the order only changes on drop).
+                        let move_widths = widths.clone();
+                        let move_count = move_widths.len();
+                        column = column.on_drag_move::<GridColumnReorderDrag>({
+                            move |event: &DragMoveEvent<GridColumnReorderDrag>, window, _cx| {
+                                let pos_x = f32::from(event.event.position.x);
                                 window.with_element_state::<DataGridRuntime, ()>(
+                                    &reorder_move_gid,
+                                    |state, _window| {
+                                        let mut state = state.unwrap_or_default();
+                                        if let Some((from, start_x, _)) = state.reorder {
+                                            let current =
+                                                effective_order(&state.column_order, move_count);
+                                            let display_widths: Vec<f32> = current
+                                                .iter()
+                                                .map(|&col| {
+                                                    move_widths.get(col).copied().unwrap_or(1.0)
+                                                })
+                                                .collect();
+                                            let target = data_grid_reorder_target(
+                                                from,
+                                                pos_x - start_x,
+                                                &display_widths,
+                                            );
+                                            state.reorder = Some((from, start_x, target));
+                                        }
+                                        ((), state)
+                                    },
+                                );
+                                crate::motion::request_frame_coalesced(window);
+                            }
+                        });
+                    }
+                    let up_gid = drag_gid.clone();
+                    let up_owner = capture_owner.clone();
+                    let up_reorder_owner = reorder_capture_owner.clone();
+                    let up_reorder = on_reorder_cap.clone();
+                    let up_reorderable = reorderable_cap;
+                    let up_count = widths.len();
+                    column = column.on_mouse_up(
+                        MouseButton::Left,
+                        move |_event: &MouseUpEvent, window, cx| {
+                            crate::pointer_capture::release(window, &up_owner);
+                            crate::pointer_capture::release(window, &up_reorder_owner);
+                            let committed = window
+                                .with_element_state::<DataGridRuntime, Option<Vec<usize>>>(
                                     &up_gid,
                                     |state, _window| {
                                         let mut state = state.unwrap_or_default();
                                         state.resize = None;
-                                        ((), state)
+                                        let mut committed = None;
+                                        let drag = state.reorder.take();
+                                        if up_reorderable
+                                            && let Some((from, _start_x, to)) = drag
+                                            && to != from
+                                        {
+                                            let current =
+                                                effective_order(&state.column_order, up_count);
+                                            let next =
+                                                data_grid_apply_column_reorder(&current, from, to);
+                                            if next != current {
+                                                state.column_order = next.clone();
+                                                state.suppress_sort_click = true;
+                                                committed = Some(next);
+                                            }
+                                        }
+                                        (committed, state)
                                     },
                                 );
-                            },
-                        );
+                            if let (Some(handler), Some(new_order)) = (&up_reorder, committed) {
+                                handler(new_order, window, cx);
+                            }
+                        },
+                    );
                 }
                 if let Some(focus) = &focus_handle_cap {
                     column = column.track_focus(focus).tab_stop(true);

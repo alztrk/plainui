@@ -587,15 +587,28 @@ impl Element for AnchoredLayer {
                                 }
                             }
                         }
+                        if requested {
+                            // Reopening during the exit transition
+                            // cancels it (just_opened does not fire
+                            // while `was_open` is still set).
+                            state.closing_since = None;
+                        }
                         if just_closed {
-                            state.closing_since = Some(Instant::now());
+                            // Only stamp the exit start on the first
+                            // closed frame: `was_open` stays set for
+                            // the whole exit, so re-stamping every
+                            // frame would keep `closing` (and thus
+                            // `visible`) true forever.
+                            if state.closing_since.is_none() {
+                                state.closing_since = Some(Instant::now());
+                            }
                             if controlled.is_none() {
                                 state.open = false;
                             }
                         }
-                        let closing = state.closing_since.is_some()
-                            && (!exit_duration.is_zero()
-                                || state.closing_since.unwrap().elapsed() < exit_duration);
+                        let closing = state
+                            .closing_since
+                            .is_some_and(|since| since.elapsed() < exit_duration);
                         let visible = requested || closing;
                         let opacity = match (state.closing_since, exit_duration) {
                             (Some(since), exit) if !exit.is_zero() => {
@@ -693,8 +706,8 @@ impl Element for AnchoredLayer {
         &mut self,
         id: Option<&GlobalElementId>,
         _inspector_id: Option<&InspectorElementId>,
-        bounds: Bounds<Pixels>,
-        _request_layout: &mut LayerLayoutState,
+        _bounds: Bounds<Pixels>,
+        request_layout: &mut LayerLayoutState,
         _prepaint: &mut (),
         window: &mut Window,
         cx: &mut App,
@@ -702,7 +715,11 @@ impl Element for AnchoredLayer {
         self.trigger.paint(window, cx);
         let Some(gid) = id else { return };
         // Trigger hitbox for next-frame hover/toggle detection.
-        let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
+        // Use the trigger's own bounds, not the layer's: the layer
+        // box stretches to the parent's full width, which would
+        // make toggle/outside-click checks fire across the row.
+        let trigger_bounds = window.layout_bounds(request_layout.trigger_layout);
+        let hitbox = window.insert_hitbox(trigger_bounds, HitboxBehavior::Normal);
         {
             let gid_owned = gid.clone();
             let hitbox_clone = hitbox.clone();

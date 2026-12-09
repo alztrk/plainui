@@ -376,6 +376,8 @@ impl IntoElement for DataGrid {
             cell_info.name = Some(label.into());
             cell_info.grid_row = Some(-1);
             cell_info.grid_column = Some(column_ix as i32);
+            cell_info.grid_row_span = Some(1);
+            cell_info.grid_column_span = Some(1);
             header = header.child(crate::accessibility::wrap_accessible(
                 cell.into_any_element(),
                 cell_info,
@@ -454,6 +456,8 @@ impl IntoElement for DataGrid {
                                 cell_info.name = Some(text.into());
                                 cell_info.grid_row = Some(row_ix as i32);
                                 cell_info.grid_column = Some(column_ix as i32);
+                                cell_info.grid_row_span = Some(1);
+                                cell_info.grid_column_span = Some(1);
                                 crate::accessibility::wrap_accessible(cell_element, cell_info, None)
                             })),
                     );
@@ -470,6 +474,8 @@ impl IntoElement for DataGrid {
                     crate::accessibility::SemanticRole::GridRow,
                 );
                 row_info.grid_row = Some(row_ix as i32);
+                row_info.grid_row_span = Some(1);
+                row_info.grid_column_span = Some(1);
                 row_info.selected = Some(is_selected);
                 let row_handler: crate::semantic_actions::SemanticActionHandler = {
                     let handler = body_on_select.clone();

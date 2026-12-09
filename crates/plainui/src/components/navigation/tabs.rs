@@ -1,4 +1,5 @@
-//! Tabs: controlled active-tab selection with keyboard navigation.
+//! Tabs: controlled active-tab selection with keyboard navigation,
+//! or uncontrolled via a shared [`TabsHandle`].
 
 use crate::semantic::SemanticColor;
 use crate::style::{Style, StyleProps};
@@ -13,6 +14,40 @@ use std::rc::Rc;
 
 /// Tab change handler receiving the new index.
 pub type TabChangeHandler = Rc<dyn Fn(usize, &mut Window, &mut App) + 'static>;
+
+/// Shared uncontrolled state for [`Tabs::uncontrolled`]: clone the
+/// handle into the component each render; selection changes mutate
+/// the cell (and still fire `on_change`, through which bound views
+/// are notified — the same contract as `SwitchHandle` /
+/// `CheckboxHandle`).
+///
+/// ```rust
+/// use plainui::prelude::*;
+/// let handle = TabsHandle::new(0);
+/// let tabs = Tabs::uncontrolled(handle.clone()).tab("first", "First");
+/// assert_eq!(handle.get(), 0);
+/// ```
+#[derive(Clone, Debug)]
+pub struct TabsHandle(pub Rc<std::cell::Cell<usize>>);
+
+impl TabsHandle {
+    /// New handle with initial selected index (clamped when rendered).
+    #[must_use]
+    pub fn new(selected: usize) -> TabsHandle {
+        TabsHandle(Rc::new(std::cell::Cell::new(selected)))
+    }
+
+    /// Current selected index.
+    #[must_use]
+    pub fn get(&self) -> usize {
+        self.0.get()
+    }
+
+    /// Set selected index.
+    pub fn set(&self, selected: usize) {
+        self.0.set(selected);
+    }
+}
 
 /// Structural variant: tab list orientation.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -150,6 +185,7 @@ pub struct Tabs {
     disabled: bool,
     focus_handle: Option<FocusHandle>,
     on_change: Option<TabChangeHandler>,
+    handle: Option<TabsHandle>,
     styles: StyleProps,
     custom_variant_style: Option<Style>,
     identity: Option<ElementId>,
@@ -170,6 +206,7 @@ impl std::fmt::Debug for Tabs {
         f.debug_struct("Tabs")
             .field("tabs", &self.entries.len())
             .field("selected", &self.selected)
+            .field("uncontrolled", &self.handle.is_some())
             .field("disabled", &self.disabled)
             .finish_non_exhaustive()
     }
@@ -193,6 +230,7 @@ impl Tabs {
             disabled: false,
             focus_handle: None,
             on_change: None,
+            handle: None,
             identity: None,
             motion: None,
             effect: None,
@@ -215,6 +253,19 @@ impl Tabs {
             tabs.effect = Some(*effect);
         }
         tabs
+    }
+
+    /// Uncontrolled tab set backed by a shared [`TabsHandle`]: the
+    /// effective selection is read from the handle each render, and
+    /// click/keyboard/semantic selection writes through it (and
+    /// still fires `on_change` when set). Element identity for
+    /// motion/effect is set with `.id(..)`, as for `Tabs::new`.
+    #[must_use]
+    pub fn uncontrolled(handle: TabsHandle) -> Tabs {
+        Tabs {
+            handle: Some(handle),
+            ..Tabs::new(0)
+        }
     }
 
     /// Reusable style overrides (merged over the component defaults).
@@ -462,7 +513,11 @@ impl IntoElement for Tabs {
         let tokens = &theme.tokens;
         let colors = &theme.colors;
         let count = self.entries.len();
-        let selected = self.selected.min(count.saturating_sub(1));
+        let selected = self
+            .handle
+            .as_ref()
+            .map_or(self.selected, TabsHandle::get)
+            .min(count.saturating_sub(1));
         // Shared selection behaviour (required, wrapping):
         // rendering, clicks, semantic selects, and keyboard
         // navigation all read/decide through it.
@@ -565,10 +620,9 @@ impl IntoElement for Tabs {
                     .bg(background)
                     .text_color(foreground),
             };
-            if !self.disabled
-                && let Some(handler) = &self.on_change
-            {
-                let handler = handler.clone();
+            if !self.disabled && (self.on_change.is_some() || self.handle.is_some()) {
+                let handler = self.on_change.clone();
+                let click_handle = self.handle.clone();
                 let click_selection = selection.clone();
                 let click_peer = self.peer_id.clone();
                 tab = tab.on_click(move |_event: &ClickEvent, window, cx| {
@@ -578,7 +632,12 @@ impl IntoElement for Tabs {
                             .handle_select(index, crate::semantic_actions::SemanticAction::Select),
                         Ok(true)
                     ) {
-                        handler(index, window, cx);
+                        if let Some(handle) = &click_handle {
+                            handle.set(index);
+                        }
+                        if let Some(handler) = &handler {
+                            handler(index, window, cx);
+                        }
                     }
                     if let Some(peer) = &click_peer {
                         crate::responsive::update_peer_state(window, peer, |peer| {
@@ -595,6 +654,7 @@ impl IntoElement for Tabs {
             tab_info.disabled = self.disabled;
             let tab_handler: crate::semantic_actions::SemanticActionHandler = {
                 let handler = self.on_change.clone();
+                let tab_handle = self.handle.clone();
                 let tab_selection = selection.clone();
                 let tab_peer = self.peer_id.clone();
                 std::rc::Rc::new(move |action, _bounds, window, cx| {
@@ -606,17 +666,25 @@ impl IntoElement for Tabs {
                         other => other,
                     };
                     let mut tab_selection = tab_selection.clone();
-                    tab_selection.handle_select(index, action)?;
+                    let changed = tab_selection.handle_select(index, action)?;
+                    if changed && let Some(handle) = &tab_handle {
+                        handle.set(index);
+                    }
                     if let Some(peer) = &tab_peer {
                         crate::responsive::update_peer_state(window, peer, |peer| {
                             peer.selected = true;
                         });
                     }
-                    let Some(handler) = &handler else {
-                        return Err(crate::semantic_actions::ActionError::Unsupported);
-                    };
-                    handler(index, window, cx);
-                    Ok(())
+                    match &handler {
+                        Some(handler) => {
+                            handler(index, window, cx);
+                            Ok(())
+                        }
+                        // Uncontrolled without a handler still
+                        // applies through the shared selection logic.
+                        None if tab_handle.is_some() => Ok(()),
+                        None => Err(crate::semantic_actions::ActionError::Unsupported),
+                    }
                 })
             };
             header = header.child(crate::accessibility::wrap_accessible_with_actions(
@@ -631,6 +699,7 @@ impl IntoElement for Tabs {
         {
             header = header.track_focus(handle).tab_stop(true);
             let handler = self.on_change.clone();
+            let key_handle = self.handle.clone();
             let key_selection = selection.clone();
             let key_peer = self.peer_id.clone();
             let key_vertical = vertical;
@@ -641,7 +710,9 @@ impl IntoElement for Tabs {
                 .map(|(_id, label)| label.to_string())
                 .collect();
             header = header.on_key_down(move |event: &KeyDownEvent, window, cx| {
-                let Some(handler) = &handler else { return };
+                if handler.is_none() && key_handle.is_none() {
+                    return;
+                }
                 if count == 0 {
                     return;
                 }
@@ -661,12 +732,17 @@ impl IntoElement for Tabs {
                     _ => None,
                 };
                 if let Some(next) = next {
+                    if let Some(handle) = &key_handle {
+                        handle.set(next);
+                    }
                     if let Some(peer) = &key_peer {
                         crate::responsive::update_peer_state(window, peer, |peer| {
                             peer.selected = true;
                         });
                     }
-                    handler(next, window, cx);
+                    if let Some(handler) = &handler {
+                        handler(next, window, cx);
+                    }
                 }
             });
         }

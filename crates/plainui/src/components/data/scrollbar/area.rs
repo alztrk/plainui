@@ -192,6 +192,7 @@ pub struct ScrollArea {
     pub(super) scroll_padding: ScrollPadding,
     pub(super) overscroll_x: OverscrollBehavior,
     pub(super) overscroll_y: OverscrollBehavior,
+    pub(super) focus_handle: Option<gpui::FocusHandle>,
     pub(super) accessibility: crate::accessibility::AccessibilityInfo,
 }
 
@@ -223,6 +224,7 @@ impl ScrollArea {
             scroll_padding: ScrollPadding::default(),
             overscroll_x: OverscrollBehavior::Auto,
             overscroll_y: OverscrollBehavior::Auto,
+            focus_handle: None,
             accessibility: crate::accessibility::AccessibilityInfo::for_role(
                 crate::accessibility::SemanticRole::Group,
             ),
@@ -233,6 +235,15 @@ impl ScrollArea {
     #[must_use]
     pub fn theme(mut self, theme: Theme) -> ScrollArea {
         self.theme = Some(theme);
+        self
+    }
+
+    /// Focus handle: makes the viewport keyboard-focusable.
+    /// Arrow keys scroll by line, PageUp/PageDown by viewport,
+    /// Home/End jump to the start/end (per orientation).
+    #[must_use]
+    pub fn focus_handle(mut self, handle: gpui::FocusHandle) -> ScrollArea {
+        self.focus_handle = Some(handle);
         self
     }
 

@@ -193,6 +193,7 @@ impl gpui::Element for TextPaintElement {
         let mut lines = Vec::with_capacity(shaped.len());
         let mut selection_quads = Vec::new();
         let mut cursor_quad = None;
+        let mut cursor_target: Option<(usize, f32, Bounds<Pixels>)> = None;
         let selection_colour = theme.colors.get(SemanticColor::Selection);
         let cursor_colour = theme.colors.get(SemanticColor::Primary);
         for (index, (range, line)) in shaped.into_iter().enumerate() {
@@ -227,20 +228,13 @@ impl gpui::Element for TextPaintElement {
             }
             // The caret must render independently of content: an empty
             // (placeholder-showing) input still has a caret at offset 0.
+            // Record the target; the smoothed quad is built after the
+            // loop (same-line moves interpolate over ~120 ms).
             if state.engine.selected_range.is_empty() {
                 let cursor = state.cursor_offset();
                 if cursor >= range.start && cursor <= range.end {
                     let local = state.display_offset(cursor) - state.display_offset(range.start);
-                    cursor_quad = Some(gpui::fill(
-                        Bounds::new(
-                            point(
-                                line_bounds.left() + line.x_for_index(local),
-                                line_bounds.top(),
-                            ),
-                            size(px(2.0), line_bounds.size.height),
-                        ),
-                        cursor_colour,
-                    ));
+                    cursor_target = Some((index, f32::from(line.x_for_index(local)), line_bounds));
                 }
             }
             lines.push(PaintLine {
@@ -248,6 +242,49 @@ impl gpui::Element for TextPaintElement {
                 line,
                 bounds: line_bounds,
             });
+        }
+        // Smooth caret: interpolate same-line moves over ~120 ms.
+        if let Some((line_ix, target_x, line_bounds)) = cursor_target {
+            let (shown_x, animating) = self.input.update(cx, |state, _cx| {
+                let now = std::time::Instant::now();
+                const ANIM_MS: f32 = 120.0;
+                let ease_out_cubic = |t: f32| 1.0 - (1.0 - t).powi(3);
+                let shown = match state.caret_smooth {
+                    Some((l, from, to, started)) if l == line_ix => {
+                        let t = ((now.duration_since(started).as_secs_f32() * 1000.0) / ANIM_MS)
+                            .clamp(0.0, 1.0);
+                        let cur = from + (to - from) * ease_out_cubic(t);
+                        if (to - target_x).abs() > 0.01 {
+                            state.caret_smooth = Some((line_ix, cur, target_x, now));
+                            cur
+                        } else if t >= 1.0 {
+                            state.caret_smooth = Some((line_ix, target_x, target_x, now));
+                            target_x
+                        } else {
+                            cur
+                        }
+                    }
+                    _ => {
+                        state.caret_smooth = Some((line_ix, target_x, target_x, now));
+                        target_x
+                    }
+                };
+                let animating = (shown - target_x).abs() > 0.01
+                    || state.caret_smooth.is_some_and(|(_, from, to, started)| {
+                        from != to && now.duration_since(started).as_secs_f32() * 1000.0 < ANIM_MS
+                    });
+                (shown, animating)
+            });
+            if animating {
+                crate::motion::request_frame_coalesced(window);
+            }
+            cursor_quad = Some(gpui::fill(
+                Bounds::new(
+                    point(line_bounds.left() + px(shown_x), line_bounds.top()),
+                    size(px(2.0), line_bounds.size.height),
+                ),
+                cursor_colour,
+            ));
         }
         // If content ends with '\n', wrap_lines yields no trailing empty
         // line; the cursor then sits after the last line (acceptable v1).

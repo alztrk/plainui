@@ -70,7 +70,7 @@ pub use forms::checkbox::{Checkbox, CheckboxConfig, CheckboxHandle, CheckboxStat
 pub use forms::label::{Label, LabelConfig};
 pub use forms::listbox::{ListBox, ListBoxConfig, ListBoxHandle, ListBoxItem};
 pub use forms::number_input::{NumberHandler, NumberInputConfig, NumberInputState};
-pub use forms::radio::{RadioButton, RadioConfig, RadioGroup};
+pub use forms::radio::{RadioButton, RadioConfig, RadioGroup, RadioGroupHandle};
 pub use forms::select::{Select, SelectConfig};
 pub use forms::selectable_text::SelectableTextState;
 pub use forms::slider::{Slider, SliderConfig, SliderDragPolicy, SliderHandle};
@@ -83,7 +83,7 @@ pub use navigation::collapsible::{
     Accordion, AccordionConfig, AccordionHandle, AccordionItem, AccordionMode, Collapsible,
     CollapsibleConfig, CollapsibleHandle,
 };
-pub use navigation::tabs::{Tabs, TabsConfig, TabsOrientation, TabsVariant};
+pub use navigation::tabs::{Tabs, TabsConfig, TabsHandle, TabsOrientation, TabsVariant};
 pub use overlay_components::menus::{ContextMenu, DropdownMenu, MenuConfig, MenuItem};
 pub use overlay_components::overlay_layer::{DragSpec, EdgeSide, ToastPosition, TriggerMode};
 pub use overlay_components::overlays::{

@@ -14,6 +14,35 @@ use std::rc::Rc;
 /// Change handler receiving the newly selected value.
 pub type ValueChangeHandler<V> = Rc<dyn Fn(V, &mut Window, &mut App) + 'static>;
 
+/// Shared uncontrolled state for [`RadioGroup::uncontrolled`].
+#[derive(Debug)]
+pub struct RadioGroupHandle<V>(pub Rc<std::cell::RefCell<V>>);
+
+impl<V: Clone> RadioGroupHandle<V> {
+    /// New handle holding `value`.
+    #[must_use]
+    pub fn new(value: V) -> RadioGroupHandle<V> {
+        RadioGroupHandle(Rc::new(std::cell::RefCell::new(value)))
+    }
+
+    /// Current selected value.
+    #[must_use]
+    pub fn get(&self) -> V {
+        self.0.borrow().clone()
+    }
+
+    /// Set the selected value.
+    pub fn set(&self, value: V) {
+        *self.0.borrow_mut() = value;
+    }
+}
+
+impl<V: Clone> Clone for RadioGroupHandle<V> {
+    fn clone(&self) -> Self {
+        RadioGroupHandle(self.0.clone())
+    }
+}
+
 /// Reusable radio configuration (static data only; callbacks and
 /// runtime state stay on the builder). Apply with `.config(..)`:
 /// only set fields are applied, later builders override the config.
@@ -532,6 +561,7 @@ where
 pub struct RadioGroup<V> {
     theme: Option<Theme>,
     selected: V,
+    handle: Option<RadioGroupHandle<V>>,
     options: Vec<(ElementId, V, gpui::SharedString)>,
     disabled: bool,
     on_change: Option<ValueChangeHandler<V>>,
@@ -557,6 +587,7 @@ impl<V> RadioGroup<V> {
             ),
             theme: None,
             selected,
+            handle: None,
             options: Vec::new(),
             disabled: false,
             on_change: None,
@@ -576,6 +607,22 @@ impl<V> RadioGroup<V> {
             group.effect = Some(*effect);
         }
         group
+    }
+
+    /// Uncontrolled group backed by a shared [`RadioGroupHandle`]:
+    /// clicks/keyboard selection write through the handle (and
+    /// still fire `on_change` when set); rendering reads the
+    /// handle's current value.
+    #[must_use]
+    pub fn uncontrolled(handle: RadioGroupHandle<V>) -> RadioGroup<V>
+    where
+        V: Clone,
+    {
+        let selected = handle.get();
+        RadioGroup {
+            handle: Some(handle),
+            ..RadioGroup::new(selected)
+        }
     }
 
     /// Reusable style overrides (merged over the component defaults).
@@ -787,12 +834,17 @@ where
         let comp_theme = self.theme.clone();
         let theme = resolve_theme(self.theme.clone());
         // Shared selection behaviour over the group options:
-        // the controlled value is synced in; clicks and
-        // semantic selects go through required single-select.
+        // the controlled value (or the uncontrolled handle's
+        // current value) is synced in; clicks and semantic
+        // selects go through required single-select.
+        let effective_selected = match &self.handle {
+            Some(handle) => handle.get(),
+            None => self.selected.clone(),
+        };
         let selected_index = self
             .options
             .iter()
-            .position(|(_id, value, _label)| value == &self.selected);
+            .position(|(_id, value, _label)| value == &effective_selected);
         let mut selection =
             crate::interaction::SelectionBehavior::new(self.options.len()).required(true);
         selection.sync_selected(selected_index);
@@ -813,6 +865,7 @@ where
             }
             if let Some(handler) = &self.on_change {
                 let handler = handler.clone();
+                let handle = self.handle.clone();
                 let option_selection = selection.clone();
                 radio = radio.on_select(move |value, window, cx| {
                     let mut option_selection = option_selection.clone();
@@ -821,7 +874,23 @@ where
                             .handle_select(index, crate::semantic_actions::SemanticAction::Select),
                         Ok(true)
                     ) {
+                        if let Some(handle) = &handle {
+                            handle.set(value.clone());
+                        }
                         handler(value, window, cx);
+                    }
+                });
+            } else if let Some(handle) = &self.handle {
+                let handle = handle.clone();
+                let option_selection = selection.clone();
+                radio = radio.on_select(move |value, _window, _cx| {
+                    let mut option_selection = option_selection.clone();
+                    if matches!(
+                        option_selection
+                            .handle_select(index, crate::semantic_actions::SemanticAction::Select),
+                        Ok(true)
+                    ) {
+                        handle.set(value);
                     }
                 });
             }

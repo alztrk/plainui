@@ -39,6 +39,9 @@ pub struct TextInputState {
     pub(super) validation: ValidationState,
     pub(super) focused: bool,
     pub(super) blink_visible: bool,
+    /// Smooth-caret animation: (line index, from x, target x, started).
+    /// Same-line caret moves interpolate over ~120 ms; line changes snap.
+    pub(super) caret_smooth: Option<(usize, f32, f32, std::time::Instant)>,
     pub(super) blink_epoch: usize,
     pub(super) blink_task: Option<Task<()>>,
     pub(super) on_change: Option<ValueHandler>,
@@ -95,6 +98,7 @@ impl TextInputState {
             validation: ValidationState::None,
             focused: false,
             blink_visible: true,
+            caret_smooth: None,
             blink_epoch: 0,
             blink_task: None,
             on_change: None,

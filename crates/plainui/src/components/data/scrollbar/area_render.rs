@@ -238,6 +238,51 @@ impl IntoElement for ScrollArea {
             ScrollOrientation::Vertical => viewport,
         };
         viewport = viewport.track_scroll(&self.handle).child(content);
+        if let Some(focus_handle) = &self.focus_handle {
+            let key_handle = self.handle.clone();
+            let key_orientation = self.orientation;
+            viewport = viewport
+                .track_focus(focus_handle)
+                .tab_stop(true)
+                .on_key_down(move |event, _window, _cx| {
+                    let offset = key_handle.offset();
+                    let max_offset = key_handle.max_offset();
+                    let bounds = key_handle.bounds();
+                    let line = 40.0_f32;
+                    let (dx, dy) = match event.keystroke.key.as_str() {
+                        "down" => (0.0, -line),
+                        "up" => (0.0, line),
+                        "right" => (-line, 0.0),
+                        "left" => (line, 0.0),
+                        "pagedown" => (0.0, -f32::from(bounds.size.height)),
+                        "pageup" => (0.0, f32::from(bounds.size.height)),
+                        "home" => (0.0, f32::from(-offset.y) /* to 0 below */),
+                        "end" => (0.0, -f32::from(max_offset.height) - f32::from(offset.y)),
+                        _ => (0.0, 0.0),
+                    };
+                    let scroll_x = matches!(
+                        key_orientation,
+                        ScrollOrientation::Horizontal | ScrollOrientation::Both
+                    );
+                    let scroll_y = matches!(
+                        key_orientation,
+                        ScrollOrientation::Vertical | ScrollOrientation::Both
+                    );
+                    let new_x = if scroll_x {
+                        (f32::from(offset.x) + dx).clamp(-f32::from(max_offset.width), 0.0)
+                    } else {
+                        f32::from(offset.x)
+                    };
+                    let new_y = if scroll_y {
+                        (f32::from(offset.y) + dy).clamp(-f32::from(max_offset.height), 0.0)
+                    } else {
+                        f32::from(offset.y)
+                    };
+                    if new_x != f32::from(offset.x) || new_y != f32::from(offset.y) {
+                        key_handle.set_offset(gpui::point(px(new_x), px(new_y)));
+                    }
+                });
+        }
         if effective_overscroll_x != OverscrollBehavior::Auto
             || effective_overscroll_y != OverscrollBehavior::Auto
         {

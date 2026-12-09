@@ -72,17 +72,14 @@ uncontrolled handles) and preserve explicit escape hatches. Read
    environment: it must use the public PlainUI API like a user would,
    and must never host component implementations that belong in the
    library (missing capability → build it in the library first).
-7. **Testing is owner-run — one explicit exception.** Agents must
-   not write or run tests of any kind (unit, integration, regression,
-   doctests, UI automation *for testing*, benchmarks, test scripts),
-   **except** the owner-approved headless-check harness
-   (`crates/showcase/src/headless_check.rs`, built with
-   `--features headless-check`, run windowless via
-   `PLAINUI_HEADLESS_CHECK=1`), which agents may build and run.
-   A headless PASS is **not** GPU, native-window, or performance
-   verification — runtime/visual/performance behaviour remains
-   owner-verified. All other test/benchmark prohibitions stand.
-   Developing the Windows
+7. **Testing is owner-run.** Agents must not write or run tests of any
+   kind (unit, integration, regression, doctests, UI automation
+   *for testing*, benchmarks, test scripts, headless-check harnesses),
+   and during component-development missions must not run release
+   builds, update `dist/`, or modify the showcase. The
+   `headless-check` feature in the showcase is owner-run tooling;
+   agents leave it untouched unless the owner explicitly re-authorizes
+   it for a task. Developing the Windows
    UI Automation *product bridge* is feature work, not test
    automation, and is expected. Existing tests stay in the tree; when an
    API change breaks their compilation, fix the compilation without

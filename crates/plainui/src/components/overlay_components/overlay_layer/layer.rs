@@ -223,6 +223,16 @@ impl Element for AnchoredLayer {
                     (bool, usize, Option<usize>, f32, f32, Option<f32>),
                 >(gid, |state, _window| {
                     let state = state.unwrap_or_default();
+                    // Uninitialized state adopts `initial_open` in
+                    // prepaint; mirror that here so initially-open
+                    // layers (toasts, submenus) lay out their content
+                    // on the very first frame instead of depending on
+                    // a follow-up frame that may never be scheduled.
+                    let open = if state.initialized {
+                        state.open
+                    } else {
+                        self.initial_open
+                    };
                     let opacity = match (state.closing_since, self.exit_duration) {
                         (Some(since), exit) if !exit.is_zero() => {
                             1.0 - (since.elapsed().as_secs_f32() / exit.as_secs_f32())
@@ -232,7 +242,7 @@ impl Element for AnchoredLayer {
                     };
                     (
                         (
-                            state.open,
+                            open,
                             state.menu_index,
                             state.submenu_index,
                             opacity,
@@ -747,7 +757,13 @@ impl Element for AnchoredLayer {
         {
             let actions = actions.clone();
             let hitbox = hitbox.clone();
-            window.on_mouse_event(move |event: &MouseUpEvent, _phase, window, cx| {
+            window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
+                // Window mouse listeners run in BOTH capture and
+                // bubble loops; acting in both phases would toggle
+                // twice (open then immediately closed) per click.
+                if phase != gpui::DispatchPhase::Bubble {
+                    return;
+                }
                 if trigger_mode == TriggerMode::Click
                     && event.button == MouseButton::Left
                     && hitbox.is_hovered(window)

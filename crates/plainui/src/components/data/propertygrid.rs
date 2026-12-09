@@ -129,6 +129,118 @@ impl PropertyRow {
     }
 }
 
+/// Reusable propertygrid configuration (static data only; callbacks and
+/// runtime state stay on the builder). Apply with `.config(..)`:
+/// only set fields are applied, later builders override the config.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PropertyGridConfig {
+    /// Label column width in logical px.
+    pub label_width: Option<f32>,
+    /// Base + conditional styles.
+    pub styles: StyleProps,
+    /// Motion applied to the whole component (config-level).
+    pub motion: Option<crate::motion::AnimationConfig>,
+    /// Trigger for `motion`.
+    pub motion_trigger: crate::motion::AnimationTrigger,
+    /// Surface effect applied to the whole component.
+    pub effect: Option<Box<crate::effects::EffectConfig>>,
+    /// Accessibility defaults.
+    pub accessibility: crate::accessibility::AccessibilityConfig,
+    /// Custom visual variant style (merged under explicit styles).
+    pub custom_variant: Option<crate::style::Style>,
+}
+
+impl PropertyGridConfig {
+    /// Empty configuration (no fields set).
+    pub const fn new() -> PropertyGridConfig {
+        PropertyGridConfig {
+            label_width: None,
+            styles: StyleProps::new(),
+            accessibility: crate::accessibility::AccessibilityConfig::new(),
+            custom_variant: None,
+            motion: None,
+            motion_trigger: crate::motion::AnimationTrigger::Mount,
+            effect: None,
+        }
+    }
+
+    /// Set label_width.
+    #[must_use]
+    pub const fn label_width(mut self, value: f32) -> PropertyGridConfig {
+        self.label_width = Some(value);
+        self
+    }
+
+    /// Motion with explicit trigger.
+    #[must_use]
+    pub const fn motion(
+        mut self,
+        config: crate::motion::AnimationConfig,
+        trigger: crate::motion::AnimationTrigger,
+    ) -> PropertyGridConfig {
+        self.motion = Some(config);
+        self.motion_trigger = trigger;
+        self
+    }
+
+    /// Enter (mount) motion.
+    #[must_use]
+    pub const fn enter_animation(
+        mut self,
+        config: crate::motion::AnimationConfig,
+    ) -> PropertyGridConfig {
+        self.motion = Some(config);
+        self.motion_trigger = crate::motion::AnimationTrigger::Mount;
+        self
+    }
+
+    /// Hover-scrubbed motion.
+    #[must_use]
+    pub const fn hover_animation(
+        mut self,
+        config: crate::motion::AnimationConfig,
+    ) -> PropertyGridConfig {
+        self.motion = Some(config);
+        self.motion_trigger = crate::motion::AnimationTrigger::Hover;
+        self
+    }
+
+    /// Surface effect.
+    #[must_use]
+    pub fn effect(mut self, effect: crate::effects::EffectConfig) -> PropertyGridConfig {
+        self.effect = Some(Box::new(effect));
+        self
+    }
+
+    /// Custom visual variant style (merged under `.style(..)` overrides).
+    #[must_use]
+    pub const fn custom_variant(mut self, style: crate::style::Style) -> PropertyGridConfig {
+        self.custom_variant = Some(style);
+        self
+    }
+
+    /// Named animation from the active config (`[animations.<name>]`,
+    /// resolved at call time; unknown names leave motion unset).
+    #[must_use]
+    pub fn animation_preset(mut self, name: &str) -> PropertyGridConfig {
+        if let Some(animation) = crate::config::current().animation_named(name) {
+            self.motion = Some(animation);
+            self.motion_trigger = crate::motion::AnimationTrigger::Mount;
+        }
+        self
+    }
+
+    /// Named effect from the active config (`[effects.<name>]`,
+    /// resolved at call time; unknown names leave effect unset).
+    #[must_use]
+    pub fn effect_preset(mut self, name: &str) -> PropertyGridConfig {
+        if let Some(effect) = crate::config::current().effect_named(name) {
+            self.effect = Some(Box::new(effect));
+        }
+        self
+    }
+}
+
 /// Label/value property editor grid (controlled).
 pub struct PropertyGrid {
     id: ElementId,
@@ -158,7 +270,7 @@ impl PropertyGrid {
     /// New grid over `rows` (controlled; owner applies changes).
     #[must_use]
     pub fn new(id: impl Into<ElementId>, rows: Vec<PropertyRow>) -> PropertyGrid {
-        PropertyGrid {
+        let mut property_grid = PropertyGrid {
             id: id.into(),
             rows,
             on_change: None,
@@ -169,7 +281,18 @@ impl PropertyGrid {
             motion: None,
             effect: None,
             accessibility: AccessibilityInfo::for_role(SemanticRole::Grid),
+        };
+        let defaults = crate::config::current().property_grid.clone();
+        if let Some(v) = defaults.label_width {
+            property_grid.label_width = crate::motion::sanitize(v).max(1.0);
         }
+        if let Some(motion) = defaults.motion {
+            property_grid.motion = Some((motion, defaults.motion_trigger));
+        }
+        if let Some(effect) = defaults.effect {
+            property_grid.effect = Some(*effect);
+        }
+        property_grid
     }
 
     /// Change handler `(row_index, new_value)` for Bool/Number
@@ -206,6 +329,27 @@ impl PropertyGrid {
     #[must_use]
     pub fn label_width(mut self, width: f32) -> PropertyGrid {
         self.label_width = crate::motion::sanitize(width).max(1.0);
+        self
+    }
+
+    /// Apply a reusable [`PropertyGridConfig`]: only set fields are applied;
+    /// later builders override the config.
+    #[must_use]
+    pub fn config(mut self, config: PropertyGridConfig) -> PropertyGrid {
+        if let Some(v) = config.label_width {
+            self.label_width = crate::motion::sanitize(v).max(1.0);
+        }
+        self.styles = self.styles.merge(config.styles);
+        self.accessibility.merge_config(&config.accessibility);
+        if let Some(custom) = config.custom_variant {
+            self.styles.style = custom.merge(self.styles.style);
+        }
+        if let Some(motion) = config.motion {
+            self.motion = Some((motion, config.motion_trigger));
+        }
+        if let Some(effect) = config.effect {
+            self.effect = Some(*effect);
+        }
         self
     }
 
@@ -424,5 +568,29 @@ impl IntoElement for PropertyGrid {
             self.accessibility.clone(),
             None,
         )
+    }
+}
+
+impl crate::accessibility::ComponentAccessibilityConfig for PropertyGridConfig {
+    fn accessibility_field(&mut self) -> &mut crate::accessibility::AccessibilityConfig {
+        &mut self.accessibility
+    }
+}
+
+impl crate::config::ComponentConfigMerge for PropertyGridConfig {
+    fn merged(self, other: PropertyGridConfig) -> PropertyGridConfig {
+        PropertyGridConfig {
+            label_width: other.label_width.or(self.label_width),
+            styles: self.styles.merge(other.styles),
+            accessibility: self.accessibility.merged(other.accessibility),
+            custom_variant: other.custom_variant.or(self.custom_variant),
+            motion: other.motion.or(self.motion),
+            motion_trigger: if other.motion.is_some() {
+                other.motion_trigger
+            } else {
+                self.motion_trigger
+            },
+            effect: other.effect.or(self.effect),
+        }
     }
 }

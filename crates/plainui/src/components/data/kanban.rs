@@ -121,6 +121,112 @@ impl KanbanColumn {
     }
 }
 
+/// Reusable kanban configuration (static data only; callbacks and
+/// runtime state stay on the builder). Apply with `.config(..)`:
+/// only set fields are applied, later builders override the config.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct KanbanConfig {
+    /// Column width in logical px.
+    pub column_width: Option<f32>,
+    /// Base + conditional styles.
+    pub styles: StyleProps,
+    /// Motion applied to the whole component (config-level).
+    pub motion: Option<crate::motion::AnimationConfig>,
+    /// Trigger for `motion`.
+    pub motion_trigger: crate::motion::AnimationTrigger,
+    /// Surface effect applied to the whole component.
+    pub effect: Option<Box<crate::effects::EffectConfig>>,
+    /// Accessibility defaults.
+    pub accessibility: crate::accessibility::AccessibilityConfig,
+    /// Custom visual variant style (merged under explicit styles).
+    pub custom_variant: Option<crate::style::Style>,
+}
+
+impl KanbanConfig {
+    /// Empty configuration (no fields set).
+    pub const fn new() -> KanbanConfig {
+        KanbanConfig {
+            column_width: None,
+            styles: StyleProps::new(),
+            accessibility: crate::accessibility::AccessibilityConfig::new(),
+            custom_variant: None,
+            motion: None,
+            motion_trigger: crate::motion::AnimationTrigger::Mount,
+            effect: None,
+        }
+    }
+
+    /// Set column_width.
+    #[must_use]
+    pub const fn column_width(mut self, value: f32) -> KanbanConfig {
+        self.column_width = Some(value);
+        self
+    }
+
+    /// Motion with explicit trigger.
+    #[must_use]
+    pub const fn motion(
+        mut self,
+        config: crate::motion::AnimationConfig,
+        trigger: crate::motion::AnimationTrigger,
+    ) -> KanbanConfig {
+        self.motion = Some(config);
+        self.motion_trigger = trigger;
+        self
+    }
+
+    /// Enter (mount) motion.
+    #[must_use]
+    pub const fn enter_animation(mut self, config: crate::motion::AnimationConfig) -> KanbanConfig {
+        self.motion = Some(config);
+        self.motion_trigger = crate::motion::AnimationTrigger::Mount;
+        self
+    }
+
+    /// Hover-scrubbed motion.
+    #[must_use]
+    pub const fn hover_animation(mut self, config: crate::motion::AnimationConfig) -> KanbanConfig {
+        self.motion = Some(config);
+        self.motion_trigger = crate::motion::AnimationTrigger::Hover;
+        self
+    }
+
+    /// Surface effect.
+    #[must_use]
+    pub fn effect(mut self, effect: crate::effects::EffectConfig) -> KanbanConfig {
+        self.effect = Some(Box::new(effect));
+        self
+    }
+
+    /// Custom visual variant style (merged under `.style(..)` overrides).
+    #[must_use]
+    pub const fn custom_variant(mut self, style: crate::style::Style) -> KanbanConfig {
+        self.custom_variant = Some(style);
+        self
+    }
+
+    /// Named animation from the active config (`[animations.<name>]`,
+    /// resolved at call time; unknown names leave motion unset).
+    #[must_use]
+    pub fn animation_preset(mut self, name: &str) -> KanbanConfig {
+        if let Some(animation) = crate::config::current().animation_named(name) {
+            self.motion = Some(animation);
+            self.motion_trigger = crate::motion::AnimationTrigger::Mount;
+        }
+        self
+    }
+
+    /// Named effect from the active config (`[effects.<name>]`,
+    /// resolved at call time; unknown names leave effect unset).
+    #[must_use]
+    pub fn effect_preset(mut self, name: &str) -> KanbanConfig {
+        if let Some(effect) = crate::config::current().effect_named(name) {
+            self.effect = Some(Box::new(effect));
+        }
+        self
+    }
+}
+
 /// Horizontally scrolling kanban board (controlled columns).
 pub struct Kanban {
     id: ElementId,
@@ -157,7 +263,7 @@ impl Kanban {
     /// New board over controlled `columns`.
     #[must_use]
     pub fn new(id: impl Into<ElementId>, columns: Vec<KanbanColumn>) -> Kanban {
-        Kanban {
+        let mut kanban = Kanban {
             id: id.into(),
             columns,
             on_move: None,
@@ -171,7 +277,18 @@ impl Kanban {
             motion: None,
             effect: None,
             accessibility: AccessibilityInfo::for_role(SemanticRole::Group),
+        };
+        let defaults = crate::config::current().kanban.clone();
+        if let Some(v) = defaults.column_width {
+            kanban.column_width = crate::motion::sanitize(v).max(1.0);
         }
+        if let Some(motion) = defaults.motion {
+            kanban.motion = Some((motion, defaults.motion_trigger));
+        }
+        if let Some(effect) = defaults.effect {
+            kanban.effect = Some(*effect);
+        }
+        kanban
     }
 
     /// Move handler `(card_id, from_column, to_column, index)`.
@@ -226,6 +343,27 @@ impl Kanban {
     #[must_use]
     pub fn column_width(mut self, width: f32) -> Kanban {
         self.column_width = crate::motion::sanitize(width).max(1.0);
+        self
+    }
+
+    /// Apply a reusable [`KanbanConfig`]: only set fields are applied;
+    /// later builders override the config.
+    #[must_use]
+    pub fn config(mut self, config: KanbanConfig) -> Kanban {
+        if let Some(v) = config.column_width {
+            self.column_width = crate::motion::sanitize(v).max(1.0);
+        }
+        self.styles = self.styles.merge(config.styles);
+        self.accessibility.merge_config(&config.accessibility);
+        if let Some(custom) = config.custom_variant {
+            self.styles.style = custom.merge(self.styles.style);
+        }
+        if let Some(motion) = config.motion {
+            self.motion = Some((motion, config.motion_trigger));
+        }
+        if let Some(effect) = config.effect {
+            self.effect = Some(*effect);
+        }
         self
     }
 
@@ -645,5 +783,29 @@ impl IntoElement for Kanban {
             self.accessibility.clone(),
             self.focus_handle.clone(),
         )
+    }
+}
+
+impl crate::accessibility::ComponentAccessibilityConfig for KanbanConfig {
+    fn accessibility_field(&mut self) -> &mut crate::accessibility::AccessibilityConfig {
+        &mut self.accessibility
+    }
+}
+
+impl crate::config::ComponentConfigMerge for KanbanConfig {
+    fn merged(self, other: KanbanConfig) -> KanbanConfig {
+        KanbanConfig {
+            column_width: other.column_width.or(self.column_width),
+            styles: self.styles.merge(other.styles),
+            accessibility: self.accessibility.merged(other.accessibility),
+            custom_variant: other.custom_variant.or(self.custom_variant),
+            motion: other.motion.or(self.motion),
+            motion_trigger: if other.motion.is_some() {
+                other.motion_trigger
+            } else {
+                self.motion_trigger
+            },
+            effect: other.effect.or(self.effect),
+        }
     }
 }

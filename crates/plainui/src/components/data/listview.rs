@@ -61,6 +61,118 @@ impl ListViewHandle {
     }
 }
 
+/// Reusable listview configuration (static data only; callbacks and
+/// runtime state stay on the builder). Apply with `.config(..)`:
+/// only set fields are applied, later builders override the config.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ListViewConfig {
+    /// Uniform row height in logical px.
+    pub row_height: Option<f32>,
+    /// Base + conditional styles.
+    pub styles: StyleProps,
+    /// Motion applied to the whole component (config-level).
+    pub motion: Option<crate::motion::AnimationConfig>,
+    /// Trigger for `motion`.
+    pub motion_trigger: crate::motion::AnimationTrigger,
+    /// Surface effect applied to the whole component.
+    pub effect: Option<Box<crate::effects::EffectConfig>>,
+    /// Accessibility defaults.
+    pub accessibility: crate::accessibility::AccessibilityConfig,
+    /// Custom visual variant style (merged under explicit styles).
+    pub custom_variant: Option<crate::style::Style>,
+}
+
+impl ListViewConfig {
+    /// Empty configuration (no fields set).
+    pub const fn new() -> ListViewConfig {
+        ListViewConfig {
+            row_height: None,
+            styles: StyleProps::new(),
+            accessibility: crate::accessibility::AccessibilityConfig::new(),
+            custom_variant: None,
+            motion: None,
+            motion_trigger: crate::motion::AnimationTrigger::Mount,
+            effect: None,
+        }
+    }
+
+    /// Set row_height.
+    #[must_use]
+    pub const fn row_height(mut self, value: f32) -> ListViewConfig {
+        self.row_height = Some(value);
+        self
+    }
+
+    /// Motion with explicit trigger.
+    #[must_use]
+    pub const fn motion(
+        mut self,
+        config: crate::motion::AnimationConfig,
+        trigger: crate::motion::AnimationTrigger,
+    ) -> ListViewConfig {
+        self.motion = Some(config);
+        self.motion_trigger = trigger;
+        self
+    }
+
+    /// Enter (mount) motion.
+    #[must_use]
+    pub const fn enter_animation(
+        mut self,
+        config: crate::motion::AnimationConfig,
+    ) -> ListViewConfig {
+        self.motion = Some(config);
+        self.motion_trigger = crate::motion::AnimationTrigger::Mount;
+        self
+    }
+
+    /// Hover-scrubbed motion.
+    #[must_use]
+    pub const fn hover_animation(
+        mut self,
+        config: crate::motion::AnimationConfig,
+    ) -> ListViewConfig {
+        self.motion = Some(config);
+        self.motion_trigger = crate::motion::AnimationTrigger::Hover;
+        self
+    }
+
+    /// Surface effect.
+    #[must_use]
+    pub fn effect(mut self, effect: crate::effects::EffectConfig) -> ListViewConfig {
+        self.effect = Some(Box::new(effect));
+        self
+    }
+
+    /// Custom visual variant style (merged under `.style(..)` overrides).
+    #[must_use]
+    pub const fn custom_variant(mut self, style: crate::style::Style) -> ListViewConfig {
+        self.custom_variant = Some(style);
+        self
+    }
+
+    /// Named animation from the active config (`[animations.<name>]`,
+    /// resolved at call time; unknown names leave motion unset).
+    #[must_use]
+    pub fn animation_preset(mut self, name: &str) -> ListViewConfig {
+        if let Some(animation) = crate::config::current().animation_named(name) {
+            self.motion = Some(animation);
+            self.motion_trigger = crate::motion::AnimationTrigger::Mount;
+        }
+        self
+    }
+
+    /// Named effect from the active config (`[effects.<name>]`,
+    /// resolved at call time; unknown names leave effect unset).
+    #[must_use]
+    pub fn effect_preset(mut self, name: &str) -> ListViewConfig {
+        if let Some(effect) = crate::config::current().effect_named(name) {
+            self.effect = Some(Box::new(effect));
+        }
+        self
+    }
+}
+
 /// Virtualized simple list (display/scroll oriented).
 pub struct ListView {
     id: ElementId,
@@ -95,7 +207,7 @@ impl ListView {
     /// New list over string `items` (empty selection).
     #[must_use]
     pub fn new(id: impl Into<ElementId>, items: Vec<String>) -> ListView {
-        ListView {
+        let mut list_view = ListView {
             id: id.into(),
             items,
             row_height: 36.0,
@@ -110,7 +222,18 @@ impl ListView {
             motion: None,
             effect: None,
             accessibility: AccessibilityInfo::for_role(SemanticRole::List),
+        };
+        let defaults = crate::config::current().list_view.clone();
+        if let Some(v) = defaults.row_height {
+            list_view.row_height = crate::motion::sanitize(v).max(1.0);
         }
+        if let Some(motion) = defaults.motion {
+            list_view.motion = Some((motion, defaults.motion_trigger));
+        }
+        if let Some(effect) = defaults.effect {
+            list_view.effect = Some(*effect);
+        }
+        list_view
     }
 
     /// Uncontrolled list backed by a shared [`ListViewHandle`]
@@ -174,6 +297,27 @@ impl ListView {
     #[must_use]
     pub fn focus_handle(mut self, handle: FocusHandle) -> ListView {
         self.focus_handle = Some(handle);
+        self
+    }
+
+    /// Apply a reusable [`ListViewConfig`]: only set fields are applied;
+    /// later builders override the config.
+    #[must_use]
+    pub fn config(mut self, config: ListViewConfig) -> ListView {
+        if let Some(v) = config.row_height {
+            self.row_height = crate::motion::sanitize(v).max(1.0);
+        }
+        self.styles = self.styles.merge(config.styles);
+        self.accessibility.merge_config(&config.accessibility);
+        if let Some(custom) = config.custom_variant {
+            self.styles.style = custom.merge(self.styles.style);
+        }
+        if let Some(motion) = config.motion {
+            self.motion = Some((motion, config.motion_trigger));
+        }
+        if let Some(effect) = config.effect {
+            self.effect = Some(*effect);
+        }
         self
     }
 
@@ -409,5 +553,29 @@ impl IntoElement for ListView {
             self.accessibility.clone(),
             self.focus_handle.clone(),
         )
+    }
+}
+
+impl crate::accessibility::ComponentAccessibilityConfig for ListViewConfig {
+    fn accessibility_field(&mut self) -> &mut crate::accessibility::AccessibilityConfig {
+        &mut self.accessibility
+    }
+}
+
+impl crate::config::ComponentConfigMerge for ListViewConfig {
+    fn merged(self, other: ListViewConfig) -> ListViewConfig {
+        ListViewConfig {
+            row_height: other.row_height.or(self.row_height),
+            styles: self.styles.merge(other.styles),
+            accessibility: self.accessibility.merged(other.accessibility),
+            custom_variant: other.custom_variant.or(self.custom_variant),
+            motion: other.motion.or(self.motion),
+            motion_trigger: if other.motion.is_some() {
+                other.motion_trigger
+            } else {
+                self.motion_trigger
+            },
+            effect: other.effect.or(self.effect),
+        }
     }
 }

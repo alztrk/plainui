@@ -51,6 +51,7 @@ use crate::components::data::datagrid::{GridAlign, SortDirection, SortState, sor
 use crate::components::data::table::{Table, TableColumn, TableSelectHandler};
 use crate::components::navigation::pagination::Pagination;
 use crate::semantic::SemanticColor;
+use crate::style::StyleProps;
 use crate::theme::{Theme, resolve_theme};
 use gpui::{
     AnyElement, App, CursorStyle, ElementId, FocusHandle, InteractiveElement, IntoElement,
@@ -142,6 +143,151 @@ pub fn data_table_next_sort(current: Option<SortState>, column: usize) -> Option
     }
 }
 
+/// Reusable datatable configuration (static data only; callbacks and
+/// runtime state stay on the builder). Apply with `.config(..)`:
+/// only set fields are applied, later builders override the config.
+/// Styles, motion, effect, and the custom variant apply to the
+/// container only; the inner [`Table`] keeps its own defaults
+/// (row height / zebra / hover are forwarded explicitly).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DataTableConfig {
+    /// Uniform row height in logical px.
+    pub row_height: Option<f32>,
+    /// Rows per page (clamped to at least 1).
+    pub page_size: Option<usize>,
+    /// Zebra striping on odd rows.
+    pub zebra: Option<bool>,
+    /// Hover row tint.
+    pub hover_rows: Option<bool>,
+    /// Base + conditional styles.
+    pub styles: StyleProps,
+    /// Motion applied to the whole component (config-level).
+    pub motion: Option<crate::motion::AnimationConfig>,
+    /// Trigger for `motion`.
+    pub motion_trigger: crate::motion::AnimationTrigger,
+    /// Surface effect applied to the whole component.
+    pub effect: Option<Box<crate::effects::EffectConfig>>,
+    /// Accessibility defaults.
+    pub accessibility: crate::accessibility::AccessibilityConfig,
+    /// Custom visual variant style (merged under explicit styles).
+    pub custom_variant: Option<crate::style::Style>,
+}
+
+impl DataTableConfig {
+    /// Empty configuration (no fields set).
+    pub const fn new() -> DataTableConfig {
+        DataTableConfig {
+            row_height: None,
+            page_size: None,
+            zebra: None,
+            hover_rows: None,
+            styles: StyleProps::new(),
+            accessibility: crate::accessibility::AccessibilityConfig::new(),
+            custom_variant: None,
+            motion: None,
+            motion_trigger: crate::motion::AnimationTrigger::Mount,
+            effect: None,
+        }
+    }
+
+    /// Set row_height.
+    #[must_use]
+    pub const fn row_height(mut self, value: f32) -> DataTableConfig {
+        self.row_height = Some(value);
+        self
+    }
+
+    /// Set page_size.
+    #[must_use]
+    pub const fn page_size(mut self, value: usize) -> DataTableConfig {
+        self.page_size = Some(value);
+        self
+    }
+
+    /// Set zebra.
+    #[must_use]
+    pub const fn zebra(mut self, value: bool) -> DataTableConfig {
+        self.zebra = Some(value);
+        self
+    }
+
+    /// Set hover_rows.
+    #[must_use]
+    pub const fn hover_rows(mut self, value: bool) -> DataTableConfig {
+        self.hover_rows = Some(value);
+        self
+    }
+
+    /// Motion with explicit trigger.
+    #[must_use]
+    pub const fn motion(
+        mut self,
+        config: crate::motion::AnimationConfig,
+        trigger: crate::motion::AnimationTrigger,
+    ) -> DataTableConfig {
+        self.motion = Some(config);
+        self.motion_trigger = trigger;
+        self
+    }
+
+    /// Enter (mount) motion.
+    #[must_use]
+    pub const fn enter_animation(
+        mut self,
+        config: crate::motion::AnimationConfig,
+    ) -> DataTableConfig {
+        self.motion = Some(config);
+        self.motion_trigger = crate::motion::AnimationTrigger::Mount;
+        self
+    }
+
+    /// Hover-scrubbed motion.
+    #[must_use]
+    pub const fn hover_animation(
+        mut self,
+        config: crate::motion::AnimationConfig,
+    ) -> DataTableConfig {
+        self.motion = Some(config);
+        self.motion_trigger = crate::motion::AnimationTrigger::Hover;
+        self
+    }
+
+    /// Surface effect.
+    #[must_use]
+    pub fn effect(mut self, effect: crate::effects::EffectConfig) -> DataTableConfig {
+        self.effect = Some(Box::new(effect));
+        self
+    }
+
+    /// Custom visual variant style (merged under `.style(..)` overrides).
+    #[must_use]
+    pub const fn custom_variant(mut self, style: crate::style::Style) -> DataTableConfig {
+        self.custom_variant = Some(style);
+        self
+    }
+
+    /// Named animation from the active config (`[animations.<name>]`,
+    /// resolved at call time; unknown names leave motion unset).
+    #[must_use]
+    pub fn animation_preset(mut self, name: &str) -> DataTableConfig {
+        if let Some(animation) = crate::config::current().animation_named(name) {
+            self.motion = Some(animation);
+            self.motion_trigger = crate::motion::AnimationTrigger::Mount;
+        }
+        self
+    }
+
+    /// Named effect from the active config (`[effects.<name>]`,
+    /// resolved at call time; unknown names leave effect unset).
+    #[must_use]
+    pub fn effect_preset(mut self, name: &str) -> DataTableConfig {
+        if let Some(effect) = crate::config::current().effect_named(name) {
+            self.effect = Some(Box::new(effect));
+        }
+        self
+    }
+}
+
 /// Paginated, sortable table composed over [`Table`] —
 /// see the module docs for selection/sort/paging contracts.
 pub struct DataTable {
@@ -165,6 +311,12 @@ pub struct DataTable {
     hover_rows: bool,
     focus_handle: Option<FocusHandle>,
     theme: Option<Theme>,
+    styles: StyleProps,
+    motion: Option<(
+        crate::motion::AnimationConfig,
+        crate::motion::AnimationTrigger,
+    )>,
+    effect: Option<crate::effects::EffectConfig>,
     accessibility: crate::accessibility::AccessibilityInfo,
 }
 
@@ -189,7 +341,7 @@ impl DataTable {
         columns: Vec<DataTableColumn>,
         rows: Vec<Vec<String>>,
     ) -> DataTable {
-        DataTable {
+        let mut data_table = DataTable {
             id: id.into(),
             columns,
             rows,
@@ -207,10 +359,33 @@ impl DataTable {
             hover_rows: true,
             focus_handle: None,
             theme: None,
+            styles: StyleProps::default(),
+            motion: None,
+            effect: None,
             accessibility: crate::accessibility::AccessibilityInfo::for_role(
                 crate::accessibility::SemanticRole::Grid,
             ),
+        };
+        let defaults = crate::config::current().data_table.clone();
+        if let Some(v) = defaults.row_height {
+            data_table.row_height = crate::motion::sanitize(v).max(1.0);
         }
+        if let Some(v) = defaults.page_size {
+            data_table.page_size = v.max(1);
+        }
+        if let Some(v) = defaults.zebra {
+            data_table.zebra = v;
+        }
+        if let Some(v) = defaults.hover_rows {
+            data_table.hover_rows = v;
+        }
+        if let Some(motion) = defaults.motion {
+            data_table.motion = Some((motion, defaults.motion_trigger));
+        }
+        if let Some(effect) = defaults.effect {
+            data_table.effect = Some(*effect);
+        }
+        data_table
     }
 
     /// Rows per page (default 25; clamped to at least 1).
@@ -335,6 +510,36 @@ impl DataTable {
     #[must_use]
     pub fn focus_handle(mut self, handle: FocusHandle) -> DataTable {
         self.focus_handle = Some(handle);
+        self
+    }
+
+    /// Apply a reusable [`DataTableConfig`]: only set fields are applied;
+    /// later builders override the config.
+    #[must_use]
+    pub fn config(mut self, config: DataTableConfig) -> DataTable {
+        if let Some(v) = config.row_height {
+            self.row_height = crate::motion::sanitize(v).max(1.0);
+        }
+        if let Some(v) = config.page_size {
+            self.page_size = v.max(1);
+        }
+        if let Some(v) = config.zebra {
+            self.zebra = v;
+        }
+        if let Some(v) = config.hover_rows {
+            self.hover_rows = v;
+        }
+        self.styles = self.styles.merge(config.styles);
+        self.accessibility.merge_config(&config.accessibility);
+        if let Some(custom) = config.custom_variant {
+            self.styles.style = custom.merge(self.styles.style);
+        }
+        if let Some(motion) = config.motion {
+            self.motion = Some((motion, config.motion_trigger));
+        }
+        if let Some(effect) = config.effect {
+            self.effect = Some(*effect);
+        }
         self
     }
 
@@ -528,10 +733,47 @@ impl IntoElement for DataTable {
             column = column.child(footer);
         }
 
+        let element = self
+            .styles
+            .apply_all(column, &theme, false)
+            .into_any_element();
         crate::accessibility::wrap_accessible(
-            column.into_any_element(),
+            crate::motion::wrap_config_motion_effect(
+                element,
+                Some(&comp_id),
+                self.motion,
+                self.effect,
+                self.theme.clone(),
+            ),
             self.accessibility.clone(),
             self.focus_handle.clone(),
         )
+    }
+}
+
+impl crate::accessibility::ComponentAccessibilityConfig for DataTableConfig {
+    fn accessibility_field(&mut self) -> &mut crate::accessibility::AccessibilityConfig {
+        &mut self.accessibility
+    }
+}
+
+impl crate::config::ComponentConfigMerge for DataTableConfig {
+    fn merged(self, other: DataTableConfig) -> DataTableConfig {
+        DataTableConfig {
+            row_height: other.row_height.or(self.row_height),
+            page_size: other.page_size.or(self.page_size),
+            zebra: other.zebra.or(self.zebra),
+            hover_rows: other.hover_rows.or(self.hover_rows),
+            styles: self.styles.merge(other.styles),
+            accessibility: self.accessibility.merged(other.accessibility),
+            custom_variant: other.custom_variant.or(self.custom_variant),
+            motion: other.motion.or(self.motion),
+            motion_trigger: if other.motion.is_some() {
+                other.motion_trigger
+            } else {
+                self.motion_trigger
+            },
+            effect: other.effect.or(self.effect),
+        }
     }
 }

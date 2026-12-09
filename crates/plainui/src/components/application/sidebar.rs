@@ -6,6 +6,8 @@
 //! `TabsHandle` contract). Collapsed mode renders icon-only rows
 //! at a narrower width; section headers are hidden while collapsed.
 
+use super::layout_persistence::LayoutBoolPersistence;
+use crate::app::persistence::PersistStore;
 use crate::semantic::SemanticColor;
 use crate::style::{Style, StyleProps};
 use crate::styling::TokenStyleExt;
@@ -195,6 +197,7 @@ pub struct Sidebar {
     active: Option<usize>,
     handle: Option<SidebarHandle>,
     collapsed: bool,
+    collapsed_persist: Option<LayoutBoolPersistence>,
     width: f32,
     collapsed_width: f32,
     sections: Vec<SidebarSection>,
@@ -228,6 +231,7 @@ impl Sidebar {
             active,
             handle: None,
             collapsed: false,
+            collapsed_persist: None,
             width: 240.0,
             collapsed_width: 64.0,
             sections: Vec::new(),
@@ -343,6 +347,42 @@ impl Sidebar {
     pub fn collapsed(mut self, collapsed: bool) -> Sidebar {
         self.collapsed = collapsed;
         self
+    }
+
+    /// Load the persisted collapsed flag from `store` under
+    /// `key` (synchronously, at this builder call; stored value
+    /// wins over the current flag — call after `.collapsed(..)`).
+    ///
+    /// The sidebar has no internal collapse toggle or change
+    /// callback, so there is no internal save trigger: when the
+    /// app toggles collapsed state, persist it with
+    /// `save_layout_bool` (or the retained binding's `save`).
+    /// For per-frame rebuilds use
+    /// [`Self::persist_collapsed_bound`] with a retained
+    /// [`LayoutBoolPersistence`] so rebuilds return the
+    /// binding's cached value instead of re-reading the store.
+    #[must_use]
+    pub fn persist_collapsed(self, store: Rc<dyn PersistStore>, key: impl Into<String>) -> Sidebar {
+        self.persist_collapsed_bound(LayoutBoolPersistence::new(store, key))
+    }
+
+    /// [`Self::persist_collapsed`] with a caller-retained
+    /// binding; this sidebar keeps a clone of it for
+    /// [`Self::persist_last_error`] and cache continuity.
+    #[must_use]
+    pub fn persist_collapsed_bound(mut self, persist: LayoutBoolPersistence) -> Sidebar {
+        self.collapsed = persist.load_or(self.collapsed);
+        self.collapsed_persist = Some(persist);
+        self
+    }
+
+    /// Last persistence save error recorded on the bound
+    /// collapsed persistence, when any save through it failed.
+    #[must_use]
+    pub fn persist_last_error(&self) -> Option<String> {
+        self.collapsed_persist
+            .as_ref()
+            .and_then(LayoutBoolPersistence::last_error)
     }
 
     /// Expanded width in logical px (default 240).

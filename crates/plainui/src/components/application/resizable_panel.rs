@@ -17,6 +17,8 @@
 //! size at rest, ratio snaps are the honest equivalent here),
 //! applied when a drag comes within [`SNAP_THRESHOLD`] of one.
 
+use super::layout_persistence::LayoutRatioPersistence;
+use crate::app::persistence::PersistStore;
 use crate::components::display::separator::Orientation;
 use crate::semantic::SemanticColor;
 use crate::style::{Style, StyleProps};
@@ -167,6 +169,7 @@ pub struct ResizablePanel {
     second: Option<AnyElement>,
     disabled: bool,
     focus_handle: Option<FocusHandle>,
+    ratio_persist: Option<LayoutRatioPersistence>,
     on_resize: Option<ResizableHandler>,
     styles: StyleProps,
     accessibility: crate::accessibility::AccessibilityInfo,
@@ -202,6 +205,7 @@ impl ResizablePanel {
             second: None,
             disabled: false,
             focus_handle: None,
+            ratio_persist: None,
             on_resize: None,
             styles: StyleProps::default(),
             accessibility: crate::accessibility::AccessibilityInfo::for_role(
@@ -379,6 +383,64 @@ impl ResizablePanel {
         self
     }
 
+    /// Persist the ratio in `store` under `key`.
+    ///
+    /// Loads synchronously at this builder call (builders have
+    /// no `App` context; `PersistStore` is synchronous, so this
+    /// is a caller-thread read) and applies the stored value to
+    /// the controlled ratio and to the uncontrolled handle, when
+    /// present — call after `.ratio(..)` / construction so the
+    /// stored value wins. During drags the ratio is only tracked
+    /// in memory; the store write happens once at drag end
+    /// (mouse-up) and on each discrete keyboard commit, never
+    /// per drag-move, so a `FileStore` write never lands
+    /// mid-drag. This one-shot form builds a fresh binding per
+    /// call: for per-frame rebuilds retain a
+    /// [`LayoutRatioPersistence`] and use
+    /// [`Self::persist_ratio_bound`] instead, so rebuilds reuse
+    /// the binding's cached value rather than re-reading the
+    /// (not-yet-saved) store mid-drag. Programmatic ratio
+    /// changes made outside this panel's drag/keyboard paths
+    /// are not auto-saved; save them via the binding or
+    /// `save_layout_ratio`.
+    #[must_use]
+    pub fn persist_ratio(
+        self,
+        store: Rc<dyn PersistStore>,
+        key: impl Into<String>,
+    ) -> ResizablePanel {
+        self.persist_ratio_bound(LayoutRatioPersistence::new(store, key))
+    }
+
+    /// [`Self::persist_ratio`] with a caller-retained binding
+    /// (see [`super::layout_persistence`]). The binding's
+    /// cached value wins over the current ratio/handle once it
+    /// has loaded, been tracked during a drag, or been saved.
+    #[must_use]
+    pub fn persist_ratio_bound(mut self, persist: LayoutRatioPersistence) -> ResizablePanel {
+        let current = self
+            .handle
+            .as_ref()
+            .map_or(self.ratio, ResizablePanelHandle::get);
+        let loaded = persist.load_or(current);
+        self.ratio = loaded;
+        if let Some(handle) = &self.handle {
+            handle.set(loaded);
+        }
+        self.ratio_persist = Some(persist);
+        self
+    }
+
+    /// Last persistence save error from the bound ratio
+    /// persistence, when the most recent drag-end/keyboard save
+    /// failed (also retained on the binding itself).
+    #[must_use]
+    pub fn persist_last_error(&self) -> Option<String> {
+        self.ratio_persist
+            .as_ref()
+            .and_then(LayoutRatioPersistence::last_error)
+    }
+
     /// Resize handler receiving the new ratio.
     #[must_use]
     pub fn on_resize(
@@ -405,6 +467,11 @@ impl IntoElement for ResizablePanel {
         let disabled = self.disabled;
         let on_resize = self.on_resize.clone();
         let handle = self.handle.clone();
+        // Latest ratio seen by drags/keyboard this render; the
+        // persist binding tracks it in memory per move and is
+        // written once at drag end (mouse-up) / keyboard commit.
+        let ratio_persist = self.ratio_persist.clone();
+        let latest_ratio: Rc<Cell<f32>> = Rc::new(Cell::new(ratio));
         let capture_owner = format!("resizable-panel:{:?}", self.id);
         let (min_ratio, max_ratio) = (
             self.min_ratio.min(self.max_ratio),
@@ -459,8 +526,16 @@ impl IntoElement for ResizablePanel {
                 })
                 .on_mouse_up(MouseButton::Left, {
                     let up_owner = capture_owner.clone();
+                    let up_persist = ratio_persist.clone();
+                    let up_latest = latest_ratio.clone();
                     move |_event: &MouseUpEvent, window, _cx| {
                         crate::pointer_capture::release(window, &up_owner);
+                        // Drag end: the single store write for the
+                        // whole drag (duplicate delivery is a no-op
+                        // in the binding's already-saved check).
+                        if let Some(persist) = &up_persist {
+                            let _ = persist.save(up_latest.get());
+                        }
                     }
                 });
         }
@@ -478,6 +553,8 @@ impl IntoElement for ResizablePanel {
             let drag_handle = handle.clone();
             let drag_owner = capture_owner.clone();
             let drag_snaps = snap_points.clone();
+            let drag_persist = ratio_persist.clone();
+            let drag_latest = latest_ratio.clone();
             root = root
                 .on_drag_move::<PanelDividerDrag>({
                     move |event: &DragMoveEvent<PanelDividerDrag>, window, cx| {
@@ -513,17 +590,27 @@ impl IntoElement for ResizablePanel {
                         if let Some(handle) = &drag_handle {
                             handle.set(next);
                         }
+                        // In-memory only during the drag; written
+                        // at drag end (mouse-up), never per move.
+                        drag_latest.set(next);
+                        if let Some(persist) = &drag_persist {
+                            persist.track(next);
+                        }
                         if let Some(handler) = &drag_handler {
                             handler(next, window, cx);
                         }
                     }
                 })
-                .on_mouse_up(
-                    MouseButton::Left,
+                .on_mouse_up(MouseButton::Left, {
+                    let up_persist = ratio_persist.clone();
+                    let up_latest = latest_ratio.clone();
                     move |_event: &MouseUpEvent, window, _cx| {
                         crate::pointer_capture::release(window, &drag_owner);
-                    },
-                );
+                        if let Some(persist) = &up_persist {
+                            let _ = persist.save(up_latest.get());
+                        }
+                    }
+                });
         }
 
         if !disabled && let Some(focus) = &self.focus_handle {
@@ -532,6 +619,8 @@ impl IntoElement for ResizablePanel {
             root = root.focus(move |style| style.border_color(ring));
             let key_handler = on_resize.clone();
             let key_handle = handle.clone();
+            let key_persist = ratio_persist.clone();
+            let key_latest = latest_ratio.clone();
             let lo = min_ratio;
             let hi = max_ratio;
             let key_vertical = vertical;
@@ -557,6 +646,12 @@ impl IntoElement for ResizablePanel {
                 }
                 if let Some(handle) = &key_handle {
                     handle.set(next);
+                }
+                // Each key press is a discrete commit, so it
+                // saves immediately (unlike intermediate drags).
+                key_latest.set(next);
+                if let Some(persist) = &key_persist {
+                    let _ = persist.save(next);
                 }
                 if let Some(handler) = &key_handler {
                     handler(next, window, cx);

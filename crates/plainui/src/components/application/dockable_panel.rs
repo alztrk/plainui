@@ -1,6 +1,18 @@
 //! DockablePanel: panel chrome — a title bar (title, pin and
-//! close actions), a content slot, and an optional right-edge
-//! resize drag.
+//! close actions), a content slot, and an optional resize-edge
+//! drag on the panel's inner edge.
+//!
+//! Without `.dock(..)` the legacy layout is preserved exactly:
+//! title bar on top, resize strip on the right edge. With
+//! `.dock(edge)` ([`EdgeSide`], reused from the overlay layer)
+//! the title bar moves to the docked edge side — top/bottom
+//! keep a horizontal title row (border on the outer side),
+//! left/right get a vertical title strip — the content fills
+//! the remaining space, and the resize strip (when enabled)
+//! sits on the inner edge only: bottom for a top-docked panel,
+//! top for bottom, right for left, left for right. Docking
+//! *placement/size* stays app-owned as before; this only
+//! arranges the chrome and reports resize deltas.
 //!
 //! Docking *placement* (which edge/area a panel docks into, and
 //! the resulting size/position) stays app-owned: this component
@@ -18,6 +30,7 @@
 //! both can be overridden with `.close_icon(..)` / `.pin_icon(..)`.
 
 use crate::components::actions::button::IconButton;
+use crate::components::overlay_layer::EdgeSide;
 use crate::icons::Icon;
 use crate::semantic::SemanticColor;
 use crate::style::{Style, StyleProps};
@@ -36,8 +49,11 @@ use std::rc::Rc;
 pub type DockCloseHandler = Rc<dyn Fn(&mut Window, &mut App) + 'static>;
 /// Pin-state handler receiving the new pinned value.
 pub type DockPinHandler = Rc<dyn Fn(bool, &mut Window, &mut App) + 'static>;
-/// Resize handler receiving the width delta in logical px
-/// (current pointer x minus drag-start x; app-owned sizing).
+/// Resize handler receiving the pointer displacement from
+/// drag start along the resize axis in logical px (x for a
+/// vertical strip — legacy/`Left`/`Right` docks; y for a
+/// horizontal strip — `Top`/`Bottom` docks). Sign/clamping
+/// interpretation per dock edge is app-owned sizing.
 pub type DockResizeHandler = Rc<dyn Fn(f32, &mut Window, &mut App) + 'static>;
 
 /// Reusable dockable panel configuration (static data only).
@@ -49,8 +65,11 @@ pub struct DockablePanelConfig {
     pub closable: Option<bool>,
     /// Show the pin button (when `on_pinned_change` is set).
     pub pinnable: Option<bool>,
-    /// Enable the right-edge resize drag.
+    /// Enable the resize-edge drag (legacy right edge, or the
+    /// inner edge of the docked side when `dock` is set).
     pub resizable_edge: Option<bool>,
+    /// Docked edge side (`None` = legacy top title bar).
+    pub dock: Option<EdgeSide>,
     /// Base + conditional styles.
     pub styles: StyleProps,
     /// Accessibility defaults.
@@ -68,6 +87,7 @@ impl DockablePanelConfig {
             closable: None,
             pinnable: None,
             resizable_edge: None,
+            dock: None,
             styles: StyleProps::new(),
             accessibility: crate::accessibility::AccessibilityConfig::new(),
             custom_variant: None,
@@ -102,6 +122,13 @@ impl DockablePanelConfig {
         self
     }
 
+    /// Set docked edge side.
+    #[must_use]
+    pub const fn dock(mut self, value: EdgeSide) -> DockablePanelConfig {
+        self.dock = Some(value);
+        self
+    }
+
     /// Custom visual variant style.
     #[must_use]
     pub const fn custom_variant(mut self, value: Style) -> DockablePanelConfig {
@@ -128,6 +155,7 @@ pub struct DockablePanel {
     closable: bool,
     pinnable: bool,
     resizable_edge: bool,
+    dock: Option<EdgeSide>,
     leading_slot: Option<AnyElement>,
     actions_slot: Option<AnyElement>,
     content: Option<AnyElement>,
@@ -145,6 +173,7 @@ impl std::fmt::Debug for DockablePanel {
         f.debug_struct("DockablePanel")
             .field("title", &self.title)
             .field("pinned", &self.pinned)
+            .field("dock", &self.dock)
             .field("resizable_edge", &self.resizable_edge)
             .finish_non_exhaustive()
     }
@@ -162,6 +191,7 @@ impl DockablePanel {
             closable: true,
             pinnable: true,
             resizable_edge: false,
+            dock: None,
             leading_slot: None,
             actions_slot: None,
             content: None,
@@ -191,6 +221,9 @@ impl DockablePanel {
         }
         if let Some(v) = config.resizable_edge {
             self.resizable_edge = v;
+        }
+        if let Some(v) = config.dock {
+            self.dock = Some(v);
         }
         self.styles = self.styles.merge(config.styles);
         self.accessibility.merge_config(&config.accessibility);
@@ -276,7 +309,25 @@ impl DockablePanel {
         self
     }
 
-    /// Enable the right-edge resize drag (see module docs).
+    /// Docked edge side: title bar on that side, content in the
+    /// remaining space, resize strip (when `resizable_edge`) on
+    /// the inner edge only. Without this call the legacy layout
+    /// (title bar on top, resize strip on the right) is kept.
+    /// Close/pin semantics are unchanged in every layout.
+    #[must_use]
+    pub fn dock(mut self, edge: EdgeSide) -> DockablePanel {
+        self.dock = Some(edge);
+        self
+    }
+
+    /// Docked edge side, when `.dock(..)` was set.
+    #[must_use]
+    pub fn dock_edge(&self) -> Option<EdgeSide> {
+        self.dock
+    }
+
+    /// Enable the resize-edge drag (see module docs): the
+    /// legacy right edge, or the inner edge of the docked side.
     #[must_use]
     pub fn resizable_edge(mut self, resizable: bool) -> DockablePanel {
         self.resizable_edge = resizable;
@@ -337,8 +388,9 @@ impl DockablePanel {
         self
     }
 
-    /// Resize handler receiving the width delta in logical px
-    /// during a right-edge drag (app-owned sizing/clamping).
+    /// Resize handler receiving the pointer displacement from
+    /// drag start along the resize axis in logical px during a
+    /// resize-edge drag (app-owned sizing/clamping/sign).
     #[must_use]
     pub fn on_resize_delta(
         mut self,
@@ -360,20 +412,44 @@ impl IntoElement for DockablePanel {
         let comp_id = self.id.clone();
         let icon_px = tokens.control_height(ControlSize::Sm);
 
+        let dock_side = self.dock;
+        // Resize strip orientation: vertical strip (x-axis drag)
+        // for the legacy layout and Left/Right docks; horizontal
+        // strip (y-axis drag) for Top/Bottom docks.
+        let resize_vertical = !matches!(dock_side, Some(EdgeSide::Top) | Some(EdgeSide::Bottom));
         let mut title_bar = div()
             .flex()
-            .flex_row()
             .items_center()
             .gap(tokens.spacing(2.0))
-            .px(tokens.spacing(2.0))
-            .py(tokens.spacing(1.0))
-            .border_b_1()
             .border_color(colors.get(SemanticColor::Border))
             .bg(if self.pinned {
                 colors.get(SemanticColor::Muted)
             } else {
                 colors.get(SemanticColor::Surface)
             });
+        title_bar = match dock_side {
+            Some(EdgeSide::Bottom) => title_bar
+                .flex_row()
+                .px(tokens.spacing(2.0))
+                .py(tokens.spacing(1.0))
+                .border_t_1(),
+            Some(EdgeSide::Left) => title_bar
+                .flex_col()
+                .py(tokens.spacing(2.0))
+                .px(tokens.spacing(1.0))
+                .border_r_1(),
+            Some(EdgeSide::Right) => title_bar
+                .flex_col()
+                .py(tokens.spacing(2.0))
+                .px(tokens.spacing(1.0))
+                .border_l_1(),
+            // Legacy layout and Top dock: horizontal row, border below.
+            _ => title_bar
+                .flex_row()
+                .px(tokens.spacing(2.0))
+                .py(tokens.spacing(1.0))
+                .border_b_1(),
+        };
         if let Some(leading) = self.leading_slot.take() {
             title_bar = title_bar.child(div().flex().items_center().child(leading));
         }
@@ -425,28 +501,28 @@ impl IntoElement for DockablePanel {
             );
         }
 
-        let mut body = div().flex().flex_row().flex_1().min_h(px(0.0));
-        let mut column = div().flex().flex_col().flex_1().min_w(px(0.0));
-        column = column.child(title_bar);
+        let mut content_div = div().flex_1().min_w(px(0.0)).min_h(px(0.0));
         if let Some(content) = self.content.take() {
-            column = column.child(div().flex_1().min_h(px(0.0)).child(content));
+            content_div = content_div.child(content);
         }
-        body = body.child(column);
 
         let capture_owner = format!("dockable-panel:{comp_id:?}");
         let drag_start: Rc<Cell<Option<f32>>> = Rc::new(Cell::new(None));
+        let mut resize_edge: Option<gpui::Stateful<gpui::Div>> = None;
         if self.resizable_edge && self.on_resize_delta.is_some() {
             let down_owner = capture_owner.clone();
             let start_for_down = drag_start.clone();
             let mut edge = div()
                 .id((comp_id.clone(), "resize-edge"))
-                .w(px(6.0))
-                .h_full()
-                .cursor(CursorStyle::ResizeLeftRight)
                 .on_mouse_down(
                     MouseButton::Left,
                     move |event: &MouseDownEvent, window, _cx| {
-                        start_for_down.set(Some(f32::from(event.position.x)));
+                        let axis = if resize_vertical {
+                            f32::from(event.position.x)
+                        } else {
+                            f32::from(event.position.y)
+                        };
+                        start_for_down.set(Some(axis));
                         crate::pointer_capture::acquire(window, down_owner.clone(), |_w, _cx| {});
                     },
                 )
@@ -461,19 +537,75 @@ impl IntoElement for DockablePanel {
                         crate::pointer_capture::release(window, &up_owner);
                     }
                 });
+            edge = if resize_vertical {
+                edge.w(px(6.0))
+                    .h_full()
+                    .cursor(CursorStyle::ResizeLeftRight)
+            } else {
+                edge.h(px(6.0)).w_full().cursor(CursorStyle::ResizeUpDown)
+            };
             edge = edge.rounded_token(tokens, Radius::Sm);
-            body = body.child(edge);
+            resize_edge = Some(edge);
         }
 
         let mut root = div()
             .id(comp_id.clone())
             .flex()
-            .flex_col()
             .size_full()
             .bg(colors.get(SemanticColor::Surface))
             .border_1()
-            .border_color(colors.get(SemanticColor::Border))
-            .child(body);
+            .border_color(colors.get(SemanticColor::Border));
+        root = match dock_side {
+            // Legacy layout, preserved exactly: row of
+            // [column(title, content), right resize strip].
+            None => {
+                let column = div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .child(title_bar)
+                    .child(content_div);
+                let mut body = div()
+                    .flex()
+                    .flex_row()
+                    .flex_1()
+                    .min_h(px(0.0))
+                    .child(column);
+                if let Some(edge) = resize_edge {
+                    body = body.child(edge);
+                }
+                root.flex_col().child(body)
+            }
+            Some(EdgeSide::Top) => {
+                let mut col = root.flex_col().child(title_bar).child(content_div);
+                if let Some(edge) = resize_edge {
+                    col = col.child(edge);
+                }
+                col
+            }
+            Some(EdgeSide::Bottom) => {
+                let mut col = root.flex_col();
+                if let Some(edge) = resize_edge {
+                    col = col.child(edge);
+                }
+                col.child(content_div).child(title_bar)
+            }
+            Some(EdgeSide::Left) => {
+                let mut row = root.flex_row().child(title_bar).child(content_div);
+                if let Some(edge) = resize_edge {
+                    row = row.child(edge);
+                }
+                row
+            }
+            Some(EdgeSide::Right) => {
+                let mut row = root.flex_row();
+                if let Some(edge) = resize_edge {
+                    row = row.child(edge);
+                }
+                row.child(content_div).child(title_bar)
+            }
+        };
 
         if self.resizable_edge
             && let Some(resize_handler) = self.on_resize_delta.clone()
@@ -483,9 +615,13 @@ impl IntoElement for DockablePanel {
             root = root
                 .on_drag_move::<DockEdgeDrag>({
                     move |event: &DragMoveEvent<DockEdgeDrag>, window, cx| {
-                        if let Some(start_x) = start_for_move.get() {
-                            let delta = f32::from(event.event.position.x) - start_x;
-                            resize_handler(delta, window, cx);
+                        if let Some(start_axis) = start_for_move.get() {
+                            let axis = if resize_vertical {
+                                f32::from(event.event.position.x)
+                            } else {
+                                f32::from(event.event.position.y)
+                            };
+                            resize_handler(axis - start_axis, window, cx);
                         }
                     }
                 })

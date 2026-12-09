@@ -11,6 +11,8 @@
 //! [`ResizablePanel`](super::resizable_panel::ResizablePanel),
 //! which builds its own panes instead.
 
+use super::layout_persistence::LayoutRatioPersistence;
+use crate::app::persistence::PersistStore;
 use crate::components::display::separator::Orientation;
 use crate::layout_engine::layout::Split;
 use crate::style::{Style, StyleProps};
@@ -19,6 +21,7 @@ use gpui::{
     AnyElement, ElementId, InteractiveElement, IntoElement, ParentElement,
     StatefulInteractiveElement, Styled, div,
 };
+use std::rc::Rc;
 
 /// Reusable split panel configuration (static data only).
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -86,6 +89,7 @@ pub struct SplitPanel {
     theme: Option<Theme>,
     orientation: Orientation,
     ratio: f32,
+    ratio_persist: Option<LayoutRatioPersistence>,
     gap: Option<f32>,
     first: Option<AnyElement>,
     second: Option<AnyElement>,
@@ -111,6 +115,7 @@ impl SplitPanel {
             theme: None,
             orientation: Orientation::Horizontal,
             ratio: 0.5,
+            ratio_persist: None,
             gap: None,
             first: None,
             second: None,
@@ -201,6 +206,43 @@ impl SplitPanel {
     pub fn ratio(mut self, ratio: f32) -> SplitPanel {
         self.ratio = ratio.clamp(0.0, 1.0);
         self
+    }
+
+    /// Load the persisted ratio from `store` under `key`
+    /// (synchronously, at this builder call; stored value wins
+    /// over the current ratio — call after `.ratio(..)`).
+    ///
+    /// `SplitPanel` has no drag and no change callback, so
+    /// there is no internal save trigger: when the app changes
+    /// the ratio, persist it with `save_layout_ratio` (or the
+    /// retained binding's `save`). For per-frame rebuilds use
+    /// [`Self::persist_ratio_bound`] with a retained
+    /// [`LayoutRatioPersistence`] so rebuilds return the
+    /// binding's cached value instead of re-reading the store.
+    /// For a draggable divider use `ResizablePanel`, whose
+    /// drag end saves automatically.
+    #[must_use]
+    pub fn persist_ratio(self, store: Rc<dyn PersistStore>, key: impl Into<String>) -> SplitPanel {
+        self.persist_ratio_bound(LayoutRatioPersistence::new(store, key))
+    }
+
+    /// [`Self::persist_ratio`] with a caller-retained binding;
+    /// this panel keeps a clone of it for
+    /// [`Self::persist_last_error`] and cache continuity.
+    #[must_use]
+    pub fn persist_ratio_bound(mut self, persist: LayoutRatioPersistence) -> SplitPanel {
+        self.ratio = persist.load_or(self.ratio);
+        self.ratio_persist = Some(persist);
+        self
+    }
+
+    /// Last persistence save error recorded on the bound ratio
+    /// persistence, when any save through it failed.
+    #[must_use]
+    pub fn persist_last_error(&self) -> Option<String> {
+        self.ratio_persist
+            .as_ref()
+            .and_then(LayoutRatioPersistence::last_error)
     }
 
     /// Gap between panes in logical px.

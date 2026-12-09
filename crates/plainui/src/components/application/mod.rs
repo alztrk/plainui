@@ -9,6 +9,7 @@
 //! [`split_panel`], which wraps it rather than duplicating it).
 
 pub mod dockable_panel;
+pub mod layout_persistence;
 pub mod resizable_panel;
 pub mod sidebar;
 pub mod split_panel;
@@ -17,6 +18,10 @@ pub mod title_bar;
 pub mod toolbar;
 
 pub use dockable_panel::{DockablePanel, DockablePanelConfig};
+pub use layout_persistence::{
+    LayoutBoolPersistence, LayoutRatioPersistence, load_layout_bool, load_layout_ratio,
+    save_layout_bool, save_layout_ratio,
+};
 pub use resizable_panel::{ResizablePanel, ResizablePanelConfig, ResizablePanelHandle};
 pub use sidebar::{Sidebar, SidebarConfig, SidebarHandle, SidebarItem, SidebarSection};
 pub use split_panel::{SplitPanel, SplitPanelConfig};

@@ -17,6 +17,9 @@
 
 /// Action components: the button family.
 pub mod actions;
+/// Application-level layout containers: sidebar, toolbar, status
+/// bar, title bar, splittable/resizable/dockable panels.
+pub mod application;
 /// Data components: virtualized grid and scrolling.
 pub mod data;
 /// Display components: avatar, badge, card, and feedback surfaces.
@@ -33,13 +36,22 @@ pub mod overlay_components;
 // Leaf-module compatibility shims: preserve the historical
 // `components::<leaf>::…` paths after the regrouping above.
 pub use actions::button;
-pub use data::{datagrid, scrollbar};
-pub use display::{avatar, badge, card, progress, separator, skeleton, spinner};
+pub use application::{
+    dockable_panel, resizable_panel, sidebar, split_panel, status_bar, title_bar, toolbar,
+};
+pub use data::{
+    datagrid, fileexplorer, kanban, listview, propertygrid, scrollbar, table, treeview,
+};
+pub use display::{
+    alert, aspect_ratio, avatar, avatar_group, badge, card, chip, empty_state, image, kbd,
+    progress, separator, skeleton, spinner, timeline, typography,
+};
+pub use forms::date_time;
 pub use forms::{
     checkbox, label, listbox, number_input, radio, select, selectable_text, slider, switch,
     text_input,
 };
-pub use navigation::{collapsible, tabs};
+pub use navigation::{breadcrumb, collapsible, navigation_menu, pagination, stepper, tabs};
 pub(crate) use overlay_components::overlay_layer;
 pub use overlay_components::{menus, overlays, toast, tooltip};
 
@@ -49,24 +61,63 @@ pub use actions::button::{
     InteractionConfig, KeyDownHandler, KeyUpHandler, MouseMoveHandler, SplitButton,
     SplitButtonHandle, ToggleButton, ToggleHandle, ToggleHandler,
 };
+pub use application::dockable_panel::{DockablePanel, DockablePanelConfig};
+pub use application::resizable_panel::{
+    ResizablePanel, ResizablePanelConfig, ResizablePanelHandle,
+};
+pub use application::sidebar::{
+    Sidebar, SidebarConfig, SidebarHandle, SidebarItem, SidebarSection,
+};
+pub use application::split_panel::{SplitPanel, SplitPanelConfig};
+pub use application::status_bar::{StatusBar, StatusBarConfig};
+pub use application::title_bar::{TitleBar, TitleBarConfig};
+pub use application::toolbar::{Toolbar, ToolbarConfig, ToolbarDensity, ToolbarGroup};
 pub use data::datagrid::{
     DataColumn, DataGrid, GridAlign, GridCellRenderer, GridMultiSelectHandler, GridSelectHandler,
     GridSortHandler, SortDirection, SortState, sort_rows,
 };
+pub use data::fileexplorer::{
+    FileEntry, FileExplorer, FileNavigateHandler, FileOpenHandler, FileSelectHandler,
+    format_file_size, format_file_time,
+};
+pub use data::kanban::{Kanban, KanbanCard, KanbanColumn, KanbanMoveHandler};
+pub use data::listview::{ListView, ListViewHandle, ListViewRowRenderer, ListViewSelectHandler};
+pub use data::propertygrid::{PropertyChangeHandler, PropertyGrid, PropertyRow, PropertyValue};
 pub use data::scrollbar::{
     AUTO_HIDE_QUIET, OverscrollBehavior, ScrollArea, ScrollBehaviorConfig, ScrollMargin,
     ScrollOrientation, ScrollPadding, ScrollSnapAlign, ScrollSnapConfig, ScrollSnapStrictness,
     Scrollbar, ScrollbarConfig, ScrollbarStyle, ScrollbarVisibility, scroll_item_into_view,
 };
+pub use data::table::{Table, TableColumn, TableSelectHandler};
+pub use data::treeview::{
+    TreeGrid, TreeItem, TreeMultiSelectHandler, TreeSelectHandler, TreeToggleExpandHandler,
+    TreeView, TreeViewHandle,
+};
+pub use display::alert::{Alert, AlertConfig, AlertVariant, Banner, NoticeHandler};
+pub use display::aspect_ratio::{AspectRatio, AspectRatioConfig};
 pub use display::avatar::{Avatar, AvatarConfig, AvatarSize};
+pub use display::avatar_group::{AvatarGroup, AvatarGroupConfig, AvatarStacking};
 pub use display::badge::{Badge, BadgeConfig, BadgeSize, BadgeVariant};
 pub use display::card::{Card, CardConfig};
+pub use display::chip::{Chip, ChipConfig, ChipRemoveHandler, ChipSize};
+pub use display::empty_state::{EmptyState, EmptyStateConfig};
+pub use display::image::{Image, ImageConfig, ImageFit};
+pub use display::kbd::{Kbd, KbdConfig};
 pub use display::progress::{ProgressBar, ProgressBarConfig};
 pub use display::separator::{Orientation, Separator, SeparatorConfig};
 pub use display::skeleton::{Skeleton, SkeletonConfig, SkeletonShape};
 pub use display::spinner::{Spinner, SpinnerConfig, SpinnerElement};
+pub use display::timeline::{Timeline, TimelineConfig, TimelineEvent, TimelineOrientation};
+pub use display::typography::{Typography, TypographyConfig, TypographyVariant};
 pub use focus_watcher::FocusHandler;
 pub use forms::checkbox::{Checkbox, CheckboxConfig, CheckboxHandle, CheckboxState, LabelPosition};
+pub use forms::date_time::{
+    Calendar, CalendarHandle, DateChangeHandler, DateClearHandler, DateFocusChangeHandler,
+    DateMonthChangeHandler, DatePicker, DatePickerHandle, DateRangeChangeHandler, DateRangeHandle,
+    DateRangePicker, DateSelectHandler, DisabledDatePredicate, PendingStartHandler,
+    PickerOpenHandler, PlainDate, PlainTime, TimeChangeHandler, TimePicker, TimePickerHandle,
+    Weekday,
+};
 pub use forms::label::{Label, LabelConfig};
 pub use forms::listbox::{ListBox, ListBoxConfig, ListBoxHandle, ListBoxItem};
 pub use forms::number_input::{NumberHandler, NumberInputConfig, NumberInputState};
@@ -79,11 +130,27 @@ pub use forms::text_input::{
     Input, TextInputConfig, TextInputState, Textarea, ValidationState,
     bind_keys as bind_text_input_keys,
 };
+pub use navigation::breadcrumb::{
+    Breadcrumb, BreadcrumbClickHandler, BreadcrumbConfig, BreadcrumbItem,
+};
 pub use navigation::collapsible::{
     Accordion, AccordionConfig, AccordionHandle, AccordionItem, AccordionMode, Collapsible,
     CollapsibleConfig, CollapsibleHandle,
 };
+pub use navigation::navigation_menu::{
+    NavigationChangeHandler, NavigationItemHandler, NavigationMenu, NavigationMenuConfig,
+    NavigationMenuHandle, NavigationMenuItem, NavigationMenuOrientation, NavigationSection,
+};
+pub use navigation::pagination::{
+    PageChangeHandler, PageSlot, Pagination, PaginationConfig, PaginationHandle, page_window,
+};
+pub use navigation::stepper::{
+    Step, StepChangeHandler, StepState, Stepper, StepperConfig, StepperHandle, StepperOrientation,
+};
 pub use navigation::tabs::{Tabs, TabsConfig, TabsHandle, TabsOrientation, TabsVariant};
+pub use overlay_components::command_palette::{
+    CommandPalette, CommandPaletteHandler, CommandPaletteItem,
+};
 pub use overlay_components::menus::{ContextMenu, DropdownMenu, MenuConfig, MenuItem};
 pub use overlay_components::overlay_layer::{DragSpec, EdgeSide, ToastPosition, TriggerMode};
 pub use overlay_components::overlays::{

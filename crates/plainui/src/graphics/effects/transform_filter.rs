@@ -106,23 +106,25 @@ impl ShadowConfig {
     }
 }
 
-/// Transform intent. Translation and opacity are rendered;
-/// scale/rotation are computed and reported but **not**
-/// rendered (GPUI 0.2.2 has no public transform API) — see
-/// [`EffectCapabilities`].
+/// Transform intent. Translation and opacity are rendered on
+/// every window; scale/rotation (and skew) are rendered on
+/// fx-supported windows, where `EffectView` composites the
+/// captured subtree with this transform's matrix, and are
+/// computed/reported but not painted elsewhere — see
+/// `EffectCapabilities::for_window`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TransformConfig {
     /// Translate X (logical px, rendered as paint offset).
     pub translate_x: f32,
     /// Translate Y (logical px, rendered as paint offset).
     pub translate_y: f32,
-    /// Scale (computed only — capability-gated).
+    /// Scale (fx-gated: rendered via fx capture where supported).
     pub scale: f32,
-    /// Rotation (degrees, computed only — capability-gated).
+    /// Rotation (degrees; fx-gated like `scale`).
     pub rotate_deg: f32,
-    /// Skew X (degrees, computed only — capability-gated).
+    /// Skew X (degrees; fx-gated like `scale`).
     pub skew_x_deg: f32,
-    /// Skew Y (degrees, computed only — capability-gated).
+    /// Skew Y (degrees; fx-gated like `scale`).
     pub skew_y_deg: f32,
     /// Opacity multiplier (rendered).
     pub opacity: f32,
@@ -178,7 +180,7 @@ impl TransformConfig {
         self
     }
 
-    /// Skew (degrees; computed only — capability-gated).
+    /// Skew (degrees; fx-gated — rendered via fx capture where supported).
     #[must_use]
     pub const fn skew(mut self, shear_x_deg: f32, shear_y_deg: f32) -> TransformConfig {
         self.skew_x_deg = shear_x_deg;
@@ -186,7 +188,8 @@ impl TransformConfig {
         self
     }
 
-    /// Scale (capability-gated: stored/computed, not rendered).
+    /// Scale (fx-gated: rendered via fx capture on fx-supported
+    /// windows, computed/reported only elsewhere).
     #[must_use]
     pub const fn scale(mut self, value: f32) -> TransformConfig {
         self.scale = value;
@@ -226,9 +229,11 @@ impl TransformConfig {
     }
 
     /// Full affine matrix (`T ∘ R ∘ Skew ∘ S`, optionally rebased
-    /// around `origin`). Translation/opacity render today;
-    /// scale/rotate/skew parts are computed for hit-testing and
-    /// reporting (GPUI 0.2.2 has no subtree transform stack).
+    /// around `origin`). Translation/opacity render on every
+    /// window; scale/rotate/skew parts render through the fx
+    /// capture composite on fx-supported windows and are
+    /// otherwise computed for hit-testing and reporting only
+    /// (GPUI 0.2.2 public API has no subtree transform stack).
     #[must_use]
     pub fn to_matrix(self, origin: Option<Point<Pixels>>) -> crate::rendering::Transform2D {
         use crate::rendering::Transform2D;

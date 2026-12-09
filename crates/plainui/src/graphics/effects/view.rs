@@ -17,8 +17,10 @@ use super::transform_filter::*;
 /// Custom element backing [`EffectExt`]: applies the effect stack
 /// at layout (background/shadows/border/radius/opacity) and the
 /// paint translation at prepaint (exact current frame via
-/// element offset). Scale/rotation from an accompanying
-/// [`TransformConfig`] are not rendered (capability-gated).
+/// element offset). Scale/rotation/skew from an accompanying
+/// [`TransformConfig`] render on fx-supported windows via the fx
+/// capture composite matrix; elsewhere they are not painted
+/// (capability-gated — see [`EffectCapabilities::for_window`]).
 pub struct EffectView {
     pub(super) id: Option<ElementId>,
     pub(super) child: AnyElement,
@@ -57,8 +59,9 @@ impl EffectView {
         }
     }
 
-    /// Accompanying transform (translate/opacity rendered;
-    /// scale/rotate capability-gated).
+    /// Accompanying transform (translate/opacity rendered on
+    /// every window; scale/rotate/skew rendered on fx-supported
+    /// windows, capability-gated elsewhere).
     #[must_use]
     pub fn transform(mut self, transform: TransformConfig) -> EffectView {
         self.transform = transform;

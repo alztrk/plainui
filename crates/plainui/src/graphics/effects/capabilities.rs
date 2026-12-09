@@ -19,22 +19,29 @@ pub struct EffectCapabilities {
     pub opacity: bool,
     /// Paint translation.
     pub translate: bool,
-    /// Scale transform (not in GPUI 0.2.2 public API).
+    /// Scale transform. Not in the GPUI 0.2.2 public API; rendered
+    /// on fx-supported windows (the fx capture composite applies
+    /// the transform matrix — see `EffectView`/`AnimatedView`).
     pub scale: bool,
-    /// Rotation transform (not in GPUI 0.2.2 public API).
+    /// Rotation transform (same fx gating as `scale`).
     pub rotate: bool,
-    /// Blur (not in GPUI 0.2.2 public API).
+    /// Blur (not in GPUI 0.2.2 public API; fx path only).
     pub blur: bool,
-    /// Backdrop blur (not in GPUI 0.2.2 public API).
+    /// Backdrop blur (not in GPUI 0.2.2 public API; fx path only).
     pub backdrop_blur: bool,
-    /// Radial gradients (not in GPUI 0.2.2 public API).
+    /// Procedural GPU radial gradients (not in GPUI 0.2.2 public
+    /// API; fx path). `EffectView` also renders radial shapes via
+    /// its cached-texture fallback on non-fx windows.
     pub radial_gradient: bool,
-    /// Colour filters (not in GPUI 0.2.2 public API).
+    /// Colour filters (not in GPUI 0.2.2 public API; fx composite
+    /// path only — skipped on non-fx windows).
     pub color_filter: bool,
 }
 
 impl EffectCapabilities {
-    /// Capabilities of the pinned GPUI 0.2.2 public API.
+    /// Capabilities of the pinned GPUI 0.2.2 public API
+    /// (window-less baseline; fx-gated parts are reported by
+    /// [`Self::for_window`]).
     #[must_use]
     pub const fn current() -> EffectCapabilities {
         EffectCapabilities {
@@ -63,13 +70,23 @@ impl EffectCapabilities {
         filter.is_identity() || self.color_filter
     }
 
-    /// Window-aware capabilities: blur/backdrop-blur/colour-filter
-    /// follow the window renderer's fx support (vendored GPUI
-    /// DirectX/Blade capture composite).
+    /// Window-aware capabilities: scale/rotation transforms,
+    /// procedural radial gradients, blur, backdrop blur and
+    /// colour filters follow the window renderer's fx support
+    /// (vendored GPUI DirectX/Blade capture composite, the same
+    /// gating `RendererCapabilities::current_for` applies to
+    /// `subtree_transform`). On fx-supported windows `EffectView`
+    /// composites scale/rotate (and skew) through the capture
+    /// matrix and `AnimatedView` paints scale/rotation the same
+    /// way; on non-fx windows those parts stay capability-gated
+    /// (computed/reported, not rendered).
     #[must_use]
     pub fn for_window(window: &Window) -> EffectCapabilities {
         let mut caps = Self::current();
         if window.fx_supported() {
+            caps.scale = true;
+            caps.rotate = true;
+            caps.radial_gradient = true;
             caps.blur = true;
             caps.backdrop_blur = true;
             caps.color_filter = true;

@@ -15,13 +15,22 @@
 //! actually running — idle components cost nothing.
 //!
 //! Capability truth (GPUI 0.2.2 public API): **opacity** and
-//! **translation** (element-offset painting) are real;
-//! **scale/rotation transforms are not** exposed by GPUI's public
-//! element API, so `scale`/`rotate` animation targets are computed
-//! and reported by [`AnimationHandle::progress`] but not rendered
-//! (see `.dev/docs/research/RENDERING_CAPABILITIES.md`). Colour/length/style-property
+//! **translation** (element-offset painting) are real on every
+//! window. **Scale/rotation** are not in GPUI's public element
+//! API, but on fx-supported windows (`Window::fx_supported()`)
+//! [`AnimatedView`] captures and composites the subtree with the
+//! scale/rotate matrix, so those targets render for real;
+//! elsewhere they are computed and reported by
+//! [`AnimationHandle::progress`] but not painted (check
+//! `EffectCapabilities::for_window`). Colour/length/style-property
 //! transitions are real via interpolated `Style` application in
 //! components (see [`TransitionDriver`]).
+//!
+//! Named presets ([`fade`], [`slide_up`], [`pulse`], [`shine`],
+//! [`shimmer`], [`ripple`], [`shake`], [`lift`], [`lift_spring`])
+//! are plain [`AnimationConfig`] constructors built from those
+//! channels — composable with every builder and the existing
+//! triggers/handles, no separate engine.
 
 mod animated_view;
 mod animation;
@@ -35,7 +44,7 @@ pub use animated_view::{Animated, AnimatedView, AnimatedViewState, MotionExt};
 pub(crate) use animated_view::{derived_element_id, wrap_config_motion_effect};
 pub use animation::{
     AnimSample, AnimationConfig, AnimationDirection, AnimationFillMode, AnimationRepeat, Keyframe,
-    ScrollMotion,
+    ScrollMotion, fade, lift, lift_spring, pulse, ripple, shake, shimmer, shine, slide_up,
 };
 pub(crate) use driver::request_frame_coalesced;
 pub use driver::{

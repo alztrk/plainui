@@ -435,6 +435,60 @@ impl AnimationConfig {
         self
     }
 
+    /// Fade-in preset (see [`fade`]).
+    #[must_use]
+    pub const fn fade() -> AnimationConfig {
+        fade()
+    }
+
+    /// Slide-up entrance preset (see [`slide_up`]).
+    #[must_use]
+    pub const fn slide_up() -> AnimationConfig {
+        slide_up()
+    }
+
+    /// Pulsing scale/opacity preset (see [`pulse`]).
+    #[must_use]
+    pub const fn pulse() -> AnimationConfig {
+        pulse()
+    }
+
+    /// One-shot shine preset (see [`shine`]).
+    #[must_use]
+    pub const fn shine() -> AnimationConfig {
+        shine()
+    }
+
+    /// Looping shimmer preset (see [`shimmer`]).
+    #[must_use]
+    pub const fn shimmer() -> AnimationConfig {
+        shimmer()
+    }
+
+    /// Ripple preset (see [`ripple`]).
+    #[must_use]
+    pub const fn ripple() -> AnimationConfig {
+        ripple()
+    }
+
+    /// Shake preset (see [`shake`]).
+    #[must_use]
+    pub const fn shake() -> AnimationConfig {
+        shake()
+    }
+
+    /// Hover/focus lift preset (see [`lift`]).
+    #[must_use]
+    pub const fn lift() -> AnimationConfig {
+        lift()
+    }
+
+    /// Spring lift preset (see [`lift_spring`]).
+    #[must_use]
+    pub const fn lift_spring() -> AnimationConfig {
+        lift_spring()
+    }
+
     pub(crate) fn effective_speed(self) -> f32 {
         let speed = sanitize(self.speed);
         if speed > 0.0 { speed } else { 1.0 }
@@ -543,6 +597,170 @@ impl AnimationConfig {
             progress: eased,
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// Named motion presets: plain `AnimationConfig` constructors (const,
+// composable with every builder above). Entrance presets are keyframed
+// (start offset -> identity); looping presets repeat forever; `lift`
+// is target-mode (identity -> lifted) for Hover/Focus/Active triggers.
+// Scale-bearing presets render on fx-supported windows (see module
+// docs) and degrade to reported-but-unpainted elsewhere.
+
+const FADE_KEYFRAMES: [Keyframe; 2] = [
+    Keyframe::new(0.0).opacity(0.0),
+    Keyframe::new(1.0).opacity(1.0),
+];
+
+const SLIDE_UP_KEYFRAMES: [Keyframe; 2] = [
+    Keyframe::new(0.0).opacity(0.0).translate_y(16.0),
+    Keyframe::new(1.0).opacity(1.0).translate_y(0.0),
+];
+
+const PULSE_KEYFRAMES: [Keyframe; 3] = [
+    Keyframe::new(0.0).opacity(1.0).scale(1.0),
+    Keyframe::new(0.5).opacity(0.85).scale(1.05),
+    Keyframe::new(1.0).opacity(1.0).scale(1.0),
+];
+
+const SHINE_KEYFRAMES: [Keyframe; 3] = [
+    Keyframe::new(0.0).opacity(0.35).translate_x(-14.0),
+    Keyframe::new(0.5).opacity(1.0).translate_x(0.0),
+    Keyframe::new(1.0).opacity(0.35).translate_x(14.0),
+];
+
+const SHIMMER_KEYFRAMES: [Keyframe; 3] = [
+    Keyframe::new(0.0).opacity(0.45),
+    Keyframe::new(0.5).opacity(1.0),
+    Keyframe::new(1.0).opacity(0.45),
+];
+
+const RIPPLE_KEYFRAMES: [Keyframe; 3] = [
+    Keyframe::new(0.0).opacity(0.6).scale(0.92),
+    Keyframe::new(0.6).opacity(1.0).scale(1.04),
+    Keyframe::new(1.0).opacity(1.0).scale(1.0),
+];
+
+const SHAKE_KEYFRAMES: [Keyframe; 8] = [
+    Keyframe::new(0.0).translate_x(0.0),
+    Keyframe::new(0.125).translate_x(-8.0),
+    Keyframe::new(0.25).translate_x(8.0),
+    Keyframe::new(0.375).translate_x(-6.0),
+    Keyframe::new(0.5).translate_x(6.0),
+    Keyframe::new(0.625).translate_x(-3.0),
+    Keyframe::new(0.75).translate_x(3.0),
+    Keyframe::new(1.0).translate_x(0.0),
+];
+
+/// Fade-in entrance: opacity 0 -> 1 over 250ms (ease-out, holds the
+/// first frame during any delay and the last frame after finishing).
+#[must_use]
+pub const fn fade() -> AnimationConfig {
+    AnimationConfig::new()
+        .duration(250)
+        .easing(Easing::EaseOut)
+        .fill(AnimationFillMode::Both)
+        .keyframes(&FADE_KEYFRAMES)
+}
+
+/// Slide-up entrance: rises 16 logical px into place while fading
+/// in over 300ms (ease-out, fill both).
+#[must_use]
+pub const fn slide_up() -> AnimationConfig {
+    AnimationConfig::new()
+        .duration(300)
+        .easing(Easing::EaseOut)
+        .fill(AnimationFillMode::Both)
+        .keyframes(&SLIDE_UP_KEYFRAMES)
+}
+
+/// Looping pulse: scale 1.0 -> 1.05 -> 1.0 with a matching opacity
+/// dip, 1200ms per cycle, forever. The scale part renders on
+/// fx-supported windows only.
+#[must_use]
+pub const fn pulse() -> AnimationConfig {
+    AnimationConfig::new()
+        .duration(1200)
+        .easing(Easing::EaseInOut)
+        .repeat_forever()
+        .keyframes(&PULSE_KEYFRAMES)
+}
+
+/// One-shot shine: sweeps +-14 logical px while the opacity peaks
+/// mid-sweep, 800ms (ease-in-out, fill both). `AnimationConfig` has
+/// no background/gradient channel, so this animates the element's
+/// own opacity/translation — apply it to a highlight overlay child
+/// for a sweep effect; it does not paint a moving gradient.
+#[must_use]
+pub const fn shine() -> AnimationConfig {
+    AnimationConfig::new()
+        .duration(800)
+        .easing(Easing::EaseInOut)
+        .fill(AnimationFillMode::Both)
+        .keyframes(&SHINE_KEYFRAMES)
+}
+
+/// Looping shimmer: opacity oscillates 0.45 -> 1.0 -> 0.45, 1600ms
+/// per cycle, forever. Intended for a translucent overlay child
+/// (the skeleton-placeholder pattern); like [`shine`], it animates
+/// opacity only — no background sweep is implied.
+#[must_use]
+pub const fn shimmer() -> AnimationConfig {
+    AnimationConfig::new()
+        .duration(1600)
+        .easing(Easing::EaseInOut)
+        .repeat_forever()
+        .keyframes(&SHIMMER_KEYFRAMES)
+}
+
+/// Ripple: scale settles 0.92 -> 1.04 -> 1.0 while opacity recovers
+/// to 1, 600ms (ease-out, fill both), played once. Transform-only:
+/// no expanding ring/background is painted (that needs the effects
+/// engine, not an `AnimationConfig`); the scale part renders on
+/// fx-supported windows only.
+#[must_use]
+pub const fn ripple() -> AnimationConfig {
+    AnimationConfig::new()
+        .duration(600)
+        .easing(Easing::EaseOut)
+        .fill(AnimationFillMode::Both)
+        .keyframes(&RIPPLE_KEYFRAMES)
+}
+
+/// Shake: damped horizontal oscillation (+-8 logical px decaying
+/// to rest), 450ms (ease-out default per segment, fill both),
+/// played once.
+#[must_use]
+pub const fn shake() -> AnimationConfig {
+    AnimationConfig::new()
+        .duration(450)
+        .easing(Easing::EaseOut)
+        .fill(AnimationFillMode::Both)
+        .keyframes(&SHAKE_KEYFRAMES)
+}
+
+/// Lift: target-mode rise of 4 logical px plus a 1.02 scale over
+/// 180ms (ease-out, holds the lifted state after finishing) —
+/// intended for `Hover`/`Focus`/`Active` triggers, which scrub
+/// back to rest on release. The scale part renders on
+/// fx-supported windows only.
+#[must_use]
+pub const fn lift() -> AnimationConfig {
+    AnimationConfig::new()
+        .duration(180)
+        .easing(Easing::EaseOut)
+        .fill_forwards()
+        .translate_y(-4.0)
+        .scale(1.02)
+}
+
+/// Spring lift: [`lift`] with [`SpringConfig::SMOOTH`] physics
+/// (the spring takes over the easing/duration timing in target
+/// mode). Keyframed presets have no spring variant because the
+/// spring sampler ignores keyframes, direction and repeat.
+#[must_use]
+pub const fn lift_spring() -> AnimationConfig {
+    lift().duration(600).spring(SpringConfig::SMOOTH)
 }
 
 pub(super) fn sample_keyframes(

@@ -42,8 +42,10 @@ pub(super) struct AnimatedRuntime {
 /// counts), applies opacity at layout (the previous frame's
 /// sample — documented one-frame note in the module docs) and
 /// translation at paint (exact current frame via element offset).
-/// Scale/rotation are computed into the sample and reported via
-/// [`AnimationHandle::progress`] but not rendered (no public
+/// Scale/rotation are computed into the sample (and reported via
+/// [`AnimationHandle::progress`]); on fx-supported windows they
+/// also render for real via the fx capture composite, and only
+/// elsewhere are they reported-but-not-painted (no public
 /// transform API in GPUI 0.2.2).
 pub struct AnimatedView {
     pub(super) id: Option<ElementId>,

@@ -343,6 +343,58 @@ pub struct PlainUIConfig {
     pub listbox: Box<crate::components::listbox::ListBoxConfig>,
     /// Number input defaults.
     pub number_input: Box<crate::components::number_input::NumberInputConfig>,
+    /// Alert defaults ([components.alert]).
+    pub alert: Box<crate::components::alert::AlertConfig>,
+    /// Banner defaults ([components.banner]; shares `AlertConfig`).
+    pub banner: Box<crate::components::alert::AlertConfig>,
+    /// Aspect-ratio defaults ([components.aspect_ratio]).
+    pub aspect_ratio: Box<crate::components::aspect_ratio::AspectRatioConfig>,
+    /// Avatar-group defaults ([components.avatar_group]).
+    pub avatar_group: Box<crate::components::avatar_group::AvatarGroupConfig>,
+    /// Chip defaults ([components.chip]).
+    pub chip: Box<crate::components::chip::ChipConfig>,
+    /// Empty-state defaults ([components.empty_state]).
+    pub empty_state: Box<crate::components::empty_state::EmptyStateConfig>,
+    /// Image defaults ([components.image]).
+    pub image: Box<crate::components::image::ImageConfig>,
+    /// Kbd defaults ([components.kbd]).
+    pub kbd: Box<crate::components::kbd::KbdConfig>,
+    /// Rating defaults ([components.rating]).
+    pub rating: Box<crate::components::rating::RatingConfig>,
+    /// Timeline defaults ([components.timeline]).
+    pub timeline: Box<crate::components::timeline::TimelineConfig>,
+    /// Typography defaults ([components.typography]).
+    pub typography: Box<crate::components::typography::TypographyConfig>,
+    /// Carousel defaults ([components.carousel]).
+    pub carousel: Box<crate::components::carousel::CarouselConfig>,
+    /// Breadcrumb defaults ([components.breadcrumb]).
+    pub breadcrumb: Box<crate::components::breadcrumb::BreadcrumbConfig>,
+    /// Pagination defaults ([components.pagination]).
+    pub pagination: Box<crate::components::pagination::PaginationConfig>,
+    /// Stepper defaults ([components.stepper]).
+    pub stepper: Box<crate::components::stepper::StepperConfig>,
+    /// Navigation-menu defaults ([components.navigation_menu]).
+    pub navigation_menu: Box<crate::components::navigation_menu::NavigationMenuConfig>,
+    /// Password-input defaults ([components.password_input]).
+    pub password_input: Box<crate::components::forms::password_input::PasswordInputConfig>,
+    /// Masked-input defaults ([components.masked_input]).
+    pub masked_input: Box<crate::components::forms::masked_input::MaskedInputConfig>,
+    /// Sidebar defaults ([components.sidebar]).
+    pub sidebar: Box<crate::components::sidebar::SidebarConfig>,
+    /// Toolbar defaults ([components.toolbar]).
+    pub toolbar: Box<crate::components::toolbar::ToolbarConfig>,
+    /// Status-bar defaults ([components.status_bar]).
+    pub status_bar: Box<crate::components::status_bar::StatusBarConfig>,
+    /// Title-bar defaults ([components.title_bar]).
+    pub title_bar: Box<crate::components::title_bar::TitleBarConfig>,
+    /// Split-panel defaults ([components.split_panel]).
+    pub split_panel: Box<crate::components::split_panel::SplitPanelConfig>,
+    /// Resizable-panel defaults ([components.resizable_panel]).
+    pub resizable_panel: Box<crate::components::resizable_panel::ResizablePanelConfig>,
+    /// Dockable-panel defaults ([components.dockable_panel]).
+    pub dockable_panel: Box<crate::components::dockable_panel::DockablePanelConfig>,
+    /// Sheet defaults ([components.sheet]).
+    pub sheet: Box<crate::components::overlays::SheetConfig>,
     /// Named typography presets.
     pub typographies: Vec<(String, TypographyPreset)>,
     /// Named shadow presets.

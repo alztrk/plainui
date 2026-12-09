@@ -772,6 +772,19 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
         "select",
         "radio",
         "input",
+        "breadcrumb",
+        "pagination",
+        "stepper",
+        "navigation_menu",
+        "carousel",
+        "rating",
+        "sidebar",
+        "toolbar",
+        "status_bar",
+        "title_bar",
+        "split_panel",
+        "resizable_panel",
+        "dockable_panel",
     ] {
         let section = format!("variants.{component}.");
         let mut names: Vec<String> = Vec::new();
@@ -817,7 +830,7 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
         use crate::components::separator::Orientation;
         use crate::components::skeleton::SkeletonShape;
         use crate::components::tabs::TabsVariant;
-        use crate::tokens::{TextSize, Weight};
+        use crate::tokens::{Radius, TextSize, Weight};
 
         if let Some(raw) = want_str(&mut values, "components.badge.variant")? {
             let name = raw.trim().to_lowercase();
@@ -1045,6 +1058,403 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
         config.input.disabled = want_bool(&mut values, "components.input.disabled")?;
         config.input.readonly = want_bool(&mut values, "components.input.readonly")?;
         config.input.password = want_bool(&mut values, "components.input.password")?;
+
+        // --- Recently added display/navigation/application
+        // components ([components.alert|banner|aspect_ratio|
+        // avatar_group|chip|empty_state|image|kbd|rating|timeline|
+        // typography|carousel|breadcrumb|pagination|stepper|
+        // navigation_menu|password_input|masked_input|sidebar|
+        // toolbar|status_bar|title_bar|split_panel|resizable_panel|
+        // dockable_panel|sheet]) ---
+        if let Some(raw) = want_str(&mut values, "components.alert.variant")? {
+            config.alert.variant = Some(match raw.trim().to_lowercase().as_str() {
+                "info" => crate::components::alert::AlertVariant::Info,
+                "success" => crate::components::alert::AlertVariant::Success,
+                "warning" => crate::components::alert::AlertVariant::Warning,
+                "destructive" => crate::components::alert::AlertVariant::Destructive,
+                "neutral" => crate::components::alert::AlertVariant::Neutral,
+                other => {
+                    return Err(validation(format!(
+                        "components.alert.variant: unknown variant {other:?}"
+                    )));
+                }
+            });
+        }
+        config.alert.closable = want_bool(&mut values, "components.alert.closable")?;
+        config.alert.hide_icon = want_bool(&mut values, "components.alert.hide_icon")?;
+        if let Some(raw) = want_str(&mut values, "components.banner.variant")? {
+            config.banner.variant = Some(match raw.trim().to_lowercase().as_str() {
+                "info" => crate::components::alert::AlertVariant::Info,
+                "success" => crate::components::alert::AlertVariant::Success,
+                "warning" => crate::components::alert::AlertVariant::Warning,
+                "destructive" => crate::components::alert::AlertVariant::Destructive,
+                "neutral" => crate::components::alert::AlertVariant::Neutral,
+                other => {
+                    return Err(validation(format!(
+                        "components.banner.variant: unknown variant {other:?}"
+                    )));
+                }
+            });
+        }
+        config.banner.closable = want_bool(&mut values, "components.banner.closable")?;
+        config.banner.hide_icon = want_bool(&mut values, "components.banner.hide_icon")?;
+        config.aspect_ratio.ratio = want_positive(&mut values, "components.aspect_ratio.ratio")?;
+        if let Some(raw) = want_str(&mut values, "components.avatar_group.size")? {
+            config.avatar_group.size = Some(match raw.trim().to_lowercase().as_str() {
+                "xs" => AvatarSize::Xs,
+                "sm" => AvatarSize::Sm,
+                "md" => AvatarSize::Md,
+                "lg" => AvatarSize::Lg,
+                "xl" => AvatarSize::Xl,
+                other => {
+                    return Err(validation(format!(
+                        "components.avatar_group.size: unknown size {other:?}"
+                    )));
+                }
+            });
+        }
+        if let Some(v) = want_u64(&mut values, "components.avatar_group.max_visible")? {
+            config.avatar_group.max_visible =
+                Some(usize::try_from(v).map_err(|_| {
+                    validation("components.avatar_group.max_visible: value too large")
+                })?);
+        }
+        config.avatar_group.overlap_steps =
+            want_nonnegative(&mut values, "components.avatar_group.overlap_steps")?;
+        if let Some(raw) = want_str(&mut values, "components.avatar_group.stacking")? {
+            config.avatar_group.stacking = Some(match raw.trim().to_lowercase().as_str() {
+                "first-on-top" | "first_on_top" => {
+                    crate::components::avatar_group::AvatarStacking::FirstOnTop
+                }
+                "last-on-top" | "last_on_top" => {
+                    crate::components::avatar_group::AvatarStacking::LastOnTop
+                }
+                other => {
+                    return Err(validation(format!(
+                        "components.avatar_group.stacking: unknown value {other:?}"
+                    )));
+                }
+            });
+        }
+        if let Some(raw) = want_str(&mut values, "components.chip.size")? {
+            config.chip.size = Some(match raw.trim().to_lowercase().as_str() {
+                "sm" => crate::components::chip::ChipSize::Sm,
+                "md" => crate::components::chip::ChipSize::Md,
+                "lg" => crate::components::chip::ChipSize::Lg,
+                other => {
+                    return Err(validation(format!(
+                        "components.chip.size: unknown size {other:?}"
+                    )));
+                }
+            });
+        }
+        config.chip.selected = want_bool(&mut values, "components.chip.selected")?;
+        config.chip.removable = want_bool(&mut values, "components.chip.removable")?;
+        if let Some(raw) = want_str(&mut values, "components.empty_state.icon_color")? {
+            config.empty_state.icon_color =
+                Some(SemanticColors::role_from_name(&raw).ok_or_else(|| {
+                    validation(format!(
+                        "components.empty_state.icon_color: unknown role {raw:?}"
+                    ))
+                })?);
+        }
+        if let Some(raw) = want_str(&mut values, "components.image.fit")? {
+            config.image.fit = Some(match raw.trim().to_lowercase().as_str() {
+                "fill" => crate::components::image::ImageFit::Fill,
+                "contain" => crate::components::image::ImageFit::Contain,
+                "cover" => crate::components::image::ImageFit::Cover,
+                "scale-down" | "scale_down" => crate::components::image::ImageFit::ScaleDown,
+                "none" => crate::components::image::ImageFit::None,
+                other => {
+                    return Err(validation(format!(
+                        "components.image.fit: unknown value {other:?}"
+                    )));
+                }
+            });
+        }
+        if let Some(raw) = want_str(&mut values, "components.image.radius")? {
+            config.image.radius = Some(match raw.trim().to_lowercase().as_str() {
+                "none" => Radius::None,
+                "xs" => Radius::Xs,
+                "sm" => Radius::Sm,
+                "md" => Radius::Md,
+                "lg" => Radius::Lg,
+                "xl" => Radius::Xl,
+                "2xl" => Radius::TwoXl,
+                "full" => Radius::Full,
+                other => {
+                    return Err(validation(format!(
+                        "components.image.radius: unknown value {other:?}"
+                    )));
+                }
+            });
+        }
+        if let Some(raw) = want_str(&mut values, "components.kbd.separator")? {
+            config.kbd.separator = Some(raw.into());
+        }
+        if let Some(raw) = want_str(&mut values, "components.kbd.font_family")? {
+            config.kbd.font_family = Some(raw.into());
+        }
+        if let Some(v) = want_u64(&mut values, "components.rating.max")? {
+            config.rating.max = Some(
+                usize::try_from(v)
+                    .map_err(|_| validation("components.rating.max: value too large"))?,
+            );
+        }
+        if let Some(raw) = want_str(&mut values, "components.rating.precision")? {
+            config.rating.precision = Some(match raw.trim().to_lowercase().as_str() {
+                "whole" => crate::components::rating::RatingPrecision::Whole,
+                "half" => crate::components::rating::RatingPrecision::Half,
+                other => {
+                    return Err(validation(format!(
+                        "components.rating.precision: unknown value {other:?}"
+                    )));
+                }
+            });
+        }
+        config.rating.disabled = want_bool(&mut values, "components.rating.disabled")?;
+        config.rating.read_only = want_bool(&mut values, "components.rating.read_only")?;
+        config.rating.show_value = want_bool(&mut values, "components.rating.show_value")?;
+        config.rating.star_size = want_positive(&mut values, "components.rating.star_size")?;
+        if let Some(raw) = want_str(&mut values, "components.timeline.orientation")? {
+            config.timeline.orientation = Some(match raw.trim().to_lowercase().as_str() {
+                "vertical" => crate::components::timeline::TimelineOrientation::Vertical,
+                "horizontal" => crate::components::timeline::TimelineOrientation::Horizontal,
+                other => {
+                    return Err(validation(format!(
+                        "components.timeline.orientation: unknown value {other:?}"
+                    )));
+                }
+            });
+        }
+        config.timeline.alternate = want_bool(&mut values, "components.timeline.alternate")?;
+        if let Some(raw) = want_str(&mut values, "components.typography.variant")? {
+            config.typography.variant = Some(match raw.trim().to_lowercase().as_str() {
+                "display" => crate::components::typography::TypographyVariant::Display,
+                "heading" => crate::components::typography::TypographyVariant::Heading,
+                "title" => crate::components::typography::TypographyVariant::Title,
+                "body" => crate::components::typography::TypographyVariant::Body,
+                "caption" => crate::components::typography::TypographyVariant::Caption,
+                other => {
+                    return Err(validation(format!(
+                        "components.typography.variant: unknown variant {other:?}"
+                    )));
+                }
+            });
+        }
+        if let Some(raw) = want_str(&mut values, "components.typography.size")? {
+            config.typography.size = Some(match raw.trim().to_lowercase().as_str() {
+                "xs" => TextSize::Xs,
+                "sm" => TextSize::Sm,
+                "base" => TextSize::Base,
+                "md" => TextSize::Md,
+                "lg" => TextSize::Lg,
+                "xl" => TextSize::Xl,
+                other => {
+                    return Err(validation(format!(
+                        "components.typography.size: unknown size {other:?}"
+                    )));
+                }
+            });
+        }
+        if let Some(raw) = want_str(&mut values, "components.typography.weight")? {
+            config.typography.weight = Some(match raw.trim().to_lowercase().as_str() {
+                "500" | "medium" => Weight::Medium,
+                "600" | "semibold" | "semi-bold" => Weight::SemiBold,
+                "700" | "bold" => Weight::Bold,
+                "400" | "normal" => Weight::Normal,
+                "300" | "light" => Weight::Light,
+                other => {
+                    return Err(validation(format!(
+                        "components.typography.weight: unknown weight {other:?}"
+                    )));
+                }
+            });
+        }
+        if let Some(raw) = want_str(&mut values, "components.typography.color")? {
+            config.typography.color =
+                Some(SemanticColors::role_from_name(&raw).ok_or_else(|| {
+                    validation(format!("components.typography.color: unknown role {raw:?}"))
+                })?);
+        }
+        config.carousel.loop_wrap = want_bool(&mut values, "components.carousel.loop_wrap")?;
+        config.carousel.show_arrows = want_bool(&mut values, "components.carousel.show_arrows")?;
+        config.carousel.show_indicators =
+            want_bool(&mut values, "components.carousel.show_indicators")?;
+        config.carousel.disabled = want_bool(&mut values, "components.carousel.disabled")?;
+        if let Some(raw) = want_str(&mut values, "components.navigation_menu.orientation")? {
+            config.navigation_menu.orientation = Some(match raw.trim().to_lowercase().as_str() {
+                "vertical" => {
+                    crate::components::navigation_menu::NavigationMenuOrientation::Vertical
+                }
+                "horizontal" => {
+                    crate::components::navigation_menu::NavigationMenuOrientation::Horizontal
+                }
+                other => {
+                    return Err(validation(format!(
+                        "components.navigation_menu.orientation: unknown value {other:?}"
+                    )));
+                }
+            });
+        }
+        config.navigation_menu.disabled =
+            want_bool(&mut values, "components.navigation_menu.disabled")?;
+        if let Some(v) = want_u64(&mut values, "components.pagination.siblings")? {
+            config.pagination.siblings = Some(
+                usize::try_from(v)
+                    .map_err(|_| validation("components.pagination.siblings: value too large"))?,
+            );
+        }
+        if let Some(v) = want_u64(&mut values, "components.pagination.boundaries")? {
+            config.pagination.boundaries =
+                Some(usize::try_from(v).map_err(|_| {
+                    validation("components.pagination.boundaries: value too large")
+                })?);
+        }
+        config.pagination.disabled = want_bool(&mut values, "components.pagination.disabled")?;
+        if let Some(raw) = want_str(&mut values, "components.stepper.orientation")? {
+            config.stepper.orientation = Some(match raw.trim().to_lowercase().as_str() {
+                "horizontal" => crate::components::stepper::StepperOrientation::Horizontal,
+                "vertical" => crate::components::stepper::StepperOrientation::Vertical,
+                other => {
+                    return Err(validation(format!(
+                        "components.stepper.orientation: unknown value {other:?}"
+                    )));
+                }
+            });
+        }
+        config.stepper.clickable = want_bool(&mut values, "components.stepper.clickable")?;
+        config.stepper.disabled = want_bool(&mut values, "components.stepper.disabled")?;
+        config.password_input.disabled =
+            want_bool(&mut values, "components.password_input.disabled")?;
+        config.password_input.read_only =
+            want_bool(&mut values, "components.password_input.read_only")?;
+        config.password_input.visible =
+            want_bool(&mut values, "components.password_input.visible")?;
+        config.masked_input.disabled = want_bool(&mut values, "components.masked_input.disabled")?;
+        config.masked_input.read_only =
+            want_bool(&mut values, "components.masked_input.read_only")?;
+        if let Some(raw) = want_str(&mut values, "components.masked_input.placeholder")? {
+            config.masked_input.placeholder = Some(Box::leak(raw.into_boxed_str()) as &'static str);
+        }
+        config.sidebar.collapsed = want_bool(&mut values, "components.sidebar.collapsed")?;
+        config.sidebar.width = want_positive(&mut values, "components.sidebar.width")?;
+        config.sidebar.collapsed_width =
+            want_positive(&mut values, "components.sidebar.collapsed_width")?;
+        config.sidebar.disabled = want_bool(&mut values, "components.sidebar.disabled")?;
+        if let Some(raw) = want_str(&mut values, "components.toolbar.orientation")? {
+            config.toolbar.orientation = Some(match raw.trim().to_lowercase().as_str() {
+                "horizontal" => Orientation::Horizontal,
+                "vertical" => Orientation::Vertical,
+                other => {
+                    return Err(validation(format!(
+                        "components.toolbar.orientation: unknown value {other:?}"
+                    )));
+                }
+            });
+        }
+        if let Some(raw) = want_str(&mut values, "components.toolbar.density")? {
+            config.toolbar.density = Some(match raw.trim().to_lowercase().as_str() {
+                "comfortable" => crate::components::toolbar::ToolbarDensity::Comfortable,
+                "compact" => crate::components::toolbar::ToolbarDensity::Compact,
+                other => {
+                    return Err(validation(format!(
+                        "components.toolbar.density: unknown value {other:?}"
+                    )));
+                }
+            });
+        }
+        config.toolbar.wrap = want_bool(&mut values, "components.toolbar.wrap")?;
+        if let Some(raw) = want_str(&mut values, "components.status_bar.size")? {
+            config.status_bar.size = Some(match raw.trim().to_lowercase().as_str() {
+                "xs" => crate::tokens::ControlSize::Xs,
+                "sm" => crate::tokens::ControlSize::Sm,
+                "md" => crate::tokens::ControlSize::Md,
+                "lg" => crate::tokens::ControlSize::Lg,
+                "xl" => crate::tokens::ControlSize::Xl,
+                other => {
+                    return Err(validation(format!(
+                        "components.status_bar.size: unknown size {other:?}"
+                    )));
+                }
+            });
+        }
+        config.title_bar.dense = want_bool(&mut values, "components.title_bar.dense")?;
+        if let Some(raw) = want_str(&mut values, "components.split_panel.orientation")? {
+            config.split_panel.orientation = Some(match raw.trim().to_lowercase().as_str() {
+                "horizontal" => Orientation::Horizontal,
+                "vertical" => Orientation::Vertical,
+                other => {
+                    return Err(validation(format!(
+                        "components.split_panel.orientation: unknown value {other:?}"
+                    )));
+                }
+            });
+        }
+        config.split_panel.ratio = want_f32(&mut values, "components.split_panel.ratio")?;
+        config.split_panel.gap = want_nonnegative(&mut values, "components.split_panel.gap")?;
+        if let Some(raw) = want_str(&mut values, "components.resizable_panel.orientation")? {
+            config.resizable_panel.orientation = Some(match raw.trim().to_lowercase().as_str() {
+                "horizontal" => Orientation::Horizontal,
+                "vertical" => Orientation::Vertical,
+                other => {
+                    return Err(validation(format!(
+                        "components.resizable_panel.orientation: unknown value {other:?}"
+                    )));
+                }
+            });
+        }
+        config.resizable_panel.ratio = want_f32(&mut values, "components.resizable_panel.ratio")?;
+        config.resizable_panel.min_ratio =
+            want_f32(&mut values, "components.resizable_panel.min_ratio")?;
+        config.resizable_panel.max_ratio =
+            want_f32(&mut values, "components.resizable_panel.max_ratio")?;
+        config.resizable_panel.divider_size =
+            want_nonnegative(&mut values, "components.resizable_panel.divider_size")?;
+        config.dockable_panel.pinned = want_bool(&mut values, "components.dockable_panel.pinned")?;
+        config.dockable_panel.closable =
+            want_bool(&mut values, "components.dockable_panel.closable")?;
+        config.dockable_panel.pinnable =
+            want_bool(&mut values, "components.dockable_panel.pinnable")?;
+        config.dockable_panel.resizable_edge =
+            want_bool(&mut values, "components.dockable_panel.resizable_edge")?;
+        if let Some(v) = want_bool(&mut values, "components.sheet.show_drag_handle")? {
+            config.sheet.show_drag_handle = v;
+        }
+        if let Some(raw) = want_str(&mut values, "components.sheet.side")? {
+            config.sheet.drawer.side =
+                crate::components::overlay_layer::EdgeSide::from_name(&raw).ok_or_else(|| {
+                    validation(format!(
+                        "components.sheet.side: unknown side {raw:?} (expected left, right, top, or bottom)"
+                    ))
+                })?;
+        }
+        if let Some(v) = want_nonnegative(&mut values, "components.sheet.width")? {
+            config.sheet.drawer.width = Some(v);
+        }
+        if let Some(v) = want_nonnegative(&mut values, "components.sheet.height")? {
+            config.sheet.drawer.height = Some(v);
+        }
+        if let Some(v) = want_bool(&mut values, "components.sheet.modal")? {
+            config.sheet.drawer.modal = v;
+        }
+        if let Some(alpha) = want_nonnegative(&mut values, "components.sheet.backdrop_alpha")? {
+            if alpha > 1.0 {
+                return Err(validation(
+                    "components.sheet.backdrop_alpha: must be within 0..=1".to_string(),
+                ));
+            }
+            config.sheet.drawer.backdrop_alpha = alpha;
+        }
+        if let Some(blur) = want_nonnegative(&mut values, "components.sheet.backdrop_blur")? {
+            config.sheet.drawer.backdrop_blur = Some(blur);
+        }
+        if let Some(v) = want_bool(&mut values, "components.sheet.dismiss_on_escape")? {
+            config.sheet.drawer.dismiss.on_escape = v;
+        }
+        if let Some(v) = want_bool(&mut values, "components.sheet.dismiss_on_outside_click")? {
+            config.sheet.drawer.dismiss.on_outside_click = v;
+        }
 
         // Overlay component defaults ([components.popover|dialog|
         // drawer|dropdown_menu|hover_card]) — same keys as the
@@ -1281,6 +1691,22 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
             "select",
             "radio",
             "input",
+            "alert",
+            "banner",
+            "aspect_ratio",
+            "avatar_group",
+            "chip",
+            "empty_state",
+            "image",
+            "kbd",
+            "rating",
+            "timeline",
+            "typography",
+            "carousel",
+            "breadcrumb",
+            "pagination",
+            "stepper",
+            "navigation_menu",
         ] {
             if let Some(raw) = want_str(&mut values, &format!("components.{name}.motion"))? {
                 component_motion_refs.push((name.to_string(), raw));
@@ -1325,6 +1751,38 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
                 if let Some(raw) = want_str(&mut values, &format!("components.{name}.variant"))? {
                     component_variant_refs.push((name.to_string(), raw));
                 }
+            }
+        }
+        // Application-shell configs carry accessibility defaults but
+        // no motion/effect fields, so only the accessible
+        // label/description keys are consumed for them here.
+        for name in [
+            "sidebar",
+            "toolbar",
+            "status_bar",
+            "title_bar",
+            "split_panel",
+            "resizable_panel",
+            "dockable_panel",
+        ] {
+            if let Some(raw) =
+                want_str(&mut values, &format!("components.{name}.accessible_label"))?
+            {
+                set_component_accessible_label(
+                    &mut config,
+                    name,
+                    Box::leak(raw.into_boxed_str()) as &'static str,
+                );
+            }
+            if let Some(raw) = want_str(
+                &mut values,
+                &format!("components.{name}.accessible_description"),
+            )? {
+                set_component_accessible_description(
+                    &mut config,
+                    name,
+                    Box::leak(raw.into_boxed_str()) as &'static str,
+                );
             }
         }
     }

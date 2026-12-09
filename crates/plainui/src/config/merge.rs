@@ -263,6 +263,69 @@ impl PlainUIConfig {
             std::mem::take(&mut *self.number_input),
             *overrides.number_input,
         );
+        *self.alert = merge_component_config(std::mem::take(&mut *self.alert), *overrides.alert);
+        *self.banner = merge_component_config(std::mem::take(&mut *self.banner), *overrides.banner);
+        *self.aspect_ratio = merge_component_config(
+            std::mem::take(&mut *self.aspect_ratio),
+            *overrides.aspect_ratio,
+        );
+        *self.avatar_group = merge_component_config(
+            std::mem::take(&mut *self.avatar_group),
+            *overrides.avatar_group,
+        );
+        *self.chip = merge_component_config(std::mem::take(&mut *self.chip), *overrides.chip);
+        *self.empty_state = merge_component_config(
+            std::mem::take(&mut *self.empty_state),
+            *overrides.empty_state,
+        );
+        *self.image = merge_component_config(std::mem::take(&mut *self.image), *overrides.image);
+        *self.kbd = merge_component_config(std::mem::take(&mut *self.kbd), *overrides.kbd);
+        *self.rating = merge_component_config(std::mem::take(&mut *self.rating), *overrides.rating);
+        *self.timeline =
+            merge_component_config(std::mem::take(&mut *self.timeline), *overrides.timeline);
+        *self.typography =
+            merge_component_config(std::mem::take(&mut *self.typography), *overrides.typography);
+        *self.carousel =
+            merge_component_config(std::mem::take(&mut *self.carousel), *overrides.carousel);
+        *self.breadcrumb =
+            merge_component_config(std::mem::take(&mut *self.breadcrumb), *overrides.breadcrumb);
+        *self.pagination =
+            merge_component_config(std::mem::take(&mut *self.pagination), *overrides.pagination);
+        *self.stepper =
+            merge_component_config(std::mem::take(&mut *self.stepper), *overrides.stepper);
+        *self.navigation_menu = merge_component_config(
+            std::mem::take(&mut *self.navigation_menu),
+            *overrides.navigation_menu,
+        );
+        *self.password_input = merge_component_config(
+            std::mem::take(&mut *self.password_input),
+            *overrides.password_input,
+        );
+        *self.masked_input = merge_component_config(
+            std::mem::take(&mut *self.masked_input),
+            *overrides.masked_input,
+        );
+        *self.sidebar =
+            merge_component_config(std::mem::take(&mut *self.sidebar), *overrides.sidebar);
+        *self.toolbar =
+            merge_component_config(std::mem::take(&mut *self.toolbar), *overrides.toolbar);
+        *self.status_bar =
+            merge_component_config(std::mem::take(&mut *self.status_bar), *overrides.status_bar);
+        *self.title_bar =
+            merge_component_config(std::mem::take(&mut *self.title_bar), *overrides.title_bar);
+        *self.split_panel = merge_component_config(
+            std::mem::take(&mut *self.split_panel),
+            *overrides.split_panel,
+        );
+        *self.resizable_panel = merge_component_config(
+            std::mem::take(&mut *self.resizable_panel),
+            *overrides.resizable_panel,
+        );
+        *self.dockable_panel = merge_component_config(
+            std::mem::take(&mut *self.dockable_panel),
+            *overrides.dockable_panel,
+        );
+        *self.sheet = merge_component_config(std::mem::take(&mut *self.sheet), *overrides.sheet);
         self
     }
 }
@@ -292,6 +355,102 @@ where
 pub trait ComponentConfigMerge: Sized {
     /// Merge `other` over `self` (set fields in `other` win).
     fn merged(self, other: Self) -> Self;
+}
+
+// Application-shell configs have no `ComponentConfigMerge` impl in
+// their own modules; implement the (crate-local) trait here so the
+// central `PlainUIConfig` fields above can merge field-wise like
+// every other component config.
+impl ComponentConfigMerge for crate::components::sidebar::SidebarConfig {
+    fn merged(self, other: Self) -> Self {
+        Self {
+            collapsed: other.collapsed.or(self.collapsed),
+            width: other.width.or(self.width),
+            collapsed_width: other.collapsed_width.or(self.collapsed_width),
+            disabled: other.disabled.or(self.disabled),
+            styles: self.styles.merge(other.styles),
+            accessibility: self.accessibility.merged(other.accessibility),
+            custom_variant: other.custom_variant.or(self.custom_variant),
+        }
+    }
+}
+
+impl ComponentConfigMerge for crate::components::toolbar::ToolbarConfig {
+    fn merged(self, other: Self) -> Self {
+        Self {
+            orientation: other.orientation.or(self.orientation),
+            density: other.density.or(self.density),
+            wrap: other.wrap.or(self.wrap),
+            styles: self.styles.merge(other.styles),
+            accessibility: self.accessibility.merged(other.accessibility),
+            custom_variant: other.custom_variant.or(self.custom_variant),
+        }
+    }
+}
+
+impl ComponentConfigMerge for crate::components::status_bar::StatusBarConfig {
+    fn merged(self, other: Self) -> Self {
+        Self {
+            size: other.size.or(self.size),
+            styles: self.styles.merge(other.styles),
+            accessibility: self.accessibility.merged(other.accessibility),
+            custom_variant: other.custom_variant.or(self.custom_variant),
+        }
+    }
+}
+
+impl ComponentConfigMerge for crate::components::title_bar::TitleBarConfig {
+    fn merged(self, other: Self) -> Self {
+        Self {
+            dense: other.dense.or(self.dense),
+            styles: self.styles.merge(other.styles),
+            accessibility: self.accessibility.merged(other.accessibility),
+            custom_variant: other.custom_variant.or(self.custom_variant),
+        }
+    }
+}
+
+impl ComponentConfigMerge for crate::components::split_panel::SplitPanelConfig {
+    fn merged(self, other: Self) -> Self {
+        Self {
+            orientation: other.orientation.or(self.orientation),
+            ratio: other.ratio.or(self.ratio),
+            gap: other.gap.or(self.gap),
+            styles: self.styles.merge(other.styles),
+            accessibility: self.accessibility.merged(other.accessibility),
+            custom_variant: other.custom_variant.or(self.custom_variant),
+        }
+    }
+}
+
+impl ComponentConfigMerge for crate::components::resizable_panel::ResizablePanelConfig {
+    fn merged(self, other: Self) -> Self {
+        Self {
+            orientation: other.orientation.or(self.orientation),
+            ratio: other.ratio.or(self.ratio),
+            min_ratio: other.min_ratio.or(self.min_ratio),
+            max_ratio: other.max_ratio.or(self.max_ratio),
+            divider_size: other.divider_size.or(self.divider_size),
+            styles: self.styles.merge(other.styles),
+            accessibility: self.accessibility.merged(other.accessibility),
+            custom_variant: other.custom_variant.or(self.custom_variant),
+        }
+    }
+}
+
+impl ComponentConfigMerge for crate::components::dockable_panel::DockablePanelConfig {
+    fn merged(self, other: Self) -> Self {
+        Self {
+            dock: other.dock.or(self.dock),
+            pinned: other.pinned.or(self.pinned),
+            closable: other.closable.or(self.closable),
+            pinnable: other.pinnable.or(self.pinnable),
+            resizable_edge: other.resizable_edge.or(self.resizable_edge),
+            styles: self.styles.merge(other.styles),
+            accessibility: self.accessibility.merged(other.accessibility),
+            custom_variant: other.custom_variant.or(self.custom_variant),
+        }
+    }
 }
 
 pub(super) fn merge_vec<K: PartialEq + Clone, V: Clone>(

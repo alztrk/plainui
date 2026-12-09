@@ -30,6 +30,10 @@ use crate::*;
 const E_INVALIDARG: i32 = 0x8007_0057u32 as i32;
 const E_NOTIMPL: i32 = 0x8000_4001u32 as i32;
 const E_ACCESSDENIED: i32 = 0x8007_0005u32 as i32;
+// PlainUI patch: UIA_GridControlTypeId (50029); PlainUI maps its
+// SemanticRole::Grid to this id, so the nearest ancestor carrying
+// it is the containing grid for nested grid items.
+const UIA_GRID_CONTROL_TYPE: i32 = 50029;
 
 fn uia_error(code: i32) -> Error {
     Error::from_hresult(HRESULT(code))
@@ -280,6 +284,68 @@ impl UiaProvider {
         uia_error(0x8004_0201u32 as i32) // UIA_E_ELEMENTNOTAVAILABLE
     }
 
+    // PlainUI patch: grid lookup helpers. PlainUI's DataGrid (and
+    // any authored grid with row intermediaries) registers cells
+    // under GridRow nodes below the grid container, so the grid
+    // patterns must search *descendants*, not direct children.
+    // The snapshot is a flat vec with parent indices; ancestor
+    // walks are bounded by the snapshot length so a corrupt
+    // parent cycle cannot spin. A grid item belongs to the grid
+    // that is its nearest Grid-control-type ancestor when one
+    // exists (nested grids do not leak items to an outer grid);
+    // without any such ancestor it belongs to any ancestor grid
+    // (legacy direct-child containers without the Grid type).
+    // Source-verified only: Windows UIA runtime unverifiable here.
+    fn nearest_grid_container(snapshot: &[UiaSnapshotNode], mut index: usize) -> Option<usize> {
+        for _ in 0..=snapshot.len() {
+            let parent = snapshot.get(index).and_then(|node| node.parent)?;
+            if snapshot
+                .get(parent)
+                .is_some_and(|node| node.control_type == UIA_GRID_CONTROL_TYPE)
+            {
+                return Some(parent);
+            }
+            index = parent;
+        }
+        None
+    }
+
+    fn belongs_to_grid(snapshot: &[UiaSnapshotNode], index: usize, grid_index: usize) -> bool {
+        let mut cursor = index;
+        let mut found = false;
+        for _ in 0..=snapshot.len() {
+            let Some(parent) = snapshot.get(cursor).and_then(|node| node.parent) else {
+                break;
+            };
+            if parent == grid_index {
+                found = true;
+                break;
+            }
+            cursor = parent;
+        }
+        if !found {
+            return false;
+        }
+        match Self::nearest_grid_container(snapshot, index) {
+            Some(container) => container == grid_index,
+            None => true,
+        }
+    }
+
+    /// Snapshot indices of grid items belonging to `grid_index`
+    /// at any depth (includes header items with row < 0; callers
+    /// apply the row/column filtering their pattern requires).
+    fn grid_descendant_indices(snapshot: &[UiaSnapshotNode], grid_index: usize) -> Vec<usize> {
+        snapshot
+            .iter()
+            .enumerate()
+            .filter(|(index, node)| {
+                node.grid.is_some() && Self::belongs_to_grid(snapshot, *index, grid_index)
+            })
+            .map(|(index, _)| index)
+            .collect()
+    }
+
     /// Dispatch a semantic action for this node through the GPUI
     /// input pipeline and map the handler's HRESULT-style result.
     fn dispatch_semantic(
@@ -329,10 +395,12 @@ impl IRawElementProviderSimple_Impl for UiaProvider_Impl {
         patternid: UIA_PATTERN_ID,
     ) -> windows::core::Result<windows::core::IUnknown> {
         let node = self.node();
-        let has_grid_children = self
-            .snapshot
-            .iter()
-            .any(|child| child.parent == Some(self.index) && child.grid.is_some());
+        // PlainUI patch: cells live under row intermediaries, so
+        // the Grid pattern is offered when any *descendant* grid
+        // item belongs to this element (header items included:
+        // a header-only grid still reports its columns).
+        let has_grid_children =
+            !UiaProvider::grid_descendant_indices(&self.snapshot, self.index).is_empty();
         let supported = patternid == UIA_InvokePatternId && node.has_invoke
             || patternid == UIA_TogglePatternId && node.toggle_state.is_some()
             || patternid == UIA_SelectionItemPatternId && node.is_selected.is_some()
@@ -344,7 +412,14 @@ impl IRawElementProviderSimple_Impl for UiaProvider_Impl {
             || patternid == UIA_ScrollItemPatternId && node.scroll_container.is_some()
             || patternid == UIA_SelectionPatternId && node.has_selection_container
             || patternid == UIA_GridPatternId && has_grid_children
-            || patternid == UIA_GridItemPatternId && node.grid.is_some();
+            // PlainUI patch: header cells carry row = -1 in the
+            // source metadata; UIA grid indices are 0-based, so
+            // they do not expose GridItem (still reachable via
+            // fragment navigation). Body cells (row >= 0) map 1:1.
+            || patternid == UIA_GridItemPatternId
+                && node
+                    .grid
+                    .is_some_and(|grid| grid.row >= 0 && grid.column >= 0);
         if supported {
             Ok(UiaProvider {
                 window: self.window.clone(),
@@ -1817,17 +1892,24 @@ impl ISelectionProvider_Impl for UiaProvider_Impl {
 impl IGridProvider_Impl for UiaProvider_Impl {
     fn GetItem(&self, row: i32, column: i32) -> windows::core::Result<IRawElementProviderSimple> {
         let (index, snapshot) = self.resolve().ok_or_else(UiaProvider::unavailable)?;
-        let found = snapshot.iter().enumerate().find(|(_, child)| {
-            child.parent == Some(index)
-                && child.grid.is_some_and(|grid| {
-                    row >= grid.row
-                        && row < grid.row + grid.row_span.max(1)
+        // PlainUI patch: descendant search (cells sit under row
+        // intermediaries, not directly under the grid). Header
+        // cells (row = -1) are excluded from row indexing; UIA
+        // rows are 0-based and body cells map 1:1.
+        let found = UiaProvider::grid_descendant_indices(&snapshot, index)
+            .into_iter()
+            .find(|&child_index| {
+                snapshot[child_index].grid.is_some_and(|grid| {
+                    grid.row >= 0
+                        && grid.column >= 0
+                        && row >= grid.row
+                        && row < grid.row.saturating_add(grid.row_span.max(1))
                         && column >= grid.column
-                        && column < grid.column + grid.column_span.max(1)
+                        && column < grid.column.saturating_add(grid.column_span.max(1))
                 })
-        });
+            });
         match found {
-            Some((child_index, _)) => Ok(UiaProvider {
+            Some(child_index) => Ok(UiaProvider {
                 window: self.window.clone(),
                 snapshot,
                 index: child_index,
@@ -1839,22 +1921,26 @@ impl IGridProvider_Impl for UiaProvider_Impl {
 
     fn RowCount(&self) -> windows::core::Result<i32> {
         let (index, snapshot) = self.resolve().ok_or_else(UiaProvider::unavailable)?;
-        Ok(snapshot
-            .iter()
-            .filter(|child| child.parent == Some(index))
-            .filter_map(|child| child.grid)
-            .map(|grid| grid.row + grid.row_span.max(1))
+        // PlainUI patch: max row extent over descendant items;
+        // header items (row < 0) excluded (see GetItem note).
+        Ok(UiaProvider::grid_descendant_indices(&snapshot, index)
+            .into_iter()
+            .filter_map(|child_index| snapshot[child_index].grid)
+            .filter(|grid| grid.row >= 0)
+            .map(|grid| grid.row.saturating_add(grid.row_span.max(1)))
             .max()
             .unwrap_or(0))
     }
 
     fn ColumnCount(&self) -> windows::core::Result<i32> {
         let (index, snapshot) = self.resolve().ok_or_else(UiaProvider::unavailable)?;
-        Ok(snapshot
-            .iter()
-            .filter(|child| child.parent == Some(index))
-            .filter_map(|child| child.grid)
-            .map(|grid| grid.column + grid.column_span.max(1))
+        // PlainUI patch: max column extent over descendant
+        // items; header items still contribute their columns.
+        Ok(UiaProvider::grid_descendant_indices(&snapshot, index)
+            .into_iter()
+            .filter_map(|child_index| snapshot[child_index].grid)
+            .filter(|grid| grid.column >= 0)
+            .map(|grid| grid.column.saturating_add(grid.column_span.max(1)))
             .max()
             .unwrap_or(0))
     }
@@ -1862,10 +1948,15 @@ impl IGridProvider_Impl for UiaProvider_Impl {
 
 #[allow(non_snake_case)]
 impl IGridItemProvider_Impl for UiaProvider_Impl {
+    // PlainUI patch: header items (row < 0 or column < 0 in the
+    // source metadata) report E_INVALIDARG and are not offered
+    // the GridItem pattern (see GetPatternProvider); spans are
+    // clamped to the UIA minimum of 1.
     fn Row(&self) -> windows::core::Result<i32> {
         let node = self.current_node().ok_or_else(UiaProvider::unavailable)?;
         node.grid
             .map(|grid| grid.row)
+            .filter(|row| *row >= 0)
             .ok_or_else(|| uia_error(E_INVALIDARG))
     }
 
@@ -1873,30 +1964,38 @@ impl IGridItemProvider_Impl for UiaProvider_Impl {
         let node = self.current_node().ok_or_else(UiaProvider::unavailable)?;
         node.grid
             .map(|grid| grid.column)
+            .filter(|column| *column >= 0)
             .ok_or_else(|| uia_error(E_INVALIDARG))
     }
 
     fn RowSpan(&self) -> windows::core::Result<i32> {
         let node = self.current_node().ok_or_else(UiaProvider::unavailable)?;
         node.grid
-            .map(|grid| grid.row_span)
+            .map(|grid| grid.row_span.max(1))
             .ok_or_else(|| uia_error(E_INVALIDARG))
     }
 
     fn ColumnSpan(&self) -> windows::core::Result<i32> {
         let node = self.current_node().ok_or_else(UiaProvider::unavailable)?;
         node.grid
-            .map(|grid| grid.column_span)
+            .map(|grid| grid.column_span.max(1))
             .ok_or_else(|| uia_error(E_INVALIDARG))
     }
 
     fn ContainingGrid(&self) -> windows::core::Result<IRawElementProviderSimple> {
         let (index, snapshot) = self.resolve().ok_or_else(UiaProvider::unavailable)?;
-        let parent = snapshot[index].parent.unwrap_or(0);
+        // PlainUI patch: the containing grid is the nearest
+        // Grid-control-type ancestor (cells sit under row
+        // intermediaries, so the direct parent is usually a
+        // row, not the grid). Legacy fallback: direct parent
+        // for containers not typed as Grid on the first pass;
+        // the window root (0) when there is no parent.
+        let containing = UiaProvider::nearest_grid_container(&snapshot, index)
+            .unwrap_or_else(|| snapshot[index].parent.unwrap_or(0));
         Ok(UiaProvider {
             window: self.window.clone(),
             snapshot,
-            index: parent,
+            index: containing,
         }
         .into())
     }

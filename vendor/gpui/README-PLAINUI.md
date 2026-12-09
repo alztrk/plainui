@@ -84,6 +84,10 @@ Patch inventory (each its own `gpui-patch:` commit; grep
   after shadows, before its own background (CSS semantics),
   inside the same opacity/mask/text-style contexts.
   `Interactivity::paint` signature/behaviour unchanged.
+- `Window::request_animation_frame` outside a rendered view (event
+  handlers) falls back to a full window refresh instead of unwrapping
+  an empty `rendered_entity_stack` in `current_view()` (which aborted
+  the process across the platform callback boundary on popover open).
 - Layout engine completion (Native Layout Engine package):
   `Style::z_index` (recorded per layout node; `Div` and PlainUI
   containers paint/hit-test in stable ascending z order),

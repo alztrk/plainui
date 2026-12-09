@@ -1777,8 +1777,15 @@ impl Window {
     ///
     /// If called from within a view, it will notify that view on the next frame. Otherwise, it will refresh the entire window.
     pub fn request_animation_frame(&self) {
-        let entity = self.current_view();
-        self.on_next_frame(move |_, cx| cx.notify(entity));
+        // PlainUI patch: when called from event handlers there is no
+        // rendered view on the stack (`current_view()` would unwrap
+        // `None` and abort across the platform callback boundary).
+        // Fall back to a full window refresh in that case.
+        let entity = self.rendered_entity_stack.last().copied();
+        self.on_next_frame(move |window, cx| match entity {
+            Some(entity) => cx.notify(entity),
+            None => window.refresh(),
+        });
     }
 
     /// Spawn the future returned by the given closure on the application thread pool.

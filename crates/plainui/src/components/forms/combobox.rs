@@ -335,7 +335,7 @@ impl<V> Combobox<V> {
         value: Option<V>,
         input: Entity<TextInputState>,
     ) -> Combobox<V> {
-        Combobox {
+        (Combobox {
             id: id.into(),
             theme: None,
             value,
@@ -358,7 +358,8 @@ impl<V> Combobox<V> {
                 .preferred(crate::overlay::OverlayPlacement::BottomStart)
                 .gap_px(4.0),
             dismiss: crate::overlay::DismissConfig::new(),
-        }
+        })
+        .config((*crate::config::current().combobox).clone())
     }
 
     /// Uncontrolled combobox backed by a shared [`ComboboxHandle`]:

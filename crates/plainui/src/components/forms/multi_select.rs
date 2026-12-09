@@ -178,7 +178,7 @@ impl<V> MultiSelect<V> {
     /// New multi-select. `values` is the current selection.
     #[must_use]
     pub fn new(id: impl Into<ElementId>, values: Vec<V>) -> MultiSelect<V> {
-        MultiSelect {
+        (MultiSelect {
             id: id.into(),
             theme: None,
             values,
@@ -199,7 +199,8 @@ impl<V> MultiSelect<V> {
                 .preferred(crate::overlay::OverlayPlacement::BottomStart)
                 .gap_px(4.0),
             dismiss: crate::overlay::DismissConfig::new(),
-        }
+        })
+        .config((*crate::config::current().multi_select).clone())
     }
 
     /// Uncontrolled multi-select backed by a shared

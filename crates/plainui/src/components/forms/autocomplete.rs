@@ -205,7 +205,7 @@ impl Autocomplete {
     /// New autocomplete over the owner-created text entity `input`.
     #[must_use]
     pub fn new(id: impl Into<ElementId>, input: Entity<TextInputState>) -> Autocomplete {
-        Autocomplete {
+        (Autocomplete {
             id: id.into(),
             theme: None,
             handle: None,
@@ -225,7 +225,8 @@ impl Autocomplete {
                 .preferred(crate::overlay::OverlayPlacement::BottomStart)
                 .gap_px(4.0),
             dismiss: crate::overlay::DismissConfig::new(),
-        }
+        })
+        .config((*crate::config::current().autocomplete).clone())
     }
 
     /// Uncontrolled variant backed by an [`AutocompleteHandle`]:

@@ -21,8 +21,13 @@ pub use crate::accessibility::{
     accessibility_tree, contrast_ratio, meets_contrast, path_automation_id, system_high_contrast,
 };
 pub use crate::assets::{ChainedAssets, DirectoryAssets, EmbeddedAssets, MemoryAssets};
-pub use crate::canvas::{CanvasPainter, CanvasView, PathCmd, Vec2, VectorPath};
-pub use crate::charts::{Chart, ChartKind, ChartSeries, LinearScale, nice_ticks};
+pub use crate::canvas::{
+    CanvasPainter, CanvasTransform, CanvasView, PathBounds, PathCmd, Vec2, VectorPath,
+    distance_point_to_segment, point_in_circle, point_in_path, point_in_polygon, point_in_rect,
+};
+pub use crate::charts::{
+    Chart, ChartHover, ChartHoverHandler, ChartKind, ChartSeries, LinearScale, nice_ticks,
+};
 pub use crate::command::{
     Command, CommandError, CommandOverride, CommandRegistry, InvokePlainUiCommand, command_button,
     dispatch_command, global_registry, install_global_listener, register_command,
@@ -37,16 +42,17 @@ pub use crate::components::{
     HoverCard, HoverCardConfig, IconButton, IconPosition, Input, Label, LabelConfig, LabelPosition,
     ListBox, ListBoxConfig, ListBoxHandle, ListBoxItem, MenuConfig, MenuItem, NumberInputConfig,
     NumberInputState, Orientation, OverscrollBehavior, Popover, PopoverConfig, ProgressBar,
-    ProgressBarConfig, RadioButton, RadioConfig, RadioGroup, ScrollArea, ScrollBehaviorConfig,
-    ScrollMargin, ScrollOrientation, ScrollPadding, ScrollSnapAlign, ScrollSnapConfig,
-    ScrollSnapStrictness, Scrollbar, ScrollbarStyle, ScrollbarVisibility, Select, SelectConfig,
-    SelectableTextState, Separator, SeparatorConfig, Sheet, SheetConfig, Skeleton, SkeletonConfig,
-    SkeletonShape, Slider, SliderConfig, SliderDragPolicy, SliderHandle, SortDirection, SortState,
-    Spinner, SpinnerConfig, SplitButton, Switch, SwitchConfig, SwitchHandle, Tabs, TabsConfig,
-    TabsOrientation, TabsVariant, TextInputConfig, TextInputState, Textarea, Toast, ToastConfig,
-    ToastData, ToastHandle, ToastHost, ToastPosition, ToastVariant, ToggleButton, ToggleHandle,
-    Tooltip, TooltipConfig, TooltipExt, TooltipLayer, TooltipPlacement, TriggerMode,
-    ValidationState, WithTooltip, notify_toast, scroll_item_into_view, sort_rows,
+    ProgressBarConfig, RadioButton, RadioConfig, RadioGroup, RadioGroupHandle, ScrollArea,
+    ScrollBehaviorConfig, ScrollMargin, ScrollOrientation, ScrollPadding, ScrollSnapAlign,
+    ScrollSnapConfig, ScrollSnapStrictness, Scrollbar, ScrollbarStyle, ScrollbarVisibility, Select,
+    SelectConfig, SelectableTextState, Separator, SeparatorConfig, Sheet, SheetConfig, Skeleton,
+    SkeletonConfig, SkeletonShape, Slider, SliderConfig, SliderDragPolicy, SliderHandle,
+    SortDirection, SortState, Spinner, SpinnerConfig, SplitButton, Switch, SwitchConfig,
+    SwitchHandle, Tabs, TabsConfig, TabsHandle, TabsOrientation, TabsVariant, TextInputConfig,
+    TextInputState, Textarea, Toast, ToastConfig, ToastData, ToastHandle, ToastHost, ToastPosition,
+    ToastVariant, ToggleButton, ToggleHandle, Tooltip, TooltipConfig, TooltipExt, TooltipLayer,
+    TooltipPlacement, TriggerMode, ValidationState, WithTooltip, notify_toast,
+    scroll_item_into_view, sort_rows,
 };
 pub use crate::config::{
     ButtonDefaults, ComponentConfigMerge, ConfigError, PalettePreset, PlainUI, PlainUIBuilder,

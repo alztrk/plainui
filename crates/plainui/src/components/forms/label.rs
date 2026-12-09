@@ -7,7 +7,10 @@ use crate::style::{Style, StyleProps};
 use crate::styling::TokenStyleExt;
 use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{LineHeight, TextSize, Weight};
-use gpui::{AnyElement, ElementId, Entity, IntoElement, ParentElement, Styled, div};
+use gpui::{
+    AnyElement, ElementId, Entity, FocusHandle, InteractiveElement, IntoElement, ParentElement,
+    Styled, div,
+};
 
 /// Reusable label configuration (static data only; callbacks and
 /// runtime state stay on the builder). Apply with `.config(..)`:
@@ -137,6 +140,7 @@ pub struct Label {
     weight: Weight,
     line_height: LineHeight,
     required: bool,
+    for_focus_handle: Option<FocusHandle>,
     selectable: Option<Entity<SelectableTextState>>,
     styles: StyleProps,
     identity: Option<ElementId>,
@@ -174,6 +178,7 @@ impl Label {
                 .unwrap_or(Weight::Medium),
             line_height: LineHeight::Snug,
             required: false,
+            for_focus_handle: None,
             selectable: None,
             identity: None,
             motion: None,
@@ -368,6 +373,31 @@ impl Label {
         self
     }
 
+    /// Associate this label with a control by its focus handle:
+    /// clicking the label focuses the control (and the label shows
+    /// a pointing-hand cursor). The builder name follows the crate's
+    /// `for_*` association pattern (`AccessibilityInfo::for_role`,
+    /// `GroupPosition::for_index`, …) rather than the `focus_handle`
+    /// builder used for a component's *own* handle — this handle
+    /// belongs to the associated control, not to the label.
+    ///
+    /// Accessibility: the label keeps the `Label` role and its
+    /// accessible name is set from the visible text (unless
+    /// `.accessible_label(..)` overrides it). `AccessibilityInfo`
+    /// has no label→control association field (`labelled_by` is the
+    /// inverse direction — a control naming its label), so no
+    /// association field is set here; controls that need the
+    /// explicit relationship should set `.labelled_by(..)` on their
+    /// own accessibility config.
+    #[must_use]
+    pub fn for_focus(mut self, handle: FocusHandle) -> Label {
+        self.for_focus_handle = Some(handle);
+        if self.accessibility.name.is_none() {
+            self.accessibility.name = Some(self.text.clone());
+        }
+        self
+    }
+
     /// Render through a selectable-text entity instead of a plain div
     /// (the entity's text should match this label's text).
     #[must_use]
@@ -424,6 +454,16 @@ impl IntoElement for Label {
                     .typography_token(&theme.tokens, self.size, Weight::SemiBold, self.line_height)
                     .text_theme(&theme, SemanticColor::Destructive)
                     .child("*"),
+            );
+        }
+        if let Some(handle) = &self.for_focus_handle {
+            let handle = handle.clone();
+            row = row.cursor(gpui::CursorStyle::PointingHand).on_mouse_up(
+                gpui::MouseButton::Left,
+                move |_event, window, _cx| {
+                    handle.focus(window);
+                    crate::focus::track(window, &handle);
+                },
             );
         }
         crate::accessibility::wrap_accessible(

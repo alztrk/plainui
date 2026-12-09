@@ -4,7 +4,7 @@ use crate::style::{Style, StyleProps};
 use crate::styling::TokenStyleExt;
 use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{LineHeight, Radius, TextSize, Weight};
-use gpui::{AnyElement, ElementId, Hsla, IntoElement, ParentElement, Styled, div};
+use gpui::{AnyElement, ElementId, Hsla, IntoElement, ParentElement, Styled, StyledImage, div};
 
 /// Avatar diameter step.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -147,6 +147,7 @@ pub struct Avatar {
     size: AvatarSize,
     initials: gpui::SharedString,
     content: Option<AnyElement>,
+    image: Option<gpui::ImageSource>,
     background: Option<Hsla>,
     styles: StyleProps,
     identity: Option<ElementId>,
@@ -182,6 +183,7 @@ impl Avatar {
             size: AvatarSize::Md,
             initials: initials.into(),
             content: None,
+            image: None,
             background: None,
             identity: None,
             motion: None,
@@ -350,6 +352,19 @@ impl Avatar {
         self
     }
 
+    /// Image source (path, URI, embedded asset, `Arc<RenderImage>`,
+    /// or custom loader — anything [`gpui::ImageSource`] accepts,
+    /// rendered with cover fit inside the circle). The initials are
+    /// rendered *under* the image, so while the image loads — or if
+    /// loading fails — the initials remain visible as the fallback.
+    /// Custom `.content(..)` takes precedence: when set, the image
+    /// is not rendered.
+    #[must_use]
+    pub fn image(mut self, source: impl Into<gpui::ImageSource>) -> Avatar {
+        self.image = Some(source.into());
+        self
+    }
+
     /// Explicit background (defaults deterministically from initials).
     #[must_use]
     pub fn background(mut self, background: Hsla) -> Avatar {
@@ -408,6 +423,7 @@ impl IntoElement for Avatar {
                 .into(),
         };
         let mut element = div()
+            .relative()
             .size(diameter)
             .flex()
             .items_center()
@@ -418,6 +434,9 @@ impl IntoElement for Avatar {
         if let Some(content) = self.content {
             element = element.child(content);
         } else {
+            // Initials render first (underneath): a loading or
+            // failed image paints nothing over them, so they stay
+            // visible as the fallback.
             element = element.child(
                 div()
                     .typography_token(
@@ -429,6 +448,16 @@ impl IntoElement for Avatar {
                     .text_color(fg)
                     .child(self.derived_initials()),
             );
+            if let Some(source) = self.image {
+                element = element.child(
+                    gpui::img(source)
+                        .absolute()
+                        .inset_0()
+                        .size_full()
+                        .rounded_token(&theme.tokens, Radius::Full)
+                        .object_fit(gpui::ObjectFit::Cover),
+                );
+            }
         }
         crate::accessibility::wrap_accessible(
             crate::motion::wrap_config_motion_effect(

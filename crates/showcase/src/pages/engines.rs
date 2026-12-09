@@ -3,8 +3,8 @@
 use super::helpers::{note, snippet};
 use crate::app::Showcase;
 use plainui::gpui::{
-    Context, Div, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement,
-    Styled, div, px,
+    Context, Div, InteractiveElement, IntoElement, MouseButton, ParentElement,
+    StatefulInteractiveElement, Styled, div, point, px,
 };
 use plainui::prelude::*;
 use plainui::semantic::SemanticColor;
@@ -2126,6 +2126,130 @@ impl Showcase {
                         }),
                 ),
             )
+            .child(self.section(
+                "Recipe: Node Editor (draggable nodes + canvas edges)",
+                {
+                    let nodes_snapshot: Vec<(f32, f32, String)> =
+                        self.recipe_nodes.borrow().clone();
+                    let weak_drag = Self::weak(cx);
+                    let weak_move = weak_recipe.clone();
+                    let weak_up = weak_recipe.clone();
+                    let node_drag = self.recipe_node_drag.clone();
+                    let edge_color = theme.colors.get(SemanticColor::MutedForeground);
+                    let mut stage = div()
+                        .relative()
+                        .w(px(560.0))
+                        .h(px(300.0))
+                        .rounded(px(12.0))
+                        .bg(theme.colors.get(SemanticColor::Muted))
+                        .on_mouse_move(move |event, _window, app| {
+                            let mut drag = node_drag.borrow_mut();
+                            if let Some((ix, dx, dy)) = *drag {
+                                let pos = event.position;
+                                let _ = weak_move.update(app, |this, cx| {
+                                    let mut nodes = this.recipe_nodes.borrow_mut();
+                                    if let Some(node) = nodes.get_mut(ix) {
+                                        node.0 = (f32::from(pos.x) - dx).clamp(0.0, 450.0);
+                                        node.1 = (f32::from(pos.y) - dy).clamp(0.0, 256.0);
+                                    }
+                                    cx.notify();
+                                });
+                            }
+                        })
+                        .on_mouse_up(
+                            MouseButton::Left,
+                            move |_event, _window, app| {
+                                let _ = weak_up.update(app, |this, cx| {
+                                    *this.recipe_node_drag.borrow_mut() = None;
+                                    cx.notify();
+                                });
+                            },
+                        );
+                    // Edges underlay (canvas, same coordinate space).
+                    let edges: Vec<((f32, f32), (f32, f32))> = [(0usize, 1usize), (1, 2)]
+                        .iter()
+                        .filter_map(|&(a, b)| {
+                            let pa = nodes_snapshot.get(a)?;
+                            let pb = nodes_snapshot.get(b)?;
+                            Some((
+                                (pa.0 + 55.0, pa.1 + 22.0),
+                                (pb.0 + 55.0, pb.1 + 22.0),
+                            ))
+                        })
+                        .collect();
+                    stage = stage.child(
+                        div().absolute().inset_0().child(
+                            CanvasView::new()
+                                .theme(theme.clone())
+                                .height(300.0)
+                                .paint(move |painter, _bounds, _cx| {
+                                    for (a, b) in &edges {
+                                        painter.line(
+                                            Vec2::new(a.0, a.1),
+                                            Vec2::new(b.0, b.1),
+                                            2.0,
+                                            edge_color,
+                                        );
+                                    }
+                                }),
+                        ),
+                    );
+                    for (ix, (x, y, label)) in nodes_snapshot.iter().enumerate() {
+                        let label = label.clone();
+                        let weak_down = weak_drag.clone();
+                        let drag_cell = self.recipe_node_drag.clone();
+                        let node_x = *x;
+                        let node_y = *y;
+                        stage = stage.child(
+                            div()
+                                .id(plainui::gpui::ElementId::Name(
+                                    format!("recipe-node-{label}").into(),
+                                ))
+                                .absolute()
+                                .left(px(*x))
+                                .top(px(*y))
+                                .w(px(110.0))
+                                .h(px(44.0))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .rounded(px(10.0))
+                                .border_1()
+                                .border_color(theme.colors.get(SemanticColor::Border))
+                                .bg(theme.colors.get(SemanticColor::SurfaceElevated))
+                                .text_color(
+                                    theme.colors.get(SemanticColor::SurfaceElevatedForeground),
+                                )
+                                .child(label.clone())
+                                .on_mouse_down(
+                                    MouseButton::Left,
+                                    move |event, _window, app| {
+                                        let pos = event.position;
+                                        *drag_cell.borrow_mut() = Some((
+                                            ix,
+                                            f32::from(pos.x) - node_x,
+                                            f32::from(pos.y) - node_y,
+                                        ));
+                                        let _ = weak_down.update(app, |this, cx| {
+                                            this.last_event =
+                                                format!("Node editor: drag {label}");
+                                            cx.notify();
+                                        });
+                                    },
+                                ),
+                        );
+                    }
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(theme.tokens.spacing(3.0))
+                        .child(stage)
+                        .child(note(
+                            theme,
+                            "Drag any node: edges repaint from node centers (CanvasView underlay). Pointer Capture multi-target sessions remain future work — this recipe uses stage-level mouse tracking over public events only.",
+                        ))
+                },
+            ))
     }
 
     pub(crate) fn connected_page(&self, cx: &mut Context<Self>) -> Div {

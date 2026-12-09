@@ -672,14 +672,15 @@ impl AdvancedGradientConfig {
 
 /// Bounded gradient mesh: a regular control-point grid (at
 /// most 9x9) with per-point colours (real mesh interpolation,
-/// not stacked radial gradients). Painting rasterizes only the
-/// control colours through the bounded gradient-texture cache
-/// and lets GPU texture filtering interpolate bilinearly
-/// between them when the sprite stretches to the bounds.
-/// Topology is static data; animated meshes rebuild the tiny
-/// control texture through the cache (bounded by the rendering
-/// config). Callers who need exact OKLCH CPU interpolation can
-/// use [`Self::rasterize_rgba`] directly.
+/// not stacked radial gradients). Painting rasterizes the
+/// exact OKLCH bilinear interpolation ([`Self::rasterize_rgba`])
+/// at the bounded gradient-texture bucket size through the
+/// bounded gradient-texture cache (the same fallback
+/// [`AdvancedGradientConfig`] takes when its GPU shader cannot
+/// render the configured interpolation exactly); only the
+/// residual bucket-to-bounds upscale is GPU filtering. Topology
+/// is static data; animated meshes re-rasterize through the
+/// cache (bounded by the rendering config).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GradientMeshConfig {
     /// Control-point columns (1..=9).

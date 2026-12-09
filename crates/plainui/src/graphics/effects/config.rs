@@ -48,8 +48,13 @@ pub struct EffectConfig {
     /// Inner shadow (SDF falloff inside the element bounds).
     pub inner_shadow: Option<InnerShadowConfig>,
     /// Inner glow (SDF falloff additively tinted inside bounds).
-    /// If both inner shadow and glow are set, shadow wins (v1
-    /// single-inner-effect shader contract).
+    /// If both inner shadow and glow are set, shadow wins on
+    /// every current renderer: the fx uniform carries a single
+    /// inner colour/params slot (`inner_kind` 1 = shadow,
+    /// 2 = glow) shared by the DirectX HLSL and Blade/WGSL fx
+    /// shaders, so applying both would need a second uniform
+    /// slot plus scene/window plumbing — not yet implemented
+    /// (the glow is not silently substituted; shadow wins).
     pub inner_glow: Option<InnerShadowConfig>,
     /// User custom fragment shader (DirectX; see `crate::shaders`).
     /// When supported it replaces the fx composite shader for both
@@ -201,7 +206,8 @@ impl EffectConfig {
         self
     }
 
-    /// Inner glow (applies when no inner shadow is set).
+    /// Inner glow (applies when no inner shadow is set; shadow
+    /// wins when both are set — see the `inner_glow` field).
     #[must_use]
     pub const fn inner_glow(mut self, glow: InnerShadowConfig) -> EffectConfig {
         self.inner_glow = Some(glow);

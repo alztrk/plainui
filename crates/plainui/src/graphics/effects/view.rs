@@ -217,17 +217,30 @@ impl Element for EffectView {
             }
         };
         // Gradient mesh painted under the child (wins over the
-        // advanced gradient): only the <=9x9 control colours are
-        // rasterized (through the bounded gradient cache); the
-        // bilinear interpolation between control points is done
-        // by GPU texture filtering when the atlas sprite is
-        // scaled to the element bounds — no per-pixel CPU
-        // rasterization. (Interpolation therefore happens in
-        // texture space, not OKLCH; `rasterize_rgba` remains the
-        // exact-CPU-interpolation API for callers who need it.)
+        // advanced gradient): rasterized with the exact OKLCH
+        // per-pixel path (`rasterize_rgba`, via `rasterize_bmp`)
+        // at the bounded gradient-texture bucket size through the
+        // bounded gradient cache — the same fallback the advanced
+        // gradient takes when its GPU shader cannot render the
+        // configured interpolation exactly (see `gpu_exact`).
+        // The mesh has no interpolation-mode field and its CPU
+        // path is defined as OKLCH bilinear, so exactness is
+        // required unconditionally here (a 1x1 mesh is unaffected:
+        // every texel is the single control colour). Previously
+        // only the <=9x9 control colours were uploaded and GPU
+        // texture filtering interpolated bilinearly in texture
+        // space, silently substituting linear interpolation for
+        // the documented OKLCH path. Residual inexactness is only
+        // the GPU upscale from bucket to bounds (as for the
+        // advanced-gradient texture fallback).
         if let Some(mesh) = &self.config.mesh_gradient {
             if bounds.size.width > px(0.0) && bounds.size.height > px(0.0) {
-                let (bw, bh) = (mesh.cols.max(1) as u32, mesh.rows.max(1) as u32);
+                let limits = crate::rendering::rendering_config();
+                let (bw, bh) = crate::rendering::bucket_size(
+                    f32::from(bounds.size.width),
+                    f32::from(bounds.size.height),
+                    limits.gradient_texture_max_px,
+                );
                 let key = mesh.cache_key(&theme, bw, bh);
                 let mesh_ref = mesh;
                 let theme_ref = &theme;

@@ -18,14 +18,35 @@
 //! `TextInputState::set_value`, which places the selection at
 //! the end — mid-string edits therefore re-anchor the caret to
 //! the end (the common append/backspace flow is unaffected).
+//!
+//! Builder parity with `TextInputState` (styles, slots,
+//! accessibility, focus-visible, identity, font, paragraph
+//! direction, validation, focus/submit handlers, behavior
+//! preset/peer id, mouse enter/leave, inner motion/effect via
+//! `text_input_config`) delegates to the inner entity exactly
+//! as in `PasswordInputState`. The mask pattern stays
+//! constructor-owned (not part of `MaskedInputConfig`).
 
-use crate::components::text_input::TextInputState;
+use crate::components::text_input::{TextInputState, ValidationState};
+use crate::style::Style as PlainStyle;
 use crate::theme::Theme;
+use crate::tokens::{TextSize, Weight};
 use gpui::{
-    App, AppContext, Context, Entity, IntoElement, ParentElement, Render, Styled, Window, div,
+    App, AppContext, Context, ElementId, Entity, FocusHandle, Focusable, InteractiveElement,
+    IntoElement, ParentElement, Render, SharedString, StatefulInteractiveElement, Styled, Window,
+    div,
 };
 use std::cell::{Cell, RefCell};
+use std::ops::Range;
 use std::rc::Rc;
+
+/// Deferred `TextInputState` builder application (see
+/// `PasswordInputState`): applied idempotently at sync via a
+/// spare-swap, preserving the inner focus handle/tasks.
+type TextInputApply = Rc<dyn Fn(TextInputState) -> TextInputState + 'static>;
+
+/// Mouse enter/leave handler (sibling-component convention).
+pub type MaskedMouseHandler = Rc<dyn Fn(&mut Window, &mut App) + 'static>;
 
 /// Mask change handler receiving the formatted value.
 pub type MaskedHandler = Rc<dyn Fn(&str, &mut Window, &mut App) + 'static>;
@@ -84,6 +105,11 @@ struct MaskCore {
     last_formatted: RefCell<String>,
     applying: Cell<bool>,
     theme: RefCell<Option<Theme>>,
+    validation: Cell<ValidationState>,
+    paragraph_direction: RefCell<Option<crate::text_engine::ParagraphDirection>>,
+    apply_inner: RefCell<Vec<TextInputApply>>,
+    on_mouse_enter: RefCell<Option<MaskedMouseHandler>>,
+    on_mouse_leave: RefCell<Option<MaskedMouseHandler>>,
     on_change: RefCell<Option<MaskedHandler>>,
     // Builder generation vs. last-applied-to-inner generation.
     generation: Cell<u64>,
@@ -126,6 +152,63 @@ impl MaskCore {
     }
 }
 
+/// Reusable masked-input defaults (mirrors the minimal
+/// `NumberInputConfig` sibling shape; central `PlainUIConfig`
+/// registration happens centrally, not here). The mask pattern
+/// itself stays constructor-owned.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct MaskedInputConfig {
+    /// Disabled state.
+    pub disabled: Option<bool>,
+    /// Read-only state.
+    pub read_only: Option<bool>,
+    /// Placeholder text.
+    pub placeholder: Option<&'static str>,
+}
+
+impl MaskedInputConfig {
+    /// Empty configuration (no fields set).
+    #[must_use]
+    pub const fn new() -> MaskedInputConfig {
+        MaskedInputConfig {
+            disabled: None,
+            read_only: None,
+            placeholder: None,
+        }
+    }
+
+    /// Set disabled.
+    #[must_use]
+    pub const fn disabled(mut self, value: bool) -> MaskedInputConfig {
+        self.disabled = Some(value);
+        self
+    }
+
+    /// Set read-only.
+    #[must_use]
+    pub const fn read_only(mut self, value: bool) -> MaskedInputConfig {
+        self.read_only = Some(value);
+        self
+    }
+
+    /// Set placeholder.
+    #[must_use]
+    pub const fn placeholder(mut self, value: &'static str) -> MaskedInputConfig {
+        self.placeholder = Some(value);
+        self
+    }
+}
+
+impl crate::config::ComponentConfigMerge for MaskedInputConfig {
+    fn merged(self, other: MaskedInputConfig) -> MaskedInputConfig {
+        MaskedInputConfig {
+            disabled: other.disabled.or(self.disabled),
+            read_only: other.read_only.or(self.read_only),
+            placeholder: other.placeholder.or(self.placeholder),
+        }
+    }
+}
+
 /// Masked input entity (owning a `TextInputState`).
 pub struct MaskedInputState {
     core: Rc<MaskCore>,
@@ -155,6 +238,11 @@ impl MaskedInputState {
             last_formatted: RefCell::new(String::new()),
             applying: Cell::new(false),
             theme: RefCell::new(None),
+            validation: Cell::new(ValidationState::None),
+            paragraph_direction: RefCell::new(None),
+            apply_inner: RefCell::new(Vec::new()),
+            on_mouse_enter: RefCell::new(None),
+            on_mouse_leave: RefCell::new(None),
             on_change: RefCell::new(None),
             generation: Cell::new(1),
             applied_generation: Cell::new(0),
@@ -265,6 +353,327 @@ impl MaskedInputState {
         self
     }
 
+    /// Apply a reusable [`MaskedInputConfig`]: only set fields
+    /// are applied; later builders override the config.
+    #[must_use]
+    pub fn config(self, config: MaskedInputConfig) -> MaskedInputState {
+        if let Some(v) = config.disabled {
+            self.core.disabled.set(v);
+        }
+        if let Some(v) = config.read_only {
+            self.core.read_only.set(v);
+        }
+        if let Some(v) = config.placeholder {
+            *self.core.placeholder.borrow_mut() = v.to_string();
+        }
+        self.core.bump();
+        self
+    }
+
+    /// Apply a reusable inner [`TextInputConfig`] (placeholder/
+    /// styles/accessibility/motion/effect passthrough). Later
+    /// builders override; wrapper flags still win at sync.
+    #[must_use]
+    pub fn text_input_config(
+        self,
+        config: crate::components::text_input::TextInputConfig,
+    ) -> MaskedInputState {
+        self.push_apply(move |state| state.config(config.clone()))
+    }
+
+    /// Store a deferred inner-builder application; bumps the
+    /// sync generation.
+    fn push_apply(
+        self,
+        apply: impl Fn(TextInputState) -> TextInputState + 'static,
+    ) -> MaskedInputState {
+        self.core
+            .apply_inner
+            .borrow_mut()
+            .push(Rc::new(apply) as TextInputApply);
+        self.core.bump();
+        self
+    }
+
+    /// Accessibility semantics for the inner field (merged into
+    /// the inner `TextInput` role node).
+    #[must_use]
+    pub fn accessibility(
+        self,
+        config: crate::accessibility::AccessibilityConfig,
+    ) -> MaskedInputState {
+        self.push_apply(move |state| state.accessibility(config.clone()))
+    }
+
+    /// Accessible name of the inner field.
+    #[must_use]
+    pub fn accessible_label(self, label: impl Into<SharedString>) -> MaskedInputState {
+        let label = label.into();
+        self.push_apply(move |state| state.accessible_label(label.clone()))
+    }
+
+    /// Accessible description of the inner field.
+    #[must_use]
+    pub fn accessible_description(self, description: impl Into<SharedString>) -> MaskedInputState {
+        let description = description.into();
+        self.push_apply(move |state| state.accessible_description(description.clone()))
+    }
+
+    /// Focus-visible indicator style (keyboard focus only).
+    #[must_use]
+    pub fn focus_visible(self, build: impl FnOnce(PlainStyle) -> PlainStyle) -> MaskedInputState {
+        let style = build(PlainStyle::new());
+        self.push_apply(move |state| state.focus_visible(|_| style))
+    }
+
+    /// Custom visual variant style (merged under `.style(..)`).
+    #[must_use]
+    pub fn custom_variant(self, style: PlainStyle) -> MaskedInputState {
+        self.push_apply(move |state| state.custom_variant(style))
+    }
+
+    /// Explicit element identity for the inner field's
+    /// config-level motion/effect state.
+    #[must_use]
+    pub fn id(self, id: impl Into<ElementId>) -> MaskedInputState {
+        let id = id.into();
+        self.push_apply(move |state| state.id(id.clone()))
+    }
+
+    /// Stable list key for the inner field (alias of `.id(..)`).
+    #[must_use]
+    pub fn key(self, key: impl Into<ElementId>) -> MaskedInputState {
+        let key = key.into();
+        self.push_apply(move |state| state.key(key.clone()))
+    }
+
+    /// Reusable style overrides for the inner field (applied by
+    /// the inner render's own `apply_all`).
+    #[must_use]
+    pub fn style(self, style: PlainStyle) -> MaskedInputState {
+        self.push_apply(move |state| state.style(style))
+    }
+
+    /// Enable/disable selection gestures on the inner field.
+    #[must_use]
+    pub fn user_select(self, enabled: bool) -> MaskedInputState {
+        self.push_apply(move |state| state.user_select(enabled))
+    }
+
+    /// Hover-state style overrides for the inner field.
+    #[must_use]
+    pub fn hover_style(self, style: PlainStyle) -> MaskedInputState {
+        self.push_apply(move |state| state.hover_style(style))
+    }
+
+    /// Focus-state style overrides for the inner field.
+    #[must_use]
+    pub fn focus_style(self, style: PlainStyle) -> MaskedInputState {
+        self.push_apply(move |state| state.focus_style(style))
+    }
+
+    /// Active/pressed-state style overrides for the inner field.
+    #[must_use]
+    pub fn active_style(self, style: PlainStyle) -> MaskedInputState {
+        self.push_apply(move |state| state.active_style(style))
+    }
+
+    /// Hover-state style built by a closure over an empty style.
+    #[must_use]
+    pub fn hover(self, build: impl FnOnce(PlainStyle) -> PlainStyle) -> MaskedInputState {
+        let style = build(PlainStyle::new());
+        self.push_apply(move |state| state.hover(|_| style))
+    }
+
+    /// Focus-state style built by a closure over an empty style.
+    #[must_use]
+    pub fn focus_style_with(
+        self,
+        build: impl FnOnce(PlainStyle) -> PlainStyle,
+    ) -> MaskedInputState {
+        let style = build(PlainStyle::new());
+        self.push_apply(move |state| state.focus_style_with(|_| style))
+    }
+
+    /// Active-state style built by a closure over an empty style.
+    #[must_use]
+    pub fn active(self, build: impl FnOnce(PlainStyle) -> PlainStyle) -> MaskedInputState {
+        let style = build(PlainStyle::new());
+        self.push_apply(move |state| state.active(|_| style))
+    }
+
+    /// Disabled-state style built by a closure over an empty style.
+    #[must_use]
+    pub fn disabled_style(self, build: impl FnOnce(PlainStyle) -> PlainStyle) -> MaskedInputState {
+        let style = build(PlainStyle::new());
+        self.push_apply(move |state| state.disabled_style(|_| style))
+    }
+
+    /// Leading slot view inside the inner field.
+    #[must_use]
+    pub fn leading(self, view: Entity<impl Render>) -> MaskedInputState {
+        self.push_apply(move |state| state.leading(view.clone()))
+    }
+
+    /// Trailing slot view inside the inner field.
+    #[must_use]
+    pub fn trailing(self, view: Entity<impl Render>) -> MaskedInputState {
+        self.push_apply(move |state| state.trailing(view.clone()))
+    }
+
+    /// Focus handler for the inner field (register before
+    /// first render for guaranteed wiring, as on `TextInputState`).
+    #[must_use]
+    pub fn on_focus(self, handler: impl Fn(&mut Window, &mut App) + 'static) -> MaskedInputState {
+        let handler: Rc<dyn Fn(&mut Window, &mut App) + 'static> = Rc::new(handler);
+        self.push_apply(move |state| {
+            let handler = handler.clone();
+            state.on_focus(move |window, app| handler(window, app))
+        })
+    }
+
+    /// Blur handler for the inner field (see `on_focus` note).
+    #[must_use]
+    pub fn on_blur(self, handler: impl Fn(&mut Window, &mut App) + 'static) -> MaskedInputState {
+        let handler: Rc<dyn Fn(&mut Window, &mut App) + 'static> = Rc::new(handler);
+        self.push_apply(move |state| {
+            let handler = handler.clone();
+            state.on_blur(move |window, app| handler(window, app))
+        })
+    }
+
+    /// Submit handler (Enter in the inner single-line field)
+    /// receiving the current formatted value. Note the inner
+    /// raw text equals the formatted value after `on_change`
+    /// write-back, except mid-edit transients.
+    #[must_use]
+    pub fn on_submit(
+        self,
+        handler: impl Fn(&str, &mut Window, &mut App) + 'static,
+    ) -> MaskedInputState {
+        let handler: Rc<dyn Fn(&str, &mut Window, &mut App) + 'static> = Rc::new(handler);
+        self.push_apply(move |state| {
+            let handler = handler.clone();
+            state.on_submit(move |text, window, app| handler(text, window, app))
+        })
+    }
+
+    /// Font size step of the inner field.
+    #[must_use]
+    pub fn font_size(self, size: TextSize) -> MaskedInputState {
+        self.push_apply(move |state| state.font_size(size))
+    }
+
+    /// Font weight of the inner field.
+    #[must_use]
+    pub fn font_weight(self, weight: Weight) -> MaskedInputState {
+        self.push_apply(move |state| state.font_weight(weight))
+    }
+
+    /// Paragraph direction mode of the inner field.
+    #[must_use]
+    pub fn paragraph_direction(
+        self,
+        direction: crate::text_engine::ParagraphDirection,
+    ) -> MaskedInputState {
+        *self.core.paragraph_direction.borrow_mut() = Some(direction);
+        self.core.bump();
+        self
+    }
+
+    /// Resolved paragraph direction at the inner caret.
+    #[must_use]
+    pub fn resolved_direction(&self, cx: &App) -> crate::text_engine::TextDirection {
+        self.input.read(cx).resolved_direction()
+    }
+
+    /// Validation state (border colour) of the inner field.
+    #[must_use]
+    pub fn validation(self, validation: ValidationState) -> MaskedInputState {
+        self.core.validation.set(validation);
+        self.core.bump();
+        self
+    }
+
+    /// Update validation styling after creation.
+    pub fn set_validation(&mut self, validation: ValidationState, cx: &mut Context<Self>) {
+        self.core.validation.set(validation);
+        self.core.bump();
+        let input = self.input.clone();
+        input.update(cx, |state, inner_cx| {
+            state.set_validation(validation, inner_cx);
+        });
+        cx.notify();
+    }
+
+    /// Apply a named headless behaviour preset from the active
+    /// config as editable policy on the inner field (later
+    /// wrapper builders/setters override its flags at sync).
+    #[must_use]
+    pub fn behavior_preset(self, name: &str) -> MaskedInputState {
+        let name = name.to_string();
+        self.push_apply(move |state| state.behavior_preset(&name))
+    }
+
+    /// Automatic peer-state publishing id for the inner field.
+    #[must_use]
+    pub fn peer_id(self, id: impl Into<String>) -> MaskedInputState {
+        let id = id.into();
+        self.push_apply(move |state| state.peer_id(id.clone()))
+    }
+
+    /// Mouse-enter handler on the wrapper (suppressed while
+    /// disabled; passive — never stops propagation).
+    #[must_use]
+    pub fn on_mouse_enter(
+        self,
+        handler: impl Fn(&mut Window, &mut App) + 'static,
+    ) -> MaskedInputState {
+        *self.core.on_mouse_enter.borrow_mut() = Some(Rc::new(handler));
+        self
+    }
+
+    /// Mouse-leave handler on the wrapper (suppressed while
+    /// disabled; passive).
+    #[must_use]
+    pub fn on_mouse_leave(
+        self,
+        handler: impl Fn(&mut Window, &mut App) + 'static,
+    ) -> MaskedInputState {
+        *self.core.on_mouse_leave.borrow_mut() = Some(Rc::new(handler));
+        self
+    }
+
+    /// Focus the inner field (blocked while disabled).
+    pub fn focus(&self, window: &mut Window, cx: &mut App) {
+        let handle = self.input.read(cx).focus_handle(cx);
+        handle.focus(window);
+    }
+
+    /// Whether the inner field currently has keyboard focus.
+    #[must_use]
+    pub fn is_focused(&self, cx: &App) -> bool {
+        self.input.read(cx).is_focused()
+    }
+
+    /// Headless editable-policy snapshot of the inner field.
+    #[must_use]
+    pub fn editable_config(&self, cx: &App) -> crate::interaction::EditableConfig {
+        self.input.read(cx).editable_config()
+    }
+
+    /// Currently selected text in the inner field.
+    #[must_use]
+    pub fn selected_text(&self, cx: &App) -> String {
+        self.input.read(cx).selected_text().to_string()
+    }
+
+    /// Selection byte range in the inner field.
+    #[must_use]
+    pub fn selection_range(&self, cx: &App) -> Range<usize> {
+        self.input.read(cx).selection_range()
+    }
+
     fn sync_inner(&self, cx: &mut Context<Self>) {
         // An initial value is applied once, on first render,
         // independent of the builder generation gate below.
@@ -286,11 +695,28 @@ impl MaskedInputState {
         let read_only = self.core.read_only.get();
         let placeholder = self.core.placeholder.borrow().clone();
         let theme = self.core.theme.borrow().clone();
+        let validation = self.core.validation.get();
+        let paragraph_direction = *self.core.paragraph_direction.borrow();
+        let applies = self.core.apply_inner.borrow().clone();
         let input = self.input.clone();
         input.update(cx, |state, inner_cx| {
+            // Deferred consuming builders have no `&mut`
+            // setters on `TextInputState`; spare-swap, apply
+            // to the owned state, swap back (see password).
+            let spare = TextInputState::new(inner_cx);
+            let mut owned = std::mem::replace(state, spare);
+            for apply in &applies {
+                owned = apply(owned);
+            }
+            *state = owned;
+            // Wrapper-owned flags win over preset/config flags.
             state.set_disabled(disabled);
             state.set_readonly(read_only);
             state.set_placeholder(placeholder);
+            state.set_validation(validation, inner_cx);
+            if let Some(direction) = paragraph_direction {
+                state.set_paragraph_direction(direction);
+            }
             if let Some(theme) = theme {
                 state.set_theme(theme, inner_cx);
             }
@@ -298,9 +724,39 @@ impl MaskedInputState {
     }
 }
 
+impl Focusable for MaskedInputState {
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        self.input.read(cx).focus_handle(cx)
+    }
+}
+
 impl Render for MaskedInputState {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_inner(cx);
-        div().flex().child(div().flex_1().child(self.input.clone()))
+        let core = &self.core;
+        let element = div()
+            .id(gpui::ElementId::View(cx.entity_id()))
+            .flex()
+            .child(div().flex_1().child(self.input.clone()));
+        // Passive hover notification (checkbox pattern);
+        // never consumes events from the inner field.
+        if (core.on_mouse_enter.borrow().is_some() || core.on_mouse_leave.borrow().is_some())
+            && !core.disabled.get()
+        {
+            let enter_handler = core.on_mouse_enter.borrow().clone();
+            let leave_handler = core.on_mouse_leave.borrow().clone();
+            return element
+                .on_hover(move |hovered, window, cx| {
+                    if *hovered {
+                        if let Some(handler) = &enter_handler {
+                            handler(window, cx);
+                        }
+                    } else if let Some(handler) = &leave_handler {
+                        handler(window, cx);
+                    }
+                })
+                .into_any_element();
+        }
+        element.into_any_element()
     }
 }

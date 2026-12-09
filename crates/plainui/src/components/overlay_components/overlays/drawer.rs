@@ -501,9 +501,6 @@ impl IntoElement for Drawer {
     }
 }
 
-/// Bottom/top sheet: same edge-panel component with a top/bottom
-/// default side applied by callers via `.config(..side(..))`.
-pub type Sheet = Drawer;
-
-/// Sheet configuration alias (same fields as [`DrawerConfig`]).
-pub type SheetConfig = DrawerConfig;
+// Bottom/top sheets are the dedicated `sheet::Sheet` wrapper
+// (bottom-default Drawer composition with drag handle + snap
+// points) — see the sibling `sheet` module.

@@ -1,0 +1,25 @@
+//! Application-level layout containers: in-app shell pieces
+//! composed from divs/slots (sidebar, toolbar, status bar, title
+//! bar, splittable/resizable/dockable panels).
+//!
+//! These are *content* containers only. OS window chrome and
+//! window options stay in `crate::app` (`shell.rs`), the menu bar
+//! is `crate::app::MenuBar`, and the pure two-pane layout
+//! primitive is `crate::layout_engine::layout::Split` (see
+//! [`split_panel`], which wraps it rather than duplicating it).
+
+pub mod dockable_panel;
+pub mod resizable_panel;
+pub mod sidebar;
+pub mod split_panel;
+pub mod status_bar;
+pub mod title_bar;
+pub mod toolbar;
+
+pub use dockable_panel::{DockablePanel, DockablePanelConfig};
+pub use resizable_panel::{ResizablePanel, ResizablePanelConfig, ResizablePanelHandle};
+pub use sidebar::{Sidebar, SidebarConfig, SidebarHandle, SidebarItem, SidebarSection};
+pub use split_panel::{SplitPanel, SplitPanelConfig};
+pub use status_bar::{StatusBar, StatusBarConfig};
+pub use title_bar::{TitleBar, TitleBarConfig};
+pub use toolbar::{Toolbar, ToolbarConfig, ToolbarDensity, ToolbarGroup};

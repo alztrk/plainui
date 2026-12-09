@@ -15,10 +15,37 @@ use super::button::*;
 use super::core_types::*;
 use super::group::*;
 
-/// Main-action + dropdown split button (controlled `open` state).
+/// Shared uncontrolled open state for [`SplitButton::uncontrolled`]:
+/// clones share one cell, chevron clicks write through it, and the
+/// owner can read/set the open state from outside the component.
+#[derive(Clone, Debug)]
+pub struct SplitButtonHandle(pub Rc<std::cell::Cell<bool>>);
+
+impl SplitButtonHandle {
+    /// New handle with initial open state.
+    #[must_use]
+    pub fn new(open: bool) -> SplitButtonHandle {
+        SplitButtonHandle(Rc::new(std::cell::Cell::new(open)))
+    }
+
+    /// Current open state.
+    #[must_use]
+    pub fn get(&self) -> bool {
+        self.0.get()
+    }
+
+    /// Set open state.
+    pub fn set(&self, open: bool) {
+        self.0.set(open);
+    }
+}
+
+/// Main-action + dropdown split button (controlled `open` state, or
+/// uncontrolled via [`SplitButton::uncontrolled`]).
 pub struct SplitButton {
     pub(super) main: Button,
     pub(super) open: bool,
+    pub(super) handle: Option<SplitButtonHandle>,
     pub(super) menu: Option<AnyElement>,
     pub(super) on_open_change: Option<ToggleHandler>,
     pub(super) peer_id: Option<String>,
@@ -47,6 +74,7 @@ impl SplitButton {
         SplitButton {
             main,
             open,
+            handle: None,
             menu: None,
             on_open_change: None,
             peer_id: None,
@@ -57,6 +85,27 @@ impl SplitButton {
             on_mouse_enter: None,
             on_mouse_leave: None,
         }
+    }
+
+    /// Uncontrolled split button backed by a shared
+    /// [`SplitButtonHandle`]: the effective open state reads from
+    /// the handle, chevron clicks write the toggled value through
+    /// it (and still fire `on_open_change` when set). Mirrors
+    /// `Select::uncontrolled` / `Switch::uncontrolled`.
+    #[must_use]
+    pub fn uncontrolled(main: Button, handle: SplitButtonHandle) -> SplitButton {
+        let open = handle.get();
+        let mut split_button = SplitButton::new(main, open);
+        split_button.handle = Some(handle);
+        split_button
+    }
+
+    /// Effective open state: the handle value in uncontrolled
+    /// mode, the controlled `open` prop otherwise.
+    fn effective_open(&self) -> bool {
+        self.handle
+            .as_ref()
+            .map_or(self.open, SplitButtonHandle::get)
     }
 
     /// Reusable style overrides (merged over the component variant).
@@ -191,8 +240,9 @@ impl IntoElement for SplitButton {
         let theme = resolve_theme(self.main.theme.clone());
         let main_id = self.main.id.clone();
         let tooltip_focus_handle = self.main.focus_handle.clone();
-        let open = self.open;
+        let open = self.effective_open();
         let on_open_change = self.on_open_change.clone();
+        let handle = self.handle.clone();
         let main_button = self.main.joined(Join::First);
         let main_size = main_button.size;
         let split_disabled = main_button.disabled;
@@ -219,21 +269,35 @@ impl IntoElement for SplitButton {
             .joined(Join::Last);
         {
             // Shared overlay-trigger behaviour owns the
-            // chevron toggle contract (controlled `open`).
+            // chevron toggle contract. It stays the single
+            // open-state computer, fed the *effective* open
+            // (controlled prop, or the handle in uncontrolled
+            // mode) as its controlled value; a successful toggle
+            // writes through the handle before peer publishing
+            // and the user's `on_open_change` (Select/Switch
+            // pattern). The click is attached whenever there is
+            // somewhere for the new value to go: a handler, or a
+            // handle (previously a click with neither was a no-op,
+            // which controlled mode without a handler still is).
             let trigger = crate::interaction::OverlayTriggerBehavior::controlled(open)
                 .disabled(split_disabled);
             let peer = self.peer_id.clone();
-            if let Some(handler) = on_open_change {
+            if on_open_change.is_some() || handle.is_some() {
                 chevron = chevron.on_click(move |_event, window, cx| {
                     let mut trigger = trigger;
                     if let Some(next) = trigger.toggle() {
+                        if let Some(handle) = &handle {
+                            handle.set(next);
+                        }
                         if let Some(peer) = &peer {
                             crate::responsive::update_peer_state(window, peer, |peer| {
                                 peer.open = next;
                                 peer.disabled = split_disabled_peer;
                             });
                         }
-                        handler(next, window, cx);
+                        if let Some(handler) = &on_open_change {
+                            handler(next, window, cx);
+                        }
                     }
                 });
             }

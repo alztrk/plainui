@@ -46,12 +46,12 @@ pub use overlay_components::{menus, overlays, toast, tooltip};
 pub use actions::button::{
     Button, ButtonBehavior, ButtonConfig, ButtonGroup, ButtonSize, ButtonStructure,
     ButtonStyleOverride, ButtonVariant, ClickHandler, ContentAlignment, IconButton, IconPosition,
-    InteractionConfig, KeyDownHandler, KeyUpHandler, MouseMoveHandler, SplitButton, ToggleButton,
-    ToggleHandle, ToggleHandler,
+    InteractionConfig, KeyDownHandler, KeyUpHandler, MouseMoveHandler, SplitButton,
+    SplitButtonHandle, ToggleButton, ToggleHandle, ToggleHandler,
 };
 pub use data::datagrid::{
-    DataColumn, DataGrid, GridAlign, GridCellRenderer, GridSelectHandler, GridSortHandler,
-    SortDirection, SortState, sort_rows,
+    DataColumn, DataGrid, GridAlign, GridCellRenderer, GridMultiSelectHandler, GridSelectHandler,
+    GridSortHandler, SortDirection, SortState, sort_rows,
 };
 pub use data::scrollbar::{
     AUTO_HIDE_QUIET, OverscrollBehavior, ScrollArea, ScrollBehaviorConfig, ScrollMargin,

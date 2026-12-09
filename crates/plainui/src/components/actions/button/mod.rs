@@ -68,5 +68,5 @@ pub use core_types::{
 pub use group::{ButtonGroup, ToggleHandle, ToggleHandler};
 pub use icon_button::IconButton;
 pub use interaction_config::InteractionConfig;
-pub use split_button::SplitButton;
+pub use split_button::{SplitButton, SplitButtonHandle};
 pub use toggle::ToggleButton;

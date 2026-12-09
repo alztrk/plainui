@@ -26,14 +26,17 @@
 //! target on that node. TreeGrid stays a grid, not a tree, in
 //! the accessibility tree.
 //!
-//! Rendering: TreeView virtualizes the flattened visible rows
-//! through GPUI `uniform_list` (like the DataGrid body), so only
-//! visible rows build; expansion/selection/keyboard semantics
-//! are unchanged. TreeGrid deliberately keeps its plain
-//! scrolling column: its rows sit inside a fixed-total-width
-//! horizontal-scroll wrapper aligned to typed columns, where a
-//! vertical `uniform_list` would fight the horizontal sizing;
-//! TreeGrid is expected to stay browse-sized.
+//! Rendering: TreeView and TreeGrid both virtualize the
+//! flattened visible rows through GPUI `uniform_list` (like the
+//! DataGrid body), so only visible rows build;
+//! expansion/selection/keyboard semantics are unchanged.
+//! TreeGrid's vertical list resolves the horizontal sizing the
+//! same way DataGrid's does: the list sits inside the existing
+//! fixed-total-width (`content_width`) wrapper inside
+//! `overflow_x_scroll`, and each row carries that same
+//! `content_width`, so the list's definite width and every
+//! row's measured width are exactly the column total (the tree
+//! column keeps its fixed px width) instead of fighting it.
 
 use crate::accessibility::{
     AccessibilityInfo, SemanticRole, wrap_accessible, wrap_accessible_with_actions,
@@ -401,6 +404,128 @@ fn tree_key_down(
     }
 }
 
+/// Reusable treeview configuration (static data only; callbacks and
+/// runtime state stay on the builder). Apply with `.config(..)`:
+/// only set fields are applied, later builders override the config.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TreeViewConfig {
+    /// Uniform row height in logical px.
+    pub row_height: Option<f32>,
+    /// Per-level indent in logical px.
+    pub indent_px: Option<f32>,
+    /// Base + conditional styles.
+    pub styles: StyleProps,
+    /// Motion applied to the whole component (config-level).
+    pub motion: Option<crate::motion::AnimationConfig>,
+    /// Trigger for `motion`.
+    pub motion_trigger: crate::motion::AnimationTrigger,
+    /// Surface effect applied to the whole component.
+    pub effect: Option<Box<crate::effects::EffectConfig>>,
+    /// Accessibility defaults.
+    pub accessibility: crate::accessibility::AccessibilityConfig,
+    /// Custom visual variant style (merged under explicit styles).
+    pub custom_variant: Option<crate::style::Style>,
+}
+
+impl TreeViewConfig {
+    /// Empty configuration (no fields set).
+    pub const fn new() -> TreeViewConfig {
+        TreeViewConfig {
+            row_height: None,
+            indent_px: None,
+            styles: StyleProps::new(),
+            accessibility: crate::accessibility::AccessibilityConfig::new(),
+            custom_variant: None,
+            motion: None,
+            motion_trigger: crate::motion::AnimationTrigger::Mount,
+            effect: None,
+        }
+    }
+
+    /// Set row_height.
+    #[must_use]
+    pub const fn row_height(mut self, value: f32) -> TreeViewConfig {
+        self.row_height = Some(value);
+        self
+    }
+
+    /// Set indent_px.
+    #[must_use]
+    pub const fn indent_px(mut self, value: f32) -> TreeViewConfig {
+        self.indent_px = Some(value);
+        self
+    }
+
+    /// Motion with explicit trigger.
+    #[must_use]
+    pub const fn motion(
+        mut self,
+        config: crate::motion::AnimationConfig,
+        trigger: crate::motion::AnimationTrigger,
+    ) -> TreeViewConfig {
+        self.motion = Some(config);
+        self.motion_trigger = trigger;
+        self
+    }
+
+    /// Enter (mount) motion.
+    #[must_use]
+    pub const fn enter_animation(
+        mut self,
+        config: crate::motion::AnimationConfig,
+    ) -> TreeViewConfig {
+        self.motion = Some(config);
+        self.motion_trigger = crate::motion::AnimationTrigger::Mount;
+        self
+    }
+
+    /// Hover-scrubbed motion.
+    #[must_use]
+    pub const fn hover_animation(
+        mut self,
+        config: crate::motion::AnimationConfig,
+    ) -> TreeViewConfig {
+        self.motion = Some(config);
+        self.motion_trigger = crate::motion::AnimationTrigger::Hover;
+        self
+    }
+
+    /// Surface effect.
+    #[must_use]
+    pub fn effect(mut self, effect: crate::effects::EffectConfig) -> TreeViewConfig {
+        self.effect = Some(Box::new(effect));
+        self
+    }
+
+    /// Custom visual variant style (merged under `.style(..)` overrides).
+    #[must_use]
+    pub const fn custom_variant(mut self, style: crate::style::Style) -> TreeViewConfig {
+        self.custom_variant = Some(style);
+        self
+    }
+
+    /// Named animation from the active config (`[animations.<name>]`,
+    /// resolved at call time; unknown names leave motion unset).
+    #[must_use]
+    pub fn animation_preset(mut self, name: &str) -> TreeViewConfig {
+        if let Some(animation) = crate::config::current().animation_named(name) {
+            self.motion = Some(animation);
+            self.motion_trigger = crate::motion::AnimationTrigger::Mount;
+        }
+        self
+    }
+
+    /// Named effect from the active config (`[effects.<name>]`,
+    /// resolved at call time; unknown names leave effect unset).
+    #[must_use]
+    pub fn effect_preset(mut self, name: &str) -> TreeViewConfig {
+        if let Some(effect) = crate::config::current().effect_named(name) {
+            self.effect = Some(Box::new(effect));
+        }
+        self
+    }
+}
+
 /// Hierarchical tree with indent guides and controlled selection.
 pub struct TreeView {
     id: ElementId,
@@ -439,7 +564,7 @@ impl TreeView {
     /// New tree over `items` (no selection).
     #[must_use]
     pub fn new(id: impl Into<ElementId>, items: Vec<TreeItem>) -> TreeView {
-        TreeView {
+        let mut tree_view = TreeView {
             id: id.into(),
             items,
             selected_id: None,
@@ -458,7 +583,21 @@ impl TreeView {
             motion: None,
             effect: None,
             accessibility: AccessibilityInfo::for_role(SemanticRole::Tree),
+        };
+        let defaults = crate::config::current().tree_view.clone();
+        if let Some(v) = defaults.row_height {
+            tree_view.row_height = crate::motion::sanitize(v).max(1.0);
         }
+        if let Some(v) = defaults.indent_px {
+            tree_view.indent_px = crate::motion::sanitize(v).max(0.0);
+        }
+        if let Some(motion) = defaults.motion {
+            tree_view.motion = Some((motion, defaults.motion_trigger));
+        }
+        if let Some(effect) = defaults.effect {
+            tree_view.effect = Some(*effect);
+        }
+        tree_view
     }
 
     /// Controlled selected item id.
@@ -545,6 +684,30 @@ impl TreeView {
     #[must_use]
     pub fn focus_handle(mut self, handle: FocusHandle) -> TreeView {
         self.focus_handle = Some(handle);
+        self
+    }
+
+    /// Apply a reusable [`TreeViewConfig`]: only set fields are applied;
+    /// later builders override the config.
+    #[must_use]
+    pub fn config(mut self, config: TreeViewConfig) -> TreeView {
+        if let Some(v) = config.row_height {
+            self.row_height = crate::motion::sanitize(v).max(1.0);
+        }
+        if let Some(v) = config.indent_px {
+            self.indent_px = crate::motion::sanitize(v).max(0.0);
+        }
+        self.styles = self.styles.merge(config.styles);
+        self.accessibility.merge_config(&config.accessibility);
+        if let Some(custom) = config.custom_variant {
+            self.styles.style = custom.merge(self.styles.style);
+        }
+        if let Some(motion) = config.motion {
+            self.motion = Some((motion, config.motion_trigger));
+        }
+        if let Some(effect) = config.effect {
+            self.effect = Some(*effect);
+        }
         self
     }
 
@@ -828,6 +991,133 @@ impl IntoElement for TreeView {
     }
 }
 
+/// Reusable treegrid configuration (static data only; callbacks and
+/// runtime state stay on the builder). Apply with `.config(..)`:
+/// only set fields are applied, later builders override the config.
+/// Mirrors [`TreeViewConfig`]'s core fields plus the same
+/// row-height/indent scalars. There is deliberately no
+/// column-default field: columns (with their widths) are
+/// required `TreeGrid::new` arguments and no column-width
+/// builder exists to seed a default from.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TreeGridConfig {
+    /// Uniform row height in logical px.
+    pub row_height: Option<f32>,
+    /// Per-level indent in logical px.
+    pub indent_px: Option<f32>,
+    /// Base + conditional styles.
+    pub styles: StyleProps,
+    /// Motion applied to the whole component (config-level).
+    pub motion: Option<crate::motion::AnimationConfig>,
+    /// Trigger for `motion`.
+    pub motion_trigger: crate::motion::AnimationTrigger,
+    /// Surface effect applied to the whole component.
+    pub effect: Option<Box<crate::effects::EffectConfig>>,
+    /// Accessibility defaults.
+    pub accessibility: crate::accessibility::AccessibilityConfig,
+    /// Custom visual variant style (merged under explicit styles).
+    pub custom_variant: Option<crate::style::Style>,
+}
+
+impl TreeGridConfig {
+    /// Empty configuration (no fields set).
+    pub const fn new() -> TreeGridConfig {
+        TreeGridConfig {
+            row_height: None,
+            indent_px: None,
+            styles: StyleProps::new(),
+            accessibility: crate::accessibility::AccessibilityConfig::new(),
+            custom_variant: None,
+            motion: None,
+            motion_trigger: crate::motion::AnimationTrigger::Mount,
+            effect: None,
+        }
+    }
+
+    /// Set row_height.
+    #[must_use]
+    pub const fn row_height(mut self, value: f32) -> TreeGridConfig {
+        self.row_height = Some(value);
+        self
+    }
+
+    /// Set indent_px.
+    #[must_use]
+    pub const fn indent_px(mut self, value: f32) -> TreeGridConfig {
+        self.indent_px = Some(value);
+        self
+    }
+
+    /// Motion with explicit trigger.
+    #[must_use]
+    pub const fn motion(
+        mut self,
+        config: crate::motion::AnimationConfig,
+        trigger: crate::motion::AnimationTrigger,
+    ) -> TreeGridConfig {
+        self.motion = Some(config);
+        self.motion_trigger = trigger;
+        self
+    }
+
+    /// Enter (mount) motion.
+    #[must_use]
+    pub const fn enter_animation(
+        mut self,
+        config: crate::motion::AnimationConfig,
+    ) -> TreeGridConfig {
+        self.motion = Some(config);
+        self.motion_trigger = crate::motion::AnimationTrigger::Mount;
+        self
+    }
+
+    /// Hover-scrubbed motion.
+    #[must_use]
+    pub const fn hover_animation(
+        mut self,
+        config: crate::motion::AnimationConfig,
+    ) -> TreeGridConfig {
+        self.motion = Some(config);
+        self.motion_trigger = crate::motion::AnimationTrigger::Hover;
+        self
+    }
+
+    /// Surface effect.
+    #[must_use]
+    pub fn effect(mut self, effect: crate::effects::EffectConfig) -> TreeGridConfig {
+        self.effect = Some(Box::new(effect));
+        self
+    }
+
+    /// Custom visual variant style (merged under `.style(..)` overrides).
+    #[must_use]
+    pub const fn custom_variant(mut self, style: crate::style::Style) -> TreeGridConfig {
+        self.custom_variant = Some(style);
+        self
+    }
+
+    /// Named animation from the active config (`[animations.<name>]`,
+    /// resolved at call time; unknown names leave motion unset).
+    #[must_use]
+    pub fn animation_preset(mut self, name: &str) -> TreeGridConfig {
+        if let Some(animation) = crate::config::current().animation_named(name) {
+            self.motion = Some(animation);
+            self.motion_trigger = crate::motion::AnimationTrigger::Mount;
+        }
+        self
+    }
+
+    /// Named effect from the active config (`[effects.<name>]`,
+    /// resolved at call time; unknown names leave effect unset).
+    #[must_use]
+    pub fn effect_preset(mut self, name: &str) -> TreeGridConfig {
+        if let Some(effect) = crate::config::current().effect_named(name) {
+            self.effect = Some(Box::new(effect));
+        }
+        self
+    }
+}
+
 /// Tree rows aligned to columns: the first [`DataColumn`] is the
 /// tree column (indent guides + chevron + label, fixed px width);
 /// remaining columns render [`TreeItem::values`] cells at their
@@ -879,7 +1169,7 @@ impl TreeGrid {
         items: Vec<TreeItem>,
         columns: Vec<DataColumn>,
     ) -> TreeGrid {
-        TreeGrid {
+        let mut tree_grid = TreeGrid {
             id: id.into(),
             items,
             columns,
@@ -899,7 +1189,21 @@ impl TreeGrid {
             motion: None,
             effect: None,
             accessibility: AccessibilityInfo::for_role(SemanticRole::Grid),
+        };
+        let defaults = crate::config::current().tree_grid.clone();
+        if let Some(v) = defaults.row_height {
+            tree_grid.row_height = crate::motion::sanitize(v).max(1.0);
         }
+        if let Some(v) = defaults.indent_px {
+            tree_grid.indent_px = crate::motion::sanitize(v).max(0.0);
+        }
+        if let Some(motion) = defaults.motion {
+            tree_grid.motion = Some((motion, defaults.motion_trigger));
+        }
+        if let Some(effect) = defaults.effect {
+            tree_grid.effect = Some(*effect);
+        }
+        tree_grid
     }
 
     /// Controlled selected item id.
@@ -985,6 +1289,30 @@ impl TreeGrid {
     #[must_use]
     pub fn focus_handle(mut self, handle: FocusHandle) -> TreeGrid {
         self.focus_handle = Some(handle);
+        self
+    }
+
+    /// Apply a reusable [`TreeGridConfig`]: only set fields are applied;
+    /// later builders override the config.
+    #[must_use]
+    pub fn config(mut self, config: TreeGridConfig) -> TreeGrid {
+        if let Some(v) = config.row_height {
+            self.row_height = crate::motion::sanitize(v).max(1.0);
+        }
+        if let Some(v) = config.indent_px {
+            self.indent_px = crate::motion::sanitize(v).max(0.0);
+        }
+        self.styles = self.styles.merge(config.styles);
+        self.accessibility.merge_config(&config.accessibility);
+        if let Some(custom) = config.custom_variant {
+            self.styles.style = custom.merge(self.styles.style);
+        }
+        if let Some(motion) = config.motion {
+            self.motion = Some((motion, config.motion_trigger));
+        }
+        if let Some(effect) = config.effect {
+            self.effect = Some(*effect);
+        }
         self
     }
 
@@ -1109,191 +1437,226 @@ impl IntoElement for TreeGrid {
             header = header.child(wrap_accessible(cell.into_any_element(), cell_info, None));
         }
 
-        let mut body = div()
-            .id((comp_id.clone(), "body"))
-            .flex()
-            .flex_col()
-            .overflow_y_scroll();
-        for (row_ix, node) in flat.iter().enumerate() {
-            let is_selected = selected_id.as_deref() == Some(node.id.as_str())
-                || multi_selected.iter().any(|id| id == &node.id);
-            let mut row_element = div()
-                .id(ElementId::NamedChild(
-                    Box::new(ElementId::NamedChild(
-                        Box::new(comp_id.clone()),
-                        "row".into(),
-                    )),
-                    node.id.clone().into(),
-                ))
-                .flex()
-                .flex_row()
-                .items_center()
-                .h(row_height)
-                .cursor(if handlers.on_select.is_some() || node.has_children {
-                    CursorStyle::PointingHand
-                } else {
-                    CursorStyle::Arrow
-                })
-                .text_color(if is_selected {
-                    colors.get(SemanticColor::PrimaryForeground)
-                } else if node.disabled {
-                    colors.get(SemanticColor::MutedForeground)
-                } else {
-                    colors.get(SemanticColor::Foreground)
-                });
-            if is_selected {
-                row_element = row_element.bg(colors.primary);
-            }
-            // Tree cell (column 0) or the whole row when no columns.
-            let tree_cell_width = columns.first().map(|column| column.width);
-            let mut tree_cell = div()
-                .flex()
-                .flex_row()
-                .flex_none()
-                .items_center()
-                .px(tokens.spacing(1.0))
-                .child(tree_prefix(
-                    node,
-                    indent_px,
-                    colors.get(SemanticColor::Divider),
-                ))
-                .child(div().child(node.label.clone()));
-            if let Some(width) = tree_cell_width {
-                tree_cell = tree_cell.w(px(width.max(1.0))).overflow_hidden();
-            }
-            let mut tree_info = AccessibilityInfo::for_role(SemanticRole::GridCell);
-            tree_info.name = Some(node.label.clone().into());
-            tree_info.grid_row = Some(row_ix as i32);
-            tree_info.grid_column = Some(0);
-            tree_info.grid_row_span = Some(1);
-            tree_info.grid_column_span = Some(1);
-            row_element = row_element.child(wrap_accessible(
-                tree_cell.into_any_element(),
-                tree_info,
-                None,
-            ));
-            for (column_ix, column) in columns.iter().skip(1).enumerate() {
-                let text = node.values.get(column_ix).cloned().unwrap_or_default();
-                let cell_div = div()
+        // Body rows via GPUI uniform_list virtualization,
+        // mirroring DataGrid: the list lives inside the same
+        // fixed-total-width wrapper inside overflow_x_scroll
+        // (below), and each row carries w(content_width) so its
+        // measured width is the column total under any available
+        // space. a11y grid_row spans use the flat index, exactly
+        // as the plain column did.
+        let total_width: f32 = columns.iter().map(|column| column.width).sum();
+        let content_width = px(total_width.max(1.0));
+        let has_columns = !columns.is_empty();
+        let body_rows = flat.clone();
+        let body_handlers = handlers.clone();
+        let body_colors = colors.clone();
+        let body_tokens = tokens.clone();
+        let body_comp_id = comp_id.clone();
+        let body_selected = selected_id.clone();
+        let body_multi = multi_selected.clone();
+        let body_columns = columns.clone();
+        let body_id = (comp_id.clone(), "body");
+        let body = uniform_list(body_id, body_rows.len(), move |range, _window, _cx| {
+            let handlers = &body_handlers;
+            let colors = &body_colors;
+            let tokens = &body_tokens;
+            let comp_id = &body_comp_id;
+            let selected_id = &body_selected;
+            let multi_selected = &body_multi;
+            let columns = &body_columns;
+            let mut out = Vec::with_capacity(range.end.saturating_sub(range.start));
+            for row_ix in range {
+                let node = &body_rows[row_ix];
+                let is_selected = selected_id.as_deref() == Some(node.id.as_str())
+                    || multi_selected.iter().any(|id| id == &node.id);
+                let mut row_element = div()
+                    .id(ElementId::NamedChild(
+                        Box::new(ElementId::NamedChild(
+                            Box::new(comp_id.clone()),
+                            "row".into(),
+                        )),
+                        node.id.clone().into(),
+                    ))
                     .flex()
-                    .flex_none()
-                    .w(px(column.width.max(1.0)))
+                    .flex_row()
                     .items_center()
-                    .px(tokens.spacing(2.0))
-                    .child(text.clone());
-                let cell_div = grid_cell_align(cell_div, column.align);
-                let mut cell_info = AccessibilityInfo::for_role(SemanticRole::GridCell);
-                cell_info.name = Some(text.into());
-                cell_info.grid_row = Some(row_ix as i32);
-                cell_info.grid_column = Some((column_ix + 1) as i32);
-                cell_info.grid_row_span = Some(1);
-                cell_info.grid_column_span = Some(1);
+                    .h(row_height)
+                    .cursor(if handlers.on_select.is_some() || node.has_children {
+                        CursorStyle::PointingHand
+                    } else {
+                        CursorStyle::Arrow
+                    })
+                    .text_color(if is_selected {
+                        colors.get(SemanticColor::PrimaryForeground)
+                    } else if node.disabled {
+                        colors.get(SemanticColor::MutedForeground)
+                    } else {
+                        colors.get(SemanticColor::Foreground)
+                    });
+                if has_columns {
+                    row_element = row_element.w(content_width);
+                }
+                if is_selected {
+                    row_element = row_element.bg(colors.primary);
+                }
+                // Tree cell (column 0) or the whole row when no columns.
+                let tree_cell_width = columns.first().map(|column| column.width);
+                let mut tree_cell = div()
+                    .flex()
+                    .flex_row()
+                    .flex_none()
+                    .items_center()
+                    .px(tokens.spacing(1.0))
+                    .child(tree_prefix(
+                        node,
+                        indent_px,
+                        colors.get(SemanticColor::Divider),
+                    ))
+                    .child(div().child(node.label.clone()));
+                if let Some(width) = tree_cell_width {
+                    tree_cell = tree_cell.w(px(width.max(1.0))).overflow_hidden();
+                }
+                let mut tree_info = AccessibilityInfo::for_role(SemanticRole::GridCell);
+                tree_info.name = Some(node.label.clone().into());
+                tree_info.grid_row = Some(row_ix as i32);
+                tree_info.grid_column = Some(0);
+                tree_info.grid_row_span = Some(1);
+                tree_info.grid_column_span = Some(1);
                 row_element = row_element.child(wrap_accessible(
-                    cell_div.into_any_element(),
-                    cell_info,
+                    tree_cell.into_any_element(),
+                    tree_info,
                     None,
                 ));
-            }
-            if handlers.on_select.is_some()
-                || handlers.on_multi_select.is_some()
-                || handlers.on_toggle_expand.is_some()
-                || handlers.handle.is_some()
-            {
-                let click_handlers = TreeHandlers {
-                    on_select: handlers.on_select.clone(),
-                    on_multi_select: handlers.on_multi_select.clone(),
-                    on_toggle_expand: handlers.on_toggle_expand.clone(),
-                    handle: handlers.handle.clone(),
-                    expanded_ids: handlers.expanded_ids.clone(),
-                    multi_selected: handlers.multi_selected.clone(),
-                    multiple: handlers.multiple,
-                };
-                let node_id = node.id.clone();
-                let node_has_children = node.has_children;
-                let node_expanded = node.expanded;
-                let node_disabled = node.disabled;
-                row_element = row_element.on_click(move |event, window, cx| {
-                    let modifiers = match event {
-                        gpui::ClickEvent::Mouse(mouse) => mouse.up.modifiers,
-                        _ => gpui::Modifiers::default(),
+                for (column_ix, column) in columns.iter().skip(1).enumerate() {
+                    let text = node.values.get(column_ix).cloned().unwrap_or_default();
+                    let cell_div = div()
+                        .flex()
+                        .flex_none()
+                        .w(px(column.width.max(1.0)))
+                        .items_center()
+                        .px(tokens.spacing(2.0))
+                        .child(text.clone());
+                    let cell_div = grid_cell_align(cell_div, column.align);
+                    let mut cell_info = AccessibilityInfo::for_role(SemanticRole::GridCell);
+                    cell_info.name = Some(text.into());
+                    cell_info.grid_row = Some(row_ix as i32);
+                    cell_info.grid_column = Some((column_ix + 1) as i32);
+                    cell_info.grid_row_span = Some(1);
+                    cell_info.grid_column_span = Some(1);
+                    row_element = row_element.child(wrap_accessible(
+                        cell_div.into_any_element(),
+                        cell_info,
+                        None,
+                    ));
+                }
+                if handlers.on_select.is_some()
+                    || handlers.on_multi_select.is_some()
+                    || handlers.on_toggle_expand.is_some()
+                    || handlers.handle.is_some()
+                {
+                    let click_handlers = TreeHandlers {
+                        on_select: handlers.on_select.clone(),
+                        on_multi_select: handlers.on_multi_select.clone(),
+                        on_toggle_expand: handlers.on_toggle_expand.clone(),
+                        handle: handlers.handle.clone(),
+                        expanded_ids: handlers.expanded_ids.clone(),
+                        multi_selected: handlers.multi_selected.clone(),
+                        multiple: handlers.multiple,
                     };
-                    if click_handlers.multiple && modifiers.secondary() {
-                        if let Some(multi) = &click_handlers.on_multi_select {
-                            if !node_disabled {
-                                multi(
-                                    toggle_id(&click_handlers.multi_selected, &node_id),
-                                    window,
-                                    cx,
-                                );
+                    let node_id = node.id.clone();
+                    let node_has_children = node.has_children;
+                    let node_expanded = node.expanded;
+                    let node_disabled = node.disabled;
+                    row_element = row_element.on_click(move |event, window, cx| {
+                        let modifiers = match event {
+                            gpui::ClickEvent::Mouse(mouse) => mouse.up.modifiers,
+                            _ => gpui::Modifiers::default(),
+                        };
+                        if click_handlers.multiple && modifiers.secondary() {
+                            if let Some(multi) = &click_handlers.on_multi_select {
+                                if !node_disabled {
+                                    multi(
+                                        toggle_id(&click_handlers.multi_selected, &node_id),
+                                        window,
+                                        cx,
+                                    );
+                                }
                             }
+                            return;
                         }
-                        return;
-                    }
-                    click_handlers.select(&node_id, node_disabled, window, cx);
-                    if node_has_children {
-                        click_handlers.toggle_expand(&node_id, !node_expanded, window, cx);
-                    }
-                });
-            }
-            let mut row_info = AccessibilityInfo::for_role(SemanticRole::GridRow);
-            row_info.grid_row = Some(row_ix as i32);
-            row_info.grid_row_span = Some(1);
-            row_info.grid_column_span = Some(1);
-            row_info.selected = Some(is_selected);
-            if node.has_children {
-                row_info.expanded = Some(node.expanded);
-            }
-            let row_handler: SemanticActionHandler = {
-                let click_handlers = TreeHandlers {
-                    on_select: handlers.on_select.clone(),
-                    on_multi_select: handlers.on_multi_select.clone(),
-                    on_toggle_expand: handlers.on_toggle_expand.clone(),
-                    handle: handlers.handle.clone(),
-                    expanded_ids: handlers.expanded_ids.clone(),
-                    multi_selected: handlers.multi_selected.clone(),
-                    multiple: handlers.multiple,
+                        click_handlers.select(&node_id, node_disabled, window, cx);
+                        if node_has_children {
+                            click_handlers.toggle_expand(&node_id, !node_expanded, window, cx);
+                        }
+                    });
+                }
+                let mut row_info = AccessibilityInfo::for_role(SemanticRole::GridRow);
+                row_info.grid_row = Some(row_ix as i32);
+                row_info.grid_row_span = Some(1);
+                row_info.grid_column_span = Some(1);
+                row_info.selected = Some(is_selected);
+                if node.has_children {
+                    row_info.expanded = Some(node.expanded);
+                }
+                let row_handler: SemanticActionHandler = {
+                    let click_handlers = TreeHandlers {
+                        on_select: handlers.on_select.clone(),
+                        on_multi_select: handlers.on_multi_select.clone(),
+                        on_toggle_expand: handlers.on_toggle_expand.clone(),
+                        handle: handlers.handle.clone(),
+                        expanded_ids: handlers.expanded_ids.clone(),
+                        multi_selected: handlers.multi_selected.clone(),
+                        multiple: handlers.multiple,
+                    };
+                    let node_id = node.id.clone();
+                    let node_has_children = node.has_children;
+                    let node_expanded = node.expanded;
+                    Rc::new(move |action, _bounds, window, cx| {
+                        use crate::semantic_actions::SemanticAction as Action;
+                        let is_invoke = action == Action::Invoke;
+                        match action {
+                            Action::Select | Action::Invoke => {
+                                if is_invoke && node_has_children {
+                                    click_handlers.toggle_expand(
+                                        &node_id,
+                                        !node_expanded,
+                                        window,
+                                        cx,
+                                    );
+                                    Ok(())
+                                } else if click_handlers.on_select.is_some() {
+                                    click_handlers.select(&node_id, false, window, cx);
+                                    Ok(())
+                                } else {
+                                    Err(ActionError::Unsupported)
+                                }
+                            }
+                            Action::Expand => {
+                                click_handlers.toggle_expand(&node_id, true, window, cx);
+                                Ok(())
+                            }
+                            Action::Collapse | Action::Dismiss => {
+                                click_handlers.toggle_expand(&node_id, false, window, cx);
+                                Ok(())
+                            }
+                            _ => Err(ActionError::Unsupported),
+                        }
+                    })
                 };
-                let node_id = node.id.clone();
-                let node_has_children = node.has_children;
-                let node_expanded = node.expanded;
-                Rc::new(move |action, _bounds, window, cx| {
-                    use crate::semantic_actions::SemanticAction as Action;
-                    let is_invoke = action == Action::Invoke;
-                    match action {
-                        Action::Select | Action::Invoke => {
-                            if is_invoke && node_has_children {
-                                click_handlers.toggle_expand(&node_id, !node_expanded, window, cx);
-                                Ok(())
-                            } else if click_handlers.on_select.is_some() {
-                                click_handlers.select(&node_id, false, window, cx);
-                                Ok(())
-                            } else {
-                                Err(ActionError::Unsupported)
-                            }
-                        }
-                        Action::Expand => {
-                            click_handlers.toggle_expand(&node_id, true, window, cx);
-                            Ok(())
-                        }
-                        Action::Collapse | Action::Dismiss => {
-                            click_handlers.toggle_expand(&node_id, false, window, cx);
-                            Ok(())
-                        }
-                        _ => Err(ActionError::Unsupported),
-                    }
-                })
-            };
-            body = body.child(wrap_accessible_with_actions(
-                row_element.into_any_element(),
-                row_info,
-                None,
-                row_handler,
-            ));
-        }
+                out.push(wrap_accessible_with_actions(
+                    row_element.into_any_element(),
+                    row_info,
+                    None,
+                    row_handler,
+                ));
+            }
+            out
+        })
+        .h_full();
+        let body_wrap = div().flex_1().min_h(px(0.0)).child(body);
 
         let kb_flat = flat.clone();
         let kb_selected = selected_id.clone();
-        let total_width: f32 = columns.iter().map(|column| column.width).sum();
         let mut column = div()
             .id(comp_id.clone())
             .flex()
@@ -1301,7 +1664,7 @@ impl IntoElement for TreeGrid {
             .flex_1()
             .min_h(px(0.0))
             .child(header)
-            .child(div().flex_1().min_h(px(0.0)).child(body));
+            .child(body_wrap);
         if let Some(focus) = &self.focus_handle {
             column = column.track_focus(focus).tab_stop(true);
             let ring = colors.focus_ring;
@@ -1336,5 +1699,55 @@ impl IntoElement for TreeGrid {
             self.accessibility.clone(),
             self.focus_handle.clone(),
         )
+    }
+}
+
+impl crate::accessibility::ComponentAccessibilityConfig for TreeViewConfig {
+    fn accessibility_field(&mut self) -> &mut crate::accessibility::AccessibilityConfig {
+        &mut self.accessibility
+    }
+}
+
+impl crate::config::ComponentConfigMerge for TreeViewConfig {
+    fn merged(self, other: TreeViewConfig) -> TreeViewConfig {
+        TreeViewConfig {
+            row_height: other.row_height.or(self.row_height),
+            indent_px: other.indent_px.or(self.indent_px),
+            styles: self.styles.merge(other.styles),
+            accessibility: self.accessibility.merged(other.accessibility),
+            custom_variant: other.custom_variant.or(self.custom_variant),
+            motion: other.motion.or(self.motion),
+            motion_trigger: if other.motion.is_some() {
+                other.motion_trigger
+            } else {
+                self.motion_trigger
+            },
+            effect: other.effect.or(self.effect),
+        }
+    }
+}
+
+impl crate::accessibility::ComponentAccessibilityConfig for TreeGridConfig {
+    fn accessibility_field(&mut self) -> &mut crate::accessibility::AccessibilityConfig {
+        &mut self.accessibility
+    }
+}
+
+impl crate::config::ComponentConfigMerge for TreeGridConfig {
+    fn merged(self, other: TreeGridConfig) -> TreeGridConfig {
+        TreeGridConfig {
+            row_height: other.row_height.or(self.row_height),
+            indent_px: other.indent_px.or(self.indent_px),
+            styles: self.styles.merge(other.styles),
+            accessibility: self.accessibility.merged(other.accessibility),
+            custom_variant: other.custom_variant.or(self.custom_variant),
+            motion: other.motion.or(self.motion),
+            motion_trigger: if other.motion.is_some() {
+                other.motion_trigger
+            } else {
+                self.motion_trigger
+            },
+            effect: other.effect.or(self.effect),
+        }
     }
 }

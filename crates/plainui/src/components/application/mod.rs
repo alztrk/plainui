@@ -17,14 +17,19 @@ pub mod status_bar;
 pub mod title_bar;
 pub mod toolbar;
 
-pub use dockable_panel::{DockablePanel, DockablePanelConfig};
+pub use dockable_panel::{
+    DockFloatHandler, DockLayout, DockablePanel, DockablePanelConfig, DockablePanelHandle,
+};
 pub use layout_persistence::{
-    LayoutBoolPersistence, LayoutRatioPersistence, load_layout_bool, load_layout_ratio,
-    save_layout_bool, save_layout_ratio,
+    DockLayoutState, LayoutBoolPersistence, LayoutDockPersistence, LayoutRatioPersistence,
+    load_layout_bool, load_layout_dock, load_layout_ratio, save_layout_bool, save_layout_dock,
+    save_layout_ratio,
 };
 pub use resizable_panel::{ResizablePanel, ResizablePanelConfig, ResizablePanelHandle};
-pub use sidebar::{Sidebar, SidebarConfig, SidebarHandle, SidebarItem, SidebarSection};
-pub use split_panel::{SplitPanel, SplitPanelConfig};
+pub use sidebar::{
+    Sidebar, SidebarCollapsedHandler, SidebarConfig, SidebarHandle, SidebarItem, SidebarSection,
+};
+pub use split_panel::{SplitPanel, SplitPanelConfig, SplitRatioChangeHandler};
 pub use status_bar::{StatusBar, StatusBarConfig};
 pub use title_bar::{TitleBar, TitleBarConfig};
 pub use toolbar::{Toolbar, ToolbarConfig, ToolbarDensity, ToolbarGroup};

@@ -8,6 +8,8 @@
 
 use super::layout_persistence::LayoutBoolPersistence;
 use crate::app::persistence::PersistStore;
+use crate::components::actions::button::IconButton;
+use crate::icons::Icon;
 use crate::semantic::SemanticColor;
 use crate::style::{Style, StyleProps};
 use crate::styling::TokenStyleExt;
@@ -23,6 +25,11 @@ use std::rc::Rc;
 /// Selection handler receiving the flattened item index
 /// (sections in order, items in order).
 pub type SidebarSelectHandler = Rc<dyn Fn(usize, &mut Window, &mut App) + 'static>;
+
+/// Collapsed-change handler receiving the new collapsed value,
+/// invoked from the opt-in collapse toggle (see
+/// [`Sidebar::on_collapsed_change`]).
+pub type SidebarCollapsedHandler = Rc<dyn Fn(bool, &mut Window, &mut App) + 'static>;
 
 /// Shared uncontrolled state for [`Sidebar::uncontrolled`].
 #[derive(Clone, Debug)]
@@ -206,6 +213,7 @@ pub struct Sidebar {
     disabled: bool,
     focus_handle: Option<FocusHandle>,
     on_select: Option<SidebarSelectHandler>,
+    on_collapsed_change: Option<SidebarCollapsedHandler>,
     styles: StyleProps,
     accessibility: crate::accessibility::AccessibilityInfo,
 }
@@ -240,6 +248,7 @@ impl Sidebar {
             disabled: false,
             focus_handle: None,
             on_select: None,
+            on_collapsed_change: None,
             styles: StyleProps::default(),
             accessibility: crate::accessibility::AccessibilityInfo::for_role(
                 crate::accessibility::SemanticRole::Group,
@@ -353,14 +362,27 @@ impl Sidebar {
     /// `key` (synchronously, at this builder call; stored value
     /// wins over the current flag — call after `.collapsed(..)`).
     ///
-    /// The sidebar has no internal collapse toggle or change
-    /// callback, so there is no internal save trigger: when the
-    /// app toggles collapsed state, persist it with
-    /// `save_layout_bool` (or the retained binding's `save`).
+    /// Save side: the actual change trigger is the opt-in
+    /// collapse toggle shown when [`Self::on_collapsed_change`]
+    /// is registered (the sidebar otherwise has no internal
+    /// collapse toggle; note the shared [`SidebarHandle`] carries
+    /// the active *item* index only, not the collapsed flag).
+    /// On toggle: in uncontrolled handle mode
+    /// ([`Sidebar::uncontrolled`]) the panel auto-saves through
+    /// the retained binding (deduped there); in controlled mode
+    /// the panel does not write — save via the binding from the
+    /// callback (`binding.save(next)`) and drive the new value
+    /// back with `.collapsed(next)` on rebuild. Without a
+    /// registered handler there is no toggle and no save
+    /// trigger: persist app-driven changes with
+    /// `save_layout_bool` or the retained binding's `save`.
     /// For per-frame rebuilds use
     /// [`Self::persist_collapsed_bound`] with a retained
     /// [`LayoutBoolPersistence`] so rebuilds return the
-    /// binding's cached value instead of re-reading the store.
+    /// binding's cached value instead of re-reading the store
+    /// (uncontrolled visual updates after a toggle rely on that
+    /// cached value, or on the one-shot form re-reading the
+    /// just-saved store).
     #[must_use]
     pub fn persist_collapsed(self, store: Rc<dyn PersistStore>, key: impl Into<String>) -> Sidebar {
         self.persist_collapsed_bound(LayoutBoolPersistence::new(store, key))
@@ -421,6 +443,24 @@ impl Sidebar {
         self
     }
 
+    /// Collapsed-change handler receiving the new collapsed
+    /// value. Registering it shows the opt-in collapse toggle
+    /// button at the top of the sidebar (chevron icon; hidden
+    /// while disabled) — clicking it computes `!collapsed`,
+    /// auto-saves through the binding in uncontrolled handle
+    /// mode only, and always invokes this handler (see
+    /// [`Self::persist_collapsed`] for the controlled-mode
+    /// save-via-binding contract). The handler's presence
+    /// alone never fires it; only the toggle clicks it.
+    #[must_use]
+    pub fn on_collapsed_change(
+        mut self,
+        handler: impl Fn(bool, &mut Window, &mut App) + 'static,
+    ) -> Sidebar {
+        self.on_collapsed_change = Some(Rc::new(handler));
+        self
+    }
+
     /// Selection handler receiving the new flattened index.
     #[must_use]
     pub fn on_select(
@@ -466,6 +506,41 @@ impl IntoElement for Sidebar {
             .border_color(colors.get(SemanticColor::Border))
             .gap(tokens.spacing(2.0))
             .p(tokens.spacing(2.0));
+
+        // Opt-in collapse toggle (only when a handler is
+        // registered): the sidebar's sole internal collapsed
+        // change trigger. Uncontrolled (handle) mode
+        // auto-saves through the binding; controlled mode
+        // leaves saving to the callback (see
+        // `persist_collapsed` docs).
+        if !disabled_all && let Some(collapsed_handler) = self.on_collapsed_change.clone() {
+            let next_collapsed = !collapsed;
+            let toggle_persist = self.collapsed_persist.clone();
+            let auto_save = handle.is_some();
+            let toggle_icon = if collapsed {
+                Icon::ChevronRight.size(16.0)
+            } else {
+                Icon::ChevronLeft.size(16.0)
+            };
+            root = root.child(
+                IconButton::new(
+                    (comp_id.clone(), "collapse-toggle"),
+                    toggle_icon.into_any_element(),
+                )
+                .theme(theme.clone())
+                .accessible_label(if collapsed {
+                    "Expand sidebar"
+                } else {
+                    "Collapse sidebar"
+                })
+                .on_click(move |_event, window, cx| {
+                    if auto_save && let Some(persist) = &toggle_persist {
+                        let _ = persist.save(next_collapsed);
+                    }
+                    collapsed_handler(next_collapsed, window, cx);
+                }),
+            );
+        }
 
         if let Some(header) = self.header_slot.take() {
             root = root.child(header);

@@ -10,6 +10,22 @@
 //! pane sizing to `Split`. For a *draggable* divider use
 //! [`ResizablePanel`](super::resizable_panel::ResizablePanel),
 //! which builds its own panes instead.
+//!
+//! Persistence: `SplitPanel` itself has no drag or change
+//! event, so it cannot observe ratio changes internally — and
+//! never fakes one. The save side therefore works at render
+//! across rebuilds: when [`SplitPanel::on_ratio_change`] is
+//! registered and a retained binding's cached ratio differs
+//! from the ratio being rendered, the panel saves through the
+//! binding (deduped there — the same "save once at commit"
+//! semantics as a drag end) and invokes the handler once for
+//! that change. For an external change to be detected, apply
+//! `.ratio(..)` after `.persist_ratio_bound(..)` on rebuilds
+//! (persist applied after `.ratio(..)` keeps the existing
+//! load semantics: the cached value wins and no change
+//! fires). Without a registered handler there is no save
+//! trigger; persist app-driven changes with
+//! `save_layout_ratio` or the retained binding's `save`.
 
 use super::layout_persistence::LayoutRatioPersistence;
 use crate::app::persistence::PersistStore;
@@ -22,6 +38,13 @@ use gpui::{
     StatefulInteractiveElement, Styled, div,
 };
 use std::rc::Rc;
+
+/// Ratio-change handler receiving the new first-pane ratio
+/// (0.0–1.0). Unlike the event handlers elsewhere this is a
+/// plain `Fn(f32)`: change detection happens in the build pass
+/// (`IntoElement::into_element`), which has no
+/// `Window`/`App` context to pass.
+pub type SplitRatioChangeHandler = Rc<dyn Fn(f32) + 'static>;
 
 /// Reusable split panel configuration (static data only).
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -90,6 +113,7 @@ pub struct SplitPanel {
     orientation: Orientation,
     ratio: f32,
     ratio_persist: Option<LayoutRatioPersistence>,
+    on_ratio_change: Option<SplitRatioChangeHandler>,
     gap: Option<f32>,
     first: Option<AnyElement>,
     second: Option<AnyElement>,
@@ -116,6 +140,7 @@ impl SplitPanel {
             orientation: Orientation::Horizontal,
             ratio: 0.5,
             ratio_persist: None,
+            on_ratio_change: None,
             gap: None,
             first: None,
             second: None,
@@ -212,15 +237,27 @@ impl SplitPanel {
     /// (synchronously, at this builder call; stored value wins
     /// over the current ratio — call after `.ratio(..)`).
     ///
-    /// `SplitPanel` has no drag and no change callback, so
-    /// there is no internal save trigger: when the app changes
-    /// the ratio, persist it with `save_layout_ratio` (or the
-    /// retained binding's `save`). For per-frame rebuilds use
-    /// [`Self::persist_ratio_bound`] with a retained
-    /// [`LayoutRatioPersistence`] so rebuilds return the
-    /// binding's cached value instead of re-reading the store.
-    /// For a draggable divider use `ResizablePanel`, whose
-    /// drag end saves automatically.
+    /// Save side: `SplitPanel` has no drag (and this panel
+    /// never fakes one), so the only internal save trigger is
+    /// change detection at render — and only when
+    /// [`Self::on_ratio_change`] is registered: when the
+    /// rendered ratio differs from the retained binding's
+    /// cached value, the panel saves through the binding
+    /// (deduped there: an unchanged value costs no store write)
+    /// and invokes the handler once for that change. The
+    /// caller drives the controlled ratio: for an external
+    /// change to be detected, apply `.ratio(..)` *after*
+    /// [`Self::persist_ratio_bound`] on rebuilds (when persist
+    /// is applied after `.ratio(..)`, the binding's cached
+    /// value wins — the existing load semantics — and no
+    /// change fires). Without a registered handler there is
+    /// no save trigger: persist app-driven changes with
+    /// `save_layout_ratio` or the retained binding's `save`.
+    /// For per-frame rebuilds use [`Self::persist_ratio_bound`]
+    /// with a retained [`LayoutRatioPersistence`] so rebuilds
+    /// return the binding's cached value instead of
+    /// re-reading the store. For a draggable divider use
+    /// `ResizablePanel`, whose drag end saves automatically.
     #[must_use]
     pub fn persist_ratio(self, store: Rc<dyn PersistStore>, key: impl Into<String>) -> SplitPanel {
         self.persist_ratio_bound(LayoutRatioPersistence::new(store, key))
@@ -243,6 +280,20 @@ impl SplitPanel {
         self.ratio_persist
             .as_ref()
             .and_then(LayoutRatioPersistence::last_error)
+    }
+
+    /// Ratio-change handler (see [`Self::persist_ratio`] for
+    /// the detection/save semantics). Fires at render, once
+    /// per detected change, only when a retained binding from
+    /// [`Self::persist_ratio`] / [`Self::persist_ratio_bound`]
+    /// is present to compare against — without one there is
+    /// no retained previous value across stateless rebuilds,
+    /// so the handler is not invoked. Plain `Fn(f32)` (no
+    /// `Window`/`App` in the build pass).
+    #[must_use]
+    pub fn on_ratio_change(mut self, handler: impl Fn(f32) + 'static) -> SplitPanel {
+        self.on_ratio_change = Some(Rc::new(handler));
+        self
     }
 
     /// Gap between panes in logical px.
@@ -271,6 +322,19 @@ impl IntoElement for SplitPanel {
     type Element = AnyElement;
 
     fn into_element(mut self) -> AnyElement {
+        // Change-detected save (see `persist_ratio` docs):
+        // only with a registered handler and a retained
+        // binding whose cached value differs from the ratio
+        // being rendered. The binding dedupes the store write.
+        if let Some(handler) = &self.on_ratio_change
+            && let Some(persist) = &self.ratio_persist
+            && persist
+                .current()
+                .is_some_and(|previous| previous != self.ratio)
+        {
+            let _ = persist.save(self.ratio);
+            handler(self.ratio);
+        }
         let theme = resolve_theme(self.theme.clone());
         let mut split = match self.orientation {
             Orientation::Horizontal => Split::horizontal(),

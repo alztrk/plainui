@@ -56,9 +56,11 @@ mod core_types;
 mod group;
 mod icon_button;
 mod interaction_config;
+mod segmented_control;
 mod split_button;
 mod tests;
 mod toggle;
+mod toggle_group;
 pub use button::Button;
 pub use button_config::ButtonConfig;
 pub use core_types::{
@@ -68,5 +70,7 @@ pub use core_types::{
 pub use group::{ButtonGroup, ToggleHandle, ToggleHandler};
 pub use icon_button::IconButton;
 pub use interaction_config::InteractionConfig;
+pub use segmented_control::{SegmentedChangeHandler, SegmentedControl, SegmentedControlHandle};
 pub use split_button::{SplitButton, SplitButtonHandle};
 pub use toggle::ToggleButton;
+pub use toggle_group::{ToggleGroup, ToggleGroupHandle, ToggleGroupHandler};

@@ -2,10 +2,16 @@
 //! the flat re-export surface and compatibility shims).
 
 pub mod checkbox;
+pub mod date_time;
+pub mod input_group;
 pub mod label;
 pub mod listbox;
+pub mod masked_input;
 pub mod number_input;
+pub mod otp_input;
+pub mod password_input;
 pub mod radio;
+pub mod range_slider;
 pub mod select;
 pub mod selectable_text;
 pub mod slider;
@@ -13,10 +19,16 @@ pub mod switch;
 pub mod text_input;
 
 pub use checkbox::*;
+pub use date_time::*;
+pub use input_group::*;
 pub use label::*;
 pub use listbox::*;
+pub use masked_input::*;
 pub use number_input::*;
+pub use otp_input::*;
+pub use password_input::*;
 pub use radio::*;
+pub use range_slider::*;
 pub use select::*;
 pub use selectable_text::*;
 pub use slider::*;

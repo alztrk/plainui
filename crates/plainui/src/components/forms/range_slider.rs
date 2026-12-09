@@ -1,0 +1,809 @@
+//! RangeSlider: a draggable (and keyboard-adjustable) dual-thumb
+//! range over `[min, max]`, horizontal.
+//!
+//! The track, range fill, and both thumbs are painted by a small
+//! custom element (mirroring `Slider`'s paint); pointer handling
+//! reads the element bounds the paint step recorded, and drags
+//! run through GPUI's drag session plus the shared pointer
+//! capture engine, so fractions stay exact even outside the
+//! track's hit area. Pressing the track jumps the nearer thumb
+//! there and drags it; thumbs never cross (the moved thumb
+//! clamps against the other).
+//!
+//! Controlled `value: (low, high)` with optional step snapping,
+//! or uncontrolled via a shared [`RangeSliderHandle`]. Keyboard:
+//! with `.focus_handle(..)`, Left/Right adjust the active thumb
+//! (clicked/dragged last, or `.active_thumb(..)`), Shift+arrows
+//! adjust the other thumb, Home/End move the addressed thumb to
+//! its reachable bounds. Semantic Increment/Decrement/SetValue
+//! act on the low thumb (the slider role reports the full
+//! range boundaries with both values in its value text).
+
+use crate::semantic::SemanticColor;
+use crate::style::{Style as PlainStyle, StyleProps};
+use crate::theme::{Theme, resolve_theme};
+use gpui::{
+    AnyElement, App, AppContext, Bounds, Context, DragMoveEvent, Edges, Element as GpuiElement,
+    ElementId, FocusHandle, GlobalElementId, Hsla, InspectorElementId, InteractiveElement,
+    IntoElement, KeyDownEvent, LayoutId, MouseButton, MouseDownEvent, ParentElement, Pixels,
+    Render, StatefulInteractiveElement, Style, Styled, Window, div, point, px, relative, size,
+};
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
+/// Range change handler receiving the new `(low, high)` value.
+pub type RangeSliderHandler = Rc<dyn Fn((f32, f32), &mut Window, &mut App) + 'static>;
+
+/// Shared uncontrolled state for [`RangeSlider::uncontrolled`].
+#[derive(Clone, Debug)]
+pub struct RangeSliderHandle(pub Rc<RefCell<(f32, f32)>>);
+
+impl RangeSliderHandle {
+    /// New handle with initial `(low, high)` value.
+    #[must_use]
+    pub fn new(value: (f32, f32)) -> RangeSliderHandle {
+        RangeSliderHandle(Rc::new(RefCell::new(value)))
+    }
+
+    /// Current value (unclamped; the slider normalizes to its range).
+    #[must_use]
+    pub fn get(&self) -> (f32, f32) {
+        *self.0.borrow()
+    }
+
+    /// Set value.
+    pub fn set(&self, value: (f32, f32)) {
+        *self.0.borrow_mut() = value;
+    }
+}
+
+/// Which thumb keyboard arrows address by default.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum RangeThumb {
+    /// The low (minimum) thumb.
+    #[default]
+    Low,
+    /// The high (maximum) thumb.
+    High,
+}
+
+impl RangeThumb {
+    fn index(self) -> usize {
+        match self {
+            RangeThumb::Low => 0,
+            RangeThumb::High => 1,
+        }
+    }
+}
+
+/// Dual-thumb range slider.
+pub struct RangeSlider {
+    id: ElementId,
+    theme: Option<Theme>,
+    min: f32,
+    max: f32,
+    value: (f32, f32),
+    step: Option<f32>,
+    disabled: bool,
+    read_only: bool,
+    focus_handle: Option<FocusHandle>,
+    cursor: Option<gpui::CursorStyle>,
+    on_change: Option<RangeSliderHandler>,
+    handle: Option<RangeSliderHandle>,
+    styles: StyleProps,
+    on_focus: Option<crate::components::focus_watcher::FocusHandler>,
+    on_blur: Option<crate::components::focus_watcher::FocusHandler>,
+    on_mouse_enter: Option<crate::components::focus_watcher::FocusHandler>,
+    on_mouse_leave: Option<crate::components::focus_watcher::FocusHandler>,
+    active_thumb: RangeThumb,
+    accessibility: crate::accessibility::AccessibilityInfo,
+}
+
+impl std::fmt::Debug for RangeSlider {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RangeSlider")
+            .field("min", &self.min)
+            .field("max", &self.max)
+            .field("value", &self.value)
+            .field("step", &self.step)
+            .field("disabled", &self.disabled)
+            .finish_non_exhaustive()
+    }
+}
+
+impl RangeSlider {
+    /// New range slider over `[min, max]` at `(low, high)`
+    /// (clamped, snapped, and ordered when rendered).
+    #[must_use]
+    pub fn new(id: impl Into<ElementId>, min: f32, max: f32, value: (f32, f32)) -> RangeSlider {
+        let (min, max) = if max > min {
+            (min, max)
+        } else {
+            (min, min + 1.0)
+        };
+        RangeSlider {
+            id: id.into(),
+            theme: None,
+            min,
+            max,
+            value,
+            step: None,
+            disabled: false,
+            read_only: false,
+            focus_handle: None,
+            cursor: None,
+            on_change: None,
+            handle: None,
+            styles: StyleProps::default(),
+            accessibility: crate::accessibility::AccessibilityInfo::for_role(
+                crate::accessibility::SemanticRole::Slider,
+            ),
+            on_focus: None,
+            on_blur: None,
+            on_mouse_enter: None,
+            on_mouse_leave: None,
+            active_thumb: RangeThumb::Low,
+        }
+    }
+
+    /// Uncontrolled range slider backed by a shared
+    /// [`RangeSliderHandle`]: drags/keyboard update the handle
+    /// (and still fire `on_change`).
+    #[must_use]
+    pub fn uncontrolled(
+        id: impl Into<ElementId>,
+        min: f32,
+        max: f32,
+        handle: RangeSliderHandle,
+    ) -> RangeSlider {
+        RangeSlider {
+            handle: Some(handle),
+            ..RangeSlider::new(id, min, max, (min, max))
+        }
+    }
+
+    /// Effective `(low, high)`: handle value (uncontrolled) or
+    /// controlled value, snapped to step and ordered `low <= high`.
+    fn effective_value(&self) -> (f32, f32) {
+        let raw = self
+            .handle
+            .as_ref()
+            .map_or(self.value, RangeSliderHandle::get);
+        normalize_pair(self.min, self.max, self.step, raw)
+    }
+
+    /// Snap values to multiples of `step` from `min` (must be > 0).
+    #[must_use]
+    pub fn step(mut self, step: f32) -> RangeSlider {
+        self.step = Some(step).filter(|step| *step > 0.0);
+        self
+    }
+
+    /// Disabled state.
+    #[must_use]
+    pub fn disabled(mut self, disabled: bool) -> RangeSlider {
+        self.disabled = disabled;
+        self
+    }
+
+    /// Behavioral variant: read-only (drag/keyboard/semantic
+    /// value changes blocked; focus preserved).
+    #[must_use]
+    pub fn read_only(mut self, read_only: bool) -> RangeSlider {
+        self.read_only = read_only;
+        self
+    }
+
+    /// Thumb addressed by plain arrow keys (default low);
+    /// Shift+arrows address the other thumb, and pointer
+    /// interaction moves the active thumb to the one grabbed.
+    #[must_use]
+    pub fn active_thumb(mut self, thumb: RangeThumb) -> RangeSlider {
+        self.active_thumb = thumb;
+        self
+    }
+
+    /// Focus handle: enables keyboard adjustment.
+    #[must_use]
+    pub fn focus_handle(mut self, handle: FocusHandle) -> RangeSlider {
+        self.focus_handle = Some(handle);
+        self
+    }
+
+    /// Cursor override.
+    #[must_use]
+    pub fn cursor(mut self, cursor: gpui::CursorStyle) -> RangeSlider {
+        self.cursor = Some(cursor);
+        self
+    }
+
+    /// Change handler (pointer drags and keyboard adjustments).
+    #[must_use]
+    pub fn on_change(
+        mut self,
+        handler: impl Fn((f32, f32), &mut Window, &mut App) + 'static,
+    ) -> RangeSlider {
+        self.on_change = Some(Rc::new(handler));
+        self
+    }
+
+    /// Theme for colours/tokens.
+    #[must_use]
+    pub fn theme(mut self, theme: Theme) -> RangeSlider {
+        self.theme = Some(theme);
+        self
+    }
+
+    /// Accessibility semantics (role/name/state + tree registration).
+    #[must_use]
+    pub fn accessibility(
+        mut self,
+        config: crate::accessibility::AccessibilityConfig,
+    ) -> RangeSlider {
+        self.accessibility.merge_config(&config);
+        self
+    }
+
+    /// Accessible name (independent of visible text and tooltip).
+    #[must_use]
+    pub fn accessible_label(mut self, label: impl Into<gpui::SharedString>) -> RangeSlider {
+        self.accessibility.name = Some(label.into());
+        self
+    }
+
+    /// Accessible description.
+    #[must_use]
+    pub fn accessible_description(
+        mut self,
+        description: impl Into<gpui::SharedString>,
+    ) -> RangeSlider {
+        self.accessibility.description = Some(description.into());
+        self
+    }
+
+    /// Focus-visible indicator style (keyboard focus only).
+    #[must_use]
+    pub fn focus_visible(
+        mut self,
+        build: impl FnOnce(crate::style::Style) -> crate::style::Style,
+    ) -> RangeSlider {
+        self.accessibility.focus_visible_style = Some(build(crate::style::Style::new()));
+        self
+    }
+
+    /// Focus handler (fires on focus gain; needs a focus handle).
+    #[must_use]
+    pub fn on_focus(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> RangeSlider {
+        self.on_focus = Some(std::rc::Rc::new(handler));
+        self
+    }
+
+    /// Blur handler (fires on focus loss; needs a focus handle).
+    #[must_use]
+    pub fn on_blur(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> RangeSlider {
+        self.on_blur = Some(std::rc::Rc::new(handler));
+        self
+    }
+
+    /// Mouse-enter handler (pointer entered the component bounds;
+    /// suppressed while disabled).
+    #[must_use]
+    pub fn on_mouse_enter(
+        mut self,
+        handler: impl Fn(&mut Window, &mut App) + 'static,
+    ) -> RangeSlider {
+        self.on_mouse_enter = Some(std::rc::Rc::new(handler));
+        self
+    }
+
+    /// Mouse-leave handler (pointer left the component bounds;
+    /// suppressed while disabled).
+    #[must_use]
+    pub fn on_mouse_leave(
+        mut self,
+        handler: impl Fn(&mut Window, &mut App) + 'static,
+    ) -> RangeSlider {
+        self.on_mouse_leave = Some(std::rc::Rc::new(handler));
+        self
+    }
+
+    /// Reusable style overrides (merged over the component variant).
+    #[must_use]
+    pub fn style(mut self, style: PlainStyle) -> RangeSlider {
+        self.styles.style = self.styles.style.merge(style);
+        self
+    }
+
+    /// Hover-state style overrides.
+    #[must_use]
+    pub fn hover_style(mut self, style: PlainStyle) -> RangeSlider {
+        self.styles.hover = self.styles.hover.merge(style);
+        self
+    }
+
+    /// Focus-state style overrides.
+    #[must_use]
+    pub fn focus_style(mut self, style: PlainStyle) -> RangeSlider {
+        self.styles.focus = self.styles.focus.merge(style);
+        self
+    }
+
+    /// Active/pressed-state style overrides.
+    #[must_use]
+    pub fn active_style(mut self, style: PlainStyle) -> RangeSlider {
+        self.styles.active = self.styles.active.merge(style);
+        self
+    }
+
+    /// Hover-state style built by a closure over an empty [`PlainStyle`].
+    #[must_use]
+    pub fn hover(mut self, build: impl FnOnce(PlainStyle) -> PlainStyle) -> RangeSlider {
+        self.styles.hover = build(PlainStyle::new());
+        self
+    }
+
+    /// Focus-state style built by a closure over an empty [`PlainStyle`].
+    #[must_use]
+    pub fn focus(mut self, build: impl FnOnce(PlainStyle) -> PlainStyle) -> RangeSlider {
+        self.styles.focus = build(PlainStyle::new());
+        self
+    }
+
+    /// Active-state style built by a closure over an empty [`PlainStyle`].
+    #[must_use]
+    pub fn active(mut self, build: impl FnOnce(PlainStyle) -> PlainStyle) -> RangeSlider {
+        self.styles.active = build(PlainStyle::new());
+        self
+    }
+
+    /// Disabled-state style built by a closure over an empty [`PlainStyle`].
+    #[must_use]
+    pub fn disabled_style(mut self, build: impl FnOnce(PlainStyle) -> PlainStyle) -> RangeSlider {
+        self.styles.disabled = build(PlainStyle::new());
+        self
+    }
+
+    /// Value at a normalised `0.0..=1.0` track fraction (step-snapped).
+    #[must_use]
+    pub fn value_at_fraction(&self, fraction: f32) -> f32 {
+        snap_value(self.min, self.max, self.step, fraction)
+    }
+}
+
+/// Snap one value through the shared range behaviour.
+fn snap_one(min: f32, max: f32, step: Option<f32>, value: f32) -> f32 {
+    let mut behavior = crate::interaction::RangeBehavior::new(min, max, value);
+    if let Some(step) = step {
+        behavior = behavior.with_step(step);
+    }
+    behavior
+        .request_set(value)
+        .unwrap_or_else(|| behavior.value())
+}
+
+/// Value at a normalised `0.0..=1.0` track fraction (step-snapped).
+fn snap_value(min: f32, max: f32, step: Option<f32>, fraction: f32) -> f32 {
+    let raw = min + fraction.clamp(0.0, 1.0) * (max - min);
+    snap_one(min, max, step, raw)
+}
+
+/// Clamp, snap, and order a `(low, high)` pair.
+fn normalize_pair(min: f32, max: f32, step: Option<f32>, pair: (f32, f32)) -> (f32, f32) {
+    let lo = snap_one(min, max, step, pair.0);
+    let hi = snap_one(min, max, step, pair.1);
+    if lo <= hi { (lo, hi) } else { (hi, lo) }
+}
+
+/// Move thumb `thumb` (0 = low, 1 = high) to `value` (snapped,
+/// clamped against the other thumb so thumbs never cross).
+fn move_thumb(
+    min: f32,
+    max: f32,
+    step: Option<f32>,
+    pair: (f32, f32),
+    thumb: usize,
+    value: f32,
+) -> (f32, f32) {
+    let snapped = snap_one(min, max, step, value);
+    if thumb == 0 {
+        (snapped.min(pair.1), pair.1)
+    } else {
+        (pair.0, snapped.max(pair.0))
+    }
+}
+
+/// Commit a candidate pair: write the handle (when
+/// uncontrolled) and fire `on_change` when the effective pair
+/// actually changed.
+fn commit_pair(
+    handle: &Option<RangeSliderHandle>,
+    handler: &Option<RangeSliderHandler>,
+    current: (f32, f32),
+    next: (f32, f32),
+    window: &mut Window,
+    cx: &mut App,
+) -> bool {
+    if next == current {
+        return false;
+    }
+    if let Some(handle) = handle {
+        handle.set(next);
+    }
+    if let Some(handler) = handler {
+        handler(next, window, cx);
+    }
+    true
+}
+
+#[derive(Clone)]
+struct RangeValueAt {
+    sink: Rc<RefCell<Option<Bounds<Pixels>>>>,
+    min: f32,
+    max: f32,
+    step: Option<f32>,
+}
+
+impl RangeValueAt {
+    fn compute(&self, position: gpui::Point<Pixels>) -> Option<f32> {
+        let bounds = (*self.sink.borrow())?;
+        if bounds.size.width <= px(0.0) {
+            return None;
+        }
+        let fraction =
+            (f32::from(position.x - bounds.left()) / f32::from(bounds.size.width)).clamp(0.0, 1.0);
+        Some(snap_value(self.min, self.max, self.step, fraction))
+    }
+}
+
+/// Drag payload for GPUI's drag session (pointer capture, as in Slider).
+struct RangeSliderDrag;
+
+/// Invisible drag ghost rendered at the cursor during a drag.
+struct RangeSliderDragGhost;
+
+impl Render for RangeSliderDragGhost {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+    }
+}
+
+struct RangeSliderPaint {
+    theme: Theme,
+    lo_fraction: f32,
+    hi_fraction: f32,
+    disabled: bool,
+    bounds_sink: Rc<RefCell<Option<Bounds<Pixels>>>>,
+}
+
+impl IntoElement for RangeSliderPaint {
+    type Element = Self;
+
+    fn into_element(self) -> Self {
+        self
+    }
+}
+
+impl GpuiElement for RangeSliderPaint {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        let mut style = Style::default();
+        style.size.width = relative(1.0).into();
+        style.size.height = relative(1.0).into();
+        (window.request_layout(style, [], cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        _bounds: Bounds<Pixels>,
+        _request_layout: &mut (),
+        _window: &mut Window,
+        _cx: &mut App,
+    ) {
+    }
+
+    fn paint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _request_layout: &mut (),
+        _prepaint: &mut (),
+        window: &mut Window,
+        _cx: &mut App,
+    ) {
+        *self.bounds_sink.borrow_mut() = Some(bounds);
+        let colors = &self.theme.colors;
+        let track_colour: Hsla = if self.disabled {
+            colors.get(SemanticColor::Disabled)
+        } else {
+            colors.get(SemanticColor::Muted)
+        };
+        let fill_colour: Hsla = if self.disabled {
+            colors.get(SemanticColor::DisabledForeground)
+        } else {
+            colors.primary
+        };
+        let thumb_bg: Hsla = colors.get(SemanticColor::Surface);
+        let thumb_border: Hsla = if self.disabled {
+            colors.get(SemanticColor::Border)
+        } else {
+            colors.primary
+        };
+        let thumb_d = px(16.0);
+        let centre_y = bounds.top() + bounds.size.height * 0.5;
+        let track_h = px(4.0);
+        let track_bounds = Bounds::new(
+            point(bounds.left(), centre_y - track_h * 0.5),
+            size(bounds.size.width, track_h),
+        );
+        window.paint_quad(gpui::fill(track_bounds, track_colour).corner_radii(px(2.0)));
+        let fill_left_fraction = self.lo_fraction.clamp(0.0, 1.0);
+        let fill_right_fraction = self.hi_fraction.clamp(0.0, 1.0);
+        if fill_right_fraction > fill_left_fraction {
+            let fill_bounds = Bounds::new(
+                point(
+                    track_bounds.left() + track_bounds.size.width * fill_left_fraction,
+                    track_bounds.top(),
+                ),
+                size(
+                    track_bounds.size.width * (fill_right_fraction - fill_left_fraction),
+                    track_h,
+                ),
+            );
+            window.paint_quad(gpui::fill(fill_bounds, fill_colour).corner_radii(px(2.0)));
+        }
+        for fraction in [self.lo_fraction, self.hi_fraction] {
+            let thumb_x =
+                bounds.left() + track_bounds.size.width * fraction.clamp(0.0, 1.0) - thumb_d * 0.5;
+            let thumb_bounds = Bounds::new(
+                point(
+                    thumb_x.clamp(bounds.left(), (bounds.right() - thumb_d).max(bounds.left())),
+                    centre_y - thumb_d * 0.5,
+                ),
+                size(thumb_d, thumb_d),
+            );
+            let mut quad = gpui::fill(thumb_bounds, thumb_bg).corner_radii(px(8.0));
+            quad.border_widths = Edges::all(px(2.0));
+            quad.border_color = thumb_border;
+            window.paint_quad(quad);
+        }
+    }
+}
+
+impl IntoElement for RangeSlider {
+    type Element = AnyElement;
+
+    #[allow(clippy::too_many_lines)] // paint wiring + pointer/keyboard handlers
+    fn into_element(self) -> AnyElement {
+        let comp_id = self.id.clone();
+        let effective = self.effective_value();
+        let (lo, hi) = effective;
+        let span = self.max - self.min;
+        let fraction_of = |value: f32| {
+            if span > 0.0 {
+                ((value - self.min) / span).clamp(0.0, 1.0)
+            } else {
+                0.0
+            }
+        };
+        let mut a11y_info = self.accessibility.clone();
+        a11y_info.value_min = Some(f64::from(self.min));
+        a11y_info.value_max = Some(f64::from(self.max));
+        a11y_info.value_now = Some(f64::from(lo));
+        a11y_info.value_text = Some(format!("{lo} to {hi}").into());
+        a11y_info.disabled = self.disabled;
+        a11y_info.read_only = self.read_only;
+        let semantic_handler: crate::semantic_actions::SemanticActionHandler = {
+            let handler = self.on_change.clone();
+            let semantic_handle = self.handle.clone();
+            let min = self.min;
+            let max = self.max;
+            let step = self.step;
+            let disabled = self.disabled;
+            let read_only = self.read_only;
+            let current = effective;
+            Rc::new(move |action, _bounds, window, cx| {
+                if handler.is_none() && semantic_handle.is_none() {
+                    return Err(crate::semantic_actions::ActionError::Unsupported);
+                }
+                // Semantic actions address the low thumb.
+                let mut behavior = crate::interaction::RangeBehavior::new(min, max, current.0)
+                    .disabled(disabled)
+                    .read_only(read_only);
+                if let Some(step) = step {
+                    behavior = behavior.with_step(step);
+                }
+                let next_lo = behavior.handle_action(action)?;
+                let next = (next_lo.min(current.1), current.1);
+                commit_pair(&semantic_handle, &handler, current, next, window, cx);
+                Ok(())
+            })
+        };
+        let a11y_focus = self.focus_handle.clone();
+        let theme = resolve_theme(self.theme.clone());
+        let bounds_sink: Rc<RefCell<Option<Bounds<Pixels>>>> = Rc::new(RefCell::new(None));
+        let hit_height = theme.tokens.control_height(crate::tokens::ControlSize::Sm);
+        let paint = RangeSliderPaint {
+            theme: theme.clone(),
+            lo_fraction: fraction_of(lo),
+            hi_fraction: fraction_of(hi),
+            disabled: self.disabled,
+            bounds_sink: bounds_sink.clone(),
+        };
+        let active: Rc<Cell<usize>> = Rc::new(Cell::new(self.active_thumb.index()));
+        let mut element = div()
+            .id(self.id.clone())
+            .relative()
+            .w_full()
+            .h(hit_height)
+            .cursor(match self.cursor {
+                Some(cursor) if !self.disabled => cursor,
+                _ if self.disabled => gpui::CursorStyle::OperationNotAllowed,
+                _ => gpui::CursorStyle::PointingHand,
+            })
+            .child(paint);
+        if let Some(handle) = &self.focus_handle {
+            element = element.track_focus(handle).tab_stop(true);
+            let ring = theme.colors.focus_ring;
+            element = element.focus(move |style| style.border_color(ring));
+            if !self.disabled {
+                let key_handle = self.handle.clone();
+                let handler = self.on_change.clone();
+                let key_active = active.clone();
+                let min = self.min;
+                let max = self.max;
+                let step = self.step;
+                let disabled = self.disabled;
+                let read_only = self.read_only;
+                let current = effective;
+                element = element.on_key_down(move |event: &KeyDownEvent, window, cx| {
+                    let thumb = if event.keystroke.modifiers.shift {
+                        1 - key_active.get()
+                    } else {
+                        key_active.get()
+                    };
+                    let current_thumb_value = [current.0, current.1][thumb];
+                    let mut behavior =
+                        crate::interaction::RangeBehavior::new(min, max, current_thumb_value)
+                            .disabled(disabled)
+                            .read_only(read_only);
+                    if let Some(step) = step {
+                        behavior = behavior.with_step(step);
+                    }
+                    let next_value = match event.keystroke.key.as_str() {
+                        "left" | "down" => behavior.decrement(),
+                        "right" | "up" => behavior.increment(),
+                        "home" => behavior.home(),
+                        "end" => behavior.end(),
+                        _ => None,
+                    };
+                    if let Some(next_value) = next_value {
+                        key_active.set(thumb);
+                        let next = move_thumb(min, max, step, current, thumb, next_value);
+                        commit_pair(&key_handle, &handler, current, next, window, cx);
+                    }
+                });
+            }
+        }
+        if !self.disabled && !self.read_only && (self.on_change.is_some() || self.handle.is_some())
+        {
+            let handler = self.on_change.clone();
+            let slider_handle = self.handle.clone();
+            let (min, max, step) = (self.min, self.max, self.step);
+            let value_at = RangeValueAt {
+                sink: bounds_sink.clone(),
+                min,
+                max,
+                step,
+            };
+            let capture_owner = format!("range-slider:{comp_id:?}");
+            let drag_active = active.clone();
+            let drag_current = effective;
+            element = element
+                .on_mouse_down(MouseButton::Left, {
+                    let handler = handler.clone();
+                    let slider_handle = slider_handle.clone();
+                    let value_at = value_at.clone();
+                    let capture_owner = capture_owner.clone();
+                    let drag_active = drag_active.clone();
+                    move |event: &MouseDownEvent, window, cx| {
+                        crate::pointer_capture::acquire(
+                            window,
+                            capture_owner.clone(),
+                            |_window, _cx| {},
+                        );
+                        if let Some(value) = value_at.compute(event.position) {
+                            // Jump the nearer thumb.
+                            let thumb = if (value - drag_current.0).abs()
+                                <= (value - drag_current.1).abs()
+                            {
+                                0
+                            } else {
+                                1
+                            };
+                            drag_active.set(thumb);
+                            let next = move_thumb(min, max, step, drag_current, thumb, value);
+                            commit_pair(&slider_handle, &handler, drag_current, next, window, cx);
+                        }
+                    }
+                })
+                .on_drag(RangeSliderDrag, |_value, _offset, _window, cx| {
+                    cx.new(|_cx| RangeSliderDragGhost)
+                })
+                .on_drag_move::<RangeSliderDrag>({
+                    let handler = handler.clone();
+                    let slider_handle = slider_handle.clone();
+                    let drag_active = drag_active.clone();
+                    move |event: &DragMoveEvent<RangeSliderDrag>, window, cx| {
+                        let bounds = event.bounds;
+                        if bounds.size.width <= px(0.0) {
+                            return;
+                        }
+                        let fraction = (f32::from(event.event.position.x - bounds.left())
+                            / f32::from(bounds.size.width))
+                        .clamp(0.0, 1.0);
+                        let value = snap_value(min, max, step, fraction);
+                        let next =
+                            move_thumb(min, max, step, drag_current, drag_active.get(), value);
+                        commit_pair(&slider_handle, &handler, drag_current, next, window, cx);
+                    }
+                })
+                .on_mouse_up(MouseButton::Left, {
+                    let capture_owner = capture_owner.clone();
+                    move |_event: &gpui::MouseUpEvent, window, _cx| {
+                        crate::pointer_capture::release(window, &capture_owner);
+                    }
+                });
+        }
+        let element = self.styles.apply_all(element, &theme, self.disabled);
+        let mut element = self.styles.apply_active(element, &theme, self.disabled);
+        if (self.on_mouse_enter.is_some() || self.on_mouse_leave.is_some()) && !self.disabled {
+            let enter_handler = self.on_mouse_enter.clone();
+            let leave_handler = self.on_mouse_leave.clone();
+            element = element.on_hover(move |hovered, window, cx| {
+                if *hovered {
+                    if let Some(handler) = &enter_handler {
+                        handler(window, cx);
+                    }
+                } else if let Some(handler) = &leave_handler {
+                    handler(window, cx);
+                }
+            });
+        }
+        if let Some(handle) = &self.focus_handle
+            && (self.on_focus.is_some() || self.on_blur.is_some())
+        {
+            element = crate::components::focus_watcher::wrap_focus(
+                element.into_any_element(),
+                (self.id.clone(), "focus").into(),
+                handle.clone(),
+                self.on_focus.clone(),
+                self.on_blur.clone(),
+            );
+        }
+        crate::accessibility::wrap_accessible_with_actions(
+            element.into_any_element(),
+            a11y_info,
+            a11y_focus,
+            semantic_handler,
+        )
+    }
+}

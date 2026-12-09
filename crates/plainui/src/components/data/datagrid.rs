@@ -122,6 +122,11 @@ pub type GridSelectHandler = Rc<dyn Fn(usize, &mut Window, &mut App) + 'static>;
 /// Sort handler reporting (column, next direction).
 pub type GridSortHandler = Rc<dyn Fn(usize, SortDirection, &mut Window, &mut App) + 'static>;
 
+/// Multi-selection handler receiving the new selected row set
+/// (sorted, from Ctrl/Cmd+click toggle, Shift+click range, or
+/// Ctrl+Space on the focused row).
+pub type GridMultiSelectHandler = Rc<dyn Fn(Vec<usize>, &mut Window, &mut App) + 'static>;
+
 /// Custom cell renderer: `(text, row, column, window, cx)`.
 pub type GridCellRenderer =
     Rc<dyn Fn(&str, usize, usize, &mut Window, &mut App) -> AnyElement + 'static>;
@@ -135,6 +140,8 @@ pub struct DataGrid {
     scroll_handle: Option<UniformListScrollHandle>,
     selected: Option<usize>,
     on_select: Option<GridSelectHandler>,
+    multi_selected: Vec<usize>,
+    on_multi_select: Option<GridMultiSelectHandler>,
     sort: Option<SortState>,
     on_sort: Option<GridSortHandler>,
     render_cell: Option<GridCellRenderer>,
@@ -174,6 +181,8 @@ impl DataGrid {
             scroll_handle: None,
             selected: None,
             on_select: None,
+            multi_selected: Vec::new(),
+            on_multi_select: None,
             sort: None,
             on_sort: None,
             render_cell: None,
@@ -216,6 +225,25 @@ impl DataGrid {
         handler: impl Fn(usize, &mut Window, &mut App) + 'static,
     ) -> DataGrid {
         self.on_select = Some(Rc::new(handler));
+        self
+    }
+
+    /// Controlled multi-selected rows (union with `selected` for
+    /// rendering; Ctrl/Cmd+click toggles, Shift+click ranges).
+    #[must_use]
+    pub fn multi_selected(mut self, selected: Vec<usize>) -> DataGrid {
+        self.multi_selected = selected;
+        self
+    }
+
+    /// Multi-selection handler (toggle/range gestures and
+    /// semantic AddToSelection/RemoveFromSelection).
+    #[must_use]
+    pub fn on_multi_select(
+        mut self,
+        handler: impl Fn(Vec<usize>, &mut Window, &mut App) + 'static,
+    ) -> DataGrid {
+        self.on_multi_select = Some(Rc::new(handler));
         self
     }
 
@@ -315,6 +343,8 @@ impl IntoElement for DataGrid {
         let sort = self.sort;
         let on_select = self.on_select.clone();
         let on_sort = self.on_sort.clone();
+        let multi_selected = self.multi_selected.clone();
+        let on_multi_select = self.on_multi_select.clone();
 
         // Header row (index -1 in the a11y tree).
         let mut header = div()
@@ -393,12 +423,15 @@ impl IntoElement for DataGrid {
         let body_colors = colors.clone();
         let body_tokens = tokens.clone();
         let body_on_select = on_select.clone();
+        let body_multi = multi_selected.clone();
+        let body_on_multi = on_multi_select.clone();
+        let body_anchor = selected;
         let body_id = (comp_id.clone(), "body");
         let mut body = uniform_list(body_id, rows.len(), move |range, window, cx| {
             let mut out = Vec::with_capacity(range.end.saturating_sub(range.start));
             for row_ix in range {
                 let row = &rows[row_ix];
-                let is_selected = selected == Some(row_ix);
+                let is_selected = selected == Some(row_ix) || body_multi.contains(&row_ix);
                 let mut row_element = div()
                     .id(ElementId::NamedChild(
                         Box::new(ElementId::NamedChild(
@@ -464,10 +497,42 @@ impl IntoElement for DataGrid {
                 if is_selected {
                     row_element = row_element.bg(body_colors.primary);
                 }
-                if let Some(handler) = &body_on_select {
-                    let handler = handler.clone();
-                    row_element = row_element.on_click(move |_event, window, cx| {
-                        handler(row_ix, window, cx);
+                if body_on_select.is_some() || body_on_multi.is_some() {
+                    let single = body_on_select.clone();
+                    let multi = body_on_multi.clone();
+                    let current_multi = body_multi.clone();
+                    let anchor = body_anchor;
+                    row_element = row_element.on_click(move |event, window, cx| {
+                        let modifiers = match event {
+                            gpui::ClickEvent::Mouse(mouse) => mouse.up.modifiers,
+                            _ => gpui::Modifiers::default(),
+                        };
+                        if let Some(multi) = &multi {
+                            if modifiers.secondary() {
+                                let mut next = current_multi.clone();
+                                if let Some(pos) = next.iter().position(|&r| r == row_ix) {
+                                    next.remove(pos);
+                                } else {
+                                    next.push(row_ix);
+                                }
+                                next.sort_unstable();
+                                multi(next, window, cx);
+                                return;
+                            }
+                            if modifiers.shift {
+                                let anchor_row = anchor.unwrap_or(row_ix);
+                                let (lo, hi) = if anchor_row <= row_ix {
+                                    (anchor_row, row_ix)
+                                } else {
+                                    (row_ix, anchor_row)
+                                };
+                                multi((lo..=hi).collect(), window, cx);
+                                return;
+                            }
+                        }
+                        if let Some(handler) = &single {
+                            handler(row_ix, window, cx);
+                        }
                     });
                 }
                 let mut row_info = crate::accessibility::AccessibilityInfo::for_role(
@@ -479,12 +544,35 @@ impl IntoElement for DataGrid {
                 row_info.selected = Some(is_selected);
                 let row_handler: crate::semantic_actions::SemanticActionHandler = {
                     let handler = body_on_select.clone();
+                    let multi = body_on_multi.clone();
+                    let current_multi = body_multi.clone();
                     Rc::new(move |action, _bounds, window, cx| {
                         use crate::semantic_actions::SemanticAction;
                         match action {
                             SemanticAction::Select | SemanticAction::Invoke => match &handler {
                                 Some(handler) => {
                                     handler(row_ix, window, cx);
+                                    Ok(())
+                                }
+                                None => Err(crate::semantic_actions::ActionError::Unsupported),
+                            },
+                            SemanticAction::AddToSelection => match &multi {
+                                Some(multi) => {
+                                    let mut next = current_multi.clone();
+                                    if !next.contains(&row_ix) {
+                                        next.push(row_ix);
+                                        next.sort_unstable();
+                                    }
+                                    multi(next, window, cx);
+                                    Ok(())
+                                }
+                                None => Err(crate::semantic_actions::ActionError::Unsupported),
+                            },
+                            SemanticAction::RemoveFromSelection => match &multi {
+                                Some(multi) => {
+                                    let mut next = current_multi.clone();
+                                    next.retain(|&r| r != row_ix);
+                                    multi(next, window, cx);
                                     Ok(())
                                 }
                                 None => Err(crate::semantic_actions::ActionError::Unsupported),
@@ -522,27 +610,45 @@ impl IntoElement for DataGrid {
             let ring = colors.focus_ring;
             column = column.focus(move |style| style.border_color(ring));
         }
-        if self.focus_handle.is_some() {
-            if let Some(handler) = &on_select {
-                let handler = handler.clone();
-                let current = selected;
-                column = column.on_key_down(move |event: &KeyDownEvent, window, cx| {
-                    let next = match event.keystroke.key.as_str() {
-                        "down" => Some(current.unwrap_or(0).saturating_add(1)),
-                        "up" => Some(current.unwrap_or(0).saturating_sub(1)),
-                        "home" => Some(0),
-                        "end" => usize::MAX
-                            .checked_sub(1)
-                            .map(|_| row_count.saturating_sub(1)),
-                        _ => None,
-                    };
-                    if let Some(next) = next {
+        if self.focus_handle.is_some() && (on_select.is_some() || on_multi_select.is_some()) {
+            let handler = on_select.clone();
+            let multi = on_multi_select.clone();
+            let current = selected;
+            let current_multi = multi_selected.clone();
+            column = column.on_key_down(move |event: &KeyDownEvent, window, cx| {
+                if event.keystroke.key.as_str() == "space" && event.keystroke.modifiers.secondary()
+                {
+                    if let Some(multi) = &multi {
                         if row_count > 0 {
-                            handler(next.min(row_count - 1), window, cx);
+                            let row_ix = current.unwrap_or(0).min(row_count - 1);
+                            let mut next = current_multi.clone();
+                            if let Some(pos) = next.iter().position(|&r| r == row_ix) {
+                                next.remove(pos);
+                            } else {
+                                next.push(row_ix);
+                            }
+                            next.sort_unstable();
+                            multi(next, window, cx);
                         }
                     }
-                });
-            }
+                    return;
+                }
+                let Some(handler) = &handler else { return };
+                let next = match event.keystroke.key.as_str() {
+                    "down" => Some(current.unwrap_or(0).saturating_add(1)),
+                    "up" => Some(current.unwrap_or(0).saturating_sub(1)),
+                    "pagedown" => Some(current.unwrap_or(0).saturating_add(10)),
+                    "pageup" => Some(current.unwrap_or(0).saturating_sub(10)),
+                    "home" => Some(0),
+                    "end" => Some(row_count.saturating_sub(1)),
+                    _ => None,
+                };
+                if let Some(next) = next {
+                    if row_count > 0 {
+                        handler(next.min(row_count - 1), window, cx);
+                    }
+                }
+            });
         }
         let sized = div()
             .id((comp_id.clone(), "scroll-x"))

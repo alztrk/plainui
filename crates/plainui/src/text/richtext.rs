@@ -514,6 +514,168 @@ impl IntoElement for TextLink {
     }
 }
 
+/// Lightweight syntax highlighting for [`CodeBlock`]: comments,
+/// strings, numbers and common keywords (Rust/TS/Python/C-like
+/// sharedvocabulary) get theme-colored runs. Deliberately not a
+/// full grammar — boundaries are ASCII delimiters, so ranges are
+/// always char-boundary safe.
+fn code_highlights(
+    code: &str,
+    language: Option<&str>,
+    theme: &Theme,
+) -> Vec<(std::ops::Range<usize>, gpui::HighlightStyle)> {
+    const KEYWORDS: &[&str] = &[
+        "fn",
+        "let",
+        "mut",
+        "pub",
+        "struct",
+        "enum",
+        "impl",
+        "trait",
+        "const",
+        "static",
+        "ref",
+        "move",
+        "for",
+        "if",
+        "else",
+        "match",
+        "return",
+        "loop",
+        "while",
+        "break",
+        "continue",
+        "in",
+        "use",
+        "mod",
+        "type",
+        "where",
+        "as",
+        "dyn",
+        "async",
+        "await",
+        "true",
+        "false",
+        "null",
+        "self",
+        "Self",
+        "super",
+        "crate",
+        "unsafe",
+        "extern",
+        "from",
+        "import",
+        "class",
+        "def",
+        "lambda",
+        "pass",
+        "raise",
+        "try",
+        "except",
+        "finally",
+        "with",
+        "is",
+        "and",
+        "or",
+        "not",
+        "None",
+        "True",
+        "False",
+        "public",
+        "private",
+        "protected",
+        "void",
+        "new",
+        "typeof",
+        "instanceof",
+        "throw",
+        "throws",
+        "extends",
+        "interface",
+        "package",
+        "var",
+        "function",
+    ];
+    let hash_comments = matches!(
+        language,
+        Some("python" | "py" | "sh" | "bash" | "ruby" | "rb" | "toml" | "yaml" | "yml" | "shell")
+    );
+    let hl =
+        |color: SemanticColor, weight: Option<FontWeight>, italic: bool| gpui::HighlightStyle {
+            color: Some(theme.colors.get(color)),
+            font_weight: weight,
+            font_style: italic.then_some(FontStyle::Italic),
+            ..Default::default()
+        };
+    let keyword_hl = hl(SemanticColor::Primary, Some(FontWeight::SEMIBOLD), false);
+    let string_hl = hl(SemanticColor::Info, None, false);
+    let comment_hl = hl(SemanticColor::MutedForeground, None, true);
+    let number_hl = hl(SemanticColor::Accent, None, false);
+
+    let bytes = code.as_bytes();
+    let mut highlights = Vec::new();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        let b = bytes[i];
+        let rest = &code[i..];
+        if rest.starts_with("//") || (hash_comments && b == b'#') {
+            let end = rest.find('\n').map_or(code.len(), |p| i + p);
+            highlights.push((i..end, comment_hl.clone()));
+            i = end;
+            continue;
+        }
+        if rest.starts_with("/*") {
+            let end = rest[2..].find("*/").map_or(code.len(), |p| i + 2 + p + 2);
+            highlights.push((i..end, comment_hl.clone()));
+            i = end;
+            continue;
+        }
+        if b == b'"' || b == b'\'' || b == b'`' {
+            let quote = b;
+            let mut j = i + 1;
+            while j < bytes.len() {
+                match bytes[j] {
+                    b'\\' => j += 2,
+                    c if c == quote => {
+                        j += 1;
+                        break;
+                    }
+                    b'\n' if quote != b'`' => break,
+                    _ => j += 1,
+                }
+            }
+            highlights.push((i..j.min(code.len()), string_hl.clone()));
+            i = j;
+            continue;
+        }
+        if b.is_ascii_digit() {
+            let mut j = i + 1;
+            while j < bytes.len()
+                && (bytes[j].is_ascii_alphanumeric() || bytes[j] == b'.' || bytes[j] == b'_')
+            {
+                j += 1;
+            }
+            highlights.push((i..j, number_hl.clone()));
+            i = j;
+            continue;
+        }
+        if b.is_ascii_alphabetic() || b == b'_' {
+            let mut j = i + 1;
+            while j < bytes.len() && (bytes[j].is_ascii_alphanumeric() || bytes[j] == b'_') {
+                j += 1;
+            }
+            if KEYWORDS.contains(&&code[i..j]) {
+                highlights.push((i..j, keyword_hl.clone()));
+            }
+            i = j;
+            continue;
+        }
+        i += 1;
+    }
+    highlights
+}
+
 /// Code block with optional language label, line numbers and
 /// copy button.
 pub struct CodeBlock {
@@ -662,13 +824,18 @@ impl IntoElement for CodeBlock {
             }
             body = body.child(gutter);
         }
-        body = body.child(
-            div()
-                .flex_1()
-                .min_w(px(0.0))
-                .font_family(self.font_family.clone())
-                .child(self.code.clone()),
+        let mut code_base = base_text_style(
+            &theme,
+            TextSize::Base,
+            Weight::Normal,
+            LineHeight::Normal,
+            theme.colors.get(SemanticColor::Foreground),
         );
+        code_base.font_family = self.font_family.clone();
+        let code_highlights = code_highlights(&self.code, self.language.as_deref(), &theme);
+        let code_styled =
+            StyledText::new(self.code.clone()).with_default_highlights(&code_base, code_highlights);
+        body = body.child(div().flex_1().min_w(px(0.0)).child(code_styled));
         column = column.child(body);
         let element = self.styles.apply_all(column, &theme, false);
         let mut info = crate::accessibility::AccessibilityInfo::for_role(

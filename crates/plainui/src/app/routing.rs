@@ -286,30 +286,37 @@ impl Router {
         Ok(())
     }
 
-    /// Go back one entry. Returns whether it moved.
+    /// Go back one entry. Returns whether it moved (guards apply,
+    /// as with `navigate`/`replace`).
     pub fn back(&self, cx: &mut App) -> bool {
         let target = {
-            let mut state = self.state.borrow_mut();
+            let state = self.state.borrow();
             if state.index == 0 {
                 return false;
             }
-            state.index -= 1;
-            state.stack[state.index].clone()
+            state.stack[state.index - 1].clone()
         };
+        if !self.allowed(&target) {
+            return false;
+        }
+        self.state.borrow_mut().index -= 1;
         self.current.set(target, cx);
         true
     }
 
-    /// Go forward one entry. Returns whether it moved.
+    /// Go forward one entry. Returns whether it moved (guards apply).
     pub fn forward(&self, cx: &mut App) -> bool {
         let target = {
-            let mut state = self.state.borrow_mut();
+            let state = self.state.borrow();
             if state.index + 1 >= state.stack.len() {
                 return false;
             }
-            state.index += 1;
-            state.stack[state.index].clone()
+            state.stack[state.index + 1].clone()
         };
+        if !self.allowed(&target) {
+            return false;
+        }
+        self.state.borrow_mut().index += 1;
         self.current.set(target, cx);
         true
     }

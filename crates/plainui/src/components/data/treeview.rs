@@ -20,9 +20,14 @@
 //! Grid/GridRow/GridCell. Adding Tree/TreeItem roles is a
 //! registration task for the integrator, not faked here.
 //!
-//! Rendering is a plain scrolling column (no virtualization):
-//! trees are assumed browse-sized; very large trees should be
-//! flattened/paged by the owner.
+//! Rendering: TreeView virtualizes the flattened visible rows
+//! through GPUI `uniform_list` (like the DataGrid body), so only
+//! visible rows build; expansion/selection/keyboard semantics
+//! are unchanged. TreeGrid deliberately keeps its plain
+//! scrolling column: its rows sit inside a fixed-total-width
+//! horizontal-scroll wrapper aligned to typed columns, where a
+//! vertical `uniform_list` would fight the horizontal sizing;
+//! TreeGrid is expected to stay browse-sized.
 
 use crate::accessibility::{
     AccessibilityInfo, SemanticRole, wrap_accessible, wrap_accessible_with_actions,
@@ -35,7 +40,7 @@ use crate::style::StyleProps;
 use crate::theme::{Theme, resolve_theme};
 use gpui::{
     AnyElement, App, CursorStyle, ElementId, FocusHandle, InteractiveElement, IntoElement,
-    KeyDownEvent, ParentElement, StatefulInteractiveElement, Styled, Window, div, px,
+    KeyDownEvent, ParentElement, StatefulInteractiveElement, Styled, Window, div, px, uniform_list,
 };
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -270,6 +275,7 @@ fn toggle_id(current: &[String], id: &str) -> Vec<String> {
 }
 
 /// Shared tree behaviour state captured by click/keyboard handlers.
+#[derive(Clone)]
 #[allow(dead_code)] // expanded_ids kept for handler symmetry/future use
 struct TreeHandlers {
     on_select: Option<TreeSelectHandler>,
@@ -610,156 +616,174 @@ impl IntoElement for TreeView {
         let selected_id = self.selected_id.clone();
         let multi_selected = self.multi_selected.clone();
 
-        let mut body = div()
-            .id((comp_id.clone(), "body"))
-            .flex()
-            .flex_col()
-            .overflow_y_scroll();
-        for node in &flat {
-            let is_selected = selected_id.as_deref() == Some(node.id.as_str())
-                || multi_selected.iter().any(|id| id == &node.id);
-            let mut row_element = div()
-                .id(ElementId::NamedChild(
-                    Box::new(ElementId::NamedChild(
-                        Box::new(comp_id.clone()),
-                        "row".into(),
-                    )),
-                    node.id.clone().into(),
-                ))
-                .flex()
-                .flex_row()
-                .items_center()
-                .h(row_height)
-                .px(tokens.spacing(1.0))
-                .cursor(if handlers.on_select.is_some() || node.has_children {
-                    CursorStyle::PointingHand
-                } else {
-                    CursorStyle::Arrow
-                })
-                .text_color(if is_selected {
-                    colors.get(SemanticColor::PrimaryForeground)
-                } else if node.disabled {
-                    colors.get(SemanticColor::MutedForeground)
-                } else {
-                    colors.get(SemanticColor::Foreground)
-                })
-                .child(tree_prefix(
-                    node,
-                    indent_px,
-                    colors.get(SemanticColor::Divider),
-                ))
-                .child(div().flex_1().min_w(px(0.0)).child(node.label.clone()));
-            if is_selected {
-                row_element = row_element.bg(colors.primary);
-            }
-            if handlers.on_select.is_some()
-                || handlers.on_multi_select.is_some()
-                || handlers.on_toggle_expand.is_some()
-                || handlers.handle.is_some()
-            {
-                let click_handlers = TreeHandlers {
-                    on_select: handlers.on_select.clone(),
-                    on_multi_select: handlers.on_multi_select.clone(),
-                    on_toggle_expand: handlers.on_toggle_expand.clone(),
-                    handle: handlers.handle.clone(),
-                    expanded_ids: handlers.expanded_ids.clone(),
-                    multi_selected: handlers.multi_selected.clone(),
-                    multiple: handlers.multiple,
-                };
-                let node_id = node.id.clone();
-                let node_has_children = node.has_children;
-                let node_expanded = node.expanded;
-                let node_disabled = node.disabled;
-                row_element = row_element.on_click(move |event, window, cx| {
-                    let modifiers = match event {
-                        gpui::ClickEvent::Mouse(mouse) => mouse.up.modifiers,
-                        _ => gpui::Modifiers::default(),
+        // Body rows via GPUI uniform_list virtualization (only
+        // visible flattened rows build), mirroring DataGrid.
+        let body_rows = flat.clone();
+        let body_handlers = handlers.clone();
+        let body_colors = colors.clone();
+        let body_tokens = tokens.clone();
+        let body_comp_id = comp_id.clone();
+        let body_selected = selected_id.clone();
+        let body_multi = multi_selected.clone();
+        let body_id = (comp_id.clone(), "body");
+        let body = uniform_list(body_id, body_rows.len(), move |range, _window, _cx| {
+            let handlers = &body_handlers;
+            let mut out = Vec::with_capacity(range.end.saturating_sub(range.start));
+            for row_ix in range {
+                let node = &body_rows[row_ix];
+                let is_selected = body_selected.as_deref() == Some(node.id.as_str())
+                    || body_multi.iter().any(|id| id == &node.id);
+                let mut row_element = div()
+                    .id(ElementId::NamedChild(
+                        Box::new(ElementId::NamedChild(
+                            Box::new(body_comp_id.clone()),
+                            "row".into(),
+                        )),
+                        node.id.clone().into(),
+                    ))
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .h(row_height)
+                    .px(body_tokens.spacing(1.0))
+                    .cursor(if handlers.on_select.is_some() || node.has_children {
+                        CursorStyle::PointingHand
+                    } else {
+                        CursorStyle::Arrow
+                    })
+                    .text_color(if is_selected {
+                        body_colors.get(SemanticColor::PrimaryForeground)
+                    } else if node.disabled {
+                        body_colors.get(SemanticColor::MutedForeground)
+                    } else {
+                        body_colors.get(SemanticColor::Foreground)
+                    })
+                    .child(tree_prefix(
+                        node,
+                        indent_px,
+                        body_colors.get(SemanticColor::Divider),
+                    ))
+                    .child(div().flex_1().min_w(px(0.0)).child(node.label.clone()));
+                if is_selected {
+                    row_element = row_element.bg(body_colors.primary);
+                }
+                if handlers.on_select.is_some()
+                    || handlers.on_multi_select.is_some()
+                    || handlers.on_toggle_expand.is_some()
+                    || handlers.handle.is_some()
+                {
+                    let click_handlers = TreeHandlers {
+                        on_select: handlers.on_select.clone(),
+                        on_multi_select: handlers.on_multi_select.clone(),
+                        on_toggle_expand: handlers.on_toggle_expand.clone(),
+                        handle: handlers.handle.clone(),
+                        expanded_ids: handlers.expanded_ids.clone(),
+                        multi_selected: handlers.multi_selected.clone(),
+                        multiple: handlers.multiple,
                     };
-                    if click_handlers.multiple && modifiers.secondary() {
-                        if let Some(multi) = &click_handlers.on_multi_select {
-                            if !node_disabled {
-                                multi(
-                                    toggle_id(&click_handlers.multi_selected, &node_id),
-                                    window,
-                                    cx,
-                                );
+                    let node_id = node.id.clone();
+                    let node_has_children = node.has_children;
+                    let node_expanded = node.expanded;
+                    let node_disabled = node.disabled;
+                    row_element = row_element.on_click(move |event, window, cx| {
+                        let modifiers = match event {
+                            gpui::ClickEvent::Mouse(mouse) => mouse.up.modifiers,
+                            _ => gpui::Modifiers::default(),
+                        };
+                        if click_handlers.multiple && modifiers.secondary() {
+                            if let Some(multi) = &click_handlers.on_multi_select {
+                                if !node_disabled {
+                                    multi(
+                                        toggle_id(&click_handlers.multi_selected, &node_id),
+                                        window,
+                                        cx,
+                                    );
+                                }
                             }
+                            return;
                         }
-                        return;
-                    }
-                    click_handlers.select(&node_id, node_disabled, window, cx);
-                    if node_has_children {
-                        click_handlers.toggle_expand(&node_id, !node_expanded, window, cx);
-                    }
-                });
-            }
-            let mut row_info = AccessibilityInfo::for_role(SemanticRole::ListItem);
-            row_info.name = Some(node.label.clone().into());
-            row_info.selected = Some(is_selected);
-            if node.has_children {
-                row_info.expanded = Some(node.expanded);
-            }
-            row_info.disabled = node.disabled;
-            let row_handler: SemanticActionHandler = {
-                let click_handlers = TreeHandlers {
-                    on_select: handlers.on_select.clone(),
-                    on_multi_select: handlers.on_multi_select.clone(),
-                    on_toggle_expand: handlers.on_toggle_expand.clone(),
-                    handle: handlers.handle.clone(),
-                    expanded_ids: handlers.expanded_ids.clone(),
-                    multi_selected: handlers.multi_selected.clone(),
-                    multiple: handlers.multiple,
+                        click_handlers.select(&node_id, node_disabled, window, cx);
+                        if node_has_children {
+                            click_handlers.toggle_expand(&node_id, !node_expanded, window, cx);
+                        }
+                    });
+                }
+                let mut row_info = AccessibilityInfo::for_role(SemanticRole::ListItem);
+                row_info.name = Some(node.label.clone().into());
+                row_info.selected = Some(is_selected);
+                if node.has_children {
+                    row_info.expanded = Some(node.expanded);
+                }
+                row_info.disabled = node.disabled;
+                let row_handler: SemanticActionHandler = {
+                    let click_handlers = TreeHandlers {
+                        on_select: handlers.on_select.clone(),
+                        on_multi_select: handlers.on_multi_select.clone(),
+                        on_toggle_expand: handlers.on_toggle_expand.clone(),
+                        handle: handlers.handle.clone(),
+                        expanded_ids: handlers.expanded_ids.clone(),
+                        multi_selected: handlers.multi_selected.clone(),
+                        multiple: handlers.multiple,
+                    };
+                    let node_id = node.id.clone();
+                    let node_has_children = node.has_children;
+                    let node_expanded = node.expanded;
+                    Rc::new(move |action, _bounds, window, cx| {
+                        use crate::semantic_actions::SemanticAction as Action;
+                        let is_invoke = action == Action::Invoke;
+                        match action {
+                            Action::Select | Action::Invoke => {
+                                // Invoke on a parent toggles expansion
+                                // (standard tree contract); Select picks.
+                                if is_invoke && node_has_children {
+                                    click_handlers.toggle_expand(
+                                        &node_id,
+                                        !node_expanded,
+                                        window,
+                                        cx,
+                                    );
+                                    Ok(())
+                                } else if click_handlers.on_select.is_some() {
+                                    click_handlers.select(&node_id, false, window, cx);
+                                    Ok(())
+                                } else {
+                                    Err(ActionError::Unsupported)
+                                }
+                            }
+                            Action::Expand => {
+                                click_handlers.toggle_expand(&node_id, true, window, cx);
+                                Ok(())
+                            }
+                            Action::Collapse | Action::Dismiss => {
+                                click_handlers.toggle_expand(&node_id, false, window, cx);
+                                Ok(())
+                            }
+                            Action::AddToSelection => match &click_handlers.on_multi_select {
+                                Some(multi) => {
+                                    multi(
+                                        toggle_id(&click_handlers.multi_selected, &node_id),
+                                        window,
+                                        cx,
+                                    );
+                                    Ok(())
+                                }
+                                None => Err(ActionError::Unsupported),
+                            },
+                            _ => Err(ActionError::Unsupported),
+                        }
+                    })
                 };
-                let node_id = node.id.clone();
-                let node_has_children = node.has_children;
-                let node_expanded = node.expanded;
-                Rc::new(move |action, _bounds, window, cx| {
-                    use crate::semantic_actions::SemanticAction as Action;
-                    let is_invoke = action == Action::Invoke;
-                    match action {
-                        Action::Select | Action::Invoke => {
-                            // Invoke on a parent toggles expansion
-                            // (standard tree contract); Select picks.
-                            if is_invoke && node_has_children {
-                                click_handlers.toggle_expand(&node_id, !node_expanded, window, cx);
-                                Ok(())
-                            } else if click_handlers.on_select.is_some() {
-                                click_handlers.select(&node_id, false, window, cx);
-                                Ok(())
-                            } else {
-                                Err(ActionError::Unsupported)
-                            }
-                        }
-                        Action::Expand => {
-                            click_handlers.toggle_expand(&node_id, true, window, cx);
-                            Ok(())
-                        }
-                        Action::Collapse | Action::Dismiss => {
-                            click_handlers.toggle_expand(&node_id, false, window, cx);
-                            Ok(())
-                        }
-                        Action::AddToSelection => match &click_handlers.on_multi_select {
-                            Some(multi) => {
-                                multi(
-                                    toggle_id(&click_handlers.multi_selected, &node_id),
-                                    window,
-                                    cx,
-                                );
-                                Ok(())
-                            }
-                            None => Err(ActionError::Unsupported),
-                        },
-                        _ => Err(ActionError::Unsupported),
-                    }
-                })
-            };
-            body = body.child(wrap_accessible_with_actions(
-                row_element.into_any_element(),
-                row_info,
-                None,
-                row_handler,
-            ));
-        }
+                out.push(wrap_accessible_with_actions(
+                    row_element.into_any_element(),
+                    row_info,
+                    None,
+                    row_handler,
+                ));
+            }
+            out
+        })
+        .h_full();
+        let body_wrap = div().flex_1().min_h(px(0.0)).child(body);
 
         let kb_flat = flat.clone();
         let kb_selected = selected_id.clone();
@@ -769,7 +793,7 @@ impl IntoElement for TreeView {
             .flex_col()
             .flex_1()
             .min_h(px(0.0))
-            .child(body);
+            .child(body_wrap);
         if let Some(focus) = &self.focus_handle {
             column = column.track_focus(focus).tab_stop(true);
             let ring = colors.focus_ring;

@@ -14,8 +14,30 @@
 //! A failed read yields an empty listing plus an `error` caption
 //! (see [`FileExplorer::error`]); it never panics.
 //!
+//! Sorting (additive): with no explicit sort the historical
+//! order is preserved exactly (construction/`read_entries`
+//! order: directories-first by name for path reads, supplied
+//! order otherwise). `.sort_by(field, direction)` sorts the
+//! display copy at render (directories always first, ties by
+//! case-insensitive name); `selected`/`on_select` then index
+//! the *sorted display* order. Header clicks cycle via
+//! `on_sort` (new column → ascending, same column → toggle
+//! direction); the owner stores the state and rebuilds with
+//! `.sort_by(..)` — the component keeps no cross-frame state,
+//! like DataGrid's `on_sort`.
+//!
+//! View modes: [`FileViewMode::List`] (default, unchanged
+//! columns) or [`FileViewMode::Grid`] (icon tiles; the column
+//! header row is hidden, so sorting stays builder-driven).
+//! Breadcrumbs: in path-based mode a segments row (ancestors
+//! of the current path, each clickable through `on_navigate`
+//! when a handler is attached) renders above the listing;
+//! `.breadcrumbs(false)` hides it. No async watching in
+//! either mode.
+//!
 //! Accessibility: Grid/GridRow/GridCell like DataGrid, with
-//! per-row semantic `Select`/`Invoke` (Invoke = open) actions.
+//! per-row semantic `Select`/`Invoke` (Invoke = open) actions;
+//! breadcrumb segments use the Link role.
 
 use crate::accessibility::{
     AccessibilityInfo, SemanticRole, wrap_accessible, wrap_accessible_with_actions,
@@ -28,7 +50,8 @@ use gpui::{
     AnyElement, App, CursorStyle, ElementId, FocusHandle, InteractiveElement, IntoElement,
     KeyDownEvent, ParentElement, StatefulInteractiveElement, Styled, Window, div, px,
 };
-use std::path::{Path, PathBuf};
+use std::cmp::Ordering;
+use std::path::{Component, Path, PathBuf};
 use std::rc::Rc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -40,6 +63,55 @@ pub type FileOpenHandler = Rc<dyn Fn(FileEntry, &mut Window, &mut App) + 'static
 
 /// Navigation handler receiving the target directory path.
 pub type FileNavigateHandler = Rc<dyn Fn(PathBuf, &mut Window, &mut App) + 'static>;
+
+/// Sort handler receiving the next `(field, direction)` after
+/// a header click; the owner stores it and rebuilds with
+/// [`FileExplorer::sort_by`].
+pub type FileSortHandler =
+    Rc<dyn Fn(FileSortField, FileSortDirection, &mut Window, &mut App) + 'static>;
+
+/// Sortable field (header columns Name | Size | Modified).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum FileSortField {
+    /// Entry name (case-insensitive).
+    #[default]
+    Name,
+    /// Entry size (directories group first regardless).
+    Size,
+    /// Last-modified time.
+    Modified,
+}
+
+/// Sort direction.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum FileSortDirection {
+    /// Smallest/earliest first.
+    #[default]
+    Ascending,
+    /// Largest/latest first.
+    Descending,
+}
+
+impl FileSortDirection {
+    /// Opposite direction (header-click toggle).
+    #[must_use]
+    pub const fn toggled(self) -> FileSortDirection {
+        match self {
+            FileSortDirection::Ascending => FileSortDirection::Descending,
+            FileSortDirection::Descending => FileSortDirection::Ascending,
+        }
+    }
+}
+
+/// Listing view mode.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum FileViewMode {
+    /// Column rows (Name | Size | Modified), the historical view.
+    #[default]
+    List,
+    /// Icon tiles in a wrapping grid (no column header row).
+    Grid,
+}
 
 /// One directory entry.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -150,6 +222,74 @@ fn read_entries(path: &Path) -> Result<Vec<FileEntry>, String> {
     Ok(entries)
 }
 
+/// Display copy of `entries` ordered by `(field, direction)`:
+/// directories always first, then the field comparison
+/// (reversed for descending), ties by case-insensitive name.
+fn sorted_entries(
+    entries: &[FileEntry],
+    sort: (FileSortField, FileSortDirection),
+) -> Vec<FileEntry> {
+    let (field, direction) = sort;
+    let mut out = entries.to_vec();
+    out.sort_by(|a, b| {
+        // Directories-first grouping is direction-independent.
+        let by_kind = b.is_dir.cmp(&a.is_dir);
+        if by_kind != Ordering::Equal {
+            return by_kind;
+        }
+        let by_field = match field {
+            FileSortField::Name => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
+            FileSortField::Size => a.size.cmp(&b.size),
+            FileSortField::Modified => a.modified.cmp(&b.modified),
+        };
+        let by_field = if direction == FileSortDirection::Descending {
+            by_field.reverse()
+        } else {
+            by_field
+        };
+        by_field.then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+    });
+    out
+}
+
+/// Next sort state after a header click on `clicked`: same
+/// column toggles direction, a new column starts ascending.
+/// `None` (historical order) behaves as Name/Ascending, so a
+/// first click on Name yields descending.
+fn next_sort(
+    current: Option<(FileSortField, FileSortDirection)>,
+    clicked: FileSortField,
+) -> (FileSortField, FileSortDirection) {
+    match current {
+        Some((field, direction)) if field == clicked => (field, direction.toggled()),
+        _ => (clicked, FileSortDirection::Ascending),
+    }
+}
+
+/// Ancestor segments of `path` as `(target_path, label)` pairs
+/// for the breadcrumbs row: the root/prefix first, then each
+/// normal component. The bare root component is folded into
+/// the prefix segment (`C:` + `\` stays one target).
+fn path_segments(path: &Path) -> Vec<(PathBuf, String)> {
+    let mut out: Vec<(PathBuf, String)> = Vec::new();
+    let mut acc = PathBuf::new();
+    for component in path.components() {
+        acc.push(component.as_os_str());
+        if matches!(component, Component::RootDir) && !out.is_empty() {
+            continue;
+        }
+        let label = acc
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| acc.display().to_string());
+        out.push((acc.clone(), label));
+    }
+    if out.is_empty() {
+        out.push((path.to_path_buf(), path.display().to_string()));
+    }
+    out
+}
+
 /// Directory listing (controlled selection/navigation).
 pub struct FileExplorer {
     id: ElementId,
@@ -160,6 +300,10 @@ pub struct FileExplorer {
     on_select: Option<FileSelectHandler>,
     on_open: Option<FileOpenHandler>,
     on_navigate: Option<FileNavigateHandler>,
+    sort: Option<(FileSortField, FileSortDirection)>,
+    on_sort: Option<FileSortHandler>,
+    view_mode: FileViewMode,
+    breadcrumbs: bool,
     row_height: f32,
     focus_handle: Option<FocusHandle>,
     theme: Option<Theme>,
@@ -197,6 +341,10 @@ impl FileExplorer {
             on_select: None,
             on_open: None,
             on_navigate: None,
+            sort: None,
+            on_sort: None,
+            view_mode: FileViewMode::List,
+            breadcrumbs: true,
             row_height: 36.0,
             focus_handle: None,
             theme: None,
@@ -288,6 +436,44 @@ impl FileExplorer {
         self
     }
 
+    /// Sort the display copy by `field`/`direction`
+    /// (directories first, name tie-break). Unset (default)
+    /// preserves the supplied/read order exactly. When set,
+    /// `selected`/`on_select` index the sorted display order.
+    #[must_use]
+    pub fn sort_by(mut self, field: FileSortField, direction: FileSortDirection) -> FileExplorer {
+        self.sort = Some((field, direction));
+        self
+    }
+
+    /// Header-click sort handler `(field, direction)`: clicking
+    /// the active column toggles direction, another column
+    /// starts ascending. The owner rebuilds with
+    /// [`FileExplorer::sort_by`]. Inert without a handler.
+    #[must_use]
+    pub fn on_sort(
+        mut self,
+        handler: impl Fn(FileSortField, FileSortDirection, &mut Window, &mut App) + 'static,
+    ) -> FileExplorer {
+        self.on_sort = Some(Rc::new(handler));
+        self
+    }
+
+    /// View mode: list rows (default) or grid icon tiles.
+    #[must_use]
+    pub fn view_mode(mut self, mode: FileViewMode) -> FileExplorer {
+        self.view_mode = mode;
+        self
+    }
+
+    /// Show the breadcrumbs segments row in path-based mode
+    /// (default true; segments call `on_navigate` when set).
+    #[must_use]
+    pub fn breadcrumbs(mut self, show: bool) -> FileExplorer {
+        self.breadcrumbs = show;
+        self
+    }
+
     /// Row height in logical px (default 36).
     #[must_use]
     pub fn row_height(mut self, height: f32) -> FileExplorer {
@@ -352,6 +538,9 @@ impl FileExplorer {
 /// Column widths: name flexes, size/modified fixed.
 const SIZE_WIDTH: f32 = 100.0;
 const MODIFIED_WIDTH: f32 = 170.0;
+/// Grid-mode tile size in logical px.
+const TILE_WIDTH: f32 = 128.0;
+const TILE_HEIGHT: f32 = 96.0;
 
 impl IntoElement for FileExplorer {
     type Element = AnyElement;
@@ -366,6 +555,14 @@ impl IntoElement for FileExplorer {
         let on_select = self.on_select.clone();
         let on_open = self.on_open.clone();
         let on_navigate = self.on_navigate.clone();
+        let on_sort = self.on_sort.clone();
+        let sort = self.sort;
+        let is_grid = self.view_mode == FileViewMode::Grid;
+        // Display order: historical order unless sort_by is set.
+        let display_entries: Vec<FileEntry> = match sort {
+            Some(state) => sorted_entries(&self.entries, state),
+            None => self.entries.clone(),
+        };
 
         // Header row (index -1): Name | Size | Modified.
         let mut header = div()
@@ -376,6 +573,17 @@ impl IntoElement for FileExplorer {
             .border_color(colors.get(SemanticColor::Border));
         for (column_ix, label) in ["Name", "Size", "Modified"].iter().enumerate() {
             let is_name = column_ix == 0;
+            let field = match column_ix {
+                0 => FileSortField::Name,
+                1 => FileSortField::Size,
+                _ => FileSortField::Modified,
+            };
+            let arrow = match sort {
+                Some((active, FileSortDirection::Ascending)) if active == field => " ↑",
+                Some((active, FileSortDirection::Descending)) if active == field => " ↓",
+                _ => "",
+            };
+            let cell_label = format!("{}{}", label, arrow);
             let cell = div()
                 .id(ElementId::NamedChild(
                     Box::new(ElementId::NamedChild(
@@ -388,14 +596,28 @@ impl IntoElement for FileExplorer {
                 .items_center()
                 .px(tokens.spacing(2.0))
                 .py(tokens.spacing(2.0))
+                .cursor(if on_sort.is_some() {
+                    CursorStyle::PointingHand
+                } else {
+                    CursorStyle::Arrow
+                })
                 .text_color(colors.get(SemanticColor::MutedForeground))
-                .child((*label).to_string());
+                .child(cell_label.clone());
             let cell = if is_name {
                 cell.flex_1().min_w(px(0.0))
             } else if column_ix == 1 {
                 cell.flex_none().w(px(SIZE_WIDTH)).justify_end()
             } else {
                 cell.flex_none().w(px(MODIFIED_WIDTH))
+            };
+            let cell = if let Some(handler) = &on_sort {
+                let handler = handler.clone();
+                let (next_field, next_direction) = next_sort(sort, field);
+                cell.on_click(move |_event, window, cx| {
+                    handler(next_field, next_direction, window, cx);
+                })
+            } else {
+                cell
             };
             let mut cell_info = AccessibilityInfo::for_role(SemanticRole::GridCell);
             cell_info.name = Some((*label).into());
@@ -406,11 +628,25 @@ impl IntoElement for FileExplorer {
             header = header.child(wrap_accessible(cell.into_any_element(), cell_info, None));
         }
 
-        let mut body = div()
-            .id((comp_id.clone(), "body"))
-            .flex()
-            .flex_col()
-            .overflow_y_scroll();
+        // List: vertical column. Grid: wrapping row of tiles
+        // (full-width up/error rows keep their own line).
+        let mut body = if is_grid {
+            div()
+                .id((comp_id.clone(), "body"))
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .items_start()
+                .gap(tokens.spacing(2.0))
+                .p(tokens.spacing(2.0))
+                .overflow_y_scroll()
+        } else {
+            div()
+                .id((comp_id.clone(), "body"))
+                .flex()
+                .flex_col()
+                .overflow_y_scroll()
+        };
 
         // Up-level row (path-based mode with a parent).
         if let (Some(path), Some(navigate)) = (&self.path, &on_navigate) {
@@ -427,6 +663,7 @@ impl IntoElement for FileExplorer {
                     ))
                     .flex()
                     .flex_row()
+                    .w_full()
                     .items_center()
                     .h(row_height)
                     .px(tokens.spacing(2.0))
@@ -451,17 +688,19 @@ impl IntoElement for FileExplorer {
                 div()
                     .flex()
                     .flex_row()
+                    .w_full()
                     .items_center()
                     .px(tokens.spacing(2.0))
                     .py(tokens.spacing(2.0))
                     .text_color(colors.get(SemanticColor::Destructive))
                     .child(format!("Could not read directory: {error}")),
             );
-        } else if self.entries.is_empty() {
+        } else if display_entries.is_empty() {
             body = body.child(
                 div()
                     .flex()
                     .flex_row()
+                    .w_full()
                     .items_center()
                     .px(tokens.spacing(2.0))
                     .py(tokens.spacing(2.0))
@@ -470,7 +709,7 @@ impl IntoElement for FileExplorer {
             );
         }
 
-        for (row_ix, entry) in self.entries.iter().enumerate() {
+        for (row_ix, entry) in display_entries.iter().enumerate() {
             let is_selected = selected == Some(row_ix);
             let name_text = if entry.is_dir {
                 format!("📁 {}", entry.name)
@@ -485,52 +724,82 @@ impl IntoElement for FileExplorer {
                 .modified
                 .map(format_file_time)
                 .unwrap_or_else(|| "—".to_string());
-            let mut row_element = div()
-                .id(ElementId::NamedChild(
-                    Box::new(ElementId::NamedChild(
-                        Box::new(comp_id.clone()),
-                        "row".into(),
-                    )),
-                    row_ix.to_string().into(),
-                ))
-                .flex()
-                .flex_row()
-                .items_center()
-                .h(row_height)
-                .cursor(CursorStyle::PointingHand)
-                .text_color(if is_selected {
-                    colors.get(SemanticColor::PrimaryForeground)
-                } else {
-                    colors.get(SemanticColor::Foreground)
-                })
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w(px(0.0))
-                        .flex()
-                        .items_center()
-                        .px(tokens.spacing(2.0))
-                        .child(name_text.clone()),
-                )
-                .child(
-                    div()
-                        .flex_none()
-                        .w(px(SIZE_WIDTH))
-                        .flex()
-                        .justify_end()
-                        .items_center()
-                        .px(tokens.spacing(2.0))
-                        .child(size_text),
-                )
-                .child(
-                    div()
-                        .flex_none()
-                        .w(px(MODIFIED_WIDTH))
-                        .flex()
-                        .items_center()
-                        .px(tokens.spacing(2.0))
-                        .child(modified_text),
-                );
+            let mut row_element = if is_grid {
+                div()
+                    .id(ElementId::NamedChild(
+                        Box::new(ElementId::NamedChild(
+                            Box::new(comp_id.clone()),
+                            "row".into(),
+                        )),
+                        row_ix.to_string().into(),
+                    ))
+                    .flex()
+                    .flex_col()
+                    .flex_none()
+                    .w(px(TILE_WIDTH))
+                    .h(px(TILE_HEIGHT))
+                    .items_center()
+                    .justify_center()
+                    .gap(tokens.spacing(1.0))
+                    .p(tokens.spacing(2.0))
+                    .rounded_md()
+                    .cursor(CursorStyle::PointingHand)
+                    .text_color(if is_selected {
+                        colors.get(SemanticColor::PrimaryForeground)
+                    } else {
+                        colors.get(SemanticColor::Foreground)
+                    })
+                    .child(div().child(if entry.is_dir { "📁" } else { "📄" }))
+                    .child(div().overflow_hidden().child(entry.name.clone()))
+            } else {
+                div()
+                    .id(ElementId::NamedChild(
+                        Box::new(ElementId::NamedChild(
+                            Box::new(comp_id.clone()),
+                            "row".into(),
+                        )),
+                        row_ix.to_string().into(),
+                    ))
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .h(row_height)
+                    .cursor(CursorStyle::PointingHand)
+                    .text_color(if is_selected {
+                        colors.get(SemanticColor::PrimaryForeground)
+                    } else {
+                        colors.get(SemanticColor::Foreground)
+                    })
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .flex()
+                            .items_center()
+                            .px(tokens.spacing(2.0))
+                            .child(name_text.clone()),
+                    )
+                    .child(
+                        div()
+                            .flex_none()
+                            .w(px(SIZE_WIDTH))
+                            .flex()
+                            .justify_end()
+                            .items_center()
+                            .px(tokens.spacing(2.0))
+                            .child(size_text),
+                    )
+                    .child(
+                        div()
+                            .flex_none()
+                            .w(px(MODIFIED_WIDTH))
+                            .flex()
+                            .items_center()
+                            .px(tokens.spacing(2.0))
+                            .child(modified_text),
+                    )
+            };
+
             if is_selected {
                 row_element = row_element.bg(colors.primary);
             }
@@ -604,16 +873,88 @@ impl IntoElement for FileExplorer {
             ));
         }
 
-        let row_count = self.entries.len();
+        let row_count = display_entries.len();
         let body_wrap = div().flex_1().min_h(px(0.0)).child(body);
+
+        // Breadcrumbs segments row (path-based mode only):
+        // ancestors of the current path; segments navigate
+        // when an on_navigate handler is attached.
+        let mut breadcrumbs_row: Option<AnyElement> = None;
+        if self.breadcrumbs {
+            if let Some(path) = &self.path {
+                let segments = path_segments(path);
+                let last_ix = segments.len().saturating_sub(1);
+                let mut row = div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(tokens.spacing(1.0))
+                    .px(tokens.spacing(2.0))
+                    .py(tokens.spacing(1.0))
+                    .border_b_1()
+                    .border_color(colors.get(SemanticColor::Border));
+                for (seg_ix, (target, label)) in segments.into_iter().enumerate() {
+                    if seg_ix > 0 {
+                        row = row.child(
+                            div()
+                                .text_color(colors.get(SemanticColor::MutedForeground))
+                                .child("›"),
+                        );
+                    }
+                    let is_current = seg_ix == last_ix;
+                    let mut segment_el = div()
+                        .id(ElementId::NamedChild(
+                            Box::new(ElementId::NamedChild(
+                                Box::new(comp_id.clone()),
+                                "crumb".into(),
+                            )),
+                            seg_ix.to_string().into(),
+                        ))
+                        .flex_none()
+                        .cursor(if on_navigate.is_some() {
+                            CursorStyle::PointingHand
+                        } else {
+                            CursorStyle::Arrow
+                        })
+                        .text_color(if is_current {
+                            colors.get(SemanticColor::Foreground)
+                        } else {
+                            colors.get(SemanticColor::MutedForeground)
+                        })
+                        .child(label.clone());
+                    if let Some(navigate) = &on_navigate {
+                        let navigate = navigate.clone();
+                        segment_el = segment_el.on_click(move |_event, window, cx| {
+                            navigate(target.clone(), window, cx);
+                        });
+                        let mut seg_info = AccessibilityInfo::for_role(SemanticRole::Link);
+                        seg_info.name = Some(label.into());
+                        row = row.child(wrap_accessible(
+                            segment_el.into_any_element(),
+                            seg_info,
+                            None,
+                        ));
+                    } else {
+                        row = row.child(segment_el);
+                    }
+                }
+                breadcrumbs_row = Some(row.into_any_element());
+            }
+        }
+
         let mut column = div()
             .id(comp_id.clone())
             .flex()
             .flex_col()
             .flex_1()
-            .min_h(px(0.0))
-            .child(header)
-            .child(body_wrap);
+            .min_h(px(0.0));
+        if let Some(crumbs) = breadcrumbs_row {
+            column = column.child(crumbs);
+        }
+        if !is_grid {
+            column = column.child(header);
+        }
+        column = column.child(body_wrap);
         if let Some(focus) = &self.focus_handle {
             column = column.track_focus(focus).tab_stop(true);
             let ring = colors.focus_ring;

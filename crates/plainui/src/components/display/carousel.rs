@@ -9,22 +9,55 @@
 //! motion wrapper (`AnimatedView`, mount trigger) on the page
 //! index, so changing page remounts the animation — no timers.
 //!
-//! Autoplay is deliberately NOT provided: advancing on a timer
-//! would need an idle timer/polling loop (or frame scheduling
-//! while idle), which the crate performance policy forbids.
-//! Drive autoplay from the host view's own event sources and
-//! update the page/handle instead.
+//! Autoplay (opt-in, [`.autoplay(..)`]) is driven by a tiny
+//! zero-visual-impact driver element whose `prepaint` evaluates a
+//! stored deadline and, while a countdown is live, re-requests a
+//! frame through the shared coalesced scheduler
+//! (`crate::motion::request_frame_coalesced`, the same mechanism
+//! `AnimatedView` uses while an animation runs — never
+//! `Window::refresh()`, which is a no-op mid-draw in GPUI 0.2.2).
+//! When the deadline passes, advancement itself (handle write +
+//! `on_change`) is deferred to a one-shot `Window::on_next_frame`
+//! callback so no user handler runs inside the draw phase. The
+//! chain exists only while autoplay is enabled, has a non-zero
+//! interval, has more than one page, and is not paused (hover
+//! when `pause_on_hover`, focus, or an active swipe drag); it
+//! stops at a hard end when `loop_wrap` is off, and resumes with
+//! a fresh interval when the pausing condition clears. There is
+//! no idle timer, polling thread, or background loop.
+//!
+//! Swipe: a GPUI drag session on the page area (with the shared
+//! pointer-capture engine owning the drag, like the slider) —
+//! during the drag the page is offset horizontally by the pointer
+//! delta (clamped to the page width, container clips overflow);
+//! releasing beyond ~15% of the page width steps one page in the
+//! drag direction (honouring `loop_wrap`), anything less snaps
+//! back. Disable with `.swipe_enabled(false)`; note an enabled
+//! swipe registers capture on page-area mouse-down, so pages
+//! hosting their own drags should opt out.
+//!
+//! Autoplay + controlled contract: autoplay advancement goes
+//! through the same `go_to` path as arrows/dots/keys — the
+//! uncontrolled handle is updated and `on_change` fires. A
+//! controlled parent must apply the reported page; if it does
+//! not, the next interval simply reports the same step again
+//! (the carousel never mutates controlled state behind the
+//! parent's back).
 
 use crate::accessibility::{AccessibilityConfig, AccessibilityInfo, SemanticRole};
 use crate::components::button::{Button, ButtonSize, ButtonVariant};
 use crate::style::{Style, StyleProps};
 use crate::theme::{Theme, resolve_theme};
 use gpui::{
-    AnyElement, App, ElementId, FocusHandle, InteractiveElement, IntoElement, KeyDownEvent,
-    ParentElement, StatefulInteractiveElement, Styled, Window, div,
+    AnyElement, App, AppContext, Bounds, Context, Display, DragMoveEvent, Element, ElementId,
+    FocusHandle, GlobalElementId, InspectorElementId, InteractiveElement, IntoElement,
+    KeyDownEvent, LayoutId, MouseButton, MouseDownEvent, MouseUpEvent, ParentElement, Position,
+    StatefulInteractiveElement, Style as GpuiStyle, Styled, Window, div, px,
 };
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 /// Carousel page-change handler receiving the new page index.
 pub type CarouselHandler = Rc<dyn Fn(usize, &mut Window, &mut App) + 'static>;
@@ -68,6 +101,14 @@ pub struct CarouselConfig {
     pub disabled: Option<bool>,
     /// Page transition animation (keyed by page index).
     pub slide_animation: Option<crate::motion::AnimationConfig>,
+    /// Autoplay interval (`None` = off; zero = off).
+    pub autoplay: Option<Duration>,
+    /// Autoplay master switch.
+    pub autoplay_enabled: Option<bool>,
+    /// Pause autoplay while hovered (default `true`).
+    pub pause_on_hover: Option<bool>,
+    /// Pointer swipe/drag page changes (default `true`).
+    pub swipe_enabled: Option<bool>,
     /// Base + conditional styles.
     pub styles: StyleProps,
     /// Motion applied to the whole component (config-level).
@@ -91,6 +132,10 @@ impl CarouselConfig {
             show_indicators: None,
             disabled: None,
             slide_animation: None,
+            autoplay: None,
+            autoplay_enabled: None,
+            pause_on_hover: None,
+            swipe_enabled: None,
             styles: StyleProps::new(),
             accessibility: AccessibilityConfig::new(),
             custom_variant: None,
@@ -135,6 +180,35 @@ impl CarouselConfig {
         config: crate::motion::AnimationConfig,
     ) -> CarouselConfig {
         self.slide_animation = Some(config);
+        self
+    }
+
+    /// Autoplay interval (enables autoplay; zero disables).
+    #[must_use]
+    pub const fn autoplay(mut self, interval: Duration) -> CarouselConfig {
+        self.autoplay = Some(interval);
+        self.autoplay_enabled = Some(true);
+        self
+    }
+
+    /// Autoplay master switch.
+    #[must_use]
+    pub const fn autoplay_enabled(mut self, value: bool) -> CarouselConfig {
+        self.autoplay_enabled = Some(value);
+        self
+    }
+
+    /// Pause autoplay while hovered.
+    #[must_use]
+    pub const fn pause_on_hover(mut self, value: bool) -> CarouselConfig {
+        self.pause_on_hover = Some(value);
+        self
+    }
+
+    /// Pointer swipe/drag page changes.
+    #[must_use]
+    pub const fn swipe_enabled(mut self, value: bool) -> CarouselConfig {
+        self.swipe_enabled = Some(value);
         self
     }
 
@@ -189,6 +263,10 @@ pub struct Carousel {
     show_indicators: bool,
     disabled: bool,
     slide_animation: Option<crate::motion::AnimationConfig>,
+    autoplay: Option<Duration>,
+    autoplay_enabled: bool,
+    pause_on_hover: bool,
+    swipe_enabled: bool,
     focus_handle: Option<FocusHandle>,
     styles: StyleProps,
     motion: Option<(
@@ -248,6 +326,333 @@ fn go_to(
     }
 }
 
+/// Fraction of the page width a swipe must travel to step.
+const SWIPE_THRESHOLD: f32 = 0.15;
+
+/// Finish a swipe at release position `up_x` (window coords):
+/// step one page past the threshold, otherwise snap back. Always
+/// clears the drag state and the live offset, and re-kicks the
+/// frame chain so a drag-paused autoplay resumes next frame.
+#[allow(clippy::too_many_arguments)]
+fn finish_swipe(
+    runtime: &Rc<RefCell<CarouselRuntime>>,
+    handle: &Option<CarouselHandle>,
+    handler: &Option<CarouselHandler>,
+    interval: Option<Duration>,
+    len: usize,
+    loop_wrap: bool,
+    disabled: bool,
+    owner: &str,
+    up_x: f32,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let (target, was_dragging) = {
+        let mut runtime = runtime.borrow_mut();
+        let was_dragging = runtime.dragging;
+        let delta = up_x - runtime.drag_start_x;
+        let width = runtime.drag_width;
+        runtime.dragging = false;
+        runtime.drag_delta_x = 0.0;
+        let target = if !was_dragging || disabled || len <= 1 || width <= 0.0 {
+            None
+        } else if delta < -SWIPE_THRESHOLD * width {
+            step_index(runtime.page_hint, len, true, loop_wrap)
+        } else if delta > SWIPE_THRESHOLD * width {
+            step_index(runtime.page_hint, len, false, loop_wrap)
+        } else {
+            None
+        };
+        (target, was_dragging)
+    };
+    if was_dragging {
+        crate::pointer_capture::release(window, owner);
+    }
+    if let Some(target) = target {
+        go_to(target, handle, handler, window, cx);
+        reset_autoplay_deadline(runtime, interval);
+    }
+    if was_dragging {
+        crate::motion::request_frame_coalesced(window);
+        window.refresh();
+    }
+}
+
+/// Per-carousel runtime shared across renders (deadline, hover and
+/// drag state). A component rebuilt per frame cannot keep this in
+/// the builder, so it lives in a thread-local registry keyed by the
+/// component id (same lifetime model as the other path-keyed
+/// registries); the map is hard-capped and cleared wholesale past
+/// the cap rather than growing without bound.
+#[derive(Default)]
+struct CarouselRuntime {
+    /// Next autoplay deadline (`None` = not counting).
+    deadline: Option<Instant>,
+    /// Pointer over the component (set by `on_hover`).
+    hovered: bool,
+    /// A swipe drag is in flight.
+    dragging: bool,
+    drag_start_x: f32,
+    /// Live horizontal page offset while dragging (logical px).
+    drag_delta_x: f32,
+    /// Last measured page-area width (drag threshold/offset clamp).
+    drag_width: f32,
+    /// Effective page as of the latest render (controlled source).
+    page_hint: usize,
+    /// An advance `on_next_frame` callback is already registered.
+    tick_pending: bool,
+}
+
+thread_local! {
+    static CAROUSEL_RUNTIMES: RefCell<HashMap<String, Rc<RefCell<CarouselRuntime>>>> =
+        RefCell::new(HashMap::new());
+}
+
+fn carousel_runtime(comp_id: &ElementId) -> Rc<RefCell<CarouselRuntime>> {
+    let key = comp_id.to_string();
+    CAROUSEL_RUNTIMES.with(|map| {
+        let mut map = map.borrow_mut();
+        if map.len() > 256 {
+            map.clear();
+        }
+        map.entry(key)
+            .or_insert_with(|| Rc::new(RefCell::new(CarouselRuntime::default())))
+            .clone()
+    })
+}
+
+/// Restart the autoplay countdown at a fresh interval (manual
+/// navigation counts as activity). No-op when not counting.
+fn reset_autoplay_deadline(runtime: &Rc<RefCell<CarouselRuntime>>, interval: Option<Duration>) {
+    if let Some(interval) = interval.filter(|d| !d.is_zero()) {
+        runtime.borrow_mut().deadline = Some(Instant::now() + interval);
+    }
+}
+
+/// GPUI drag payload for the page area (enables the drag session;
+/// move events keep flowing to the page while dragging).
+struct CarouselPageDrag;
+
+/// Invisible drag ghost rendered at the cursor during a swipe.
+struct CarouselPageDragGhost;
+
+impl gpui::Render for CarouselPageDragGhost {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+    }
+}
+
+/// Static per-render configuration for [`CarouselAutoplayDriver`].
+struct CarouselDriverConfig {
+    runtime: Rc<RefCell<CarouselRuntime>>,
+    interval: Option<Duration>,
+    enabled: bool,
+    pause_on_hover: bool,
+    loop_wrap: bool,
+    disabled: bool,
+    len: usize,
+    current: usize,
+    focus_handle: Option<FocusHandle>,
+    handle: Option<CarouselHandle>,
+    on_change: Option<CarouselHandler>,
+}
+
+impl CarouselDriverConfig {
+    fn active_interval(&self) -> Option<Duration> {
+        if self.enabled && !self.disabled && self.len > 1 {
+            self.interval.filter(|d| !d.is_zero())
+        } else {
+            None
+        }
+    }
+
+    fn is_paused(&self, runtime: &CarouselRuntime, window: &Window) -> bool {
+        runtime.dragging
+            || (self.pause_on_hover && runtime.hovered)
+            || self
+                .focus_handle
+                .as_ref()
+                .is_some_and(|handle| handle.is_focused(window))
+    }
+}
+
+/// Zero-size scheduling element for autoplay: delegates layout to
+/// the page area and, in `prepaint`, evaluates the deadline —
+/// requesting the next frame (coalesced) only while a countdown
+/// is live, exactly like `AnimatedView` while an animation runs.
+struct CarouselAutoplayDriver {
+    child: AnyElement,
+    config: CarouselDriverConfig,
+}
+
+impl CarouselAutoplayDriver {
+    /// Register the one-shot advance callback for the next frame
+    /// boundary. Deferred out of the draw phase: the handle write
+    /// and the user `on_change` handler run between frames, never
+    /// inside `prepaint`.
+    fn register_tick(&self, window: &mut Window) {
+        let runtime = self.config.runtime.clone();
+        let interval = self.config.interval.unwrap_or_default();
+        let enabled = self.config.enabled;
+        let pause_on_hover = self.config.pause_on_hover;
+        let loop_wrap = self.config.loop_wrap;
+        let len = self.config.len;
+        let disabled = self.config.disabled;
+        let focus_handle = self.config.focus_handle.clone();
+        let handle = self.config.handle.clone();
+        let on_change = self.config.on_change.clone();
+        window.on_next_frame(move |window: &mut Window, cx: &mut App| {
+            let focused = focus_handle
+                .as_ref()
+                .is_some_and(|focus| focus.is_focused(window));
+            let target = {
+                let mut runtime = runtime.borrow_mut();
+                runtime.tick_pending = false;
+                let paused = runtime.dragging || (pause_on_hover && runtime.hovered) || focused;
+                if paused || !enabled || disabled || len <= 1 || interval.is_zero() {
+                    runtime.deadline = None;
+                    None
+                } else {
+                    let current = handle
+                        .as_ref()
+                        .map_or(runtime.page_hint, CarouselHandle::get)
+                        .min(len - 1);
+                    runtime.page_hint = current;
+                    let target = step_index(current, len, true, loop_wrap);
+                    // Fresh interval from this tick, set before
+                    // go_to so a re-entrant render sees it.
+                    runtime.deadline = target.map(|_| Instant::now() + interval);
+                    target
+                }
+            };
+            if let Some(target) = target {
+                go_to(target, &handle, &on_change, window, cx);
+            }
+            crate::motion::request_frame_coalesced(window);
+        });
+    }
+}
+
+impl Element for CarouselAutoplayDriver {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        let child_layout = self.child.request_layout(window, cx);
+        let style = GpuiStyle {
+            position: Position::Relative,
+            display: Display::Flex,
+            ..GpuiStyle::default()
+        };
+        (window.request_layout(style, [child_layout], cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        bounds: Bounds<gpui::Pixels>,
+        _request_layout: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let Some(interval) = self.config.active_interval() else {
+            self.config.runtime.borrow_mut().deadline = None;
+            self.child.prepaint(window, cx);
+            return;
+        };
+        crate::lifecycle::touch_frame(window);
+        let runtime = self.config.runtime.clone();
+        let mut due = false;
+        let mut paused = false;
+        {
+            let mut runtime = runtime.borrow_mut();
+            runtime.page_hint = self.config.current;
+            if f32::from(bounds.size.width) > 0.0 {
+                runtime.drag_width = f32::from(bounds.size.width);
+            }
+            if self.config.is_paused(&runtime, window) {
+                paused = true;
+                // Paused: stop the chain. Resume is kicked by the
+                // hover-leave / drag-end handlers (which request a
+                // frame) or by the redraw a focus change triggers;
+                // the next prepaint then starts a fresh interval.
+                runtime.deadline = None;
+            } else if runtime.tick_pending {
+                // Advance callback already registered for the
+                // next frame boundary; keep frames coming.
+            } else {
+                match runtime.deadline {
+                    None => runtime.deadline = Some(Instant::now() + interval),
+                    Some(deadline) if Instant::now() >= deadline => {
+                        if step_index(
+                            self.config.current,
+                            self.config.len,
+                            true,
+                            self.config.loop_wrap,
+                        )
+                        .is_none()
+                        {
+                            // Hard end without loop: stop entirely.
+                            runtime.deadline = None;
+                        } else {
+                            runtime.tick_pending = true;
+                            due = true;
+                        }
+                    }
+                    Some(_) => {}
+                }
+            }
+        }
+        if due {
+            self.register_tick(window);
+        }
+        if !paused {
+            // Live countdown (or tick pending): keep frames
+            // coming. While paused the chain stops here; the
+            // hover-leave / drag-end handlers (or a focus-change
+            // redraw) re-kick it with a fresh interval.
+            crate::motion::request_frame_coalesced(window);
+        }
+        self.child.prepaint(window, cx);
+    }
+
+    fn paint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        _bounds: Bounds<gpui::Pixels>,
+        _request_layout: &mut (),
+        _prepaint: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.child.paint(window, cx);
+    }
+}
+
+impl IntoElement for CarouselAutoplayDriver {
+    type Element = CarouselAutoplayDriver;
+
+    fn into_element(self) -> CarouselAutoplayDriver {
+        self
+    }
+}
+
 impl Carousel {
     /// Controlled carousel showing `page` (clamped to the last
     /// slotted page at render).
@@ -265,6 +670,10 @@ impl Carousel {
             show_indicators: true,
             disabled: false,
             slide_animation: Some(crate::motion::AnimationConfig::fade()),
+            autoplay: None,
+            autoplay_enabled: false,
+            pause_on_hover: true,
+            swipe_enabled: true,
             focus_handle: None,
             styles: StyleProps::default(),
             motion: None,
@@ -340,6 +749,46 @@ impl Carousel {
     #[must_use]
     pub fn slide_animation(mut self, config: crate::motion::AnimationConfig) -> Carousel {
         self.slide_animation = Some(config);
+        self
+    }
+
+    /// Autoplay: advance one page every `interval`, wrapping per
+    /// `loop_wrap` (at a hard end with wrap off, autoplay stops;
+    /// a later manual navigation restarts the countdown). Enables
+    /// autoplay; a zero interval disables it. See module docs for
+    /// the scheduling mechanism and the controlled contract
+    /// (controlled parents must apply the reported page).
+    #[must_use]
+    pub fn autoplay(mut self, interval: Duration) -> Carousel {
+        self.autoplay = Some(interval);
+        self.autoplay_enabled = true;
+        self
+    }
+
+    /// Autoplay master switch (default off; `.autoplay(..)` turns
+    /// it on). When off, no frames are scheduled for autoplay.
+    #[must_use]
+    pub const fn autoplay_enabled(mut self, value: bool) -> Carousel {
+        self.autoplay_enabled = value;
+        self
+    }
+
+    /// Pause autoplay while the pointer hovers the carousel
+    /// (default `true`). Focus and an in-flight swipe always
+    /// pause; resuming starts a fresh interval.
+    #[must_use]
+    pub const fn pause_on_hover(mut self, value: bool) -> Carousel {
+        self.pause_on_hover = value;
+        self
+    }
+
+    /// Pointer swipe on the page area: drag beyond ~15% of the
+    /// page width to step one page (default `true`). The page is
+    /// offset live during the drag. Disable for pages hosting
+    /// their own drag interactions.
+    #[must_use]
+    pub const fn swipe_enabled(mut self, value: bool) -> Carousel {
+        self.swipe_enabled = value;
         self
     }
 
@@ -454,6 +903,18 @@ impl Carousel {
         if let Some(v) = config.slide_animation {
             self.slide_animation = Some(v);
         }
+        if let Some(v) = config.autoplay {
+            self.autoplay = Some(v);
+        }
+        if let Some(v) = config.autoplay_enabled {
+            self.autoplay_enabled = v;
+        }
+        if let Some(v) = config.pause_on_hover {
+            self.pause_on_hover = v;
+        }
+        if let Some(v) = config.swipe_enabled {
+            self.swipe_enabled = v;
+        }
         self.styles = self.styles.merge(config.styles);
         self.accessibility.merge_config(&config.accessibility);
         if let Some(custom) = config.custom_variant {
@@ -554,12 +1015,156 @@ impl IntoElement for Carousel {
             }
         };
 
+        // Shared runtime (deadline/hover/drag) for this carousel.
+        let runtime = carousel_runtime(&comp_id);
+        runtime.borrow_mut().page_hint = current;
+        let drag_delta_x = runtime.borrow().drag_delta_x;
+
+        // Live swipe offset: shift the page horizontally (the page
+        // area clips overflow); zero outside a drag, so idle layout
+        // is exactly the pre-swipe structure.
+        let page_el: AnyElement = if drag_delta_x != 0.0 {
+            div().ml(px(drag_delta_x)).child(page_el).into_any_element()
+        } else {
+            page_el
+        };
+
+        let swipe_active = self.swipe_enabled && !disabled && len > 1;
+        let mut page_area = div().id((comp_id.clone(), "page")).flex_1().child(page_el);
+        if swipe_active {
+            page_area = page_area.overflow_hidden();
+            let owner = format!("carousel:{comp_id:?}");
+            let down_runtime = runtime.clone();
+            let down_owner = owner.clone();
+            page_area = page_area
+                .on_mouse_down(MouseButton::Left, {
+                    move |event: &MouseDownEvent, window, _cx| {
+                        {
+                            let mut runtime = down_runtime.borrow_mut();
+                            runtime.dragging = true;
+                            runtime.drag_start_x = f32::from(event.position.x);
+                            runtime.drag_delta_x = 0.0;
+                            runtime.deadline = None;
+                        }
+                        let lost_runtime = down_runtime.clone();
+                        crate::pointer_capture::acquire(
+                            window,
+                            down_owner.clone(),
+                            move |window, _cx| {
+                                let mut runtime = lost_runtime.borrow_mut();
+                                runtime.dragging = false;
+                                runtime.drag_delta_x = 0.0;
+                                drop(runtime);
+                                window.refresh();
+                            },
+                        );
+                    }
+                })
+                .on_drag(CarouselPageDrag, |_value, _offset, _window, cx| {
+                    cx.new(|_cx| CarouselPageDragGhost)
+                })
+                .on_drag_move::<CarouselPageDrag>({
+                    let move_runtime = runtime.clone();
+                    move |event: &DragMoveEvent<CarouselPageDrag>, window, _cx| {
+                        let mut runtime = move_runtime.borrow_mut();
+                        if !runtime.dragging {
+                            return;
+                        }
+                        let width = f32::from(event.bounds.size.width);
+                        if width > 0.0 {
+                            runtime.drag_width = width;
+                        }
+                        let limit = if width > 0.0 {
+                            width
+                        } else {
+                            runtime.drag_width
+                        };
+                        let delta = f32::from(event.event.position.x) - runtime.drag_start_x;
+                        runtime.drag_delta_x = delta.clamp(-limit, limit);
+                        drop(runtime);
+                        window.refresh();
+                    }
+                });
+            // Release inside or outside the page (capture keeps
+            // routing); finish_swipe no-ops when not dragging.
+            let up_runtime = runtime.clone();
+            let up_handle = self.handle.clone();
+            let up_handler = self.on_change.clone();
+            let up_owner = owner.clone();
+            let interval = self.autoplay;
+            page_area = page_area
+                .on_mouse_up(MouseButton::Left, {
+                    let up_runtime = up_runtime.clone();
+                    let up_handle = up_handle.clone();
+                    let up_handler = up_handler.clone();
+                    let up_owner = up_owner.clone();
+                    move |event: &MouseUpEvent, window, cx| {
+                        finish_swipe(
+                            &up_runtime,
+                            &up_handle,
+                            &up_handler,
+                            interval,
+                            len,
+                            loop_wrap,
+                            disabled,
+                            &up_owner,
+                            f32::from(event.position.x),
+                            window,
+                            cx,
+                        );
+                    }
+                })
+                .on_mouse_up_out(MouseButton::Left, {
+                    let up_runtime = up_runtime.clone();
+                    let up_handle = up_handle.clone();
+                    let up_handler = up_handler.clone();
+                    let up_owner = up_owner.clone();
+                    move |event: &MouseUpEvent, window, cx| {
+                        finish_swipe(
+                            &up_runtime,
+                            &up_handle,
+                            &up_handler,
+                            interval,
+                            len,
+                            loop_wrap,
+                            disabled,
+                            &up_owner,
+                            f32::from(event.position.x),
+                            window,
+                            cx,
+                        );
+                    }
+                });
+        }
+
+        let page_area: AnyElement = if self.autoplay.is_some() {
+            CarouselAutoplayDriver {
+                child: page_area.into_any_element(),
+                config: CarouselDriverConfig {
+                    runtime: runtime.clone(),
+                    interval: self.autoplay,
+                    enabled: self.autoplay_enabled,
+                    pause_on_hover: self.pause_on_hover,
+                    loop_wrap,
+                    disabled,
+                    len,
+                    current,
+                    focus_handle: a11y_focus.clone(),
+                    handle: self.handle.clone(),
+                    on_change: self.on_change.clone(),
+                },
+            }
+            .into_any_element()
+        } else {
+            page_area.into_any_element()
+        };
+
         let mut column = div()
             .id((comp_id.clone(), "root"))
             .flex()
             .flex_col()
             .gap(tokens.spacing(2.0))
-            .child(div().flex_1().child(page_el));
+            .child(div().flex_1().child(page_area));
 
         // Controls row: prev / dots / next.
         let mut controls = div()
@@ -575,10 +1180,13 @@ impl IntoElement for Carousel {
          -> Rc<dyn Fn(&mut Window, &mut App) + 'static> {
             let handle = handle.clone();
             let handler = handler.clone();
+            let runtime = runtime.clone();
+            let interval = self.autoplay;
             Rc::new(move |window, cx| {
                 if !disabled {
                     if let Some(target) = target {
                         go_to(target, &handle, &handler, window, cx);
+                        reset_autoplay_deadline(&runtime, interval);
                     }
                 }
             })
@@ -635,6 +1243,23 @@ impl IntoElement for Carousel {
             column = column.child(controls);
         }
 
+        if self.autoplay.is_some() {
+            let hover_runtime = runtime.clone();
+            column = column.on_hover(move |hovered, window, _cx| {
+                let mut runtime = hover_runtime.borrow_mut();
+                runtime.hovered = *hovered;
+                if !*hovered {
+                    // Fresh interval on resume; the frame request
+                    // restarts the driver's prepaint chain.
+                    runtime.deadline = None;
+                }
+                drop(runtime);
+                if !*hovered {
+                    crate::motion::request_frame_coalesced(window);
+                }
+            });
+        }
+
         if let Some(handle) = &self.focus_handle {
             column = column.track_focus(handle).tab_stop(true);
             let ring = theme.colors.focus_ring;
@@ -642,6 +1267,8 @@ impl IntoElement for Carousel {
             if !disabled {
                 let key_handle = self.handle.clone();
                 let key_handler = self.on_change.clone();
+                let key_runtime = runtime.clone();
+                let key_interval = self.autoplay;
                 column = column.on_key_down(move |event: &KeyDownEvent, window, cx| {
                     let target = match event.keystroke.key.as_str() {
                         "left" | "up" => step_index(current, len, false, loop_wrap),
@@ -652,6 +1279,7 @@ impl IntoElement for Carousel {
                     };
                     if let Some(target) = target {
                         go_to(target, &key_handle, &key_handler, window, cx);
+                        reset_autoplay_deadline(&key_runtime, key_interval);
                     }
                 });
             }
@@ -665,6 +1293,8 @@ impl IntoElement for Carousel {
         let semantic_handler: crate::semantic_actions::SemanticActionHandler = {
             let handler = self.on_change.clone();
             let shared = self.handle.clone();
+            let semantic_runtime = runtime.clone();
+            let semantic_interval = self.autoplay;
             Rc::new(move |action, _bounds, window, cx| {
                 use crate::semantic_actions::{ActionError, SemanticAction};
                 if disabled {
@@ -686,6 +1316,7 @@ impl IntoElement for Carousel {
                     return Err(ActionError::Unsupported);
                 };
                 go_to(target, &shared, &handler, window, cx);
+                reset_autoplay_deadline(&semantic_runtime, semantic_interval);
                 Ok(())
             })
         };
@@ -719,6 +1350,10 @@ impl crate::config::ComponentConfigMerge for CarouselConfig {
             show_indicators: other.show_indicators.or(self.show_indicators),
             disabled: other.disabled.or(self.disabled),
             slide_animation: other.slide_animation.or(self.slide_animation),
+            autoplay: other.autoplay.or(self.autoplay),
+            autoplay_enabled: other.autoplay_enabled.or(self.autoplay_enabled),
+            pause_on_hover: other.pause_on_hover.or(self.pause_on_hover),
+            swipe_enabled: other.swipe_enabled.or(self.swipe_enabled),
             styles: self.styles.merge(other.styles),
             accessibility: self.accessibility.merged(other.accessibility),
             custom_variant: other.custom_variant.or(self.custom_variant),

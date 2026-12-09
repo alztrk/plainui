@@ -5,10 +5,19 @@
 //! [`RatingHandle`] (mirrors `SliderHandle`/`RadioGroupHandle`).
 //! Precision is whole-star or half-star ([`RatingPrecision`]); half
 //! values render as a clipped filled star and are reachable by
-//! keyboard/semantic actions and programmatically — pointer clicks
-//! select the whole star under the pointer (no per-star bounds are
-//! recorded, so a left/right-half click split would need synthetic
-//! coordinates). Keyboard (when a focus handle is set) and the
+//! keyboard/semantic actions, programmatically, and by pointer:
+//! mirroring `Slider`'s bounds-sink pattern, an invisible paint
+//! element records the stars-row bounds on every paint, and pointer
+//! press/drag map the x position onto uniform per-star slots
+//! (`row width / max`, so the inter-star gaps are apportioned
+//! evenly — a few px of drift at the last star). The left half of a
+//! star selects `index + 0.5` and the right half `index + 1` when
+//! precision allows half steps; whole precision always selects the
+//! whole star. Drags ride GPUI's drag session (with the shared
+//! pointer-capture engine tracking ownership), so the value keeps
+//! tracking when the cursor leaves the row. A press before the
+//! first paint has no recorded bounds and is ignored (same as
+//! `Slider`). Keyboard (when a focus handle is set) and the
 //! Semantic Action Engine funnel through the shared
 //! `RangeBehavior`, exactly like `Slider`.
 
@@ -17,10 +26,12 @@ use crate::semantic::SemanticColor;
 use crate::style::{Style, StyleProps};
 use crate::theme::{Theme, resolve_theme};
 use gpui::{
-    AnyElement, App, ClickEvent, ElementId, FocusHandle, InteractiveElement, IntoElement,
-    KeyDownEvent, ParentElement, StatefulInteractiveElement, Styled, Window, div, px, relative,
+    AnyElement, App, AppContext, Bounds, Context, DragMoveEvent, Element as GpuiElement, ElementId,
+    FocusHandle, GlobalElementId, InspectorElementId, InteractiveElement, IntoElement,
+    KeyDownEvent, LayoutId, MouseButton, MouseDownEvent, ParentElement, Pixels, Render,
+    StatefulInteractiveElement, Styled, Window, div, px, relative,
 };
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 /// Rating change handler receiving the new value.
@@ -267,6 +278,114 @@ fn commit(
     }
     if let Some(handler) = handler {
         handler(value, window, cx);
+    }
+}
+
+/// Value at pointer x within the recorded stars-row `bounds`:
+/// the row is split into `max` uniform slots (`width / max`, gaps
+/// apportioned evenly). The left half of a slot selects the half
+/// star (`index + 0.5`) when precision allows, otherwise the whole
+/// star (`index + 1`); positions outside the row clamp to its ends
+/// (so a drag past the right edge saturates at `max`).
+fn rating_value_at(
+    bounds: Bounds<Pixels>,
+    position_x: Pixels,
+    max: usize,
+    precision: RatingPrecision,
+) -> Option<f32> {
+    let width = f32::from(bounds.size.width);
+    if width <= 0.0 || max == 0 {
+        return None;
+    }
+    let max_f = max as f32;
+    let offset = (f32::from(position_x - bounds.left())).clamp(0.0, width);
+    let raw = offset / (width / max_f);
+    let index = raw.floor();
+    let candidate = if precision == RatingPrecision::Half && raw - index < 0.5 {
+        index + 0.5
+    } else {
+        index + 1.0
+    };
+    Some(snapped(candidate, max, precision))
+}
+
+/// Drag payload for GPUI's drag session (enables pointer capture:
+/// drag-move events keep flowing to the stars row even when the
+/// cursor leaves it, mirroring `Slider`).
+struct RatingDrag;
+
+/// Invisible drag ghost rendered at the cursor during a drag.
+struct RatingDragGhost;
+
+impl Render for RatingDragGhost {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+    }
+}
+
+/// Invisible paint element recording the stars-row bounds into the
+/// sink on every paint (the `SliderPaint` bounds-sink pattern);
+/// it draws nothing and takes no layout space beyond its absolute
+/// full-size overlay host.
+struct RatingBoundsPaint {
+    bounds_sink: Rc<RefCell<Option<Bounds<Pixels>>>>,
+}
+
+impl IntoElement for RatingBoundsPaint {
+    type Element = Self;
+
+    fn into_element(self) -> Self {
+        self
+    }
+}
+
+impl GpuiElement for RatingBoundsPaint {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        let mut style = gpui::Style::default();
+        style.size.width = relative(1.0).into();
+        style.size.height = relative(1.0).into();
+        (window.request_layout(style, [], cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        _bounds: Bounds<Pixels>,
+        _request_layout: &mut (),
+        _window: &mut Window,
+        _cx: &mut App,
+    ) {
+    }
+
+    fn paint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _request_layout: &mut (),
+        _prepaint: &mut (),
+        _window: &mut Window,
+        _cx: &mut App,
+    ) {
+        *self.bounds_sink.borrow_mut() = Some(bounds);
     }
 }
 
@@ -565,7 +684,14 @@ impl IntoElement for Rating {
         };
         let empty_color = theme.colors.get(SemanticColor::MutedForeground);
 
-        let mut row = div()
+        // Bounds sink filled by the invisible paint overlay below
+        // (SliderPaint pattern); the stars sub-row is kept separate
+        // from the optional value text so recorded bounds (and the
+        // drag event's bounds) cover the stars only.
+        let bounds_sink: Rc<RefCell<Option<Bounds<Pixels>>>> = Rc::new(RefCell::new(None));
+        let mut stars = div()
+            .id((comp_id.clone(), "stars"))
+            .relative()
             .flex()
             .flex_row()
             .items_center()
@@ -602,7 +728,7 @@ impl IntoElement for Rating {
                     )
                     .into_any_element()
             };
-            let mut star_el = div()
+            let star_el = div()
                 .id(gpui::ElementId::NamedChild(
                     Box::new(comp_id.clone()),
                     index.to_string().into(),
@@ -610,31 +736,90 @@ impl IntoElement for Rating {
                 .flex()
                 .items_center()
                 .justify_center();
-            if interactive {
-                if let Some(handler) = &self.on_change {
-                    let handler = handler.clone();
-                    let handle = self.handle.clone();
-                    star_el = star_el.on_click(move |_event: &ClickEvent, window, cx| {
-                        commit(
-                            (index + 1) as f32,
-                            max,
-                            precision,
-                            &handle,
-                            &Some(handler.clone()),
-                            window,
-                            cx,
-                        );
-                    });
-                } else if let Some(handle) = &self.handle {
-                    // Uncontrolled without a handler still updates.
-                    let handle = handle.clone();
-                    star_el = star_el.on_click(move |_event: &ClickEvent, _window, _cx| {
-                        handle.set(snapped((index + 1) as f32, max, precision));
-                    });
-                }
-            }
-            row = row.child(star_el.child(star));
+            stars = stars.child(star_el.child(star));
         }
+        // Invisible full-size overlay recording the stars-row
+        // bounds; absolute positioning keeps it out of the flex
+        // layout the star glyphs size themselves by.
+        stars = stars.child(div().absolute().left_0().top_0().w_full().h_full().child(
+            RatingBoundsPaint {
+                bounds_sink: bounds_sink.clone(),
+            },
+        ));
+        // Pointer press/drag on the stars row (Slider-style):
+        // press commits immediately from the recorded bounds,
+        // drag-move commits from the drag event's bounds. Gated
+        // exactly like the previous per-star clicks: interactive
+        // (not disabled/read-only) and a handler or a shared
+        // uncontrolled handle to write to.
+        if interactive && (self.on_change.is_some() || self.handle.is_some()) {
+            let pointer_handler = self.on_change.clone();
+            let pointer_handle = self.handle.clone();
+            let capture_owner = format!("rating:{comp_id:?}");
+            let down_sink = bounds_sink.clone();
+            stars = stars
+                .on_mouse_down(MouseButton::Left, {
+                    let pointer_handler = pointer_handler.clone();
+                    let pointer_handle = pointer_handle.clone();
+                    let capture_owner = capture_owner.clone();
+                    move |event: &MouseDownEvent, window, cx| {
+                        crate::pointer_capture::acquire(
+                            window,
+                            capture_owner.clone(),
+                            |_window, _cx| {},
+                        );
+                        let bounds = *down_sink.borrow();
+                        if let Some(bounds) = bounds
+                            && let Some(value) =
+                                rating_value_at(bounds, event.position.x, max, precision)
+                        {
+                            commit(
+                                value,
+                                max,
+                                precision,
+                                &pointer_handle,
+                                &pointer_handler,
+                                window,
+                                cx,
+                            );
+                        }
+                    }
+                })
+                .on_drag(RatingDrag, |_value, _offset, _window, cx| {
+                    cx.new(|_cx| RatingDragGhost)
+                })
+                .on_drag_move::<RatingDrag>({
+                    let pointer_handler = pointer_handler.clone();
+                    let pointer_handle = pointer_handle.clone();
+                    move |event: &DragMoveEvent<RatingDrag>, window, cx| {
+                        if let Some(value) =
+                            rating_value_at(event.bounds, event.event.position.x, max, precision)
+                        {
+                            commit(
+                                value,
+                                max,
+                                precision,
+                                &pointer_handle,
+                                &pointer_handler,
+                                window,
+                                cx,
+                            );
+                        }
+                    }
+                })
+                .on_mouse_up(MouseButton::Left, {
+                    let capture_owner = capture_owner.clone();
+                    move |_event: &gpui::MouseUpEvent, window, _cx| {
+                        crate::pointer_capture::release(window, &capture_owner);
+                    }
+                });
+        }
+        let mut row = div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(tokens.spacing(1.0))
+            .child(stars);
         if self.show_value {
             row = row.child(
                 div()

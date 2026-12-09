@@ -39,7 +39,7 @@ tests, benchmarks or the showcase); **planned** = not started.
    user-select gating, group/data conditional styles
    (`StyleScope`), scroll snap + smooth-scroll driver,
    resize/visibility observers, TOML keys + grid/scroll presets,
-   Showcase Utilities page, `.dev/docs/CSS_COVERAGE.md` / `UTILITIES.md` /
+   Showcase Utilities page, `.dev/docs/research/CSS_COVERAGE.md` / `UTILITIES.md` /
    `LAYOUT.md`.
    **Native Layout Engine Completion subpackage — ✅
    implementation-complete (compile-verified):** real fixed &
@@ -48,7 +48,7 @@ tests, benchmarks or the showcase); **planned** = not started.
    viewport units and container units, intrinsic sizing via
    measured roots, LTR/RTL logical-property completion, grid
    dense-flow audit (Taffy-native, already mapped), and the
-   flex/grid coverage audit (matrix in `.dev/docs/CSS_COVERAGE.md`).
+   flex/grid coverage audit (matrix in `.dev/docs/research/CSS_COVERAGE.md`).
    **Typography Completion, Interaction & Conditional Styles,
    and Native Layout Follow-up subpackages — ✅
    implementation-complete (compile-verified):** letter/word
@@ -63,7 +63,7 @@ tests, benchmarks or the showcase); **planned** = not started.
    peer/structural/combined conditions, focus-within, style
    unset/inheritance contract, scroll padding/margin/overscroll,
    scroll-linked motion, observer clipping/lifecycle — see
-   `TYPOGRAPHY.md`, `CONDITIONAL_STYLES.md`, `.dev/docs/CSS_COVERAGE.md`.
+   `TYPOGRAPHY.md`, `CONDITIONAL_STYLES.md`, `.dev/docs/research/CSS_COVERAGE.md`.
    Remaining parent-phase work: full bidi embedding (GPUI/
    DirectWrite responsibility), GPUI-text collapsing-mode
    selection index deviation (documented), elastic overscroll
@@ -144,8 +144,8 @@ tests, benchmarks or the showcase); **planned** = not started.
    layer-owned by design. (Slider vertical orientation
    delivered with item 8 below.)
    Specialized designs remain
-   Recipes built from these primitives (`.dev/docs/COMPOSITION.md` /
-   `.dev/docs/RECIPES.md`), not core components.
+   Recipes built from these primitives (`.dev/docs/policies/COMPOSITION.md` /
+   `.dev/docs/roadmaps/RECIPES_ROADMAP.md`), not core components.
 6. **Advanced GPU Graphics — ✅ implementation-complete
    (compile-verified).** Multi-texture/multi-sampler custom
    shaders (`t2..t4`/`s1..s3`, back-compat), typed uniforms +
@@ -163,7 +163,7 @@ tests, benchmarks or the showcase); **planned** = not started.
    (GPU gradient shader stays OKLCH), no dirty-region
    rendering (GPUI full-frame present), DirectX-only shader/
    blend paths (capability-gated elsewhere). See
-   `.dev/docs/GPU_ARCHITECTURE.md`.
+   `.dev/docs/architecture/GPU_ARCHITECTURE.md`.
    **GPU closure follow-up — ✅ implementation-complete
    (compile-verified):** W3C Color/Luminosity blend formulas
    fixed in the vendor HLSL; depth-indexed (2-level) fx capture
@@ -195,7 +195,7 @@ tests, benchmarks or the showcase); **planned** = not started.
    pointer-responsive reflections are recipe-level (animated
    `specular_dir`), contrast grading is fixed (not luminance-
    adaptive), OS window backdrops stay separate. See `GLASS.md`
-   and `.dev/docs/GLASS_ROADMAP.md`.
+   and `.dev/docs/roadmaps/GLASS_ROADMAP.md`.
 8. General-purpose Component Collection — ✅
    implementation-complete (compile-verified): **vertical
    Slider** (orientation-aware paint/pointer/keyboard, TOML
@@ -208,7 +208,7 @@ tests, benchmarks or the showcase); **planned** = not started.
    invalid-text contract). All metadata-registered with
    Showcase pages — see `COMPONENTS.md`. Composition-first
    stands: specialized editors are Recipes, not core components
-   (`.dev/docs/COMPOSITION.md`, `.dev/docs/RECIPES.md`).
+   (`.dev/docs/policies/COMPOSITION.md`, `.dev/docs/roadmaps/RECIPES_ROADMAP.md`).
 9. **Reactive State & Form Engine — ✅ implementation-complete
    (compile-verified).** `reactive` module: `Signal<T>` with
    bounded droppable subscriptions, push-derived signals with
@@ -334,7 +334,7 @@ tests, benchmarks or the showcase); **planned** = not started.
     `MetadataOnly`; Blade fx is source-reviewed with known
     gaps (single capture target: nested captures alias; blend
     codes composite as normal; custom shaders absent). Entry
-    conditions recorded in `.dev/docs/PLATFORM_SUPPORT.md`:
+    conditions recorded in `.dev/docs/research/PLATFORM_SUPPORT.md`:
     a Linux/macOS host that compiles `--locked --all-targets`
     and runs the showcase, then Blade capture-level parity +
     WGSL blend modes land against that verified baseline.
@@ -382,7 +382,7 @@ tests, benchmarks or the showcase); **planned** = not started.
     truth (owner-run), and `docs/README.md` records the
     deployment procedure and honesty rules. No remote, push
     or Pages deployment was performed. The native Showcase
-    remains the rendering reference. See `.dev/docs/DOCUMENTATION_ROADMAP.md`.
+    remains the rendering reference. See `.dev/docs/roadmaps/DOCUMENTATION_ROADMAP.md`.
 27. **API Stabilization & PlainUI v1.0 — ✅ delivered
     (workspace version 1.0.0, 2026-12-08).** Public API audited
     (prelude completeness, metadata registry parity, doc-link
@@ -393,12 +393,12 @@ tests, benchmarks or the showcase); **planned** = not started.
     UIA Grid pattern) are explicit in their items above — v1.0
     freezes the API surface, not those future capabilities.
     crates.io publication remains a separate owner gate.
-28. PlainUI Studio — separate future project (`.dev/docs/STUDIO_ROADMAP.md`),
+28. PlainUI Studio — separate future project (`.dev/docs/roadmaps/STUDIO_ROADMAP.md`),
     not part of the library.
 
 Cross-cutting constraints for every item above: performance/memory
-policy (`.dev/docs/PERFORMANCE_POLICY.md`), minimum-dependency policy
-(`.dev/docs/DEPENDENCY_POLICY.md`), MIT + third-party attribution hygiene,
+policy (`.dev/docs/policies/PERFORMANCE_POLICY.md`), minimum-dependency policy
+(`.dev/docs/policies/DEPENDENCY_POLICY.md`), MIT + third-party attribution hygiene,
 compile-only agent verification with owner-run manual checks, and
 no GitHub Release/installer distribution (library-consumption model).
 
@@ -408,7 +408,7 @@ Scope: repository, workspace, research, and documentation only. No
 components, colour palette, animation engine, or responsive engine.
 
 - [x] GPUI research against source (pinned 0.2.2 **and** current `main`)
-      recorded in `.dev/docs/GPUI_CAPABILITIES.md`, including
+      recorded in `.dev/docs/research/GPUI_CAPABILITIES.md`, including
       layout, styling, rendering, text, events, focus, cursors, animation,
       selection, clipboard, responsive/container-query, and accessibility
       support — with “not found in inspected source” wording where a
@@ -462,6 +462,22 @@ record):
   noise, temp/backup files, nested `target/`); dead internal-doc
   links unwrapped in public docs; Pages generator no longer
   overwrites the hand-maintained `docs/README.md`.
+- **Markdown organisation:** the six project files (`README.md`,
+  `ROADMAP.md`, `CHANGELOG.md`, `AGENTS.md`, `CONTRIBUTING.md`,
+  `MIGRATION.md`) stay at the repository root; the 36 topic guides
+  now live canonically under `docs/<category>/` (`foundation`,
+  `layout`, `components`, `engines`, `data-text`, `app-platform`,
+  `recipes`) instead of duplicated root copies. Internal documents
+  are grouped under `.dev/docs/<architecture|policies|research|
+  roadmaps>/`. `scripts/generate_pages.py` treats the category
+  folders as canonical sources, copies only the root project
+  files into `docs/`, reports stale root copies as drift, and
+  regenerates `docs/components.html` from path-bearing metadata
+  entries (`components/...`, `data-text/...`). `docs/index.html`,
+  `README.md`, component metadata and all `.dev/docs/...`
+  references were updated to the new paths; the local-link audit
+  over root + `docs/` + `.dev/` Markdown/HTML reports 0 broken
+  targets.
 
 **Verification (compile-only, Windows/rustc 1.95.0):**
 `cargo fmt --all --check` ✅, `cargo check --locked --all-targets`
@@ -484,7 +500,7 @@ generated files reference via `super::`, cfg imports in
    `gpui_platform` split, springs, container queries, reduced motion, and
    accessibility on Windows. Until then, no main-only APIs. *(Re-evaluated
    at Phase 1 start: upstream unchanged, pin retained — see
-   `.dev/docs/GPUI_CAPABILITIES.md` §12.)*
+   `.dev/docs/research/GPUI_CAPABILITIES.md` §12.)*
 2. **Public repository** — owner decision on GitHub organisation/name and
    only then: remote creation/push (explicitly forbidden in Phase 0; the
    repository is not shared publicly yet). Licence was decided by the
@@ -686,7 +702,7 @@ animations/stagger/gradients/effects/transforms/filters.*]`),
 with Motion/Effects showcase pages. **Deferred/blocked by GPUI
 0.2.2:** rendered scale/rotation (computed only), blur/backdrop
 blur, radial gradients, colour filters, and FLIP layout animation
-(paint translation only) — see `.dev/docs/RENDERING_CAPABILITIES.md`.
+(paint translation only) — see `.dev/docs/research/RENDERING_CAPABILITIES.md`.
 Runtime feel is owner-verified in the showcase.
 
 **Follow-up (P0 fixes + Native Rendering Engine):** owner manual
@@ -708,7 +724,7 @@ presets with responsive rules, a coalesced frame scheduler with
 frame-generation lifecycle sweeps, FLIP measurement, component
 motion/effect config completion for every component, and the
 Windows native reduced-motion query — see
-`.dev/docs/RENDERING_CAPABILITIES.md` for the per-capability matrix.
+`.dev/docs/research/RENDERING_CAPABILITIES.md` for the per-capability matrix.
 
 **Core Architecture Finalization + Accessibility + Advanced Overlay
 Engine (delivered):** structural component identity (vendored
@@ -730,7 +746,7 @@ with Tooltip integrated; user custom fragment shaders on DirectX
 already in place (window-sized pooled fx targets, LRU gradient
 cache + `texture_budget_mb`). See `OVERLAYS.md`, `ACCESSIBILITY.md`,
 `FOCUS.md`, `COMPONENT_IDENTITY.md`, `SHADERS.md`,
-`.dev/docs/PLATFORM_SUPPORT.md` for per-feature status and coverage matrices.
+`.dev/docs/research/PLATFORM_SUPPORT.md` for per-feature status and coverage matrices.
 
 **Closure package (delivered):** Select migrated onto the shared
 anchored layer (placement/collision/dismissal/typeahead/disabled
@@ -764,7 +780,7 @@ Goal: close the gaps the pinned GPUI leaves open.
   property/structure/selection/text), stale-node handling; Grid/
   Table is foundation-only until data components exist. Remaining:
   macOS/Linux bridges and the upstream AccessKit path if GPUI is
-  ever upgraded (§11 of `.dev/docs/GPUI_CAPABILITIES.md`).
+  ever upgraded (§11 of `.dev/docs/research/GPUI_CAPABILITIES.md`).
 - Icon system: ✅ delivered in the 2026 consolidation — nine
   built-in packs behind Cargo features, typed consts, pack
   styles, semantic mapping, `svg!` macro (`ICONS.md`).

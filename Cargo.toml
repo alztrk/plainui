@@ -10,7 +10,7 @@ exclude = ["vendor/gpui"]
 version = "1.0.0"
 edition = "2024"
 # Phase 0 baseline tested with rustc 1.95.0. Lower MSRVs are not claimed
-# until they are actually verified in CI (see .dev/docs/ARCHITECTURE.md).
+# until they are actually verified in CI (see .dev/docs/architecture/ARCHITECTURE.md).
 rust-version = "1.95"
 description = "PlainUI is a native, customizable UI library for GPUI"
 # License: MIT, selected by the project owner (see LICENSE and README.md).
@@ -24,16 +24,16 @@ license = "MIT"
 # builds with the Phase 0 toolchain (rustc 1.95) on Windows.
 # Zed `main` (researched 2026-12-07, rev fb4fcc2084f0fe9015d68f2abac6b162c85bfd93)
 # already requires rustc 1.100.0 and is therefore not usable as the Phase 0
-# baseline. See .dev/docs/GPUI_CAPABILITIES.md for the pinned-vs-main comparison
+# baseline. See .dev/docs/research/GPUI_CAPABILITIES.md for the pinned-vs-main comparison
 # and the upgrade gate that must be revisited before Phase 1.
 #
 #_vendored (2026-12-07): the exact "=0.2.2" crates.io release is vendored
 # at vendor/gpui and consumed by path, so PlainUI's minimal renderer
-# patches (see .dev/docs/ARCHITECTURE.md "Native Rendering Engine") reach every
+# patches (see .dev/docs/architecture/ARCHITECTURE.md "Native Rendering Engine") reach every
 # consumer of this repository without manual patching. `version` keeps
 # the pin honest; the path wins locally. Publishing to crates.io will
 # require publishing the vendored gpui (as a fork crate) or switching
-# this dep to a git dependency — tracked in .dev/docs/ARCHITECTURE.md.
+# this dep to a git dependency — tracked in .dev/docs/architecture/ARCHITECTURE.md.
 gpui = { version = "=0.2.2", path = "vendor/gpui" }
 
 [workspace.lints.rust]

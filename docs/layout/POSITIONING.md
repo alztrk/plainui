@@ -48,7 +48,7 @@ Behaviour:
 - Percentage *sizes* resolve against the containing block
   (absolute layout); viewport-relative sizing is what
   `vw`/`vh` units are for (see `LAYOUT_UNITS` notes in
-  `.dev/docs/CSS_COVERAGE.md`). Percentage *insets* resolve against the
+  `.dev/docs/research/CSS_COVERAGE.md`). Percentage *insets* resolve against the
   viewport.
 
 On a raw GPUI element (`div().fixed()` from the vendored patch)

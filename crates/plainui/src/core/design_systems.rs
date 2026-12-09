@@ -7,7 +7,7 @@
 //! scoped config. No component behaviour forks exist per
 //! system: mouse/keyboard/semantic/accessibility contracts are
 //! identical everywhere (see DESIGN_SYSTEMS rules in
-//! `.dev/docs/DESIGN_SYSTEMS.md`). Presets are *inspired by*
+//! `.dev/docs/roadmaps/DESIGN_SYSTEMS_ROADMAP.md`). Presets are *inspired by*
 //! the named families with original token values.
 
 use crate::config::{ButtonDefaults, PlainUIConfig};

@@ -747,7 +747,7 @@ pub enum StylePosition {
     Static,
 }
 
-/// Whitespace handling (see `.dev/docs/CSS_COVERAGE.md` for the exact
+/// Whitespace handling (see `.dev/docs/research/CSS_COVERAGE.md` for the exact
 /// per-mode semantics, including which modes collapse).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
 pub enum StyleWhiteSpace {

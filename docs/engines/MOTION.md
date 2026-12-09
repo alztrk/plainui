@@ -13,7 +13,7 @@ Capability truth first: several things people expect from a motion
 system are **not renderable** through GPUI 0.2.2's public API.
 PlainUI computes them (and reports them through handles) but does
 not fake-render them. The full matrix is in
-`.dev/docs/RENDERING_CAPABILITIES.md`.
+`.dev/docs/research/RENDERING_CAPABILITIES.md`.
 
 | Property | Rendered? | Mechanism |
 | --- | --- | --- |
@@ -256,7 +256,7 @@ stops spinning stops meaning "loading").
 
 ## TOML schema (summary)
 
-Full reference: [`CONFIGURATION.md`](CONFIGURATION.md#motion--effects-schema).
+Full reference: [`CONFIGURATION.md`](../app-platform/CONFIGURATION.md#motion--effects-schema).
 Defaults are never required — every key is optional.
 
 ```toml
@@ -327,7 +327,7 @@ never falls through silently, and reloads swap atomically.
   layout tween to inherit). Hit-testing follows paint transforms;
   text caret/selection coordinates under transforms are only
   partially covered (owner-verification notes in
-  `.dev/docs/RENDERING_CAPABILITIES.md`).
+  `.dev/docs/research/RENDERING_CAPABILITIES.md`).
 - Opacity-at-layout is one frame behind paint translation (above).
 - Id-less direct `AnimatedView` use (stateless fallback) renders
   trigger state but cannot persist elapsed time — always prefer a

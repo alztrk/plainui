@@ -31,7 +31,7 @@ layout, text, and event systems. There is:
 > Documented remaining limits are platform-bound (Linux/macOS
 > bridges are metadata-only until verified hosts exist; full UIA
 > Grid pattern and Blade capture parity are foundation-only) —
-> see [`ROADMAP.md`](ROADMAP.md) and `.dev/docs/PLATFORM_SUPPORT.md`.
+> see [`ROADMAP.md`](ROADMAP.md) and `.dev/docs/research/PLATFORM_SUPPORT.md`.
 > The crate is not yet published to crates.io (owner gate);
 > consume it from this repository.
 
@@ -69,7 +69,7 @@ Implemented today (foundation + core, summarised):
   `plainui.toml` (discovery + atomic reload, feature
   `toml-config`), programmatic `PlainUIConfig`, named presets
   (styles, tooltips, themes, button variants, layouts), scoped
-  themes/config via `Container`. See [`CONFIGURATION.md`](CONFIGURATION.md).
+  themes/config via `Container`. See [`CONFIGURATION.md`](docs/app-platform/CONFIGURATION.md).
 - Layout & responsive systems: `Flex`/`Grid`/stacks/center/spacer/
   split/box/container on GPUI flex+grid, viewport breakpoints and
   container queries evaluated at layout time, scoped themes.
@@ -82,7 +82,7 @@ Implemented today (foundation + core, summarised):
   target animations, style-property `Transition`s, programmatic
   `AnimationHandle`s, stagger, enter/exit presence, and
   reduced-motion policy. Time is monotonic elapsed time; frames are
-  requested only while animating. See [`MOTION.md`](MOTION.md).
+  requested only while animating. See [`MOTION.md`](docs/engines/MOTION.md).
 - Visual Effects Engine (`effects`): two-stop linear gradients plus
   advanced multi-stop/radial/elliptical/conic gradients (procedural
   GPU evaluation where supported, bounded LRU texture fallback
@@ -93,14 +93,14 @@ Implemented today (foundation + core, summarised):
   blur (low/medium/high-separable qualities)/backdrop-blur/
   colour-filter/subtree-transform/inner-shadow via the vendored
   GPUI fx capture patch (DirectX/Blade), honestly
-  capability-reported elsewhere. See [`EFFECTS.md`](EFFECTS.md)
-  and `.dev/docs/RENDERING_CAPABILITIES.md`.
+  capability-reported elsewhere. See [`EFFECTS.md`](docs/engines/EFFECTS.md)
+  and `.dev/docs/research/RENDERING_CAPABILITIES.md`.
 - Independent Glass Engine (`glass`): optical materials
   (Liquid/Frosted/Clear/Acrylic/Smoked/Prismatic) with real
   backdrop blur, edge refraction, chromatic aberration,
   Fresnel/specular terms, quality tiers, reduced-transparency
   resolves, and TOML `[glass.*]` presets — capability-honest
-  per platform (see [`GLASS.md`](GLASS.md)).
+  per platform (see [`GLASS.md`](docs/engines/GLASS.md)).
 - Native Rendering Engine layer (`rendering` + `connected`):
   renderer capability registry, affine `Transform2D` math
   (compose/inverse/origin), bounded paint-resource caches, and
@@ -136,25 +136,25 @@ Implemented today (foundation + core, summarised):
 - Rustfmt, Clippy, EditorConfig, `.gitignore`, and GitHub Actions CI
   (format/lint/build/test; Windows is the required gate, macOS/Linux are
   best-effort until their native dependencies are verified).
-- Documentation: `.dev/docs/ARCHITECTURE.md`,
-  `.dev/docs/DESIGN_PRINCIPLES.md`,
-  `.dev/docs/GPUI_CAPABILITIES.md`, [`ROADMAP.md`](ROADMAP.md),
-  [`CONFIGURATION.md`](CONFIGURATION.md), [`MOTION.md`](MOTION.md),
-  [`EFFECTS.md`](EFFECTS.md), `.dev/docs/RENDERING_CAPABILITIES.md`,
-  [`ACCESSIBILITY.md`](ACCESSIBILITY.md), [`OVERLAYS.md`](OVERLAYS.md),
-  [`FOCUS.md`](FOCUS.md), [`COMPONENT_IDENTITY.md`](COMPONENT_IDENTITY.md),
-  [`CUSTOM_VARIANTS.md`](CUSTOM_VARIANTS.md), [`SLOTS.md`](SLOTS.md),
-  [`SHADERS.md`](SHADERS.md), [`GLASS.md`](GLASS.md), `.dev/docs/PLATFORM_SUPPORT.md`,
-  [`ICONS.md`](ICONS.md), [`COMPONENTS.md`](COMPONENTS.md), [`REACTIVE.md`](REACTIVE.md), [`COMMAND.md`](COMMAND.md), [`ROUTING.md`](ROUTING.md), [`DRAGDROP.md`](DRAGDROP.md), [`VIRTUALIZATION.md`](VIRTUALIZATION.md), [`CHARTS.md`](CHARTS.md), [`RICHTEXT.md`](RICHTEXT.md), [`CANVAS.md`](CANVAS.md), [`RECIPES.md`](RECIPES.md), [`SEMANTIC_ACTIONS.md`](SEMANTIC_ACTIONS.md),
-  [`POINTER_CAPTURE.md`](POINTER_CAPTURE.md),
-  `.dev/docs/PERFORMANCE_POLICY.md`,
-  `.dev/docs/DEPENDENCY_POLICY.md`,
-  `.dev/docs/COMPOSITION.md`, `.dev/docs/RECIPES_ROADMAP.md`,
-  `.dev/docs/DESIGN_SYSTEMS_ROADMAP.md`,
-  `.dev/docs/GLASS_ROADMAP.md`,
-  `.dev/docs/DOCUMENTATION_ROADMAP.md`,
-  `.dev/docs/STUDIO_ROADMAP.md`,
-  [`THIRD_PARTY_ICONS.md`](THIRD_PARTY_ICONS.md),
+- Documentation: `.dev/docs/architecture/ARCHITECTURE.md`,
+  `.dev/docs/policies/DESIGN_PRINCIPLES.md`,
+  `.dev/docs/research/GPUI_CAPABILITIES.md`, [`ROADMAP.md`](ROADMAP.md),
+  [`CONFIGURATION.md`](docs/app-platform/CONFIGURATION.md), [`MOTION.md`](docs/engines/MOTION.md),
+  [`EFFECTS.md`](docs/engines/EFFECTS.md), `.dev/docs/research/RENDERING_CAPABILITIES.md`,
+  [`ACCESSIBILITY.md`](docs/components/ACCESSIBILITY.md), [`OVERLAYS.md`](docs/components/OVERLAYS.md),
+  [`FOCUS.md`](docs/components/FOCUS.md), [`COMPONENT_IDENTITY.md`](docs/foundation/COMPONENT_IDENTITY.md),
+  [`CUSTOM_VARIANTS.md`](docs/foundation/CUSTOM_VARIANTS.md), [`SLOTS.md`](docs/app-platform/SLOTS.md),
+  [`SHADERS.md`](docs/engines/SHADERS.md), [`GLASS.md`](docs/engines/GLASS.md), `.dev/docs/research/PLATFORM_SUPPORT.md`,
+  [`ICONS.md`](docs/app-platform/ICONS.md), [`COMPONENTS.md`](docs/components/COMPONENTS.md), [`REACTIVE.md`](docs/app-platform/REACTIVE.md), [`COMMAND.md`](docs/components/COMMAND.md), [`ROUTING.md`](docs/app-platform/ROUTING.md), [`DRAGDROP.md`](docs/components/DRAGDROP.md), [`VIRTUALIZATION.md`](docs/data-text/VIRTUALIZATION.md), [`CHARTS.md`](docs/data-text/CHARTS.md), [`RICHTEXT.md`](docs/data-text/RICHTEXT.md), [`CANVAS.md`](docs/data-text/CANVAS.md), [`RECIPES.md`](docs/recipes/RECIPES.md), [`SEMANTIC_ACTIONS.md`](docs/components/SEMANTIC_ACTIONS.md),
+  [`POINTER_CAPTURE.md`](docs/components/POINTER_CAPTURE.md),
+  `.dev/docs/policies/PERFORMANCE_POLICY.md`,
+  `.dev/docs/policies/DEPENDENCY_POLICY.md`,
+  `.dev/docs/policies/COMPOSITION.md`, `.dev/docs/roadmaps/RECIPES_ROADMAP.md`,
+  `.dev/docs/roadmaps/DESIGN_SYSTEMS_ROADMAP.md`,
+  `.dev/docs/roadmaps/GLASS_ROADMAP.md`,
+  `.dev/docs/roadmaps/DOCUMENTATION_ROADMAP.md`,
+  `.dev/docs/roadmaps/STUDIO_ROADMAP.md`,
+  [`THIRD_PARTY_ICONS.md`](docs/app-platform/THIRD_PARTY_ICONS.md),
   [`CONTRIBUTING.md`](CONTRIBUTING.md), [`AGENTS.md`](AGENTS.md).
 
 ## Project structure
@@ -185,7 +185,7 @@ Implemented today (foundation + core, summarised):
 │                             # Shadows/Themes/Tokens pages, live theming
 ├─ .github/workflows/ci.yml
 ├─ README.md / AGENTS.md / CONTRIBUTING.md
-├─ .dev/docs/ARCHITECTURE.md / ROADMAP.md / .dev/docs/DESIGN_PRINCIPLES.md / .dev/docs/GPUI_CAPABILITIES.md
+├─ .dev/docs/architecture/ARCHITECTURE.md / ROADMAP.md / .dev/docs/policies/DESIGN_PRINCIPLES.md / .dev/docs/research/GPUI_CAPABILITIES.md
 ├─ rustfmt.toml / clippy.toml / .editorconfig / .gitignore
 ```
 
@@ -194,7 +194,7 @@ primitives, events, focus, cursor, typography, motion, effects,
 accessibility, icons, platform, showcase) are planned as **modules inside
 the single `plainui` crate** — not as a fragmented crate per subsystem — so
 users keep one dependency and one coherent public API. See
-`.dev/docs/ARCHITECTURE.md` for the module map and dependency rules.
+`.dev/docs/architecture/ARCHITECTURE.md` for the module map and dependency rules.
 
 ## Quick start (Phase 0 reality check)
 
@@ -202,7 +202,7 @@ Prerequisites: a stable Rust toolchain. Phase 0 was verified with
 **rustc 1.95.0 on Windows**; that is the declared baseline
 (`rust-version = "1.95"`) until CI proves lower versions. Windows is the
 primary development platform; macOS and Linux are supported by design but
-not yet verified in CI (see `.dev/docs/GPUI_CAPABILITIES.md` §12).
+not yet verified in CI (see `.dev/docs/research/GPUI_CAPABILITIES.md` §12).
 
 ```sh
 git clone <this-repository>
@@ -272,13 +272,13 @@ rustc 1.100.0, so it cannot be the baseline with a stable 1.95 toolchain.
 `main` also adds capabilities PlainUI wants later — physical springs,
 container queries, `App::reduce_motion`, an AccessKit accessibility tree,
 and a split `gpui_platform` crate. The full, source-verified comparison is
-in `.dev/docs/GPUI_CAPABILITIES.md`, including an explicit
+in `.dev/docs/research/GPUI_CAPABILITIES.md`, including an explicit
 upgrade gate to revisit before Phase 1. Do not float GPUI with
 `version = "*"` in your own projects if you depend on this pin.
 
 ## Design commitments
 
-Summarised from `.dev/docs/DESIGN_PRINCIPLES.md`:
+Summarised from `.dev/docs/policies/DESIGN_PRINCIPLES.md`:
 
 1. Native GPUI rendering and events only — reuse GPUI's layout (Taffy),
    text, windowing, and event systems instead of reimplementing them.
@@ -295,7 +295,7 @@ Summarised from `.dev/docs/DESIGN_PRINCIPLES.md`:
    with the honest caveat that upstream GPUI 0.2.2 has no accessibility
    tree (AccessKit exists only on `main`); PlainUI carries its own
    semantic tree and a Windows UIA bridge in the vendored patch series
-   (see `.dev/docs/GPUI_CAPABILITIES.md` §11 and `ACCESSIBILITY.md`).
+   (see `.dev/docs/research/GPUI_CAPABILITIES.md` §11 and `ACCESSIBILITY.md`).
 7. Evolve in verified phases — no placeholder APIs, dummy components, or
    dead code shipped as if it worked.
 
@@ -320,9 +320,9 @@ Contributors and AI coding agents should also read [`AGENTS.md`](AGENTS.md).
 
 | Document | Purpose |
 | --- | --- |
-| `.dev/docs/ARCHITECTURE.md` | Workspace layout, module map, dependency rules, Phase 0 decisions |
+| `.dev/docs/architecture/ARCHITECTURE.md` | Workspace layout, module map, dependency rules, Phase 0 decisions |
 | [`ROADMAP.md`](ROADMAP.md) | Phased plan from Foundation to Showcase, with exit criteria |
-| `.dev/docs/DESIGN_PRINCIPLES.md` | The principles every future API must satisfy |
-| `.dev/docs/GPUI_CAPABILITIES.md` | Source-verified GPUI capability/gap research for the pinned version vs `main` |
+| `.dev/docs/policies/DESIGN_PRINCIPLES.md` | The principles every future API must satisfy |
+| `.dev/docs/research/GPUI_CAPABILITIES.md` | Source-verified GPUI capability/gap research for the pinned version vs `main` |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | Developer setup and quality gates |
 | [`AGENTS.md`](AGENTS.md) | Instructions for AI agents working in this repository |

@@ -13,7 +13,7 @@
 //! composition, never a fake look-alike. "Glass" is frosted where
 //! supported and a documented translucent composition where not;
 //! "glow" is layered same-colour shadows. See
-//! `.dev/docs/RENDERING_CAPABILITIES.md`.
+//! `.dev/docs/research/RENDERING_CAPABILITIES.md`.
 //!
 //! Precedence: [`EffectConfig`] values compose field-wise
 //! ([`EffectConfig::merged`]); explicit builders win over

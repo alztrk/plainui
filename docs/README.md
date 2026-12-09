@@ -13,9 +13,13 @@ folder is prepared locally only.
   regenerate, don't hand-edit the table).
 - `assets/style.css` — shared stylesheet (system fonts,
   light/dark via `prefers-color-scheme`, no frameworks).
-- `*.md` — copies of the public root guides, produced by the
-  generator below (not committed by hand here; regenerate
-  before deploying).
+- `<category>/*.md` — canonical public topic guides grouped by
+  responsibility (`foundation`, `layout`, `components`, `engines`,
+  `data-text`, `app-platform`, `recipes`). The generator copies
+  the repository-root project files (`ROADMAP.md`, `CHANGELOG.md`,
+  `AGENTS.md`, `CONTRIBUTING.md`, `MIGRATION.md`) into this folder
+  and checks the category guides in place; regenerate before
+  deploying.
 
 ## Regenerate
 
@@ -24,7 +28,7 @@ python scripts/generate_pages.py          # copy guides + rebuild table
 python scripts/generate_pages.py --check  # drift check only (CI-friendly)
 ```
 
-The generator rewrites `.dev/docs/…` links (internal docs are
+The generator rewrites `.dev/docs/<category>/…` links (internal docs are
 not published) and warns about them — review warnings before
 deploying.
 
@@ -37,8 +41,9 @@ When the owner approves publication:
    (repository Settings → Pages → branch `/docs`), or copy
    `docs/` to the publishing branch of a `.github.io`
    repository.
-3. Verify every guide link resolves (the generator only
-   copies root `*.md` guides; internal `.dev` docs stay out).
+3. Verify every guide link resolves (the generator copies the
+   root project files and checks the category guides; internal
+   `.dev` docs stay out).
 
 ## Honesty rules
 

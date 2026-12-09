@@ -19,7 +19,7 @@ design assets from other UI libraries.
   without CI evidence across the claimed range.
 - Windows is the primary development platform. macOS/Linux contributions
   are welcome, but their CI jobs are best-effort until native
-  dependencies are verified (see `.dev/docs/GPUI_CAPABILITIES.md` §12).
+  dependencies are verified (see `.dev/docs/research/GPUI_CAPABILITIES.md` §12).
 - Git.
 
 ## Setup
@@ -68,24 +68,24 @@ $env:RUSTC_WRAPPER = ""   RUSTC_WRAPPER="" cargo test
 - **No placeholder code.** Do not add empty modules, stub APIs, dummy
   components, or “coming soon” stubs. A module appears together with its
   working implementation and tests. (Phase 0's planned module map in
-  `.dev/docs/ARCHITECTURE.md` is documentation, not scaffolding.)
+  `.dev/docs/architecture/ARCHITECTURE.md` is documentation, not scaffolding.)
 - **GPUI pin discipline.** GPUI is pinned exactly (`=0.2.2`) because it is
-  pre-1.0. Bumping it requires: updating `.dev/docs/GPUI_CAPABILITIES.md` with the
+  pre-1.0. Bumping it requires: updating `.dev/docs/research/GPUI_CAPABILITIES.md` with the
   new source evidence, re-running every check above, and a commit message
   explaining what changed in GPUI that PlainUI depends on. Never float
   GPUI as `"*"` or a bare caret in this workspace.
 - **Reuse GPUI.** Before writing a subsystem, check
-  `.dev/docs/GPUI_CAPABILITIES.md`: layout (Taffy), text shaping, cursor kinds,
+  `.dev/docs/research/GPUI_CAPABILITIES.md`: layout (Taffy), text shaping, cursor kinds,
   clipboard, IME protocol, action/keymap dispatch, and event propagation
   already exist. Build on them; do not fork GPUI or reimplement them.
 - **No new dependencies by default.** The library's only dependency is
   GPUI itself (the showcase depends only on `plainui`). Propose additions
-  with a justification against the three bars in `.dev/docs/ARCHITECTURE.md` §5.
+  with a justification against the three bars in `.dev/docs/architecture/ARCHITECTURE.md` §5.
 - **Performance and idle behaviour** are review criteria: no render-path
   allocation/cloning without justification, no timers or frame requests
   at idle, no `unsafe` without a narrow written justification.
 - **Documentation with code.** Behaviour changes update the relevant doc
-  (`.dev/docs/ARCHITECTURE.md`, `ROADMAP.md`, `.dev/docs/GPUI_CAPABILITIES.md`, this file) in
+  (`.dev/docs/architecture/ARCHITECTURE.md`, `ROADMAP.md`, `.dev/docs/research/GPUI_CAPABILITIES.md`, this file) in
   the same change. Claims about platform support must say *verified* or
   *unverified*.
 
@@ -107,5 +107,5 @@ $env:RUSTC_WRAPPER = ""   RUSTC_WRAPPER="" cargo test
 Include: OS and Rust version, GPUI version (from `Cargo.lock`), whether
 `sccache`/wrapper overrides were involved, a minimal reproduction, and
 the full command output of the failing check. For GPUI-upstream issues,
-PlainUI tracks them in `.dev/docs/GPUI_CAPABILITIES.md` rather than carrying local
+PlainUI tracks them in `.dev/docs/research/GPUI_CAPABILITIES.md` rather than carrying local
 forks.

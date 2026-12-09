@@ -24,7 +24,7 @@ fn gpui_color_alpha_defaults_to_opaque() {
 
 #[test]
 fn gpui_cursor_styles_include_the_planned_plainui_set() {
-    // Phase 0 research finding (.dev/docs/GPUI_CAPABILITIES.md): GPUI 0.2.2
+    // Phase 0 research finding (.dev/docs/research/GPUI_CAPABILITIES.md): GPUI 0.2.2
     // already provides every cursor kind PlainUI plans to expose.
     let planned = [
         CursorStyle::Arrow,

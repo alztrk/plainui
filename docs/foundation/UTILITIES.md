@@ -1,7 +1,7 @@
 # Typed Utilities
 
 PlainUI utilities are type-safe Rust builders on the shared
-[`Style`](crates/plainui/src/styling/style/mod.rs) bag and the layout primitives
+[`Style`](../../crates/plainui/src/styling/style/mod.rs) bag and the layout primitives
 — no CSS text, no runtime parsing. Styles are plain `Copy` data, so
 they work in `const` items and merge field-wise (`merge` / `+`):
 later set fields win, unset fields inherit.
@@ -37,7 +37,7 @@ let clamped = Label::new("A long label …")
 Generic setters: `w_length/h_length/size_length/min_w_length/…`.
 `StyleLength::parse("50%")` / `parse("2rem")` / `parse("auto")`
 mirror the TOML forms. Viewport/container units do not exist in
-GPUI 0.2.2 (see `.dev/docs/CSS_COVERAGE.md`).
+GPUI 0.2.2 (see `.dev/docs/research/CSS_COVERAGE.md`).
 
 ## Logical properties
 
@@ -73,7 +73,7 @@ active/disabled) with builders `hover_style`, `focus_style`,
 `hover(|s| …)` etc. Precedence is deterministic:
 variant → base (+disabled merge) → focus → hover → active.
 
-For parent/group effects use `StyleScope` (see `.dev/docs/CSS_COVERAGE.md`):
+For parent/group effects use `StyleScope` (see `.dev/docs/research/CSS_COVERAGE.md`):
 
 ```text
 StyleScope::new("card")

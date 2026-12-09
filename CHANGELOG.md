@@ -23,6 +23,13 @@ compile verification is reported per change in `ROADMAP.md`.
   now fails loudly instead of writing empty licenses; completed
   `.gitignore`; fixed stale paths/links in public docs and the
   Pages generator. See `ROADMAP.md` (Phase 0 redo) for details.
+- Markdown organised by responsibility: project files stay at the
+  repository root; topic guides moved from duplicated root copies
+  to canonical `docs/<category>/` folders (`foundation`, `layout`,
+  `components`, `engines`, `data-text`, `app-platform`, `recipes`);
+  internal documents grouped under `.dev/docs/<architecture|
+  policies|research|roadmaps>/`. Pages links, component metadata
+  paths and internal references updated; link audit clean.
 
 ## 1.0.0 — 2026-12-08
 

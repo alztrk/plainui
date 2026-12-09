@@ -254,14 +254,12 @@ pub struct ComputedInline {
 /// common separators/words are not re-shaped every frame), and
 /// lines break greedily at the available
 /// width (min-content = one word per line). Element pieces are
-/// measured as roots once per available-space signature and
+/// measured as roots during request_layout and
 /// prepainted at their inline position, so their hit-testing,
 /// semantics, and interactivity work normally.
 pub struct Inline {
     pub(super) items: Rc<std::cell::RefCell<Vec<InlineItem>>>,
     pub(super) computed: Rc<std::cell::RefCell<Option<ComputedInline>>>,
-    pub(super) element_sizes:
-        Rc<std::cell::RefCell<std::collections::HashMap<(usize, u64), Size<Pixels>>>>,
     pub(super) shaped_cache:
         Rc<std::cell::RefCell<std::collections::HashMap<u64, (String, gpui::ShapedLine)>>>,
     pub(super) theme: Option<Theme>,
@@ -278,7 +276,6 @@ impl Inline {
         Inline {
             items: Rc::new(std::cell::RefCell::new(Vec::new())),
             computed: Rc::new(std::cell::RefCell::new(None)),
-            element_sizes: Rc::new(std::cell::RefCell::new(std::collections::HashMap::new())),
             shaped_cache: Rc::new(std::cell::RefCell::new(std::collections::HashMap::new())),
             theme: None,
             padding_top: 0.0,
@@ -408,17 +405,6 @@ pub(super) fn inline_shape_key(
     hasher.finish()
 }
 
-pub(super) fn inline_avail_key(available: Size<gpui::AvailableSpace>) -> u64 {
-    fn axis_key(space: gpui::AvailableSpace) -> u64 {
-        match space {
-            gpui::AvailableSpace::Definite(px) => (f32::from(px).to_bits() as u64) << 2,
-            gpui::AvailableSpace::MinContent => 1,
-            gpui::AvailableSpace::MaxContent => 2,
-        }
-    }
-    (axis_key(available.width) << 32) | axis_key(available.height)
-}
-
 impl Element for Inline {
     type RequestLayoutState = ();
     type PrepaintState = Rc<std::cell::RefCell<Option<ComputedInline>>>;
@@ -436,12 +422,32 @@ impl Element for Inline {
         _id: Option<&GlobalElementId>,
         _inspector_id: Option<&InspectorElementId>,
         window: &mut Window,
-        _cx: &mut App,
+        cx: &mut App,
     ) -> (LayoutId, ()) {
         let items = Rc::clone(&self.items);
         let computed = Rc::clone(&self.computed);
-        let element_sizes = Rc::clone(&self.element_sizes);
         let shaped_cache = Rc::clone(&self.shaped_cache);
+        // Measure element items during request_layout (the safe
+        // phase for `layout_as_root`); inside the Taffy measure
+        // closure below the layout engine is taken, so nested
+        // layout calls there unwraps `None` and aborts.
+        let premeasured: Rc<Vec<Size<Pixels>>> = {
+            let mut items = items.borrow_mut();
+            let mut sizes = Vec::new();
+            for item in items.iter_mut() {
+                if let InlineItem::Element(element) = item {
+                    sizes.push(element.layout_as_root(
+                        Size {
+                            width: gpui::AvailableSpace::MaxContent,
+                            height: gpui::AvailableSpace::MaxContent,
+                        },
+                        window,
+                        cx,
+                    ));
+                }
+            }
+            Rc::new(sizes)
+        };
         let theme = resolve_theme(self.theme.clone());
         let (pad_top, pad_right, pad_bottom, pad_left) = (
             self.padding_top,
@@ -464,7 +470,6 @@ impl Element for Inline {
                 let min_content_width = matches!(available.width, gpui::AvailableSpace::MinContent);
                 let mut items = items.borrow_mut();
                 let mut pieces: Vec<InlinePiece> = Vec::new();
-                let avail_key = inline_avail_key(available);
                 let mut elem_counter = 0usize;
                 for item in items.iter_mut() {
                     match item {
@@ -565,30 +570,13 @@ impl Element for Inline {
                                 });
                             }
                         }
-                        InlineItem::Element(element) => {
+                        InlineItem::Element(_) => {
                             let idx = elem_counter;
                             elem_counter += 1;
-                            let key = (idx, avail_key);
-                            let size = {
-                                let mut sizes = element_sizes.borrow_mut();
-                                match sizes.get(&key) {
-                                    Some(size) => *size,
-                                    None => {
-                                        let measured = element.layout_as_root(
-                                            Size {
-                                                width: gpui::AvailableSpace::MaxContent,
-                                                height: gpui::AvailableSpace::MaxContent,
-                                            },
-                                            window,
-                                            cx,
-                                        );
-                                        if sizes.len() < 64 {
-                                            sizes.insert(key, measured);
-                                        }
-                                        measured
-                                    }
-                                }
-                            };
+                            let size = premeasured
+                                .get(idx)
+                                .copied()
+                                .unwrap_or_else(|| gpui::size(px(0.0), px(0.0)));
                             pieces.push(InlinePiece {
                                 kind: InlinePieceKind::Element(idx),
                                 width: size.width,

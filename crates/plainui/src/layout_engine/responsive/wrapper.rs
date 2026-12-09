@@ -252,70 +252,41 @@ impl Element for ContainerMeasure {
         id: Option<&GlobalElementId>,
         _inspector_id: Option<&InspectorElementId>,
         window: &mut Window,
-        _cx: &mut App,
+        cx: &mut App,
     ) -> (LayoutId, ()) {
-        // Measured layout: the measure closure sees the
-        // parent-imposed definite size (`known_dimensions` —
-        // flex stretch/grow, grid tracks, min/max clamps from
-        // the parent) *before* the child is laid out, so
-        // parent-constrained auto-sized containers resolve
-        // container-relative units exactly on frame one.
-        // Dimensions the parent leaves indefinite fall back to
-        // the previous frame's measurement / explicit
-        // `known_size`, then to the viewport (the documented
-        // circular-dependency fallback; never a fake exact
-        // size). The child is measured as a root (the same
-        // pattern `Inline` uses) and prepainted normally.
+        // The child is laid out normally inside our own layout
+        // node; container-relative units resolve from the
+        // previous frame's published size (or an explicit
+        // `known_size` from a definite style), and prepaint
+        // publishes the actual bounds and schedules a follow-up
+        // frame when they change, so sizes converge in one
+        // extra frame. (Measuring the child as a root inside a
+        // Taffy measure closure is not possible on GPUI 0.2.2:
+        // the layout engine is taken during compute, so any
+        // nested layout call unwraps `None` and aborts.)
         let previous_size = id
             .and_then(|global_id| {
                 let own_path: Vec<gpui::ElementId> = global_id.to_vec();
                 lookup_exact_container_size(&self.name, &own_path)
             })
             .or(self.known_size);
-        let child = std::rc::Rc::clone(&self.child);
+        let pushed = match previous_size {
+            Some(size) => {
+                window.push_container_context(size);
+                true
+            }
+            None => false,
+        };
+        let child_layout = self.child.borrow_mut().request_layout(window, cx);
+        if pushed {
+            window.pop_container_context();
+        }
         let style = GpuiStyle {
             position: gpui::Position::Relative,
             display: gpui::Display::Flex,
             ..GpuiStyle::default()
         };
-        let layout_id = window.request_measured_layout(
-            style,
-            move |known_dimensions, available, window, cx| {
-                let width = known_dimensions
-                    .width
-                    .or(previous_size.map(|size| size.width));
-                let height = known_dimensions
-                    .height
-                    .or(previous_size.map(|size| size.height));
-                let pushed = match (width, height) {
-                    (Some(w), Some(h)) => {
-                        window.push_container_context(gpui::size(w, h));
-                        true
-                    }
-                    _ => false,
-                };
-                let measure_width = known_dimensions
-                    .width
-                    .map(gpui::AvailableSpace::Definite)
-                    .unwrap_or(available.width);
-                let measure_height = known_dimensions
-                    .height
-                    .map(gpui::AvailableSpace::Definite)
-                    .unwrap_or(available.height);
-                let size = child.borrow_mut().layout_as_root(
-                    gpui::Size {
-                        width: measure_width,
-                        height: measure_height,
-                    },
-                    window,
-                    cx,
-                );
-                if pushed {
-                    window.pop_container_context();
-                }
-                size
-            },
-        );
+        let layout_id = window.request_layout(style, [child_layout], cx);
         (layout_id, ())
     }
 

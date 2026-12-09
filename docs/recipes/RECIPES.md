@@ -22,6 +22,11 @@ document lists each recipe, what it uses, and its limits.
 | **Theme Builder** | accent hue + radius scale → scoped preview | `DesignSystem` derivations + `with_scoped` |
 | **Floating Dock** | glass pill + icon buttons over gradient | `GlassMaterial`, `IconButton`, `Icon` |
 
+Standalone copyable files: [color-picker.md](color-picker.md) ·
+[gradient-editor.md](gradient-editor.md) · [glass-editor.md](glass-editor.md) ·
+[easing-editor.md](easing-editor.md) · [shadow-editor.md](shadow-editor.md) ·
+[theme-builder.md](theme-builder.md) · [floating-dock.md](floating-dock.md)
+
 Editor state pattern (all recipes): uncontrolled
 `SliderHandle`s owned by the view, read at render; change
 handlers notify the view so previews repaint. Real apps

@@ -16,12 +16,13 @@
 //!
 //! Opt in with [`Chart::on_hover`] (mouse) and/or
 //! [`Chart::focus_handle`] (keyboard). Mouse position over the
-//! plot area resolves to the nearest bar / line point / pie
-//! slice; the hovered item is highlighted (brightened bar or
-//! slice fill, enlarged line marker) and the callback receives
-//! `Some(`[`ChartHover`]`)`, or `None` when the pointer leaves
-//! the plot / all points. Pie hovers report the slice as
-//! `point_index` within the first series. With a focus handle
+//! plot area resolves to the nearest bar / line point / scatter
+//! point / pie or donut slice; the hovered item is highlighted
+//! (brightened bar or slice fill, enlarged line/scatter marker)
+//! and the callback receives `Some(`[`ChartHover`]`)`, or `None`
+//! when the pointer leaves the plot / all points. Pie/donut
+//! hovers report the slice as `point_index` within the first
+//! series. With a focus handle
 //! the chart is tabbable and ←/→/↑/↓ cycle points (Home/End
 //! jump to the first/last), driving the same highlight and
 //! callback. When neither builder is used no mouse/key
@@ -137,6 +138,22 @@ pub enum ChartKind {
     Area,
     /// Pie slices from the first series (values clamped ≥ 0).
     Pie,
+    /// Donut slices from the first series: [`ChartKind::Pie`]
+    /// with a center hole (see [`Chart::donut_hole`]).
+    Donut,
+    /// Scattered markers at per-point `(x, y)` positions scaled
+    /// on numeric x/y axes (see [`ChartSeries::xy`]).
+    Scatter,
+    /// Step-after polylines per series (categorical x, as
+    /// [`ChartKind::Lines`]).
+    SteppedLines,
+}
+
+impl ChartKind {
+    /// Pie-like kinds (slice-based, categorical labels unused).
+    fn is_pie_like(self) -> bool {
+        matches!(self, ChartKind::Pie | ChartKind::Donut)
+    }
 }
 
 /// One data series.
@@ -146,6 +163,12 @@ pub struct ChartSeries {
     pub name: String,
     /// Values in category order.
     pub values: Vec<f64>,
+    /// Explicit `(x, y)` points, used only by
+    /// [`ChartKind::Scatter`]. Empty for ordinary series; the
+    /// [`ChartSeries::xy`] constructors keep `values` in sync
+    /// with the y components. A scatter series with no explicit
+    /// points falls back to `x = point index`.
+    pub points: Vec<(f64, f64)>,
     /// Explicit color (theme semantic cycle when `None`).
     pub color: Option<crate::style::StyleColor>,
 }
@@ -157,6 +180,7 @@ impl ChartSeries {
         ChartSeries {
             name: name.into(),
             values,
+            points: Vec::new(),
             color: None,
         }
     }
@@ -171,6 +195,37 @@ impl ChartSeries {
         ChartSeries {
             name: name.into(),
             values,
+            points: Vec::new(),
+            color: Some(color),
+        }
+    }
+
+    /// Scatter series from explicit `(x, y)` points. `values`
+    /// is set to the y components so summaries/domains/counts
+    /// keep working unchanged.
+    #[must_use]
+    pub fn xy(name: impl Into<String>, points: Vec<(f64, f64)>) -> ChartSeries {
+        let values = points.iter().map(|point| point.1).collect();
+        ChartSeries {
+            name: name.into(),
+            values,
+            points,
+            color: None,
+        }
+    }
+
+    /// Scatter series from explicit `(x, y)` points with a color.
+    #[must_use]
+    pub fn xy_colored(
+        name: impl Into<String>,
+        points: Vec<(f64, f64)>,
+        color: crate::style::StyleColor,
+    ) -> ChartSeries {
+        let values = points.iter().map(|point| point.1).collect();
+        ChartSeries {
+            name: name.into(),
+            values,
+            points,
             color: Some(color),
         }
     }
@@ -183,15 +238,21 @@ pub struct ChartHover {
     /// Index into the chart's series. Always `0` for pie
     /// charts (slices come from the first series).
     pub series_index: usize,
-    /// Category index for bar/line/area; slice index for pie.
+    /// Category index for bar/line/area/stepped; point index
+    /// for scatter; slice index for pie/donut.
     pub point_index: usize,
     /// Name of the hovered series (pie: the first series).
     pub series_name: String,
     /// Category label at `point_index`, when the chart has
-    /// category labels (for pie: the slice label).
+    /// category labels (for pie/donut: the slice label; for
+    /// scatter: always `None`).
     pub category: Option<String>,
-    /// The data value at the hovered point.
+    /// The data value at the hovered point (the y value for
+    /// scatter).
     pub value: f64,
+    /// The x value at the hovered point: `Some` for scatter,
+    /// `None` for all categorical kinds.
+    pub x: Option<f64>,
 }
 
 /// Callback receiving the hovered point (`Some`) or `None`
@@ -216,7 +277,7 @@ fn format_tick(value: f64) -> String {
     }
 }
 
-/// Bar/line/area/pie chart component.
+/// Bar/line/area/pie/donut chart component.
 pub struct Chart {
     id: ElementId,
     kind: ChartKind,
@@ -224,6 +285,7 @@ pub struct Chart {
     categories: Vec<String>,
     title: Option<String>,
     height: f32,
+    donut_hole: f32,
     show_grid: bool,
     show_legend: bool,
     theme: Option<Theme>,
@@ -253,6 +315,7 @@ impl Chart {
             categories: Vec::new(),
             title: None,
             height: 220.0,
+            donut_hole: 0.55,
             show_grid: true,
             show_legend: true,
             theme: None,
@@ -279,6 +342,13 @@ impl Chart {
         self
     }
 
+    /// Append a scatter series from explicit `(x, y)` points.
+    #[must_use]
+    pub fn add_xy_series(mut self, name: impl Into<String>, points: Vec<(f64, f64)>) -> Chart {
+        self.series.push(ChartSeries::xy(name, points));
+        self
+    }
+
     /// Category labels for the x-axis (values align by index).
     #[must_use]
     pub fn categories(mut self, categories: Vec<String>) -> Chart {
@@ -297,6 +367,21 @@ impl Chart {
     #[must_use]
     pub fn height(mut self, height: f32) -> Chart {
         self.height = crate::motion::sanitize(height).max(24.0);
+        self
+    }
+
+    /// Center-hole radius for [`ChartKind::Donut`] as a
+    /// fraction of the outer radius, clamped to `0.0..=0.9`
+    /// (default `0.55`; non-finite resets to the default).
+    /// Ignored by other kinds. `0.0` makes a donut paint and
+    /// hit-test exactly like a pie.
+    #[must_use]
+    pub fn donut_hole(mut self, factor: f32) -> Chart {
+        self.donut_hole = if factor.is_finite() {
+            factor.clamp(0.0, 0.9)
+        } else {
+            0.55
+        };
         self
     }
 
@@ -336,8 +421,9 @@ impl Chart {
     }
 
     /// Hover callback: mouse position over the plot area
-    /// resolves to the nearest bar / line point / pie slice,
-    /// highlights it, and invokes the handler with the
+    /// resolves to the nearest bar / line point / scatter
+    /// point / pie or donut slice, highlights it, and invokes
+    /// the handler with the
     /// hovered point (`None` off-plot). Also receives
     /// keyboard-driven changes when a focus handle is set.
     /// Without this (and without [`Chart::focus_handle`]) the
@@ -382,13 +468,22 @@ impl Chart {
                     hi = hi.max(*value);
                 }
             }
+            // Hand-built scatter series may carry only `points`.
+            if self.kind == ChartKind::Scatter {
+                for point in &series.points {
+                    if point.1.is_finite() {
+                        lo = lo.min(point.1);
+                        hi = hi.max(point.1);
+                    }
+                }
+            }
         }
         if lo == f64::INFINITY {
             return (0.0, 1.0);
         }
         match self.kind {
-            ChartKind::Bars | ChartKind::Pie => (lo.min(0.0), hi.max(0.0)),
-            ChartKind::Lines | ChartKind::Area => {
+            ChartKind::Bars | ChartKind::Pie | ChartKind::Donut => (lo.min(0.0), hi.max(0.0)),
+            ChartKind::Lines | ChartKind::Area | ChartKind::SteppedLines | ChartKind::Scatter => {
                 if lo == hi {
                     (lo - 0.5, hi + 0.5)
                 } else {
@@ -399,11 +494,35 @@ impl Chart {
         }
     }
 
+    /// Numeric x domain for scatter (padded like the y domain
+    /// for line-like kinds); `(0, 1)` when there are no points.
+    fn x_domain(&self) -> (f64, f64) {
+        let mut lo = f64::INFINITY;
+        let mut hi = f64::NEG_INFINITY;
+        for series in &self.series {
+            for point in effective_points(series) {
+                if point.0.is_finite() && point.1.is_finite() {
+                    lo = lo.min(point.0);
+                    hi = hi.max(point.0);
+                }
+            }
+        }
+        if lo == f64::INFINITY {
+            return (0.0, 1.0);
+        }
+        if lo == hi {
+            (lo - 0.5, hi + 0.5)
+        } else {
+            let pad = (hi - lo) * 0.05;
+            (lo - pad, hi + pad)
+        }
+    }
+
     fn category_count(&self) -> usize {
         let from_series = self
             .series
             .iter()
-            .map(|series| series.values.len())
+            .map(|series| series.values.len().max(series.points.len()))
             .max()
             .unwrap_or(0);
         from_series.max(self.categories.len())
@@ -415,12 +534,20 @@ impl Chart {
             parts.push(title.clone());
         }
         for series in &self.series {
-            let finite: Vec<f64> = series
-                .values
-                .iter()
-                .copied()
-                .filter(|value| value.is_finite())
-                .collect();
+            let finite: Vec<f64> = if self.kind == ChartKind::Scatter {
+                effective_points(series)
+                    .iter()
+                    .filter(|point| point.0.is_finite() && point.1.is_finite())
+                    .map(|point| point.1)
+                    .collect()
+            } else {
+                series
+                    .values
+                    .iter()
+                    .copied()
+                    .filter(|value| value.is_finite())
+                    .collect()
+            };
             if finite.is_empty() {
                 parts.push(format!("{}: no data", series.name));
             } else {
@@ -506,20 +633,47 @@ fn set_hover(
     }
 }
 
+/// Effective `(x, y)` points of a series: its explicit
+/// `points` when present, else `(index, value)` pairs.
+#[allow(clippy::cast_precision_loss)] // point indexes are small by construction
+fn effective_points(series: &ChartSeries) -> Vec<(f64, f64)> {
+    if !series.points.is_empty() {
+        return series.points.clone();
+    }
+    series
+        .values
+        .iter()
+        .enumerate()
+        .map(|(ix, value)| (ix as f64, *value))
+        .collect()
+}
+
 /// Data needed for hit-testing (mirrors [`PlotData`] plus names).
 #[derive(Clone)]
 struct HoverGeom {
     kind: ChartKind,
     series_values: Vec<Vec<f64>>,
+    series_points: Vec<Vec<(f64, f64)>>,
     series_names: Vec<String>,
     categories: Vec<String>,
+    donut_hole: f32,
+    x_domain: (f64, f64),
 }
 
 fn make_hover(geom: &HoverGeom, series_index: usize, point_index: usize) -> Option<ChartHover> {
-    let value = *geom.series_values.get(series_index)?.get(point_index)?;
-    if !value.is_finite() {
-        return None;
-    }
+    let (value, x) = if geom.kind == ChartKind::Scatter {
+        let point = geom.series_points.get(series_index)?.get(point_index)?;
+        if !point.0.is_finite() || !point.1.is_finite() {
+            return None;
+        }
+        (point.1, Some(point.0))
+    } else {
+        let value = *geom.series_values.get(series_index)?.get(point_index)?;
+        if !value.is_finite() {
+            return None;
+        }
+        (value, None)
+    };
     Some(ChartHover {
         series_index,
         point_index,
@@ -528,17 +682,31 @@ fn make_hover(geom: &HoverGeom, series_index: usize, point_index: usize) -> Opti
             .get(series_index)
             .cloned()
             .unwrap_or_default(),
-        category: geom.categories.get(point_index).cloned(),
+        category: if geom.kind == ChartKind::Scatter {
+            None
+        } else {
+            geom.categories.get(point_index).cloned()
+        },
         value,
+        x,
     })
 }
 
 /// All hoverable points in keyboard-cycle order (series-major;
-/// pie: positive slices of the first series).
+/// pie/donut: positive slices of the first series).
 fn hover_points(geom: &HoverGeom) -> Vec<ChartHover> {
     let mut points = Vec::new();
     match geom.kind {
-        ChartKind::Pie => {
+        ChartKind::Scatter => {
+            for (series_index, series) in geom.series_points.iter().enumerate() {
+                for point_index in 0..series.len() {
+                    if let Some(hover) = make_hover(geom, series_index, point_index) {
+                        points.push(hover);
+                    }
+                }
+            }
+        }
+        ChartKind::Pie | ChartKind::Donut => {
             if let Some(values) = geom.series_values.first() {
                 for point_index in 0..values.len() {
                     if let Some(hover) = make_hover(geom, 0, point_index)
@@ -560,6 +728,17 @@ fn hover_points(geom: &HoverGeom) -> Vec<ChartHover> {
         }
     }
     points
+}
+
+fn x_scale_for(domain: (f64, f64), bounds: Bounds<Pixels>) -> LinearScale {
+    let plot_left = bounds.left() + px(6.0);
+    let plot_right = bounds.right() - px(6.0);
+    LinearScale::new(
+        domain.0,
+        domain.1,
+        f32::from(plot_left),
+        f32::from(plot_right),
+    )
 }
 
 fn y_scale_for(domain: (f64, f64), bounds: Bounds<Pixels>) -> LinearScale {
@@ -635,7 +814,7 @@ fn hover_at(
         return None;
     }
     match geom.kind {
-        ChartKind::Pie => {
+        ChartKind::Pie | ChartKind::Donut => {
             let values = geom.series_values.first()?;
             let total = pie_total(values);
             if total <= 0.0 {
@@ -649,7 +828,18 @@ fn hover_at(
             let dx = f32::from(position.x - center.x);
             let dy = f32::from(position.y - center.y);
             let radius_f = f32::from(radius);
-            if dx * dx + dy * dy > radius_f * radius_f {
+            let dist_sq = dx * dx + dy * dy;
+            if dist_sq > radius_f * radius_f {
+                return None;
+            }
+            // Donut: the center hole is not a slice.
+            let hole = if geom.kind == ChartKind::Donut {
+                geom.donut_hole
+            } else {
+                0.0
+            };
+            let inner_f = radius_f * hole;
+            if dist_sq < inner_f * inner_f {
                 return None;
             }
             let rel =
@@ -704,7 +894,32 @@ fn hover_at(
             }
             None
         }
-        ChartKind::Lines | ChartKind::Area => {
+        ChartKind::Scatter => {
+            // Nearest marker in px, within the same 24px
+            // tolerance the line hover uses.
+            let x_scale = x_scale_for(geom.x_domain, bounds);
+            let mut best: Option<(usize, usize, f32)> = None;
+            for (series_index, points) in geom.series_points.iter().enumerate() {
+                for (point_index, point) in points.iter().enumerate() {
+                    if !point.0.is_finite() || !point.1.is_finite() {
+                        continue;
+                    }
+                    let dx = f32::from(position.x) - x_scale.map(point.0);
+                    let dy = f32::from(position.y) - y_scale.map(point.1);
+                    let dist_sq = dx * dx + dy * dy;
+                    if best.is_none_or(|(_, _, best_sq)| dist_sq < best_sq) {
+                        best = Some((series_index, point_index, dist_sq));
+                    }
+                }
+            }
+            match best {
+                Some((series_index, point_index, dist_sq)) if dist_sq <= 24.0 * 24.0 => {
+                    make_hover(geom, series_index, point_index)
+                }
+                _ => None,
+            }
+        }
+        ChartKind::Lines | ChartKind::Area | ChartKind::SteppedLines => {
             let category_count = geom.series_values.iter().map(Vec::len).max().unwrap_or(0);
             if category_count == 0 {
                 return None;
@@ -764,9 +979,13 @@ fn is_hovered(hover: Option<&ChartHover>, series_index: usize, point_index: usiz
 struct PlotData {
     kind: ChartKind,
     series_values: Vec<Vec<f64>>,
+    series_points: Vec<Vec<(f64, f64)>>,
     series_colors: Vec<Hsla>,
     domain: (f64, f64),
+    x_domain: (f64, f64),
+    donut_hole: f32,
     ticks: Vec<f64>,
+    x_ticks: Vec<f64>,
     grid_color: Hsla,
     zero_color: Hsla,
     show_grid: bool,
@@ -781,6 +1000,12 @@ impl IntoElement for Chart {
         let colors = self.resolved_colors(&theme);
         let (domain_min, domain_max) = self.domain();
         let ticks = nice_ticks(domain_min, domain_max, 5);
+        let x_domain = self.x_domain();
+        let x_ticks = if self.kind == ChartKind::Scatter {
+            nice_ticks(x_domain.0, x_domain.1, 5)
+        } else {
+            Vec::new()
+        };
         let category_count = self.category_count();
         let mut a11y_info = self.accessibility.clone();
         if a11y_info.name.is_none() {
@@ -809,9 +1034,17 @@ impl IntoElement for Chart {
         let plot = PlotData {
             kind: self.kind,
             series_values: self.series.iter().map(|s| s.values.clone()).collect(),
+            series_points: self.series.iter().map(effective_points).collect(),
             series_colors: colors.clone(),
             domain: (domain_min, domain_max),
+            x_domain,
+            donut_hole: if self.kind == ChartKind::Donut {
+                self.donut_hole
+            } else {
+                0.0
+            },
             ticks: ticks.clone(),
+            x_ticks: x_ticks.clone(),
             grid_color: {
                 let mut color = theme.colors.get(SemanticColor::Border);
                 color.a *= 0.55;
@@ -834,8 +1067,15 @@ impl IntoElement for Chart {
             Some(HoverGeom {
                 kind: self.kind,
                 series_values: self.series.iter().map(|s| s.values.clone()).collect(),
+                series_points: self.series.iter().map(effective_points).collect(),
                 series_names: self.series.iter().map(|s| s.name.clone()).collect(),
                 categories: self.categories.clone(),
+                donut_hole: if self.kind == ChartKind::Donut {
+                    self.donut_hole
+                } else {
+                    0.0
+                },
+                x_domain,
             })
         } else {
             None
@@ -889,7 +1129,10 @@ impl IntoElement for Chart {
                     .child(y_labels)
                     .child(div().flex_1().min_w(px(0.0)).child(plot_canvas)),
             );
-        if self.kind != ChartKind::Pie && !self.categories.is_empty() {
+        if !self.kind.is_pie_like()
+            && self.kind != ChartKind::Scatter
+            && !self.categories.is_empty()
+        {
             let mut x_row = div().flex().flex_row();
             x_row = x_row.child(div().w(axis_width).flex_none());
             let mut labels = div().flex_1().flex().flex_row();
@@ -906,15 +1149,29 @@ impl IntoElement for Chart {
             x_row = x_row.child(labels);
             column = column.child(x_row);
         }
+        if self.kind == ChartKind::Scatter && !x_ticks.is_empty() {
+            let mut x_row = div().flex().flex_row();
+            x_row = x_row.child(div().w(axis_width).flex_none());
+            let mut labels = div().flex_1().flex().flex_row().justify_between();
+            for tick in &x_ticks {
+                labels = labels.child(
+                    div()
+                        .text_color(theme.colors.get(SemanticColor::MutedForeground))
+                        .child(format_tick(*tick)),
+                );
+            }
+            x_row = x_row.child(labels);
+            column = column.child(x_row);
+        }
         if self.show_legend && self.series.len() > 1
-            || self.kind == ChartKind::Pie && self.series.len() >= 1 && self.show_legend
+            || self.kind.is_pie_like() && self.series.len() >= 1 && self.show_legend
         {
             let mut legend = div()
                 .flex()
                 .flex_row()
                 .flex_wrap()
                 .gap(theme.tokens.spacing(3.0));
-            if self.kind == ChartKind::Pie {
+            if self.kind.is_pie_like() {
                 if let Some(first) = self.series.first() {
                     for (ix, value) in first.values.iter().enumerate() {
                         let label = self
@@ -1048,11 +1305,25 @@ fn paint_plot(
             }
         }
     }
+    if plot.kind == ChartKind::Scatter && plot.show_grid {
+        let x_scale = x_scale_for(plot.x_domain, bounds);
+        for tick in &plot.x_ticks {
+            let x = px(x_scale.map(*tick));
+            let mut builder = PathBuilder::stroke(px(1.0));
+            builder.move_to(point(x, bounds.top()));
+            builder.line_to(point(x, bounds.bottom()));
+            if let Ok(path) = builder.build() {
+                window.paint_path(path, plot.grid_color);
+            }
+        }
+    }
     match plot.kind {
-        ChartKind::Pie => paint_pie(plot, bounds, window, hover),
+        ChartKind::Pie | ChartKind::Donut => paint_pie(plot, bounds, window, hover),
         ChartKind::Bars => paint_bars(plot, bounds, window, &y_scale, hover),
-        ChartKind::Lines => paint_lines(plot, bounds, window, &y_scale, false, hover),
-        ChartKind::Area => paint_lines(plot, bounds, window, &y_scale, true, hover),
+        ChartKind::Lines => paint_lines(plot, bounds, window, &y_scale, false, false, hover),
+        ChartKind::Area => paint_lines(plot, bounds, window, &y_scale, true, false, hover),
+        ChartKind::SteppedLines => paint_lines(plot, bounds, window, &y_scale, false, true, hover),
+        ChartKind::Scatter => paint_scatter(plot, bounds, window, &y_scale, hover),
     }
     let _ = plot.zero_color;
 }
@@ -1118,6 +1389,7 @@ fn paint_lines(
     window: &mut Window,
     y_scale: &LinearScale,
     filled: bool,
+    stepped: bool,
     hover: Option<&ChartHover>,
 ) {
     let category_count = plot.series_values.iter().map(Vec::len).max().unwrap_or(0);
@@ -1148,8 +1420,13 @@ fn paint_lines(
         if filled {
             let mut builder = PathBuilder::fill();
             builder.move_to(points[0].1);
+            let mut prev = points[0].1;
             for p in &points[1..] {
+                if stepped {
+                    builder.line_to(point(p.1.x, prev.y));
+                }
                 builder.line_to(p.1);
+                prev = p.1;
             }
             let Some(last) = points.last().copied() else {
                 continue;
@@ -1166,8 +1443,13 @@ fn paint_lines(
         }
         let mut builder = PathBuilder::stroke(px(2.0));
         builder.move_to(points[0].1);
+        let mut prev = points[0].1;
         for p in &points[1..] {
+            if stepped {
+                builder.line_to(point(p.1.x, prev.y));
+            }
             builder.line_to(p.1);
+            prev = p.1;
         }
         if let Ok(path) = builder.build() {
             window.paint_path(path, color);
@@ -1178,6 +1460,45 @@ fn paint_lines(
                 (px(6.0), px(12.0), brighten(color))
             } else {
                 (px(3.0), px(6.0), color)
+            };
+            window.paint_quad(
+                fill(
+                    Bounds::new(
+                        point(p.x - half, p.y - half),
+                        gpui::size(diameter, diameter),
+                    ),
+                    marker_color,
+                )
+                .corner_radii(half),
+            );
+        }
+    }
+}
+
+fn paint_scatter(
+    plot: &PlotData,
+    bounds: Bounds<Pixels>,
+    window: &mut Window,
+    y_scale: &LinearScale,
+    hover: Option<&ChartHover>,
+) {
+    if bounds.size.width <= px(0.0) || bounds.size.height <= px(0.0) {
+        return;
+    }
+    let x_scale = x_scale_for(plot.x_domain, bounds);
+    for (series_ix, points) in plot.series_points.iter().enumerate() {
+        let color = plot.series_colors[series_ix % plot.series_colors.len().max(1)];
+        for (point_ix, pt) in points.iter().enumerate() {
+            if !pt.0.is_finite() || !pt.1.is_finite() {
+                continue;
+            }
+            let p = point(px(x_scale.map(pt.0)), px(y_scale.map(pt.1)));
+            // Same marker convention as line points, slightly
+            // larger at rest since there is no polyline.
+            let (half, diameter, marker_color) = if is_hovered(hover, series_ix, point_ix) {
+                (px(6.0), px(12.0), brighten(color))
+            } else {
+                (px(4.0), px(8.0), color)
             };
             window.paint_quad(
                 fill(
@@ -1220,15 +1541,37 @@ fn paint_pie(
             base_color
         };
         let steps = ((sweep / 0.15).ceil() as usize).max(2);
-        let mut builder = PathBuilder::fill();
-        builder.move_to(center);
-        for step in 0..=steps {
-            let angle = start_angle + sweep * (step as f32 / steps as f32);
+        let hole = if plot.kind == ChartKind::Donut {
+            plot.donut_hole
+        } else {
+            0.0
+        };
+        let inner_radius = radius * hole;
+        let arc_point = |angle: f32, r: Pixels| {
             let (sin, cos) = angle.sin_cos();
-            builder.line_to(point(
-                center.x + px(cos * f32::from(radius)),
-                center.y + px(sin * f32::from(radius)),
-            ));
+            point(
+                center.x + px(cos * f32::from(r)),
+                center.y + px(sin * f32::from(r)),
+            )
+        };
+        let mut builder = PathBuilder::fill();
+        if hole <= 0.0 {
+            builder.move_to(center);
+            for step in 0..=steps {
+                let angle = start_angle + sweep * (step as f32 / steps as f32);
+                builder.line_to(arc_point(angle, radius));
+            }
+        } else {
+            // Annular sector: outer arc forward, inner arc back.
+            builder.move_to(arc_point(start_angle, radius));
+            for step in 1..=steps {
+                let angle = start_angle + sweep * (step as f32 / steps as f32);
+                builder.line_to(arc_point(angle, radius));
+            }
+            for step in (0..=steps).rev() {
+                let angle = start_angle + sweep * (step as f32 / steps as f32);
+                builder.line_to(arc_point(angle, inner_radius));
+            }
         }
         builder.close();
         if let Ok(path) = builder.build() {

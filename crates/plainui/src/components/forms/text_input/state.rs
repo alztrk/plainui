@@ -388,6 +388,21 @@ impl TextInputState {
         self
     }
 
+    /// Paragraph direction mode (explicit LTR/RTL, or `Auto`
+    /// from the first strong character). Caret/selection stay
+    /// in logical coordinates; visual left/right navigation
+    /// follows the resolved paragraph direction. Glyph-level
+    /// paragraph base direction in shaping remains a GPUI
+    /// limitation (see `crate::text_engine::first_strong_direction`).
+    #[must_use]
+    pub fn paragraph_direction(
+        mut self,
+        direction: crate::text_engine::ParagraphDirection,
+    ) -> TextInputState {
+        self.engine.set_paragraph_direction(direction);
+        self
+    }
+
     /// Mask the displayed text with `•` (the stored value is unchanged;
     /// IME marked-range underlines are skipped in password mode).
     #[must_use]
@@ -420,6 +435,18 @@ impl TextInputState {
     /// In-place read-only setter (for entity-state updates).
     pub fn set_readonly(&mut self, readonly: bool) {
         self.readonly = readonly;
+    }
+
+    /// In-place paragraph-direction setter (for entity-state
+    /// updates; logical offsets unaffected).
+    pub fn set_paragraph_direction(&mut self, direction: crate::text_engine::ParagraphDirection) {
+        self.engine.set_paragraph_direction(direction);
+    }
+
+    /// Resolved direction of the paragraph containing the caret.
+    #[must_use]
+    pub fn resolved_direction(&self) -> crate::text_engine::TextDirection {
+        self.engine.resolved_direction()
     }
 
     /// In-place disabled setter.
@@ -609,6 +636,17 @@ impl TextInputState {
         self.engine.next_boundary(offset)
     }
 
+    /// One grapheme visually left of `offset` (resolved
+    /// paragraph direction; logical offsets preserved).
+    pub(crate) fn visual_left_boundary(&self, offset: usize) -> usize {
+        self.engine.visual_left_boundary(offset)
+    }
+
+    /// One grapheme visually right of `offset`.
+    pub(crate) fn visual_right_boundary(&self, offset: usize) -> usize {
+        self.engine.visual_right_boundary(offset)
+    }
+
     pub(crate) fn word_boundaries_prev(&self, offset: usize) -> usize {
         self.engine.word_boundaries_prev(offset)
     }
@@ -767,8 +805,12 @@ impl TextInputState {
     }
 
     pub(crate) fn act_left(&mut self, _a: &Left, _window: &mut Window, cx: &mut Context<Self>) {
+        // Visual left: previous logical grapheme under LTR,
+        // next under RTL (paragraph-level; see engine docs).
         let target = if self.engine.selected_range.is_empty() {
-            self.previous_boundary(self.cursor_offset())
+            self.visual_left_boundary(self.cursor_offset())
+        } else if self.engine.resolved_direction().is_rtl() {
+            self.engine.selected_range.end
         } else {
             self.engine.selected_range.start
         };
@@ -777,7 +819,9 @@ impl TextInputState {
 
     pub(crate) fn act_right(&mut self, _a: &Right, _window: &mut Window, cx: &mut Context<Self>) {
         let target = if self.engine.selected_range.is_empty() {
-            self.next_boundary(self.cursor_offset())
+            self.visual_right_boundary(self.cursor_offset())
+        } else if self.engine.resolved_direction().is_rtl() {
+            self.engine.selected_range.start
         } else {
             self.engine.selected_range.end
         };
@@ -808,7 +852,7 @@ impl TextInputState {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.select_to(self.previous_boundary(self.cursor_offset()), cx);
+        self.select_to(self.visual_left_boundary(self.cursor_offset()), cx);
     }
 
     pub(crate) fn act_select_right(
@@ -817,7 +861,7 @@ impl TextInputState {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.select_to(self.next_boundary(self.cursor_offset()), cx);
+        self.select_to(self.visual_right_boundary(self.cursor_offset()), cx);
     }
 
     pub(crate) fn act_select_word_left(

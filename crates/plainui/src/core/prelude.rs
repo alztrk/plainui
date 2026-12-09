@@ -165,7 +165,7 @@ pub use crate::style::{
     StyleTextShadow, StyleUnderline, StyleUnset, StyleVisibility, StyleWhiteSpace, StyleWordBreak,
     TextTransform, TypographyConfig,
 };
-pub use crate::text_engine::TextEditingEngine;
+pub use crate::text_engine::{ParagraphDirection, TextDirection, TextEditingEngine};
 pub use crate::text_mapping::TextIndexMap;
 pub use crate::theme::{DesignSystem, Theme, ThemeMode};
 pub use crate::tokens::{ControlSize, IconSize, Radius, TextSize, Weight};

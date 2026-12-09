@@ -234,6 +234,7 @@ pub struct RichText {
     theme: Option<Theme>,
     styles: StyleProps,
     accessibility: crate::accessibility::AccessibilityInfo,
+    direction: crate::text_engine::ParagraphDirection,
 }
 
 impl std::fmt::Debug for RichText {
@@ -265,6 +266,7 @@ impl RichText {
             accessibility: crate::accessibility::AccessibilityInfo::for_role(
                 crate::accessibility::SemanticRole::StaticText,
             ),
+            direction: crate::text_engine::ParagraphDirection::Auto,
         }
     }
 
@@ -338,6 +340,43 @@ impl RichText {
         self
     }
 
+    /// Paragraph direction mode (explicit LTR/RTL, or `Auto`
+    /// from the first strong character of the first
+    /// paragraph). An explicit mode also sets the container's
+    /// layout [`crate::style::StyleDirection`] so logical
+    /// properties flip; glyph-level paragraph base direction
+    /// inside GPUI shaping is not controllable from here
+    /// (vendor limitation).
+    #[must_use]
+    pub fn direction(mut self, direction: crate::text_engine::ParagraphDirection) -> RichText {
+        self.direction = direction;
+        self
+    }
+
+    /// Requested paragraph direction mode.
+    #[must_use]
+    pub const fn paragraph_direction(&self) -> crate::text_engine::ParagraphDirection {
+        self.direction
+    }
+
+    /// Resolved direction of the first paragraph (explicit
+    /// mode wins; `Auto` = its first strong character, LTR
+    /// when none).
+    #[must_use]
+    pub fn resolved_direction(&self) -> crate::text_engine::TextDirection {
+        let mut first_paragraph = String::new();
+        for span in &self.spans {
+            match span.text.find(['\n', '\u{2029}']) {
+                Some(end) => {
+                    first_paragraph.push_str(&span.text[..end]);
+                    break;
+                }
+                None => first_paragraph.push_str(&span.text),
+            }
+        }
+        self.direction.resolved_with(&first_paragraph)
+    }
+
     /// Accessible name (defaults to the paragraph text).
     #[must_use]
     pub fn accessible_label(mut self, label: impl Into<gpui::SharedString>) -> RichText {
@@ -349,7 +388,7 @@ impl RichText {
 impl IntoElement for RichText {
     type Element = AnyElement;
 
-    fn into_element(self) -> AnyElement {
+    fn into_element(mut self) -> AnyElement {
         let theme = resolve_theme(self.theme.clone());
         let base_color = self
             .color
@@ -371,6 +410,13 @@ impl IntoElement for RichText {
         }
         if full.is_empty() {
             return crate::accessibility::wrap_accessible(div().into_any_element(), info, None);
+        }
+        if self.direction != crate::text_engine::ParagraphDirection::Auto {
+            // Container logical layout flips with the explicit
+            // direction; GPUI's StyledText has no paragraph
+            // direction input (vendor limitation).
+            let layout_direction: crate::style::StyleDirection = self.resolved_direction().into();
+            self.styles.style = self.styles.style.direction(layout_direction);
         }
         let styled = StyledText::new(full).with_default_highlights(&base, highlights);
         let element = div().child(styled).into_any_element();

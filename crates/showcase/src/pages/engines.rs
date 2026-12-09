@@ -2006,6 +2006,126 @@ impl Showcase {
                         ),
                 ),
             )
+            .child(
+                self.section(
+                    "Recipe: Radial Menu (center trigger + satellites on a circle)",
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(theme.tokens.spacing(3.0))
+                        .child(note(theme, "Click the center trigger to open/close; satellites are plain IconButtons (Tab into them, Enter/Space activates), and Escape closes while the trigger is focused."))
+                        .child({
+                            // Geometry: satellites sit on a circle of
+                            // `radius` around the stage center, one per
+                            // index at angle -90deg + i * 360deg / n.
+                            const CENTER: f32 = 140.0;
+                            const RADIUS: f32 = 84.0;
+                            const SATELLITE: f32 = 40.0;
+                            const TRIGGER: f32 = 48.0;
+                            let open = self.recipe_radial_open;
+                            let mut stage = div()
+                                .relative()
+                                .w(px(CENTER * 2.0))
+                                .h(px(CENTER * 2.0))
+                                .child(
+                                    PlainBox::new()
+                                        .style(Style::new().w(CENTER * 2.0).h(CENTER * 2.0).rounded(10.0))
+                                        .effect(
+                                            "recipe-radial-bg",
+                                            EffectConfig::new().advanced_gradient(
+                                                AdvancedGradientConfig::linear(
+                                                    20.0,
+                                                    StyleColor::Semantic(SemanticColor::Accent),
+                                                    StyleColor::Semantic(SemanticColor::Primary),
+                                                ),
+                                            ),
+                                        ),
+                                );
+                            if open {
+                                let satellites = [
+                                    ("radial-home", "radial-home-glass", plainui::icons::IconKind::Home, "Home"),
+                                    ("radial-search", "radial-search-glass", plainui::icons::IconKind::Search, "Search"),
+                                    ("radial-heart", "radial-heart-glass", plainui::icons::IconKind::Heart, "Favorites"),
+                                    ("radial-star", "radial-star-glass", plainui::icons::IconKind::Star, "Starred"),
+                                    ("radial-bell", "radial-bell-glass", plainui::icons::IconKind::Bell, "Alerts"),
+                                    ("radial-settings", "radial-settings-glass", plainui::icons::IconKind::Settings, "Settings"),
+                                ];
+                                let count = satellites.len() as f32;
+                                for (index, (id, glass_id, kind, label)) in satellites.into_iter().enumerate() {
+                                    let weak = weak_recipe.clone();
+                                    let angle = -std::f32::consts::FRAC_PI_2
+                                        + index as f32 * std::f32::consts::TAU / count;
+                                    let x = CENTER + RADIUS * angle.cos() - SATELLITE / 2.0;
+                                    let y = CENTER + RADIUS * angle.sin() - SATELLITE / 2.0;
+                                    stage = stage.child(
+                                        div()
+                                            .absolute()
+                                            .top(px(y))
+                                            .left(px(x))
+                                            .child(
+                                                IconButton::new(id, Icon::new(kind))
+                                                    .label(label)
+                                                    .accessible_label(label)
+                                                    .on_click(move |_event, _window, app| {
+                                                        let _ = weak.update(app, |this, cx| {
+                                                            this.recipe_radial_open = false;
+                                                            this.last_event = format!("Radial menu: {label}");
+                                                            cx.notify();
+                                                        });
+                                                    }),
+                                            )
+                                            .into_any_element()
+                                            .glass(glass_id, GlassMaterial::frosted(), theme)
+                                            .into_any_element(),
+                                    );
+                                }
+                            }
+                            let weak = weak_recipe.clone();
+                            let weak_escape = weak_recipe.clone();
+                            stage.child(
+                                div()
+                                    .absolute()
+                                    .top(px(CENTER - TRIGGER / 2.0))
+                                    .left(px(CENTER - TRIGGER / 2.0))
+                                    .child(
+                                        IconButton::new(
+                                            "radial-trigger",
+                                            Icon::new(if open {
+                                                plainui::icons::IconKind::X
+                                            } else {
+                                                plainui::icons::IconKind::Plus
+                                            }),
+                                        )
+                                        .label(if open { "Close radial menu" } else { "Open radial menu" })
+                                        .accessible_label(if open { "Close radial menu" } else { "Open radial menu" })
+                                        .focus_handle(self.tooltip_focus.clone())
+                                        .on_click(move |_event, _window, app| {
+                                            let _ = weak.update(app, |this, cx| {
+                                                this.recipe_radial_open = !this.recipe_radial_open;
+                                                this.last_event = format!(
+                                                    "Radial menu: {}",
+                                                    if this.recipe_radial_open { "opened" } else { "closed" }
+                                                );
+                                                cx.notify();
+                                            });
+                                        })
+                                        .on_key_down(move |event, _window, app| {
+                                            if event.keystroke.key == "escape" {
+                                                let _ = weak_escape.update(app, |this, cx| {
+                                                    this.recipe_radial_open = false;
+                                                    this.last_event = "Radial menu: closed (Escape)".to_string();
+                                                    cx.notify();
+                                                });
+                                            }
+                                        }),
+                                    )
+                                    .into_any_element()
+                                    .glass("radial-trigger-glass", GlassMaterial::frosted(), theme)
+                                    .into_any_element(),
+                            )
+                        }),
+                ),
+            )
     }
 
     pub(crate) fn connected_page(&self, cx: &mut Context<Self>) -> Div {

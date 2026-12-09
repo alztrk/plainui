@@ -466,6 +466,7 @@ pub struct Showcase {
     pub(crate) recipe_theme_hue: SliderHandle,
     pub(crate) recipe_theme_radius: SliderHandle,
     pub(crate) recipe_theme_density: std::rc::Rc<std::cell::Cell<plainui::tokens::Density>>,
+    pub(crate) recipe_radial_open: bool,
     pub(crate) router: Router,
     pub(crate) admin_allowed: std::rc::Rc<std::cell::Cell<bool>>,
     pub(crate) persist_store: std::rc::Rc<MemoryStore>,
@@ -844,6 +845,7 @@ impl Showcase {
             recipe_theme_density: std::rc::Rc::new(std::cell::Cell::new(
                 plainui::tokens::Density::Comfortable,
             )),
+            recipe_radial_open: false,
             router,
             admin_allowed,
             persist_store,

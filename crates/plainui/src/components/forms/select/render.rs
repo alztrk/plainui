@@ -360,13 +360,13 @@ where
                             let row_selection = selection_rows.clone();
                             row = row.on_click(move |_event, window, cx| {
                                 let mut row_selection = row_selection.clone();
-                                if row_selection
-                                    .handle_select(
+                                if matches!(
+                                    row_selection.handle_select(
                                         index,
                                         crate::semantic_actions::SemanticAction::Select,
-                                    )
-                                    .is_ok()
-                                {
+                                    ),
+                                    Ok(true)
+                                ) {
                                     handler(option_value.clone(), window, cx);
                                 }
                                 if let Some(peer) = &row_peer {

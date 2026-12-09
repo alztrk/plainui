@@ -816,10 +816,11 @@ where
                 let option_selection = selection.clone();
                 radio = radio.on_select(move |value, window, cx| {
                     let mut option_selection = option_selection.clone();
-                    if option_selection
-                        .handle_select(index, crate::semantic_actions::SemanticAction::Select)
-                        .is_ok()
-                    {
+                    if matches!(
+                        option_selection
+                            .handle_select(index, crate::semantic_actions::SemanticAction::Select),
+                        Ok(true)
+                    ) {
                         handler(value, window, cx);
                     }
                 });

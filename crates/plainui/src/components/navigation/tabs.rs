@@ -573,10 +573,11 @@ impl IntoElement for Tabs {
                 let click_peer = self.peer_id.clone();
                 tab = tab.on_click(move |_event: &ClickEvent, window, cx| {
                     let mut click_selection = click_selection.clone();
-                    if click_selection
-                        .handle_select(index, crate::semantic_actions::SemanticAction::Select)
-                        .is_ok()
-                    {
+                    if matches!(
+                        click_selection
+                            .handle_select(index, crate::semantic_actions::SemanticAction::Select),
+                        Ok(true)
+                    ) {
                         handler(index, window, cx);
                     }
                     if let Some(peer) = &click_peer {

@@ -11,6 +11,8 @@
 
 mod app;
 mod custom_editor;
+#[cfg(feature = "headless-check")]
+mod headless_check;
 mod pages;
 
 use plainui::gpui::{
@@ -69,6 +71,10 @@ fn install_panic_log() {
 
 fn main() {
     install_panic_log();
+    #[cfg(feature = "headless-check")]
+    if std::env::var_os("PLAINUI_HEADLESS_CHECK").is_some() {
+        std::process::exit(headless_check::run());
+    }
     Application::new()
         .with_assets(plainui::icons::PlainUiAssets::new())
         .run(|cx: &mut App| {

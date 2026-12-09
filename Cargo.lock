@@ -3868,6 +3868,7 @@ dependencies = [
 name = "plainui-showcase"
 version = "1.0.0"
 dependencies = [
+ "gpui",
  "plainui",
 ]
 

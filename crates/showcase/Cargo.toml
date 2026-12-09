@@ -10,5 +10,12 @@ license.workspace = true
 [lints]
 workspace = true
 
+[features]
+# Headless component check (see src/headless_check.rs): builds the
+# showcase with GPUI's test-support platform so the same binary can
+# run windowless via PLAINUI_HEADLESS_CHECK=1.
+headless-check = ["dep:gpui", "gpui/test-support"]
+
 [dependencies]
 plainui = { path = "../plainui", features = ["icons-all"] }
+gpui = { path = "../../vendor/gpui", optional = true }

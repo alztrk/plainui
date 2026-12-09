@@ -203,20 +203,20 @@ pub(crate) fn sync_uia_snapshot(window: &mut Window) {
                 }
                 _ => None,
             };
-            let grid = match (
-                info.grid_row,
-                info.grid_column,
-                info.grid_row_span,
-                info.grid_column_span,
-            ) {
-                (Some(row), Some(column), Some(row_span), Some(column_span)) => {
-                    Some(gpui::UiaGridInfo {
-                        row,
-                        column,
-                        row_span,
-                        column_span,
-                    })
-                }
+            // GridItem needs row+column; spans default to 1 when
+            // unset (and clamp to the UIA minimum of 1). Row-only
+            // nodes (DataGrid GridRow intermediates carry no
+            // column) still get no grid info, so they never
+            // masquerade as the cell at column 0 in GetItem.
+            // Header cells keep row = -1 here; the Windows
+            // provider excludes them from 0-based grid indexing.
+            let grid = match (info.grid_row, info.grid_column) {
+                (Some(row), Some(column)) => Some(gpui::UiaGridInfo {
+                    row,
+                    column,
+                    row_span: info.grid_row_span.unwrap_or(1).max(1),
+                    column_span: info.grid_column_span.unwrap_or(1).max(1),
+                }),
                 _ => None,
             };
             snapshot.push(gpui::UiaSnapshotNode {

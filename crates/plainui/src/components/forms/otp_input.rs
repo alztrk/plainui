@@ -92,6 +92,111 @@ impl OTPInputHandle {
     }
 }
 
+/// Reusable OTPInput configuration (static data only; callbacks and
+/// runtime state stay on the builder). Apply with `.config(..)`:
+/// only set fields are applied, later builders override the config.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct OTPInputConfig {
+    /// Disabled state.
+    pub disabled: Option<bool>,
+    /// Base + conditional styles.
+    pub styles: StyleProps,
+    /// Motion applied to the whole component (config-level).
+    pub motion: Option<crate::motion::AnimationConfig>,
+    /// Trigger for `motion`.
+    pub motion_trigger: crate::motion::AnimationTrigger,
+    /// Surface effect applied to the whole component.
+    pub effect: Option<Box<crate::effects::EffectConfig>>,
+    /// Accessibility defaults.
+    pub accessibility: crate::accessibility::AccessibilityConfig,
+    /// Custom visual variant style (merged under explicit styles).
+    pub custom_variant: Option<crate::style::Style>,
+}
+
+impl OTPInputConfig {
+    /// Empty configuration (no fields set).
+    pub const fn new() -> OTPInputConfig {
+        OTPInputConfig {
+            disabled: None,
+            styles: StyleProps::new(),
+            accessibility: crate::accessibility::AccessibilityConfig::new(),
+            custom_variant: None,
+            motion: None,
+            motion_trigger: crate::motion::AnimationTrigger::Mount,
+            effect: None,
+        }
+    }
+
+    /// Set disabled.
+    #[must_use]
+    pub const fn disabled(mut self, value: bool) -> OTPInputConfig {
+        self.disabled = Some(value);
+        self
+    }
+
+    /// Motion with explicit trigger.
+    #[must_use]
+    pub const fn motion(
+        mut self,
+        config: crate::motion::AnimationConfig,
+        trigger: crate::motion::AnimationTrigger,
+    ) -> OTPInputConfig {
+        self.motion = Some(config);
+        self.motion_trigger = trigger;
+        self
+    }
+
+    /// Enter (mount) motion.
+    #[must_use]
+    pub const fn enter_animation(
+        mut self,
+        config: crate::motion::AnimationConfig,
+    ) -> OTPInputConfig {
+        self.motion = Some(config);
+        self.motion_trigger = crate::motion::AnimationTrigger::Mount;
+        self
+    }
+
+    /// Hover-scrubbed motion.
+    #[must_use]
+    pub const fn hover_animation(
+        mut self,
+        config: crate::motion::AnimationConfig,
+    ) -> OTPInputConfig {
+        self.motion = Some(config);
+        self.motion_trigger = crate::motion::AnimationTrigger::Hover;
+        self
+    }
+
+    /// Surface effect.
+    #[must_use]
+    pub fn effect(mut self, effect: crate::effects::EffectConfig) -> OTPInputConfig {
+        self.effect = Some(Box::new(effect));
+        self
+    }
+
+    /// Named animation from the active config (`[animations.<name>]`,
+    /// resolved at call time; unknown names leave motion unset).
+    #[must_use]
+    pub fn animation_preset(mut self, name: &str) -> OTPInputConfig {
+        if let Some(animation) = crate::config::current().animation_named(name) {
+            self.motion = Some(animation);
+            self.motion_trigger = crate::motion::AnimationTrigger::Mount;
+        }
+        self
+    }
+
+    /// Named effect from the active config (`[effects.<name>]`,
+    /// resolved at call time; unknown names leave effect unset).
+    #[must_use]
+    pub fn effect_preset(mut self, name: &str) -> OTPInputConfig {
+        if let Some(effect) = crate::config::current().effect_named(name) {
+            self.effect = Some(Box::new(effect));
+        }
+        self
+    }
+}
+
 /// N-box one-time-code input.
 pub struct OTPInput {
     id: ElementId,
@@ -104,6 +209,11 @@ pub struct OTPInput {
     on_change: Option<OtpChangeHandler>,
     on_complete: Option<OtpCompleteHandler>,
     styles: StyleProps,
+    motion: Option<(
+        crate::motion::AnimationConfig,
+        crate::motion::AnimationTrigger,
+    )>,
+    effect: Option<crate::effects::EffectConfig>,
     accessibility: AccessibilityInfo,
 }
 
@@ -126,7 +236,7 @@ impl OTPInput {
     /// Default length is 6; set it with `.length(..)`.
     #[must_use]
     pub fn new(id: impl Into<ElementId>, value: impl Into<String>) -> OTPInput {
-        OTPInput {
+        let mut input = OTPInput {
             id: id.into(),
             theme: None,
             length: 6,
@@ -138,7 +248,20 @@ impl OTPInput {
             on_complete: None,
             styles: StyleProps::default(),
             accessibility: AccessibilityInfo::for_role(SemanticRole::TextInput),
+            motion: None,
+            effect: None,
+        };
+        let defaults = crate::config::current().otp_input.clone();
+        if let Some(v) = defaults.disabled {
+            input.disabled = v;
         }
+        if let Some(motion) = defaults.motion {
+            input.motion = Some((motion, defaults.motion_trigger));
+        }
+        if let Some(effect) = defaults.effect {
+            input.effect = Some(*effect);
+        }
+        input
     }
 
     /// Uncontrolled OTP input backed by a shared
@@ -192,6 +315,34 @@ impl OTPInput {
         handler: impl Fn(String, &mut Window, &mut App) + 'static,
     ) -> OTPInput {
         self.on_complete = Some(Rc::new(handler));
+        self
+    }
+
+    /// Apply a reusable [`OTPInputConfig`]: only set fields are applied;
+    /// later builders override the config.
+    #[must_use]
+    pub fn config(mut self, config: OTPInputConfig) -> OTPInput {
+        if let Some(v) = config.disabled {
+            self.disabled = v;
+        }
+        self.styles = self.styles.merge(config.styles);
+        self.accessibility.merge_config(&config.accessibility);
+        if let Some(custom) = config.custom_variant {
+            self.styles.style = custom.merge(self.styles.style);
+        }
+        if let Some(motion) = config.motion {
+            self.motion = Some((motion, config.motion_trigger));
+        }
+        if let Some(effect) = config.effect {
+            self.effect = Some(*effect);
+        }
+        self
+    }
+
+    /// Custom visual variant style (merged under `.style(..)` overrides).
+    #[must_use]
+    pub fn custom_variant(mut self, style: crate::style::Style) -> OTPInput {
+        self.styles.style = style.merge(self.styles.style);
         self
     }
 
@@ -335,6 +486,10 @@ impl IntoElement for OTPInput {
         a11y_info.value_text = Some(format!("{digit_count} of {length} digits entered").into());
         a11y_info.disabled = self.disabled;
         let a11y_focus = self.focus_handle.clone();
+        let comp_id = self.id.clone();
+        let motion_cfg = self.motion;
+        let effect_cfg = self.effect;
+        let comp_theme = self.theme.clone();
 
         let box_size = tokens.control_height(ControlSize::Md);
         let mut root = div()
@@ -516,6 +671,49 @@ impl IntoElement for OTPInput {
         }
 
         let styled = self.styles.apply_all(root, &theme, self.disabled);
-        crate::accessibility::wrap_accessible(styled.into_any_element(), a11y_info, a11y_focus)
+        crate::accessibility::wrap_accessible(
+            crate::motion::wrap_config_motion_effect(
+                styled.into_any_element(),
+                Some(&comp_id),
+                motion_cfg,
+                effect_cfg,
+                comp_theme,
+            ),
+            a11y_info,
+            a11y_focus,
+        )
+    }
+}
+
+impl OTPInputConfig {
+    /// Custom visual variant style (merged under `.style(..)` overrides).
+    #[must_use]
+    pub const fn custom_variant(mut self, style: crate::style::Style) -> OTPInputConfig {
+        self.custom_variant = Some(style);
+        self
+    }
+}
+
+impl crate::accessibility::ComponentAccessibilityConfig for OTPInputConfig {
+    fn accessibility_field(&mut self) -> &mut crate::accessibility::AccessibilityConfig {
+        &mut self.accessibility
+    }
+}
+
+impl crate::config::ComponentConfigMerge for OTPInputConfig {
+    fn merged(self, other: OTPInputConfig) -> OTPInputConfig {
+        OTPInputConfig {
+            disabled: other.disabled.or(self.disabled),
+            styles: self.styles.merge(other.styles),
+            accessibility: self.accessibility.merged(other.accessibility),
+            custom_variant: other.custom_variant.or(self.custom_variant),
+            motion: other.motion.or(self.motion),
+            motion_trigger: if other.motion.is_some() {
+                other.motion_trigger
+            } else {
+                self.motion_trigger
+            },
+            effect: other.effect.or(self.effect),
+        }
     }
 }

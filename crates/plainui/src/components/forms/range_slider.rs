@@ -76,6 +76,111 @@ impl RangeThumb {
     }
 }
 
+/// Reusable RangeSlider configuration (static data only; callbacks and
+/// runtime state stay on the builder). Apply with `.config(..)`:
+/// only set fields are applied, later builders override the config.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RangeSliderConfig {
+    /// Disabled state.
+    pub disabled: Option<bool>,
+    /// Base + conditional styles.
+    pub styles: StyleProps,
+    /// Motion applied to the whole component (config-level).
+    pub motion: Option<crate::motion::AnimationConfig>,
+    /// Trigger for `motion`.
+    pub motion_trigger: crate::motion::AnimationTrigger,
+    /// Surface effect applied to the whole component.
+    pub effect: Option<Box<crate::effects::EffectConfig>>,
+    /// Accessibility defaults.
+    pub accessibility: crate::accessibility::AccessibilityConfig,
+    /// Custom visual variant style (merged under explicit styles).
+    pub custom_variant: Option<crate::style::Style>,
+}
+
+impl RangeSliderConfig {
+    /// Empty configuration (no fields set).
+    pub const fn new() -> RangeSliderConfig {
+        RangeSliderConfig {
+            disabled: None,
+            styles: StyleProps::new(),
+            accessibility: crate::accessibility::AccessibilityConfig::new(),
+            custom_variant: None,
+            motion: None,
+            motion_trigger: crate::motion::AnimationTrigger::Mount,
+            effect: None,
+        }
+    }
+
+    /// Set disabled.
+    #[must_use]
+    pub const fn disabled(mut self, value: bool) -> RangeSliderConfig {
+        self.disabled = Some(value);
+        self
+    }
+
+    /// Motion with explicit trigger.
+    #[must_use]
+    pub const fn motion(
+        mut self,
+        config: crate::motion::AnimationConfig,
+        trigger: crate::motion::AnimationTrigger,
+    ) -> RangeSliderConfig {
+        self.motion = Some(config);
+        self.motion_trigger = trigger;
+        self
+    }
+
+    /// Enter (mount) motion.
+    #[must_use]
+    pub const fn enter_animation(
+        mut self,
+        config: crate::motion::AnimationConfig,
+    ) -> RangeSliderConfig {
+        self.motion = Some(config);
+        self.motion_trigger = crate::motion::AnimationTrigger::Mount;
+        self
+    }
+
+    /// Hover-scrubbed motion.
+    #[must_use]
+    pub const fn hover_animation(
+        mut self,
+        config: crate::motion::AnimationConfig,
+    ) -> RangeSliderConfig {
+        self.motion = Some(config);
+        self.motion_trigger = crate::motion::AnimationTrigger::Hover;
+        self
+    }
+
+    /// Surface effect.
+    #[must_use]
+    pub fn effect(mut self, effect: crate::effects::EffectConfig) -> RangeSliderConfig {
+        self.effect = Some(Box::new(effect));
+        self
+    }
+
+    /// Named animation from the active config (`[animations.<name>]`,
+    /// resolved at call time; unknown names leave motion unset).
+    #[must_use]
+    pub fn animation_preset(mut self, name: &str) -> RangeSliderConfig {
+        if let Some(animation) = crate::config::current().animation_named(name) {
+            self.motion = Some(animation);
+            self.motion_trigger = crate::motion::AnimationTrigger::Mount;
+        }
+        self
+    }
+
+    /// Named effect from the active config (`[effects.<name>]`,
+    /// resolved at call time; unknown names leave effect unset).
+    #[must_use]
+    pub fn effect_preset(mut self, name: &str) -> RangeSliderConfig {
+        if let Some(effect) = crate::config::current().effect_named(name) {
+            self.effect = Some(Box::new(effect));
+        }
+        self
+    }
+}
+
 /// Dual-thumb range slider.
 pub struct RangeSlider {
     id: ElementId,
@@ -96,6 +201,11 @@ pub struct RangeSlider {
     on_mouse_enter: Option<crate::components::focus_watcher::FocusHandler>,
     on_mouse_leave: Option<crate::components::focus_watcher::FocusHandler>,
     active_thumb: RangeThumb,
+    motion: Option<(
+        crate::motion::AnimationConfig,
+        crate::motion::AnimationTrigger,
+    )>,
+    effect: Option<crate::effects::EffectConfig>,
     accessibility: crate::accessibility::AccessibilityInfo,
 }
 
@@ -121,7 +231,7 @@ impl RangeSlider {
         } else {
             (min, min + 1.0)
         };
-        RangeSlider {
+        let mut slider = RangeSlider {
             id: id.into(),
             theme: None,
             min,
@@ -143,7 +253,20 @@ impl RangeSlider {
             on_mouse_enter: None,
             on_mouse_leave: None,
             active_thumb: RangeThumb::Low,
+            motion: None,
+            effect: None,
+        };
+        let defaults = crate::config::current().range_slider.clone();
+        if let Some(v) = defaults.disabled {
+            slider.disabled = v;
         }
+        if let Some(motion) = defaults.motion {
+            slider.motion = Some((motion, defaults.motion_trigger));
+        }
+        if let Some(effect) = defaults.effect {
+            slider.effect = Some(*effect);
+        }
+        slider
     }
 
     /// Uncontrolled range slider backed by a shared
@@ -224,6 +347,34 @@ impl RangeSlider {
         handler: impl Fn((f32, f32), &mut Window, &mut App) + 'static,
     ) -> RangeSlider {
         self.on_change = Some(Rc::new(handler));
+        self
+    }
+
+    /// Apply a reusable [`RangeSliderConfig`]: only set fields are applied;
+    /// later builders override the config.
+    #[must_use]
+    pub fn config(mut self, config: RangeSliderConfig) -> RangeSlider {
+        if let Some(v) = config.disabled {
+            self.disabled = v;
+        }
+        self.styles = self.styles.merge(config.styles);
+        self.accessibility.merge_config(&config.accessibility);
+        if let Some(custom) = config.custom_variant {
+            self.styles.style = custom.merge(self.styles.style);
+        }
+        if let Some(motion) = config.motion {
+            self.motion = Some((motion, config.motion_trigger));
+        }
+        if let Some(effect) = config.effect {
+            self.effect = Some(*effect);
+        }
+        self
+    }
+
+    /// Custom visual variant style (merged under `.style(..)` overrides).
+    #[must_use]
+    pub fn custom_variant(mut self, style: crate::style::Style) -> RangeSlider {
+        self.styles.style = style.merge(self.styles.style);
         self
     }
 
@@ -594,6 +745,9 @@ impl IntoElement for RangeSlider {
     #[allow(clippy::too_many_lines)] // paint wiring + pointer/keyboard handlers
     fn into_element(self) -> AnyElement {
         let comp_id = self.id.clone();
+        let motion_cfg = self.motion;
+        let effect_cfg = self.effect;
+        let comp_theme = self.theme.clone();
         let effective = self.effective_value();
         let (lo, hi) = effective;
         let span = self.max - self.min;
@@ -800,10 +954,49 @@ impl IntoElement for RangeSlider {
             );
         }
         crate::accessibility::wrap_accessible_with_actions(
-            element.into_any_element(),
+            crate::motion::wrap_config_motion_effect(
+                element.into_any_element(),
+                Some(&comp_id),
+                motion_cfg,
+                effect_cfg,
+                comp_theme,
+            ),
             a11y_info,
             a11y_focus,
             semantic_handler,
         )
+    }
+}
+
+impl RangeSliderConfig {
+    /// Custom visual variant style (merged under `.style(..)` overrides).
+    #[must_use]
+    pub const fn custom_variant(mut self, style: crate::style::Style) -> RangeSliderConfig {
+        self.custom_variant = Some(style);
+        self
+    }
+}
+
+impl crate::accessibility::ComponentAccessibilityConfig for RangeSliderConfig {
+    fn accessibility_field(&mut self) -> &mut crate::accessibility::AccessibilityConfig {
+        &mut self.accessibility
+    }
+}
+
+impl crate::config::ComponentConfigMerge for RangeSliderConfig {
+    fn merged(self, other: RangeSliderConfig) -> RangeSliderConfig {
+        RangeSliderConfig {
+            disabled: other.disabled.or(self.disabled),
+            styles: self.styles.merge(other.styles),
+            accessibility: self.accessibility.merged(other.accessibility),
+            custom_variant: other.custom_variant.or(self.custom_variant),
+            motion: other.motion.or(self.motion),
+            motion_trigger: if other.motion.is_some() {
+                other.motion_trigger
+            } else {
+                self.motion_trigger
+            },
+            effect: other.effect.or(self.effect),
+        }
     }
 }

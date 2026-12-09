@@ -51,6 +51,10 @@ pub enum SemanticRole {
     List,
     /// List item.
     ListItem,
+    /// Hierarchical tree container.
+    Tree,
+    /// Hierarchical tree item (selected/expanded state exposed).
+    TreeItem,
     /// Menu container.
     Menu,
     /// Menu bar container.
@@ -93,7 +97,7 @@ pub enum SemanticRole {
 
 impl SemanticRole {
     /// All roles.
-    pub const ALL: [SemanticRole; 42] = [
+    pub const ALL: [SemanticRole; 44] = [
         SemanticRole::Window,
         SemanticRole::Application,
         SemanticRole::Group,
@@ -117,6 +121,8 @@ impl SemanticRole {
         SemanticRole::TabPanel,
         SemanticRole::List,
         SemanticRole::ListItem,
+        SemanticRole::Tree,
+        SemanticRole::TreeItem,
         SemanticRole::Menu,
         SemanticRole::MenuBar,
         SemanticRole::MenuItem,
@@ -165,6 +171,8 @@ impl SemanticRole {
             SemanticRole::TabPanel => "tab-panel",
             SemanticRole::List => "list",
             SemanticRole::ListItem => "list-item",
+            SemanticRole::Tree => "tree",
+            SemanticRole::TreeItem => "tree-item",
             SemanticRole::Menu => "menu",
             SemanticRole::MenuBar => "menu-bar",
             SemanticRole::MenuItem => "menu-item",

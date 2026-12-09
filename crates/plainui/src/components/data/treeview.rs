@@ -14,11 +14,17 @@
 //! keyboard movement runs over the shared
 //! [`crate::interaction::SelectionBehavior`] on the flattened rows.
 //!
-//! Accessibility gap (honest): `SemanticRole` has no Tree /
-//! TreeItem values yet, so TreeView uses List/ListItem (with
-//! `selected`/`expanded` state exposed) and TreeGrid uses
-//! Grid/GridRow/GridCell. Adding Tree/TreeItem roles is a
-//! registration task for the integrator, not faked here.
+//! Accessibility: TreeView uses Tree/TreeItem (with
+//! `selected`/`expanded` state exposed; Tree is registered as a
+//! UIA selection container and TreeItem exposes SelectionItem +
+//! Invoke, plus ExpandCollapse on parents via `expanded`).
+//! TreeGrid deliberately keeps Grid/GridRow/GridCell for every
+//! cell, including the tree column: the row wrapper owns the
+//! semantic-action handler and the `GridItem` coordinates, so a
+//! bare TreeItem cell (no handler, no Tree ancestor) would
+//! advertise SelectionItem/ExpandCollapse without a dispatch
+//! target on that node. TreeGrid stays a grid, not a tree, in
+//! the accessibility tree.
 //!
 //! Rendering: TreeView virtualizes the flattened visible rows
 //! through GPUI `uniform_list` (like the DataGrid body), so only
@@ -451,7 +457,7 @@ impl TreeView {
             styles: StyleProps::default(),
             motion: None,
             effect: None,
-            accessibility: AccessibilityInfo::for_role(SemanticRole::List),
+            accessibility: AccessibilityInfo::for_role(SemanticRole::Tree),
         }
     }
 
@@ -708,7 +714,7 @@ impl IntoElement for TreeView {
                         }
                     });
                 }
-                let mut row_info = AccessibilityInfo::for_role(SemanticRole::ListItem);
+                let mut row_info = AccessibilityInfo::for_role(SemanticRole::TreeItem);
                 row_info.name = Some(node.label.clone().into());
                 row_info.selected = Some(is_selected);
                 if node.has_children {
@@ -826,7 +832,8 @@ impl IntoElement for TreeView {
 /// tree column (indent guides + chevron + label, fixed px width);
 /// remaining columns render [`TreeItem::values`] cells at their
 /// column widths. Reuses TreeView's flatten/expand/keyboard core
-/// verbatim in this file. Accessibility: Grid/GridRow/GridCell.
+/// verbatim in this file. Accessibility: Grid/GridRow/GridCell
+/// for all cells including the tree column (see module docs).
 pub struct TreeGrid {
     id: ElementId,
     items: Vec<TreeItem>,

@@ -29,15 +29,20 @@ pub fn uia_control_type(role: SemanticRole) -> i32 {
         R::TabPanel => 50033,                                             // Pane
         R::List | R::ListBox => 50008,                                    // List
         R::ListItem | R::Option => 50007,                                 // ListItem
-        R::Menu => 50009,                                                 // Menu
-        R::MenuBar => 50010,                                              // MenuBar
-        R::MenuItem | R::MenuItemCheckbox | R::MenuItemRadio => 50011,    // MenuItem
-        R::Tooltip => 50022,                                              // ToolTip
-        R::ComboBox => 50003,                                             // ComboBox
-        R::Separator => 50038,                                            // Separator
-        R::Toolbar => 50021,                                              // ToolBar
-        R::Grid => 50029,                                                 // Grid
-        R::GridRow | R::GridCell => 50028,                                // DataItem
+        // NOTE: Tree/TreeItem are 50023/50024 in UIA
+        // (`UIA_TreeControlTypeId`/`UIA_TreeItemControlTypeId`);
+        // 50020 is Text and 50022 is ToolTip (both mapped above).
+        R::Tree => 50023,                                              // Tree
+        R::TreeItem => 50024,                                          // TreeItem
+        R::Menu => 50009,                                              // Menu
+        R::MenuBar => 50010,                                           // MenuBar
+        R::MenuItem | R::MenuItemCheckbox | R::MenuItemRadio => 50011, // MenuItem
+        R::Tooltip => 50022,                                           // ToolTip
+        R::ComboBox => 50003,                                          // ComboBox
+        R::Separator => 50038,                                         // Separator
+        R::Toolbar => 50021,                                           // ToolBar
+        R::Grid => 50029,                                              // Grid
+        R::GridRow | R::GridCell => 50028,                             // DataItem
     }
 }
 
@@ -55,6 +60,7 @@ pub(super) fn role_has_invoke(role: SemanticRole) -> bool {
             | SemanticRole::Tab
             | SemanticRole::Option
             | SemanticRole::ListItem
+            | SemanticRole::TreeItem
             | SemanticRole::Link
     )
 }
@@ -78,6 +84,7 @@ pub(super) fn role_is_control(role: SemanticRole) -> bool {
             | SemanticRole::TabPanel
             | SemanticRole::List
             | SemanticRole::ListBox
+            | SemanticRole::Tree
             | SemanticRole::Menu
             | SemanticRole::MenuBar
             | SemanticRole::Application
@@ -161,6 +168,7 @@ pub(crate) fn sync_uia_snapshot(window: &mut Window) {
                     | SemanticRole::Tab
                     | SemanticRole::Option
                     | SemanticRole::ListItem
+                    | SemanticRole::TreeItem
                     | SemanticRole::MenuItemRadio
             )
             .then(|| info.selected.unwrap_or(false));
@@ -253,6 +261,7 @@ pub(crate) fn sync_uia_snapshot(window: &mut Window) {
                     SemanticRole::TabList
                         | SemanticRole::List
                         | SemanticRole::ListBox
+                        | SemanticRole::Tree
                         | SemanticRole::RadioGroup
                 ),
                 can_select_multiple: info.can_select_multiple,

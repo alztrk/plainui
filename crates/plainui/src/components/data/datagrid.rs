@@ -64,15 +64,90 @@
 //!   applying an edit never writes to the wrong underlying
 //!   row while a filter is active.
 //!
-//! Grouping is intentionally not provided: a group header
-//! is an entry that is not a data row, so inserting one
-//! would split the index space above (filtered positions)
-//! from the rendered-entry space and would require every
-//! interaction site (click, multi-select range, semantic
-//! actions, keyboard skips) to special-case it. Row
-//! grouping is better expressed owner-side (pre-grouped
-//! rows, or a separator row in the data itself) until the
-//! grid grows a dedicated entry-index contract.
+//! - Grouping ([`DataGrid::group_by`]): opt-in
+//!   (`None` by default = exactly the historical
+//!   behaviour). When set to a column index, a group
+//!   header row (`<key> (<count>)`) is interleaved before
+//!   each run of consecutive filtered rows whose value in
+//!   that column changes (run-length grouping in the
+//!   current sort/filter order; the key is the cell text,
+//!   missing/empty cells group under `(blank)`). The
+//!   count is the number of data rows in that run.
+//!
+//!   **Index contract (grouping on).** The rendered
+//!   `uniform_list` iterates *entries* (group headers +
+//!   data rows, see [`DataGridViewEntry`] /
+//!   [`data_grid_view_entries`]), but every owner- and
+//!   interaction-facing index keeps referring to **data
+//!   rows only**, never to entry positions:
+//!   - `selected` / `multi_selected` props, `on_select` /
+//!     `on_multi_select` reports, and Shift+click ranges
+//!     are data-row indices in the *filtered* view
+//!     (`0..filtered_len`, the same space as without
+//!     grouping; ranges span data rows only);
+//!   - keyboard navigation (arrows/PageUp/PageDown/
+//!     Home/End/Ctrl+Space) steps over data indices, so
+//!     it *skips* group headers by construction — a
+//!     header is never the current row;
+//!   - accessibility `grid_row`, semantic `Select` /
+//!     `AddToSelection` / `RemoveFromSelection`, and
+//!     mouse clicks all operate on the data row; group
+//!     headers carry no selection, no click/focus/tab
+//!     handling, and no grid-row semantics (they expose
+//!     a plain static-text node named `<key> (<count>)`);
+//!   - `cell_renderer` / `edit_renderer` / `on_cell_edit`
+//!     keep receiving *original* (unfiltered) row
+//!     indices (see Filtering above); the explicit maps
+//!     are: original row -> filtered position /
+//!     `view_map` in code (`view_map[data_ix] ==
+//!     original_ix`), filtered position -> rendered
+//!     entry via [`data_grid_view_entries`].
+//!   One exception is external by necessity: an owner
+//!   supplied [`DataGrid::scroll_handle`]'s
+//!   `scroll_to_item(entry_ix)` still counts *rendered
+//!   entries* (group headers included) while grouping is
+//!   on, because GPUI's deferred-scroll index is opaque
+//!   to the grid; translate via
+//!   [`data_grid_view_entries`] first. Group headers are
+//!   exactly `row_height` tall, preserving the uniform
+//!   item height `uniform_list` requires.
+//! - Frozen columns ([`DataGrid::frozen_columns`]):
+//!   opt-in (`0` by default = off). When > 0, the first
+//!   N columns **in display order** (i.e. after any
+//!   [`DataGrid::reorderable`] permutation) stay pinned
+//!   on the left while the remainder scrolls
+//!   horizontally under the existing `overflow_x`
+//!   scroller; header cells pin identically. The body
+//!   splits into two `uniform_list`s (pinned pane +
+//!   scrolling pane) that share one
+//!   `UniformListScrollHandle` (owner-supplied, or an
+//!   internal one when frozen and none is supplied):
+//!   GPUI's handle state holds a single shared scroll
+//!   offset cell, so both panes compute the same visible
+//!   entry range and cannot drift (same item count and
+//!   item height; the deferred-scroll request is taken
+//!   once by whichever pane prepaints first and is
+//!   observed by the other through the shared offset).
+//!   Row backgrounds/selection, click and double-click
+//!   edit behaviour are applied identically in both
+//!   panes. Accessibility: in frozen mode the pinned
+//!   pane owns the per-row `GridRow` node and its
+//!   semantic actions (one per data row, never
+//!   duplicated); the scrolling pane's rows are plain
+//!   containers whose cells still carry correct
+//!   `GridCell` nodes/`grid_column` indices. Clamped to
+//!   the column count; `N == column_count` pins
+//!   everything (the scrolling pane is empty-width).
+//!
+//! Cell-editing keys stay owner-contract: while an
+//! editor from [`DataGrid::edit_renderer`] is showing,
+//! the grid deliberately does not interpret Enter or
+//! Escape (its own key handler ignores both and never
+//! stops propagation) — the editor wires Enter/blur to
+//! the commit closure and Escape to the cancel closure
+//! it was handed. Double-clicking row area outside any
+//! cell is therefore a no-op for editing (it may still
+//! select the row). No grid-level edit keys are added.
 
 use crate::semantic::SemanticColor;
 use crate::style::StyleProps;
@@ -285,6 +360,76 @@ pub fn data_grid_filter_indices(rows: &[Vec<String>], filter: Option<&str>) -> V
         .collect()
 }
 
+/// One rendered entry of the grid body when grouping is
+/// contemplated: either a data row or a group header.
+/// See the module docs for the index contract — owner-
+/// and interaction-facing indices always use the
+/// [`DataGridViewEntry::Data`] payload (filtered-view
+/// position), never the entry's position in this list.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DataGridViewEntry {
+    /// Group header for a run of `count` consecutive data
+    /// rows sharing `key` in the group column.
+    Group {
+        /// Group key cell text (empty string for
+        /// missing/blank cells; rendered as `(blank)`).
+        key: String,
+        /// Number of data rows in this run.
+        count: usize,
+    },
+    /// Data row at filtered-view position `data_ix`
+    /// (the index space of `selected`/`on_select`/…).
+    Data {
+        /// Filtered-view position of the data row.
+        data_ix: usize,
+    },
+}
+
+/// Rendered entries for already-filtered `rows` (in
+/// render order) under `group_by`: with `None`, one
+/// [`DataGridViewEntry::Data`] per row; with
+/// `Some(column)`, a [`DataGridViewEntry::Group`]
+/// header is inserted before each run of consecutive
+/// rows whose cell in `column` (missing = empty)
+/// differs from the previous row's. Pure helper behind
+/// [`DataGrid::group_by`]; owners may use it to
+/// translate entry indices (e.g. for
+/// `UniformListScrollHandle::scroll_to_item`) to data
+/// indices and back.
+#[must_use]
+pub fn data_grid_view_entries(
+    rows: &[Vec<String>],
+    group_by: Option<usize>,
+) -> Vec<DataGridViewEntry> {
+    let Some(column) = group_by else {
+        return (0..rows.len())
+            .map(|data_ix| DataGridViewEntry::Data { data_ix })
+            .collect();
+    };
+    let mut entries = Vec::with_capacity(rows.len());
+    let mut run_key: Option<String> = None;
+    for (data_ix, row) in rows.iter().enumerate() {
+        let key = row.get(column).cloned().unwrap_or_default();
+        match &mut run_key {
+            Some(current) if *current == key => {
+                if let Some(DataGridViewEntry::Group { count, .. }) = entries
+                    .iter_mut()
+                    .rev()
+                    .find(|entry| matches!(entry, DataGridViewEntry::Group { .. }))
+                {
+                    *count += 1;
+                }
+            }
+            _ => {
+                run_key = Some(key.clone());
+                entries.push(DataGridViewEntry::Group { key, count: 1 });
+            }
+        }
+        entries.push(DataGridViewEntry::Data { data_ix });
+    }
+    entries
+}
+
 /// Display position a header drag ending `delta_x` px
 /// from its start should drop at, for a column starting
 /// at `start_pos` among `display_widths` (left-to-right):
@@ -356,6 +501,8 @@ pub struct DataGrid {
     reorderable: bool,
     on_reorder: Option<GridReorderHandler>,
     filter_text: Option<String>,
+    group_by: Option<usize>,
+    frozen_columns: usize,
     render_cell: Option<GridCellRenderer>,
     render_editor: Option<GridCellEditorRenderer>,
     on_cell_edit: Option<GridCellEditHandler>,
@@ -405,6 +552,8 @@ impl DataGrid {
             reorderable: false,
             on_reorder: None,
             filter_text: None,
+            group_by: None,
+            frozen_columns: 0,
             render_cell: None,
             render_editor: None,
             on_cell_edit: None,
@@ -574,6 +723,36 @@ impl DataGrid {
         self
     }
 
+    /// Opt-in grouping by `column` (original column
+    /// index; `None` = off, the default). When set,
+    /// group header rows (`<key> (<count>)`, run-length
+    /// over the filtered/sorted order) are interleaved
+    /// with data rows. All selection/keyboard/semantic
+    /// indices keep referring to data rows in the
+    /// filtered view — see the module docs for the full
+    /// index contract.
+    #[must_use]
+    pub fn group_by(mut self, column: Option<usize>) -> DataGrid {
+        self.group_by = column;
+        self
+    }
+
+    /// Pin the first `count` columns **in display
+    /// order** (after any reorder permutation) while
+    /// the rest scroll horizontally (header cells pin
+    /// identically). `0` (default) = off; clamped to
+    /// the column count at render. See the module docs
+    /// for the two-pane shared-scroll-handle design and
+    /// the frozen-mode accessibility ownership. (Frozen
+    /// *rows* need no API: the column-header row is
+    /// already a separate element above the body
+    /// viewport in every mode, so it never scrolls.)
+    #[must_use]
+    pub fn frozen_columns(mut self, count: usize) -> DataGrid {
+        self.frozen_columns = count;
+        self
+    }
+
     /// Cell editor renderer: double-clicking a cell swaps
     /// it for the returned element while it is the editing
     /// cell. The renderer receives `(row, column, text,
@@ -717,6 +896,13 @@ struct DataGridRuntime {
     suppress_sort_click: bool,
     /// Cell currently in edit mode, if any.
     editing: Option<(usize, usize)>,
+    /// Internal shared vertical scroll handle for the
+    /// frozen two-pane body, created on first frozen
+    /// render and persisted here (not per rebuild) so
+    /// both panes keep one scroll offset. `None` until
+    /// frozen mode first renders without an
+    /// owner-supplied handle.
+    frozen_scroll: Option<UniformListScrollHandle>,
 }
 
 /// Effective display order: `runtime` where it is a
@@ -914,6 +1100,18 @@ impl IntoElement for DataGrid {
             .map(|&orig_ix| self.rows[orig_ix].clone())
             .collect();
         let view_map_cap = view_map;
+        // Rendered entries over the filtered rows: entry
+        // position -> data position (`Data { data_ix }`)
+        // or group header. Built once here; the body
+        // lists iterate entries, every interaction site
+        // unwraps to `data_ix` (see module index contract).
+        let entries_cap = data_grid_view_entries(&rows_cap, self.group_by);
+        let frozen_columns_cap = self.frozen_columns.min(self.columns.len());
+        // The internal shared handle for the frozen
+        // two-pane sync (when the owner supplied none)
+        // is created lazily inside the build closure and
+        // persisted in `DataGridRuntime` element state,
+        // so its offset survives rebuilds.
         let scroll_handle_cap = self.scroll_handle.clone();
         let focus_handle_cap = self.focus_handle.clone();
         let styles_cap = self.styles;
@@ -946,25 +1144,62 @@ impl IntoElement for DataGrid {
             move |widths: Vec<f32>,
                   order: Vec<usize>,
                   gid: Option<GlobalElementId>,
-                  _window: &mut Window,
+                  window: &mut Window,
                   _cx: &mut App|
                   -> AnyElement {
                 let total_width: f32 = widths.iter().sum();
                 let content_width = px(total_width.max(1.0));
 
-                // Header row (index -1 in the a11y tree).
-                let mut header = div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .border_b_1()
-                    .border_color(colors.get(SemanticColor::Border));
-                for (display_ix, &column_ix) in order.iter().enumerate() {
+                // Frozen split (display order): the first
+                // `frozen_n` display columns pin; see the
+                // module docs. Pane column lists are
+                // `(display_ix, original column_ix)` pairs.
+                let frozen_n = frozen_columns_cap.min(order.len());
+                let frozen_width: f32 = order[..frozen_n]
+                    .iter()
+                    .map(|&c| widths.get(c).copied().unwrap_or(1.0).max(1.0))
+                    .sum();
+                let rest_width = (total_width - frozen_width).max(1.0);
+                let all_pane_cols: Vec<(usize, usize)> =
+                    order.iter().enumerate().map(|(d, &c)| (d, c)).collect();
+                // One vertical scroll position for both
+                // panes: the owner handle when supplied,
+                // else an internal handle persisted in
+                // element state (created on first frozen
+                // render). Unfrozen mode keeps the
+                // historical behaviour exactly (owner
+                // handle tracked on the single pane, or
+                // none -> element-state offset).
+                let shared_scroll: Option<UniformListScrollHandle> = if frozen_n > 0 {
+                    match &scroll_handle_cap {
+                        Some(handle) => Some(handle.clone()),
+                        None => gid.as_ref().map(|gid| {
+                            window.with_element_state::<DataGridRuntime, UniformListScrollHandle>(
+                                gid,
+                                |state, _window| {
+                                    let mut state = state.unwrap_or_default();
+                                    let handle = state
+                                        .frozen_scroll
+                                        .get_or_insert_with(UniformListScrollHandle::new)
+                                        .clone();
+                                    (handle, state)
+                                },
+                            )
+                        }),
+                    }
+                } else {
+                    scroll_handle_cap.clone()
+                };
+
+                // Header cells (header row is index -1 in
+                // the a11y tree), built per cell so frozen
+                // mode can split the header across panes.
+                let make_header_cell = |display_ix: usize,
+                                        column_ix: usize|
+                 -> Option<AnyElement> {
                     // `order` is validated against the column
                     // count in `DataGridElement::request_layout`.
-                    let Some(column) = columns_cap.get(column_ix) else {
-                        continue;
-                    };
+                    let column = columns_cap.get(column_ix)?;
                     let column_width = widths
                         .get(column_ix)
                         .copied()
@@ -1174,80 +1409,184 @@ impl IntoElement for DataGrid {
                     cell_info.grid_column = Some(display_ix as i32);
                     cell_info.grid_row_span = Some(1);
                     cell_info.grid_column_span = Some(1);
-                    header = header.child(crate::accessibility::wrap_accessible(
+                    Some(crate::accessibility::wrap_accessible(
                         cell.into_any_element(),
                         cell_info,
                         None,
-                    ));
-                }
+                    ))
+                };
 
-                // Body rows via GPUI uniform_list virtualization.
-                let rows = rows_cap.clone();
-                let view_map = view_map_cap.clone();
-                let body_order = order.clone();
-                let columns = columns_cap.clone();
-                let body_widths = widths.clone();
-                let body_gid = gid.clone();
-                let body_editor = render_editor_cap.clone();
-                let body_on_cell_edit = on_cell_edit_cap.clone();
-                let render_cell = render_cell_cap.clone();
-                let body_comp_id = comp_id.clone();
-                let body_colors = colors.clone();
-                let body_tokens = tokens.clone();
-                let body_on_select = on_select.clone();
-                let body_multi = multi_selected.clone();
-                let body_on_multi = on_multi_select.clone();
-                let body_anchor = selected;
-                let body_id = (comp_id.clone(), "body");
-                let mut body = uniform_list(body_id, rows.len(), move |range, window, cx| {
-                    let mut out = Vec::with_capacity(range.end.saturating_sub(range.start));
-                    for row_ix in range {
-                        let row = &rows[row_ix];
-                        let is_selected = selected == Some(row_ix) || body_multi.contains(&row_ix);
-                        let mut row_element = div()
-                            .id(ElementId::NamedChild(
-                                Box::new(ElementId::NamedChild(
-                                    Box::new(body_comp_id.clone()),
-                                    "row".into(),
-                                )),
-                                row_ix.to_string().into(),
-                            ))
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .h(row_height)
-                            .cursor(if body_on_select.is_some() {
-                                CursorStyle::PointingHand
-                            } else {
-                                CursorStyle::Arrow
-                            })
-                            .text_color(if is_selected {
-                                body_colors.get(SemanticColor::PrimaryForeground)
-                            } else {
-                                body_colors.get(SemanticColor::Foreground)
-                            })
-                            .child(
-                                div()
-                                    .w(content_width)
+                let make_header_for = |pane_cols: &[(usize, usize)]| -> gpui::Div {
+                    let mut pane_header = div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .border_b_1()
+                        .border_color(colors.get(SemanticColor::Border));
+                    for &(display_ix, column_ix) in pane_cols {
+                        if let Some(header_cell) = make_header_cell(display_ix, column_ix) {
+                            pane_header = pane_header.child(header_cell);
+                        }
+                    }
+                    pane_header
+                };
+                let frozen_pane_cols: Vec<(usize, usize)> = all_pane_cols[..frozen_n].to_vec();
+                let rest_pane_cols: Vec<(usize, usize)> = all_pane_cols[frozen_n..].to_vec();
+                let header_main = make_header_for(if frozen_n == 0 {
+                    &all_pane_cols
+                } else {
+                    &rest_pane_cols
+                });
+                let header_frozen = (frozen_n > 0).then(|| make_header_for(&frozen_pane_cols));
+
+                // Body rows via GPUI uniform_list
+                // virtualization, built by a factory so
+                // frozen mode can render the pinned pane
+                // and the scrolling pane from the same
+                // per-entry builder. `pane_cols` are the
+                // pane's `(display_ix, column_ix)` pairs;
+                // `owns_row_a11y` marks the single pane
+                // that emits GridRow semantics + actions
+                // in frozen mode; `show_group_label`
+                // labels group headers only in the pane
+                // that owns the row (the rest pane gets an
+                // identical-height blank strip).
+                let make_body_list = |pane_cols: Vec<(usize, usize)>,
+                                      pane_width: f32,
+                                      owns_row_a11y: bool,
+                                      show_group_label: bool,
+                                      list_id: ElementId,
+                                      scroll: Option<UniformListScrollHandle>|
+                 -> gpui::UniformList {
+                    let rows = rows_cap.clone();
+                    let view_map = view_map_cap.clone();
+                    let entries = entries_cap.clone();
+                    let columns = columns_cap.clone();
+                    let body_widths = widths.clone();
+                    let body_gid = gid.clone();
+                    let body_editor = render_editor_cap.clone();
+                    let body_on_cell_edit = on_cell_edit_cap.clone();
+                    let render_cell = render_cell_cap.clone();
+                    let body_comp_id = comp_id.clone();
+                    let body_colors = colors.clone();
+                    let body_tokens = tokens.clone();
+                    let body_on_select = on_select.clone();
+                    let body_multi = multi_selected.clone();
+                    let body_on_multi = on_multi_select.clone();
+                    let body_anchor = selected;
+                    let body_selected = selected;
+                    let body_row_height = row_height;
+                    let body = uniform_list(list_id, entries.len(), move |range, window, cx| {
+                        let mut out = Vec::with_capacity(range.end.saturating_sub(range.start));
+                        for entry_ix in range {
+                            // Entry index -> interaction index:
+                            // data rows unwrap to their filtered
+                            // `data_ix` (all selection/keyboard/
+                            // semantic/click logic below uses only
+                            // that); group headers render inert
+                            // and `continue` before any of it.
+                            let (row_ix, group_header) = match &entries[entry_ix] {
+                                DataGridViewEntry::Data { data_ix } => (*data_ix, None),
+                                DataGridViewEntry::Group { key, count } => {
+                                    (0, Some((key.clone(), *count)))
+                                }
+                            };
+                            if let Some((key, count)) = group_header {
+                                let label = if key.is_empty() {
+                                    format!("(blank) ({count})")
+                                } else {
+                                    format!("{key} ({count})")
+                                };
+                                let header_row = div()
+                                    .id(ElementId::NamedChild(
+                                        Box::new(ElementId::NamedChild(
+                                            Box::new(body_comp_id.clone()),
+                                            "group-header".into(),
+                                        )),
+                                        entry_ix.to_string().into(),
+                                    ))
                                     .flex()
                                     .flex_row()
                                     .items_center()
-                                    .children(body_order.iter().enumerate().filter_map(
-                                        |(display_ix, &column_ix)| {
-                                            let column = columns.get(column_ix)?;
-                                            // Renderer/editor/edit callbacks
-                                            // keep original row indices; only
-                                            // selection/a11y use filtered `row_ix`.
-                                            let original_row_ix =
-                                                view_map.get(row_ix).copied().unwrap_or(row_ix);
-                                            let text =
-                                                row.get(column_ix).cloned().unwrap_or_default();
-                                            let cell_width = body_widths
-                                                .get(column_ix)
-                                                .copied()
-                                                .unwrap_or(column.width)
-                                                .max(1.0);
-                                            let is_editing = body_editor.is_some()
+                                    .h(body_row_height)
+                                    .bg(body_colors.get(SemanticColor::Muted))
+                                    .text_color(body_colors.get(SemanticColor::MutedForeground))
+                                    .child(
+                                        div()
+                                            .w(px(pane_width.max(1.0)))
+                                            .flex()
+                                            .flex_row()
+                                            .items_center()
+                                            .px(body_tokens.spacing(2.0))
+                                            .child(if show_group_label {
+                                                label.clone()
+                                            } else {
+                                                String::new()
+                                            }),
+                                    );
+                                if show_group_label {
+                                    let mut header_info =
+                                        crate::accessibility::AccessibilityInfo::for_role(
+                                            crate::accessibility::SemanticRole::StaticText,
+                                        );
+                                    header_info.name = Some(label.into());
+                                    out.push(crate::accessibility::wrap_accessible(
+                                        header_row.into_any_element(),
+                                        header_info,
+                                        None,
+                                    ));
+                                } else {
+                                    out.push(header_row.into_any_element());
+                                }
+                                continue;
+                            }
+                            let row = &rows[row_ix];
+                            let is_selected =
+                                body_selected == Some(row_ix) || body_multi.contains(&row_ix);
+                            let mut row_element = div()
+                                .id(ElementId::NamedChild(
+                                    Box::new(ElementId::NamedChild(
+                                        Box::new(body_comp_id.clone()),
+                                        "row".into(),
+                                    )),
+                                    row_ix.to_string().into(),
+                                ))
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .h(body_row_height)
+                                .cursor(if body_on_select.is_some() {
+                                    CursorStyle::PointingHand
+                                } else {
+                                    CursorStyle::Arrow
+                                })
+                                .text_color(if is_selected {
+                                    body_colors.get(SemanticColor::PrimaryForeground)
+                                } else {
+                                    body_colors.get(SemanticColor::Foreground)
+                                })
+                                .child(
+                                    div()
+                                        .w(px(pane_width.max(1.0)))
+                                        .flex()
+                                        .flex_row()
+                                        .items_center()
+                                        .children(pane_cols.iter().copied().filter_map(
+                                            |(display_ix, column_ix)| {
+                                                let column = columns.get(column_ix)?;
+                                                // Renderer/editor/edit callbacks
+                                                // keep original row indices; only
+                                                // selection/a11y use filtered `row_ix`.
+                                                let original_row_ix =
+                                                    view_map.get(row_ix).copied().unwrap_or(row_ix);
+                                                let text =
+                                                    row.get(column_ix).cloned().unwrap_or_default();
+                                                let cell_width = body_widths
+                                                    .get(column_ix)
+                                                    .copied()
+                                                    .unwrap_or(column.width)
+                                                    .max(1.0);
+                                                let is_editing = body_editor.is_some()
                                     && body_gid.as_ref().is_some_and(|gid| {
                                         window.with_element_state::<DataGridRuntime, bool>(
                                             gid,
@@ -1261,15 +1600,15 @@ impl IntoElement for DataGrid {
                                             },
                                         )
                                     });
-                                            let mut cell_element = if is_editing
-                                                && let Some(editor) = &body_editor
-                                            {
-                                                let commit_gid = body_gid.clone();
-                                                let commit_handler = body_on_cell_edit.clone();
-                                                let commit: GridEditCommit =
-                                                    Rc::new(move |new_text: String, window, cx| {
-                                                        if let Some(gid) = &commit_gid {
-                                                            window.with_element_state::<
+                                                let mut cell_element = if is_editing
+                                                    && let Some(editor) = &body_editor
+                                                {
+                                                    let commit_gid = body_gid.clone();
+                                                    let commit_handler = body_on_cell_edit.clone();
+                                                    let commit: GridEditCommit = Rc::new(
+                                                        move |new_text: String, window, cx| {
+                                                            if let Some(gid) = &commit_gid {
+                                                                window.with_element_state::<
                                                     DataGridRuntime,
                                                     (),
                                                 >(gid, |state, _window| {
@@ -1277,25 +1616,26 @@ impl IntoElement for DataGrid {
                                                     state.editing = None;
                                                     ((), state)
                                                 });
-                                                        }
-                                                        if let Some(handler) = &commit_handler {
-                                                            handler(
-                                                                original_row_ix,
-                                                                column_ix,
-                                                                new_text,
+                                                            }
+                                                            if let Some(handler) = &commit_handler {
+                                                                handler(
+                                                                    original_row_ix,
+                                                                    column_ix,
+                                                                    new_text,
+                                                                    window,
+                                                                    cx,
+                                                                );
+                                                            }
+                                                            crate::motion::request_frame_coalesced(
                                                                 window,
-                                                                cx,
                                                             );
-                                                        }
-                                                        crate::motion::request_frame_coalesced(
-                                                            window,
-                                                        );
-                                                    });
-                                                let cancel_gid = body_gid.clone();
-                                                let cancel: GridEditCancel =
-                                                    Rc::new(move |window, _cx| {
-                                                        if let Some(gid) = &cancel_gid {
-                                                            window.with_element_state::<
+                                                        },
+                                                    );
+                                                    let cancel_gid = body_gid.clone();
+                                                    let cancel: GridEditCancel =
+                                                        Rc::new(move |window, _cx| {
+                                                            if let Some(gid) = &cancel_gid {
+                                                                window.with_element_state::<
                                                     DataGridRuntime,
                                                     (),
                                                 >(gid, |state, _window| {
@@ -1303,58 +1643,58 @@ impl IntoElement for DataGrid {
                                                     state.editing = None;
                                                     ((), state)
                                                 });
-                                                        }
-                                                        crate::motion::request_frame_coalesced(
-                                                            window,
-                                                        );
-                                                    });
-                                                editor(
-                                                    original_row_ix,
-                                                    column_ix,
-                                                    &text,
-                                                    commit,
-                                                    cancel,
-                                                    window,
-                                                    cx,
-                                                )
-                                            } else {
-                                                match &render_cell {
-                                                    Some(renderer) => renderer(
-                                                        &text,
+                                                            }
+                                                            crate::motion::request_frame_coalesced(
+                                                                window,
+                                                            );
+                                                        });
+                                                    editor(
                                                         original_row_ix,
                                                         column_ix,
+                                                        &text,
+                                                        commit,
+                                                        cancel,
                                                         window,
                                                         cx,
-                                                    ),
-                                                    None => {
-                                                        let mut cell_div = div()
-                                                            .flex()
-                                                            .flex_none()
-                                                            .w(px(cell_width))
-                                                            .items_center()
-                                                            .px(body_tokens.spacing(2.0))
-                                                            .child(text.clone());
-                                                        cell_div = match column.align {
-                                                            GridAlign::Start => {
-                                                                cell_div.justify_start()
-                                                            }
-                                                            GridAlign::Center => {
-                                                                cell_div.justify_center()
-                                                            }
-                                                            GridAlign::End => {
-                                                                cell_div.justify_end()
-                                                            }
-                                                        };
-                                                        cell_div.into_any_element()
+                                                    )
+                                                } else {
+                                                    match &render_cell {
+                                                        Some(renderer) => renderer(
+                                                            &text,
+                                                            original_row_ix,
+                                                            column_ix,
+                                                            window,
+                                                            cx,
+                                                        ),
+                                                        None => {
+                                                            let mut cell_div = div()
+                                                                .flex()
+                                                                .flex_none()
+                                                                .w(px(cell_width))
+                                                                .items_center()
+                                                                .px(body_tokens.spacing(2.0))
+                                                                .child(text.clone());
+                                                            cell_div = match column.align {
+                                                                GridAlign::Start => {
+                                                                    cell_div.justify_start()
+                                                                }
+                                                                GridAlign::Center => {
+                                                                    cell_div.justify_center()
+                                                                }
+                                                                GridAlign::End => {
+                                                                    cell_div.justify_end()
+                                                                }
+                                                            };
+                                                            cell_div.into_any_element()
+                                                        }
                                                     }
-                                                }
-                                            };
-                                            if body_editor.is_some()
-                                                && !is_editing
-                                                && let Some(cell_gid) = &body_gid
-                                            {
-                                                let edit_gid = cell_gid.clone();
-                                                cell_element = div()
+                                                };
+                                                if body_editor.is_some()
+                                                    && !is_editing
+                                                    && let Some(cell_gid) = &body_gid
+                                                {
+                                                    let edit_gid = cell_gid.clone();
+                                                    cell_element = div()
                                                     .id((
                                                         body_comp_id.clone(),
                                                         format!("cell-{row_ix}-{column_ix}"),
@@ -1389,74 +1729,75 @@ impl IntoElement for DataGrid {
                                                     })
                                                     .child(cell_element)
                                                     .into_any_element();
-                                            }
-                                            let mut cell_info =
+                                                }
+                                                let mut cell_info =
                                                 crate::accessibility::AccessibilityInfo::for_role(
                                                     crate::accessibility::SemanticRole::GridCell,
                                                 );
-                                            cell_info.name = Some(text.into());
-                                            cell_info.grid_row = Some(row_ix as i32);
-                                            cell_info.grid_column = Some(display_ix as i32);
-                                            cell_info.grid_row_span = Some(1);
-                                            cell_info.grid_column_span = Some(1);
-                                            Some(crate::accessibility::wrap_accessible(
-                                                cell_element,
-                                                cell_info,
-                                                None,
-                                            ))
-                                        },
-                                    )),
-                            );
-                        if is_selected {
-                            row_element = row_element.bg(body_colors.primary);
-                        }
-                        if body_on_select.is_some() || body_on_multi.is_some() {
-                            let single = body_on_select.clone();
-                            let multi = body_on_multi.clone();
-                            let current_multi = body_multi.clone();
-                            let anchor = body_anchor;
-                            row_element = row_element.on_click(move |event, window, cx| {
-                                let modifiers = match event {
-                                    gpui::ClickEvent::Mouse(mouse) => mouse.up.modifiers,
-                                    _ => gpui::Modifiers::default(),
-                                };
-                                if let Some(multi) = &multi {
-                                    if modifiers.secondary() {
-                                        let mut next = current_multi.clone();
-                                        if let Some(pos) = next.iter().position(|&r| r == row_ix) {
-                                            next.remove(pos);
-                                        } else {
-                                            next.push(row_ix);
+                                                cell_info.name = Some(text.into());
+                                                cell_info.grid_row = Some(row_ix as i32);
+                                                cell_info.grid_column = Some(display_ix as i32);
+                                                cell_info.grid_row_span = Some(1);
+                                                cell_info.grid_column_span = Some(1);
+                                                Some(crate::accessibility::wrap_accessible(
+                                                    cell_element,
+                                                    cell_info,
+                                                    None,
+                                                ))
+                                            },
+                                        )),
+                                );
+                            if is_selected {
+                                row_element = row_element.bg(body_colors.primary);
+                            }
+                            if body_on_select.is_some() || body_on_multi.is_some() {
+                                let single = body_on_select.clone();
+                                let multi = body_on_multi.clone();
+                                let current_multi = body_multi.clone();
+                                let anchor = body_anchor;
+                                row_element = row_element.on_click(move |event, window, cx| {
+                                    let modifiers = match event {
+                                        gpui::ClickEvent::Mouse(mouse) => mouse.up.modifiers,
+                                        _ => gpui::Modifiers::default(),
+                                    };
+                                    if let Some(multi) = &multi {
+                                        if modifiers.secondary() {
+                                            let mut next = current_multi.clone();
+                                            if let Some(pos) =
+                                                next.iter().position(|&r| r == row_ix)
+                                            {
+                                                next.remove(pos);
+                                            } else {
+                                                next.push(row_ix);
+                                            }
+                                            next.sort_unstable();
+                                            multi(next, window, cx);
+                                            return;
                                         }
-                                        next.sort_unstable();
-                                        multi(next, window, cx);
-                                        return;
+                                        if modifiers.shift {
+                                            let anchor_row = anchor.unwrap_or(row_ix);
+                                            let (lo, hi) = if anchor_row <= row_ix {
+                                                (anchor_row, row_ix)
+                                            } else {
+                                                (row_ix, anchor_row)
+                                            };
+                                            multi((lo..=hi).collect(), window, cx);
+                                            return;
+                                        }
                                     }
-                                    if modifiers.shift {
-                                        let anchor_row = anchor.unwrap_or(row_ix);
-                                        let (lo, hi) = if anchor_row <= row_ix {
-                                            (anchor_row, row_ix)
-                                        } else {
-                                            (row_ix, anchor_row)
-                                        };
-                                        multi((lo..=hi).collect(), window, cx);
-                                        return;
+                                    if let Some(handler) = &single {
+                                        handler(row_ix, window, cx);
                                     }
-                                }
-                                if let Some(handler) = &single {
-                                    handler(row_ix, window, cx);
-                                }
-                            });
-                        }
-                        let mut row_info = crate::accessibility::AccessibilityInfo::for_role(
-                            crate::accessibility::SemanticRole::GridRow,
-                        );
-                        row_info.grid_row = Some(row_ix as i32);
-                        row_info.grid_row_span = Some(1);
-                        row_info.grid_column_span = Some(1);
-                        row_info.selected = Some(is_selected);
-                        let row_handler: crate::semantic_actions::SemanticActionHandler =
-                            {
+                                });
+                            }
+                            let mut row_info = crate::accessibility::AccessibilityInfo::for_role(
+                                crate::accessibility::SemanticRole::GridRow,
+                            );
+                            row_info.grid_row = Some(row_ix as i32);
+                            row_info.grid_row_span = Some(1);
+                            row_info.grid_column_span = Some(1);
+                            row_info.selected = Some(is_selected);
+                            let row_handler: crate::semantic_actions::SemanticActionHandler = {
                                 let handler = body_on_select.clone();
                                 let multi = body_on_multi.clone();
                                 let current_multi = body_multi.clone();
@@ -1495,30 +1836,131 @@ impl IntoElement for DataGrid {
                         }
                                 })
                             };
-                        out.push(crate::accessibility::wrap_accessible_with_actions(
-                            row_element.into_any_element(),
-                            row_info,
-                            None,
-                            row_handler,
-                        ));
+                            // Frozen mode: only the owning pane
+                            // emits the GridRow node + semantic
+                            // actions (exactly one per data row);
+                            // the other pane's row is a plain
+                            // container (its cells still carry
+                            // GridCell nodes above).
+                            if owns_row_a11y {
+                                out.push(crate::accessibility::wrap_accessible_with_actions(
+                                    row_element.into_any_element(),
+                                    row_info,
+                                    None,
+                                    row_handler,
+                                ));
+                            } else {
+                                out.push(row_element.into_any_element());
+                            }
+                        }
+                        out
+                    })
+                    .h_full();
+                    match scroll {
+                        Some(handle) => body.track_scroll(handle),
+                        None => body,
                     }
-                    out
-                })
-                .h_full();
-                if let Some(handle) = &scroll_handle_cap {
-                    body = body.track_scroll(handle.clone());
-                }
-                let body_wrap = div().flex_1().min_h(px(0.0)).child(body);
+                };
 
+                // `shared_scroll` (computed above) is passed
+                // to every pane list: in frozen mode both
+                // panes track the SAME handle, and GPUI
+                // stores one shared scroll-offset cell per
+                // handle, so both lists derive the same
+                // visible entry range each frame.
+                let wrap_body = |list: gpui::UniformList| -> gpui::Div {
+                    div().flex_1().min_h(px(0.0)).child(list)
+                };
+                let (body_wrap_main, body_wrap_frozen) = if frozen_n == 0 {
+                    (
+                        wrap_body(make_body_list(
+                            all_pane_cols.clone(),
+                            total_width,
+                            true,
+                            true,
+                            gpui::ElementId::NamedChild(Box::new(comp_id.clone()), "body".into()),
+                            shared_scroll.clone(),
+                        )),
+                        None,
+                    )
+                } else {
+                    (
+                        wrap_body(make_body_list(
+                            rest_pane_cols.clone(),
+                            rest_width,
+                            false,
+                            false,
+                            gpui::ElementId::NamedChild(Box::new(comp_id.clone()), "body".into()),
+                            shared_scroll.clone(),
+                        )),
+                        Some(wrap_body(make_body_list(
+                            frozen_pane_cols.clone(),
+                            frozen_width,
+                            true,
+                            true,
+                            gpui::ElementId::NamedChild(
+                                Box::new(comp_id.clone()),
+                                "body-frozen".into(),
+                            ),
+                            shared_scroll.clone(),
+                        ))),
+                    )
+                };
+
+                // Data-row count for keyboard navigation:
+                // filtered positions only — group headers
+                // are not counted, so arrows skip them by
+                // construction (module index contract).
                 let row_count = rows_cap.len();
-                let mut column = div()
-                    .id(comp_id.clone())
+                let main_column = div()
                     .flex()
                     .flex_col()
                     .flex_1()
                     .min_h(px(0.0))
-                    .child(header)
-                    .child(body_wrap);
+                    .child(header_main)
+                    .child(body_wrap_main);
+                // `column` is the handler host (drag-move /
+                // mouse-up / focus / keys): the horizontal
+                // scroller in the unfrozen layout, the
+                // outer pinned+scrolling row when frozen.
+                // It is an ancestor of every header cell in
+                // both layouts, matching the dispatch the
+                // previous single-column layout relied on.
+                let mut column = if frozen_n == 0 {
+                    div()
+                        .id((comp_id.clone(), "scroll-x"))
+                        .overflow_x_scroll()
+                        .h_full()
+                        .child(div().w(content_width).h_full().child(main_column))
+                } else {
+                    let frozen_column = div()
+                        .flex()
+                        .flex_col()
+                        .flex_none()
+                        .w(px(frozen_width.max(1.0)))
+                        .h_full()
+                        .child(header_frozen.expect("frozen_n > 0 implies a frozen header"))
+                        .child(body_wrap_frozen.expect("frozen_n > 0 implies a frozen body"));
+                    div()
+                        .id(comp_id.clone())
+                        .flex()
+                        .flex_row()
+                        .flex_1()
+                        .min_h(px(0.0))
+                        .h_full()
+                        .child(frozen_column)
+                        .child(
+                            div()
+                                .id((comp_id.clone(), "scroll-x"))
+                                .overflow_x_scroll()
+                                .flex_1()
+                                .min_h(px(0.0))
+                                .h_full()
+                                .child(
+                                    div().w(px(rest_width.max(1.0))).h_full().child(main_column),
+                                ),
+                        )
+                };
                 if (resizable_cap || reorderable_cap)
                     && let Some(drag_gid) = &gid
                 {
@@ -1677,13 +2119,8 @@ impl IntoElement for DataGrid {
                         }
                     });
                 }
-                let sized = div()
-                    .id((comp_id.clone(), "scroll-x"))
-                    .overflow_x_scroll()
-                    .h_full()
-                    .child(div().w(content_width).h_full().child(column));
                 styles_cap
-                    .apply_all(sized, &theme_cap, false)
+                    .apply_all(column, &theme_cap, false)
                     .into_any_element()
             },
         );

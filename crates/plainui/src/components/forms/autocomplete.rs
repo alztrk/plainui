@@ -341,7 +341,11 @@ impl Autocomplete {
         auto
     }
 
-    /// Apply a reusable [`AutocompleteConfig`].
+    /// Apply a reusable [`AutocompleteConfig`]: only set fields are
+    /// applied; later builders override the config. Constructors
+    /// auto-apply the active global/scoped config (precedence:
+    /// built-in defaults → global/scoped config → explicit
+    /// `.config(..)` → builders).
     #[must_use]
     pub fn config(mut self, config: AutocompleteConfig) -> Autocomplete {
         if let Some(v) = config.disabled {

@@ -326,7 +326,11 @@ impl<V> MultiSelect<V> {
         select
     }
 
-    /// Apply a reusable [`MultiSelectConfig`].
+    /// Apply a reusable [`MultiSelectConfig`]: only set fields are
+    /// applied; later builders override the config. Constructors
+    /// auto-apply the active global/scoped config (precedence:
+    /// built-in defaults → global/scoped config → explicit
+    /// `.config(..)` → builders).
     #[must_use]
     pub fn config(mut self, config: MultiSelectConfig) -> MultiSelect<V> {
         if let Some(v) = config.placeholder {

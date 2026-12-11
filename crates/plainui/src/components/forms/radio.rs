@@ -209,7 +209,7 @@ impl<V> RadioButton<V> {
         if let Some(effect) = defaults.effect {
             radio.effect = Some(*effect);
         }
-        radio
+        radio.config((*crate::config::current().radio).clone())
     }
 
     /// Reusable style overrides (merged over the component defaults).
@@ -269,7 +269,9 @@ impl<V> RadioButton<V> {
     }
 
     /// Apply a reusable [`RadioConfig`]: only set fields are applied;
-    /// later builders override the config.
+    /// later builders override the config. Constructors auto-apply the
+    /// active global/scoped config (precedence: built-in defaults →
+    /// global/scoped config → explicit `.config(..)` → builders).
     #[must_use]
     pub fn config(mut self, config: RadioConfig) -> RadioButton<V> {
         if let Some(v) = config.disabled {
@@ -606,7 +608,7 @@ impl<V> RadioGroup<V> {
         if let Some(effect) = defaults.effect {
             group.effect = Some(*effect);
         }
-        group
+        group.config((*crate::config::current().radio).clone())
     }
 
     /// Uncontrolled group backed by a shared [`RadioGroupHandle`]:
@@ -682,7 +684,9 @@ impl<V> RadioGroup<V> {
     }
 
     /// Apply a reusable [`RadioConfig`]: only set fields are applied;
-    /// later builders override the config.
+    /// later builders override the config. Constructors auto-apply the
+    /// active global/scoped config (precedence: built-in defaults →
+    /// global/scoped config → explicit `.config(..)` → builders).
     #[must_use]
     pub fn config(mut self, config: RadioConfig) -> RadioGroup<V> {
         if let Some(v) = config.disabled {

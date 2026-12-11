@@ -234,7 +234,10 @@ impl Button {
     }
 
     /// Apply a reusable [`ButtonConfig`] (only set fields are applied;
-    /// later builders override the config).
+    /// later builders override the config). Precedence: built-in
+    /// defaults → global/scoped `[components.button]` defaults
+    /// (applied at construction by `with_id`; there is no global
+    /// `ButtonConfig` field) → explicit `.config(..)` → builders.
     #[must_use]
     pub fn config(mut self, config: ButtonConfig) -> Button {
         if let Some(variant) = config.variant {

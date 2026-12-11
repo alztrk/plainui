@@ -343,7 +343,7 @@ impl ListBox {
         if let Some(effect) = defaults.effect {
             listbox.effect = Some(*effect);
         }
-        listbox
+        listbox.config((*crate::config::current().listbox).clone())
     }
 
     /// Uncontrolled listbox backed by a shared handle (selection
@@ -462,7 +462,10 @@ impl ListBox {
         self
     }
 
-    /// Apply a reusable [`ListBoxConfig`].
+    /// Apply a reusable [`ListBoxConfig`]: only set fields are applied;
+    /// later builders override the config. Constructors auto-apply the
+    /// active global/scoped config (precedence: built-in defaults →
+    /// global/scoped config → explicit `.config(..)` → builders).
     #[must_use]
     pub fn config(mut self, config: ListBoxConfig) -> ListBox {
         if let Some(v) = config.disabled {

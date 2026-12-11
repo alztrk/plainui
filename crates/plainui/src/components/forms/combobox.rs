@@ -493,7 +493,10 @@ impl<V> Combobox<V> {
     }
 
     /// Apply a reusable [`ComboboxConfig`]: only set fields are
-    /// applied; later builders override the config.
+    /// applied; later builders override the config. Constructors
+    /// auto-apply the active global/scoped config (precedence:
+    /// built-in defaults → global/scoped config → explicit
+    /// `.config(..)` → builders).
     #[must_use]
     pub fn config(mut self, config: ComboboxConfig) -> Combobox<V> {
         if let Some(v) = config.disabled {

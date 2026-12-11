@@ -1556,7 +1556,7 @@ impl Calendar {
         if let Some(effect) = defaults.effect {
             calendar.effect = Some(*effect);
         }
-        calendar
+        calendar.config((*crate::config::current().calendar).clone())
     }
 
     /// Uncontrolled calendar backed by a shared [`CalendarHandle`]:
@@ -1575,7 +1575,9 @@ impl Calendar {
     common_builders!(Calendar);
 
     /// Apply a reusable [`CalendarConfig`]: only set fields are applied;
-    /// later builders override the config.
+    /// later builders override the config. Constructors auto-apply the
+    /// active global/scoped config (precedence: built-in defaults →
+    /// global/scoped config → explicit `.config(..)` → builders).
     #[must_use]
     pub fn config(mut self, config: CalendarConfig) -> Calendar {
         if let Some(v) = config.disabled {
@@ -2164,7 +2166,7 @@ impl DatePicker {
         if let Some(effect) = defaults.effect {
             picker.effect = Some(*effect);
         }
-        picker
+        picker.config((*crate::config::current().date_picker).clone())
     }
 
     /// Uncontrolled picker backed by a shared [`DatePickerHandle`]:
@@ -2183,7 +2185,9 @@ impl DatePicker {
     common_builders!(DatePicker);
 
     /// Apply a reusable [`DatePickerConfig`]: only set fields are applied;
-    /// later builders override the config.
+    /// later builders override the config. Constructors auto-apply the
+    /// active global/scoped config (precedence: built-in defaults →
+    /// global/scoped config → explicit `.config(..)` → builders).
     #[must_use]
     pub fn config(mut self, config: DatePickerConfig) -> DatePicker {
         if let Some(v) = config.placeholder {
@@ -2709,7 +2713,7 @@ impl TimePicker {
         if let Some(effect) = defaults.effect {
             picker.effect = Some(*effect);
         }
-        picker
+        picker.config((*crate::config::current().time_picker).clone())
     }
 
     /// Uncontrolled picker backed by a shared [`TimePickerHandle`].
@@ -2725,7 +2729,9 @@ impl TimePicker {
     common_builders!(TimePicker);
 
     /// Apply a reusable [`TimePickerConfig`]: only set fields are applied;
-    /// later builders override the config.
+    /// later builders override the config. Constructors auto-apply the
+    /// active global/scoped config (precedence: built-in defaults →
+    /// global/scoped config → explicit `.config(..)` → builders).
     #[must_use]
     pub fn config(mut self, config: TimePickerConfig) -> TimePicker {
         if let Some(v) = config.placeholder {
@@ -3305,7 +3311,7 @@ impl DateRangePicker {
         if let Some(effect) = defaults.effect {
             picker.effect = Some(*effect);
         }
-        picker
+        picker.config((*crate::config::current().date_range_picker).clone())
     }
 
     /// Uncontrolled picker backed by a shared [`DateRangeHandle`]:
@@ -3324,7 +3330,10 @@ impl DateRangePicker {
     common_builders!(DateRangePicker);
 
     /// Apply a reusable [`DateRangePickerConfig`]: only set fields are
-    /// applied; later builders override the config.
+    /// applied; later builders override the config. Constructors
+    /// auto-apply the active global/scoped config (precedence:
+    /// built-in defaults → global/scoped config → explicit
+    /// `.config(..)` → builders).
     #[must_use]
     pub fn config(mut self, config: DateRangePickerConfig) -> DateRangePicker {
         if let Some(v) = config.placeholder {

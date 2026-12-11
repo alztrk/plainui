@@ -238,7 +238,7 @@ impl ToggleGroup {
         if let Some(effect) = defaults.effect {
             group.effect = Some(*effect);
         }
-        group
+        group.config((*crate::config::current().toggle_group).clone())
     }
 
     /// Uncontrolled group backed by a shared [`ToggleGroupHandle`]:
@@ -332,7 +332,9 @@ impl ToggleGroup {
     }
 
     /// Apply a reusable [`ToggleGroupConfig`]: only set fields are applied;
-    /// later builders override the config.
+    /// later builders override the config. Constructors auto-apply the
+    /// active global/scoped config (precedence: built-in defaults →
+    /// global/scoped config → explicit `.config(..)` → instance builders).
     #[must_use]
     pub fn config(mut self, config: ToggleGroupConfig) -> ToggleGroup {
         if let Some(v) = config.disabled {

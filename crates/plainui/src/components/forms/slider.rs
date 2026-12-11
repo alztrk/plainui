@@ -285,7 +285,7 @@ impl Slider {
         if let Some(effect) = defaults.effect {
             slider.effect = Some(*effect);
         }
-        slider
+        slider.config((*crate::config::current().slider).clone())
     }
 
     /// Hover tooltip: text, a static TooltipConfig, or a Tooltip instance.
@@ -488,7 +488,9 @@ impl Slider {
     }
 
     /// Apply a reusable [`SliderConfig`]: only set fields are applied;
-    /// later builders override the config.
+    /// later builders override the config. Constructors auto-apply the
+    /// active global/scoped config (precedence: built-in defaults →
+    /// global/scoped config → explicit `.config(..)` → builders).
     #[must_use]
     pub fn config(mut self, config: SliderConfig) -> Slider {
         if let Some(v) = config.orientation {

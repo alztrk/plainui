@@ -235,9 +235,6 @@ impl Switch {
             read_only: false,
         };
         let defaults = crate::config::current().switch.clone();
-        if let Some(v) = defaults.checked {
-            switch.checked = v;
-        }
         if let Some(v) = defaults.disabled {
             switch.disabled = v;
         }
@@ -247,7 +244,12 @@ impl Switch {
         if let Some(effect) = defaults.effect {
             switch.effect = Some(*effect);
         }
-        switch
+        // The constructor's `checked` argument wins over the global
+        // config (cleared here); styles/accessibility/custom_variant
+        // from the global config are applied via `.config(..)`.
+        let mut global = (*crate::config::current().switch).clone();
+        global.checked = None;
+        switch.config(global)
     }
 
     /// Uncontrolled switch backed by a shared [`SwitchHandle`].
@@ -364,7 +366,10 @@ impl Switch {
     }
 
     /// Apply a reusable [`SwitchConfig`]: only set fields are applied;
-    /// later builders override the config.
+    /// later builders override the config. Constructors auto-apply the
+    /// active global/scoped config with `checked` cleared (the
+    /// constructor argument wins); precedence: built-in defaults →
+    /// global/scoped config → explicit `.config(..)` → builders.
     #[must_use]
     pub fn config(mut self, config: SwitchConfig) -> Switch {
         if let Some(v) = config.checked {

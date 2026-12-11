@@ -318,9 +318,6 @@ impl Checkbox {
             read_only: false,
         };
         let defaults = crate::config::current().checkbox.clone();
-        if let Some(v) = defaults.checked {
-            checkbox.checked = v;
-        }
         if let Some(v) = defaults.indeterminate {
             checkbox.indeterminate = v;
         }
@@ -333,7 +330,12 @@ impl Checkbox {
         if let Some(effect) = defaults.effect {
             checkbox.effect = Some(*effect);
         }
-        checkbox
+        // The constructor's `checked` argument wins over the global
+        // config (cleared here); styles/accessibility/custom_variant
+        // from the global config are applied via `.config(..)`.
+        let mut global = (*crate::config::current().checkbox).clone();
+        global.checked = None;
+        checkbox.config(global)
     }
 
     /// Uncontrolled checkbox backed by a shared [`CheckboxHandle`]:
@@ -452,7 +454,10 @@ impl Checkbox {
     }
 
     /// Apply a reusable [`CheckboxConfig`]: only set fields are applied;
-    /// later builders override the config.
+    /// later builders override the config. Constructors auto-apply the
+    /// active global/scoped config with `checked` cleared (the
+    /// constructor argument wins); precedence: built-in defaults →
+    /// global/scoped config → explicit `.config(..)` → builders.
     #[must_use]
     pub fn config(mut self, config: CheckboxConfig) -> Checkbox {
         if let Some(v) = config.checked {

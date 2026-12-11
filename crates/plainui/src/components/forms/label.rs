@@ -200,7 +200,7 @@ impl Label {
         if let Some(effect) = defaults.effect {
             label.effect = Some(*effect);
         }
-        label
+        label.config((*crate::config::current().label).clone())
     }
 
     /// Reusable style overrides (merged over the component defaults).
@@ -260,7 +260,9 @@ impl Label {
     }
 
     /// Apply a reusable [`LabelConfig`]: only set fields are applied;
-    /// later builders override the config.
+    /// later builders override the config. Constructors auto-apply the
+    /// active global/scoped config (precedence: built-in defaults →
+    /// global/scoped config → explicit `.config(..)` → builders).
     #[must_use]
     pub fn config(mut self, config: LabelConfig) -> Label {
         if let Some(v) = config.size {

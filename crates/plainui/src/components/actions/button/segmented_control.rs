@@ -221,7 +221,7 @@ impl SegmentedControl {
         if let Some(effect) = defaults.effect {
             control.effect = Some(*effect);
         }
-        control
+        control.config((*crate::config::current().segmented_control).clone())
     }
 
     /// Uncontrolled control backed by a shared
@@ -294,7 +294,9 @@ impl SegmentedControl {
     }
 
     /// Apply a reusable [`SegmentedControlConfig`]: only set fields are applied;
-    /// later builders override the config.
+    /// later builders override the config. Constructors auto-apply the
+    /// active global/scoped config (precedence: built-in defaults →
+    /// global/scoped config → explicit `.config(..)` → instance builders).
     #[must_use]
     pub fn config(mut self, config: SegmentedControlConfig) -> SegmentedControl {
         if let Some(v) = config.disabled {

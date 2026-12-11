@@ -267,7 +267,7 @@ impl MaskedInputState {
             *input_slot.borrow_mut() = Some(created.clone());
             created
         };
-        MaskedInputState { core, input }
+        (MaskedInputState { core, input }).config((*crate::config::current().masked_input).clone())
     }
 
     /// The wrapped text-input entity (escape hatch).
@@ -354,7 +354,10 @@ impl MaskedInputState {
     }
 
     /// Apply a reusable [`MaskedInputConfig`]: only set fields
-    /// are applied; later builders override the config.
+    /// are applied; later builders override the config. Constructors
+    /// auto-apply the active global/scoped config (precedence:
+    /// built-in defaults → global/scoped config → explicit
+    /// `.config(..)` → builders).
     #[must_use]
     pub fn config(self, config: MaskedInputConfig) -> MaskedInputState {
         if let Some(v) = config.disabled {

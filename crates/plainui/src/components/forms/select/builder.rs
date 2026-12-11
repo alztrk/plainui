@@ -161,7 +161,7 @@ impl<V> Select<V> {
                 select.dismiss = preset_config.dismiss;
             }
         }
-        select
+        select.config((*crate::config::current().select).clone())
     }
 
     /// Uncontrolled select backed by a shared [`SelectHandle`]:
@@ -278,7 +278,9 @@ impl<V> Select<V> {
     }
 
     /// Apply a reusable [`SelectConfig`]: only set fields are applied;
-    /// later builders override the config.
+    /// later builders override the config. Constructors auto-apply the
+    /// active global/scoped config (precedence: built-in defaults →
+    /// global/scoped config → explicit `.config(..)` → builders).
     #[must_use]
     pub fn config(mut self, config: SelectConfig) -> Select<V> {
         if let Some(v) = config.placeholder {

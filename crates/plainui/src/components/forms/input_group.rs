@@ -185,7 +185,7 @@ impl InputGroup {
         if let Some(effect) = defaults.effect {
             group.effect = Some(*effect);
         }
-        group
+        group.config((*crate::config::current().input_group).clone())
     }
 
     /// Group wrapping `input` as its content child.
@@ -244,7 +244,9 @@ impl InputGroup {
     }
 
     /// Apply a reusable [`InputGroupConfig`]: only set fields are applied;
-    /// later builders override the config.
+    /// later builders override the config. Constructors auto-apply the
+    /// active global/scoped config (precedence: built-in defaults →
+    /// global/scoped config → explicit `.config(..)` → builders).
     #[must_use]
     pub fn config(mut self, config: InputGroupConfig) -> InputGroup {
         if let Some(v) = config.disabled {

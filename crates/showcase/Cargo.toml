@@ -19,3 +19,11 @@ headless-check = ["dep:gpui", "gpui/test-support"]
 [dependencies]
 plainui = { path = "../plainui", features = ["icons-all"] }
 gpui = { path = "../../vendor/gpui", optional = true }
+# GPUI 0.3.0 platform selection + Windows backend. gpui_platform is the
+# registry crate that re-exports the target's platform backend; on Windows
+# it depends on gpui_platform_windows, which unifies onto the vendored
+# path copy (workspace dep) — as does gpui_renderer_d3d11 (the d3d11
+# renderer pulled in by gpui_platform_windows' default "d3d11" feature).
+gpui_platform = "0.3.0"
+gpui_renderer_d3d11 = { workspace = true }
+gpui_platform_windows = { workspace = true }

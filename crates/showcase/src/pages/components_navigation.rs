@@ -1,7 +1,7 @@
 //! Showcase components_navigation pages (grouped by category; see `pages/mod.rs`).
 
 use crate::app::Showcase;
-use plainui::gpui::{Context, Div, ParentElement, Styled, div, prelude::*};
+use plainui::gpui::{Context, Div, ParentElement, Styled, div};
 use plainui::prelude::*;
 use plainui::semantic::SemanticColor;
 use plainui::styling::TokenStyleExt;

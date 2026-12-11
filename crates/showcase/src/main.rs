@@ -16,8 +16,7 @@ mod headless_check;
 mod pages;
 
 use plainui::gpui::{
-    App, AppContext, Application, Bounds, TitlebarOptions, WindowBounds, WindowOptions, prelude::*,
-    px, size,
+    App, AppContext, Bounds, TitlebarOptions, WindowBounds, WindowOptions, px, size,
 };
 use plainui::prelude::*;
 use plainui::semantic::SemanticColor;
@@ -75,7 +74,7 @@ fn main() {
     if std::env::var_os("PLAINUI_HEADLESS_CHECK").is_some() {
         std::process::exit(headless_check::run());
     }
-    Application::new()
+    gpui_platform::application()
         .with_assets(plainui::icons::PlainUiAssets::new())
         .run(|cx: &mut App| {
             // Demo presets for the Motion/Effects pages (merged
@@ -108,7 +107,10 @@ fn main() {
             }
             plainui::components::bind_text_input_keys(cx);
             let bounds = Bounds::centered(None, size(px(1280.0), px(840.0)), cx);
-            let result = cx.open_window(
+            // 0.3.0: window opening is asynchronous (a task).
+            // Resolve it on the foreground executor to keep the
+            // activate-on-success / exit-on-failure behaviour.
+            let opening = cx.open_window(
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
                     titlebar: Some(TitlebarOptions {
@@ -119,12 +121,14 @@ fn main() {
                 },
                 |_window, cx| cx.new(Showcase::new),
             );
-            match result {
-                Ok(_) => cx.activate(true),
+            let _ = cx.spawn(async move |cx| match opening.await {
+                Ok(_) => {
+                    cx.update(|cx| cx.activate(true));
+                }
                 Err(error) => {
                     eprintln!("failed to open PlainUI Showcase window: {error}");
                     std::process::exit(1);
                 }
-            }
+            });
         });
 }

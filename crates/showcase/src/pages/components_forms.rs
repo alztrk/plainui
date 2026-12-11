@@ -49,11 +49,74 @@ impl Showcase {
         div()
             .flex()
             .flex_col()
-            .gap(theme.tokens.spacing(8.0))
+            .gap(theme.tokens.spacing(6.0))
             .child(self.event_line())
+            .child(
+                self.section(
+                    "Save action · form footer or dialog",
+                    div()
+                        .flex()
+                        .flex_row()
+                        .flex_wrap()
+                        .gap(theme.tokens.spacing(4.0))
+                        .child(
+                            div().flex_1().min_w(px(320.0)).child(
+                                CodeBlock::new(
+                                    "button-live-code",
+                                    "Button::new(\"Save changes\")\n    .on_click(on_save)",
+                                )
+                                .theme(theme.clone())
+                                .language("rust")
+                                .show_line_numbers(true),
+                            ),
+                        )
+                        .child(
+                            self.preview(
+                                div()
+                                    .flex_1()
+                                    .min_w(px(320.0))
+                                    .min_h(px(164.0))
+                                    .flex()
+                                    .flex_col()
+                                    .justify_center()
+                                    .gap(theme.tokens.spacing(3.0))
+                                    .child(
+                                        div()
+                                            .typography_token(
+                                                &theme.tokens,
+                                                TextSize::Xs,
+                                                Weight::SemiBold,
+                                                LineHeight::Snug,
+                                            )
+                                            .text_theme(theme, SemanticColor::MutedForeground)
+                                            .child("LIVE PREVIEW"),
+                                    )
+                                    .child(
+                                        Button::new("Save changes")
+                                            .variant(ButtonVariant::Solid)
+                                            .on_click(Self::click_log(
+                                                cx,
+                                                "Live preview: save changes",
+                                            )),
+                                    )
+                                    .child(
+                                        div()
+                                            .typography_token(
+                                                &theme.tokens,
+                                                TextSize::Sm,
+                                                Weight::Normal,
+                                                LineHeight::Snug,
+                                            )
+                                            .text_theme(theme, SemanticColor::MutedForeground)
+                                            .child("Activate it to see the event above."),
+                                    ),
+                            ),
+                        ),
+                ),
+            )
             .child(self.section(
                 "Visual variants",
-                self.preview(col(theme).children(variants)),
+                self.preview(row(theme).children(variants)),
             ))
             .child(self.section("Sizes", self.preview(row(theme).children(sizes))))
             .child(

@@ -304,7 +304,10 @@ pub fn run() -> i32 {
         .iter()
         .chain(Page::FOUNDATION.iter())
         .chain(Page::COMPONENTS.iter())
-        .chain(Page::OVERLAYS.iter())
+        // The old `Page::OVERLAYS` group was replaced by
+        // `Page::OVERLAY_COMPONENTS` (which also covers Tooltip,
+        // already in COMPONENTS); exercise the same two pages.
+        .chain([Page::Accessibility, Page::Overlays].iter())
         .copied()
         .filter(|page| {
             only.as_deref()

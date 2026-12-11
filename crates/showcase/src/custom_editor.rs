@@ -2,8 +2,8 @@
 //! an entity editor element used by the Compositions page.
 
 use plainui::gpui::{
-    App, AppContext, Bounds, Context, Entity, FocusHandle, InteractiveElement, ParentElement,
-    Render, Styled, Window, div, prelude::*, px,
+    App, Bounds, Context, Entity, FocusHandle, InteractiveElement, ParentElement, Render, Styled,
+    Window, div, prelude::*, px,
 };
 use plainui::prelude::*;
 
@@ -227,7 +227,7 @@ impl CustomEditor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.focus.focus(window);
+        self.focus.focus(window, cx);
         let index = self.index_for_point(event.position);
         if event.modifiers.shift {
             self.engine.select_to(index, true);
@@ -390,13 +390,6 @@ struct CustomEditorElement {
     editor: Entity<CustomEditor>,
 }
 
-impl plainui::gpui::IntoElement for CustomEditorElement {
-    type Element = Self;
-    fn into_element(self) -> Self {
-        self
-    }
-}
-
 impl plainui::gpui::Element for CustomEditorElement {
     type RequestLayoutState = ();
     type PrepaintState = ();
@@ -515,7 +508,14 @@ impl plainui::gpui::Element for CustomEditorElement {
                     ));
                 }
             }
-            let _ = line.line.paint(line.bounds.origin, px(20.0), window, cx);
+            let _ = line.line.paint(
+                line.bounds.origin,
+                px(20.0),
+                plainui::gpui::TextAlign::Left,
+                None,
+                window,
+                cx,
+            );
             if caret >= line.range.start && caret <= line.range.end {
                 let x = line.bounds.left() + line.line.x_for_index(caret - line.range.start);
                 window.paint_quad(plainui::gpui::fill(
@@ -585,8 +585,8 @@ impl Render for CustomEditor {
                 use plainui::semantic_actions::{ActionError, SemanticAction};
                 match action {
                     SemanticAction::Invoke => {
-                        semantic_editor.update(cx, |state, _cx| {
-                            state.focus.focus(window);
+                        semantic_editor.update(cx, |state, cx| {
+                            state.focus.focus(window, cx);
                         });
                         Ok(())
                     }

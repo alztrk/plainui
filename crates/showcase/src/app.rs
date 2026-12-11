@@ -124,7 +124,48 @@ impl Page {
         Page::Glass,
     ];
 
-    pub const OVERLAYS: [Page; 2] = [Page::Accessibility, Page::Overlays];
+    pub const ACTIONS: [Page; 5] = [
+        Page::Button,
+        Page::IconButton,
+        Page::ButtonGroup,
+        Page::SplitButton,
+        Page::ToggleButton,
+    ];
+
+    pub const FORMS: [Page; 9] = [
+        Page::Input,
+        Page::Textarea,
+        Page::Label,
+        Page::Checkbox,
+        Page::Radio,
+        Page::Switch,
+        Page::Slider,
+        Page::Select,
+        Page::NumberInput,
+    ];
+
+    pub const NAVIGATION: [Page; 3] = [Page::Tabs, Page::Accordion, Page::ListBox];
+
+    pub const DISPLAY: [Page; 7] = [
+        Page::Badge,
+        Page::Avatar,
+        Page::Card,
+        Page::Separator,
+        Page::Progress,
+        Page::Spinner,
+        Page::Skeleton,
+    ];
+
+    pub const OVERLAY_COMPONENTS: [Page; 3] = [Page::Tooltip, Page::Overlays, Page::Accessibility];
+
+    pub const DATA: [Page; 6] = [
+        Page::ScrollArea,
+        Page::DragDrop,
+        Page::Virtualization,
+        Page::Charts,
+        Page::TextContent,
+        Page::Canvas,
+    ];
 
     pub const COMPONENTS: [Page; 31] = [
         Page::Button,
@@ -375,6 +416,164 @@ impl Page {
     }
 }
 
+fn showcase_theme(mode: ThemeMode) -> Theme {
+    use SemanticColor::{
+        Accent, AccentForeground, Background, Border, Destructive, DestructiveForeground, Disabled,
+        DisabledForeground, Divider, FocusRing, Foreground, Hover, Info, InfoForeground, Input,
+        InputBorder, InputForeground, Link, Muted, MutedForeground, Overlay, Pressed, Primary,
+        PrimaryForeground, Secondary, SecondaryForeground, Selection, SelectionForeground, Shadow,
+        Success, SuccessForeground, Surface, SurfaceElevated, SurfaceElevatedForeground,
+        SurfaceForeground, SurfaceSunken, Warning, WarningForeground,
+    };
+
+    let mut theme = Theme::from_mode(mode);
+    let (name, colors, translucent) = match mode {
+        ThemeMode::Light => (
+            "PlainUI Light",
+            [
+                (Background, 0xF5F7FA),
+                (Foreground, 0x17212D),
+                (Surface, 0xFFFFFF),
+                (SurfaceForeground, 0x17212D),
+                (SurfaceElevated, 0xFFFFFF),
+                (SurfaceElevatedForeground, 0x17212D),
+                (SurfaceSunken, 0xEDF1F5),
+                (Primary, 0x2878C8),
+                (PrimaryForeground, 0xFFFFFF),
+                (Secondary, 0xE8EEF4),
+                (SecondaryForeground, 0x26384B),
+                (Accent, 0xDDEBFA),
+                (AccentForeground, 0x173758),
+                (Muted, 0xEDF1F5),
+                (MutedForeground, 0x526274),
+                (Border, 0xD5DEE8),
+                (Input, 0xFFFFFF),
+                (InputForeground, 0x17212D),
+                (InputBorder, 0xC6D1DD),
+                (FocusRing, 0x2878C8),
+                (Selection, 0xD8EAFB),
+                (SelectionForeground, 0x173758),
+                (Destructive, 0xC83C42),
+                (DestructiveForeground, 0xFFFFFF),
+                (Success, 0x287A50),
+                (SuccessForeground, 0xFFFFFF),
+                (Warning, 0xA96B16),
+                (WarningForeground, 0xFFFFFF),
+                (Info, 0x2878C8),
+                (InfoForeground, 0xFFFFFF),
+                (Disabled, 0xE8EDF2),
+                (DisabledForeground, 0x788696),
+                (Link, 0x1D64A8),
+            ],
+            (0x000000, 0.45, 0.06, 0.11, 0x000000, 0.16, 0.45),
+        ),
+        ThemeMode::Dark => (
+            "PlainUI Slate",
+            [
+                (Background, 0x0E1218),
+                (Foreground, 0xE7EDF5),
+                (Surface, 0x151B23),
+                (SurfaceForeground, 0xE7EDF5),
+                (SurfaceElevated, 0x1D2631),
+                (SurfaceElevatedForeground, 0xE7EDF5),
+                (SurfaceSunken, 0x0A0E13),
+                (Primary, 0x67B2F7),
+                (PrimaryForeground, 0x091521),
+                (Secondary, 0x273342),
+                (SecondaryForeground, 0xDCE5EF),
+                (Accent, 0x23384D),
+                (AccentForeground, 0xD8E9F9),
+                (Muted, 0x202A36),
+                (MutedForeground, 0xA1AEBD),
+                (Border, 0x303B49),
+                (Input, 0x111821),
+                (InputForeground, 0xE7EDF5),
+                (InputBorder, 0x394657),
+                (FocusRing, 0x79BDFC),
+                (Selection, 0x203B56),
+                (SelectionForeground, 0xE7EDF5),
+                (Destructive, 0xF4777B),
+                (DestructiveForeground, 0x23090B),
+                (Success, 0x62C994),
+                (SuccessForeground, 0x081B12),
+                (Warning, 0xE8B45C),
+                (WarningForeground, 0x211706),
+                (Info, 0x75B8F6),
+                (InfoForeground, 0x071521),
+                (Disabled, 0x202832),
+                (DisabledForeground, 0x778393),
+                (Link, 0x84C5FF),
+            ],
+            (0x000000, 0.64, 0.055, 0.11, 0x000000, 0.55, 0.64),
+        ),
+    };
+    theme.name = name.to_string();
+    for (role, hex) in colors {
+        theme.colors.set(role, Hsla::from(plainui::gpui::rgb(hex)));
+    }
+    let (
+        overlay_color,
+        overlay_alpha,
+        hover_alpha,
+        pressed_alpha,
+        shadow_color,
+        shadow_alpha,
+        divider_alpha,
+    ) = translucent;
+    theme.colors.set(
+        Divider,
+        Hsla {
+            a: divider_alpha,
+            ..showcase_color(if mode == ThemeMode::Light {
+                0xD5DEE8
+            } else {
+                0x303B49
+            })
+        },
+    );
+    theme.colors.set(
+        Overlay,
+        Hsla {
+            a: overlay_alpha,
+            ..showcase_color(overlay_color)
+        },
+    );
+    theme.colors.set(
+        Hover,
+        Hsla {
+            a: hover_alpha,
+            ..showcase_color(if mode == ThemeMode::Light {
+                0x17212D
+            } else {
+                0xFFFFFF
+            })
+        },
+    );
+    theme.colors.set(
+        Pressed,
+        Hsla {
+            a: pressed_alpha,
+            ..showcase_color(if mode == ThemeMode::Light {
+                0x17212D
+            } else {
+                0xFFFFFF
+            })
+        },
+    );
+    theme.colors.set(
+        Shadow,
+        Hsla {
+            a: shadow_alpha,
+            ..showcase_color(shadow_color)
+        },
+    );
+    theme
+}
+
+fn showcase_color(hex: u32) -> Hsla {
+    Hsla::from(plainui::gpui::rgb(hex))
+}
+
 /// Showcase application state. Underscore-prefixed entity fields are
 /// demo inputs created once in `new`.
 #[allow(clippy::struct_excessive_bools)] // independent demo toggles
@@ -508,7 +707,7 @@ pub struct Showcase {
 
 impl Showcase {
     pub(crate) fn new(cx: &mut Context<Self>) -> Showcase {
-        let theme = Theme::light();
+        let theme = showcase_theme(ThemeMode::Dark);
         plainui::theme::set_global_theme(theme.clone());
         // Custom-editor keymap (same action types as text
         // inputs, scoped to the editor's own key context).
@@ -753,6 +952,7 @@ impl Showcase {
                     .iter()
                     .chain(Page::FOUNDATION.iter())
                     .chain(Page::COMPONENTS.iter())
+                    .chain(Page::OVERLAY_COMPONENTS.iter())
                     .find(|page| page.label().eq_ignore_ascii_case(name.trim()))
                     .copied()
             })
@@ -1028,6 +1228,7 @@ impl Showcase {
         let label = page.label();
         div()
             .id((label, 0_usize))
+            .w_full()
             .flex()
             .items_center()
             .px(theme.tokens.spacing(2.5))
@@ -1078,41 +1279,38 @@ impl Showcase {
         let matches = |page: Page| query.is_empty() || page.label().to_lowercase().contains(&query);
         let mut nav = div().flex().flex_col().gap(theme.tokens.spacing(0.5));
         for (caption, pages) in [
-            ("Guide", Page::GUIDE.to_vec()),
-            ("Foundation", Page::FOUNDATION.to_vec()),
-            ("Components", Page::COMPONENTS.to_vec()),
-            ("Overlays & Accessibility", Page::OVERLAYS.to_vec()),
+            ("Actions", &Page::ACTIONS[..]),
+            ("Forms", &Page::FORMS[..]),
+            ("Navigation", &Page::NAVIGATION[..]),
+            ("Display", &Page::DISPLAY[..]),
+            ("Data and text", &Page::DATA[..]),
+            ("Overlays and accessibility", &Page::OVERLAY_COMPONENTS[..]),
         ] {
-            let visible: Vec<Page> = pages.into_iter().filter(|page| matches(*page)).collect();
-            if visible.is_empty() {
+            if !pages.iter().any(|page| matches(*page)) {
                 continue;
             }
             nav = nav.child(
                 div()
                     .px(theme.tokens.spacing(2.5))
-                    .pt(theme
-                        .tokens
-                        .spacing(if caption == "Guide" || caption == "Foundation" {
-                            1.0
-                        } else {
-                            5.0
-                        }))
-                    .pb(theme.tokens.spacing(1.5))
+                    .pt(theme.tokens.spacing(4.0))
+                    .pb(theme.tokens.spacing(1.0))
                     .typography_token(
                         &theme.tokens,
-                        TextSize::Xs,
+                        TextSize::Sm,
                         Weight::SemiBold,
                         LineHeight::Snug,
                     )
                     .text_theme(&theme, SemanticColor::MutedForeground)
-                    .child(caption.to_uppercase()),
+                    .child(caption),
             );
-            for page in visible {
-                nav = nav.child(self.nav_item(cx, page));
+            for page in pages.iter().copied() {
+                if matches(page) {
+                    nav = nav.child(self.nav_item(cx, page));
+                }
             }
         }
         div()
-            .w(px(264.0))
+            .w(px(256.0))
             .h_full()
             .flex()
             .flex_col()
@@ -1121,18 +1319,55 @@ impl Showcase {
             .bg(theme.colors.get(SemanticColor::Surface))
             .child(
                 div()
-                    .p(theme.tokens.spacing(3.0))
+                    .px(theme.tokens.spacing(3.0))
+                    .pt(theme.tokens.spacing(3.0))
+                    .pb(theme.tokens.spacing(2.0))
+                    .typography_token(
+                        &theme.tokens,
+                        TextSize::Lg,
+                        Weight::SemiBold,
+                        LineHeight::Snug,
+                    )
+                    .text_theme(&theme, SemanticColor::Foreground)
+                    .child("Components"),
+            )
+            .child(
+                div()
+                    .px(theme.tokens.spacing(3.0))
+                    .pb(theme.tokens.spacing(3.0))
                     .child(self.search_input.clone()),
             )
             .child(
                 div()
-                    .id("showcase-nav-scroll")
                     .flex_1()
-                    .overflow_y_scroll()
-                    .track_scroll(&self.nav_scroll.clone())
-                    .px(theme.tokens.spacing(2.0))
-                    .pb(theme.tokens.spacing(4.0))
-                    .child(nav),
+                    .min_h_0()
+                    .flex()
+                    .flex_row()
+                    .child(
+                        div()
+                            .id("showcase-component-nav-viewport")
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .track_scroll(&self.nav_scroll.clone())
+                            .child(
+                                div()
+                                    .px(theme.tokens.spacing(2.0))
+                                    .pb(theme.tokens.spacing(4.0))
+                                    .child(nav),
+                            ),
+                    )
+                    .child(
+                        div().w(px(10.0)).h_full().child(
+                            Scrollbar::vertical(
+                                "showcase-component-nav-scrollbar",
+                                self.nav_scroll.clone(),
+                            )
+                            .theme(theme.clone())
+                            .visibility(ScrollbarVisibility::Always)
+                            .thickness(px(8.0)),
+                        ),
+                    ),
             )
     }
 
@@ -1201,7 +1436,8 @@ impl Showcase {
                                 let weak = Self::weak(cx);
                                 move |_event, _window, app| {
                                     let _ = weak.update(app, |this, cx| {
-                                        let next = Theme::light().with_density(density);
+                                        let next =
+                                            showcase_theme(ThemeMode::Light).with_density(density);
                                         this.apply_theme(&next, cx);
                                     });
                                 }
@@ -1219,7 +1455,8 @@ impl Showcase {
                                 let weak = Self::weak(cx);
                                 move |_event, _window, app| {
                                     let _ = weak.update(app, |this, cx| {
-                                        let next = Theme::dark().with_density(density);
+                                        let next =
+                                            showcase_theme(ThemeMode::Dark).with_density(density);
                                         this.apply_theme(&next, cx);
                                     });
                                 }
@@ -1233,7 +1470,8 @@ impl Showcase {
                                 let weak = Self::weak(cx);
                                 move |_event, _window, app| {
                                     let _ = weak.update(app, |this, cx| {
-                                        let next = Theme::system(cx).with_density(density);
+                                        let mode = Theme::system(cx).mode;
+                                        let next = showcase_theme(mode).with_density(density);
                                         this.apply_theme(&next, cx);
                                     });
                                 }
@@ -1317,14 +1555,8 @@ impl Render for Showcase {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.window_id_cached = Some(window.window_handle().window_id());
         let theme = self.theme.clone();
-        // Keep the search/demos' themes in sync with the showcase theme
-        // without recreating entities: inputs read their stored theme,
-        // so theme switching re-renders via the fields below (search
-        // input) and each page passes `theme` explicitly to components.
-        // The search input entity was created with the light theme; its
-        // border/background follow its own stored theme — acceptable
-        // for the search field, and visibly consistent enough.
-        let _ = &theme;
+        // Inputs retain the theme captured at creation. `apply_theme`
+        // updates their entities when the user switches the showcase theme.
         div()
             .size_full()
             .flex()
@@ -1348,12 +1580,12 @@ impl Render for Showcase {
                             .child(
                                 div()
                                     .w_full()
-                                    .max_w(px(1040.0))
+                                    .max_w(px(1120.0))
                                     .mx_auto()
-                                    .p(theme.tokens.spacing(8.0))
+                                    .p(theme.tokens.spacing(7.0))
                                     .flex()
                                     .flex_col()
-                                    .gap(theme.tokens.spacing(8.0))
+                                    .gap(theme.tokens.spacing(6.0))
                                     .child(self.page_header(self.page))
                                     .child(self.page_content(cx)),
                             ),

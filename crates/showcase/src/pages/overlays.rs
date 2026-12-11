@@ -2,7 +2,7 @@
 
 use super::helpers::{note, row, snippet};
 use crate::app::Showcase;
-use plainui::gpui::{Context, Div, ParentElement, Styled, div, prelude::*, px};
+use plainui::gpui::{Context, Div, ParentElement, Styled, div, px};
 use plainui::prelude::*;
 use plainui::semantic::SemanticColor;
 use plainui::styling::TokenStyleExt;

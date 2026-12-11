@@ -2,9 +2,7 @@
 
 use super::helpers::{ENTER_FRAMES, STAGGER, caption, demo_box, note, snippet};
 use crate::app::Showcase;
-use plainui::gpui::{
-    Context, Div, IntoElement, ParentElement, StatefulInteractiveElement, Styled, div, px,
-};
+use plainui::gpui::{Context, Div, IntoElement, ParentElement, Styled, div, px};
 use plainui::prelude::*;
 use plainui::semantic::SemanticColor;
 use plainui::styling::TokenStyleExt;

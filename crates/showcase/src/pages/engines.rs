@@ -4,7 +4,7 @@ use super::helpers::{note, snippet};
 use crate::app::Showcase;
 use plainui::gpui::{
     Context, Div, InteractiveElement, IntoElement, MouseButton, ParentElement,
-    StatefulInteractiveElement, Styled, div, point, px,
+    StatefulInteractiveElement, Styled, div, px,
 };
 use plainui::prelude::*;
 use plainui::semantic::SemanticColor;
@@ -1197,7 +1197,7 @@ impl Showcase {
         } else {
             for command in &matches {
                 let element_id = plainui::gpui::ElementId::NamedChild(
-                    Box::new(plainui::gpui::ElementId::Name("palette".into())),
+                    std::sync::Arc::new(plainui::gpui::ElementId::Name("palette".into())),
                     command.id.into(),
                 );
                 results = results.child(command_button(&registry, command.id, element_id));
@@ -1265,7 +1265,7 @@ impl Showcase {
                           target: &'static str| {
             Button::with_id(
                 plainui::gpui::ElementId::NamedChild(
-                    Box::new(plainui::gpui::ElementId::Name("nav".into())),
+                    std::sync::Arc::new(plainui::gpui::ElementId::Name("nav".into())),
                     label.into(),
                 ),
                 label,
@@ -1468,7 +1468,7 @@ impl Showcase {
             let translator = self.translator.clone();
             Button::with_id(
                 plainui::gpui::ElementId::NamedChild(
-                    Box::new(plainui::gpui::ElementId::Name("locale".into())),
+                    std::sync::Arc::new(plainui::gpui::ElementId::Name("locale".into())),
                     tag.into(),
                 ),
                 label,
@@ -2143,7 +2143,7 @@ impl Showcase {
                         .rounded(px(12.0))
                         .bg(theme.colors.get(SemanticColor::Muted))
                         .on_mouse_move(move |event, _window, app| {
-                            let mut drag = node_drag.borrow_mut();
+                            let drag = node_drag.borrow_mut();
                             if let Some((ix, dx, dy)) = *drag {
                                 let pos = event.position;
                                 let _ = weak_move.update(app, |this, cx| {

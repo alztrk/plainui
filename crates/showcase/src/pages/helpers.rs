@@ -1,7 +1,7 @@
 //! Shared showcase page helpers: code snippets, notes, glyphs,
 //! and layout rows/columns used across page categories.
 
-use plainui::gpui::{Div, ParentElement, Styled, div, prelude::*, px};
+use plainui::gpui::{Div, ParentElement, Styled, div, px};
 use plainui::prelude::*;
 use plainui::semantic::SemanticColor;
 use plainui::styling::TokenStyleExt;
@@ -15,6 +15,8 @@ pub(crate) fn snippet(theme: &Theme, code: &str) -> Div {
         .bg(theme.colors.get(SemanticColor::Muted))
         .font_family("Consolas")
         .text_size(px(12.0))
+        .text_theme(theme, SemanticColor::Foreground)
+        .plain_style(&Style::new().white_space(StyleWhiteSpace::PreWrap), theme)
         .child(code.to_string())
 }
 

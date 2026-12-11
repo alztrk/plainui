@@ -2,7 +2,8 @@
 //! or uncontrolled via a shared [`TabsHandle`].
 
 use crate::responsive::{
-    LayoutDirection, ResponsiveCondition, resolve_layout_direction_for_texts, wrap_responsive_rules,
+    ResponsiveCondition, TextLayoutDirection, resolve_layout_direction_for_texts,
+    wrap_responsive_rules,
 };
 use crate::semantic::SemanticColor;
 use crate::style::{Style, StyleProps};
@@ -458,7 +459,7 @@ impl Tabs {
 
     /// Requested writing direction (default `Auto`).
     ///
-    /// Resolution (see `crate::responsive::LayoutDirection`)
+    /// Resolution (see `crate::responsive::TextLayoutDirection`)
     /// samples the tab labels in logical order under `Auto`.
     /// Under a resolved RTL direction a *horizontal* tab list
     /// is visually reversed (first tab at the right) and the
@@ -466,6 +467,11 @@ impl Tabs {
     /// the logical previous tab, Left to the logical next tab.
     /// Logical indices, Home/End, typeahead, and the vertical
     /// list's Up/Down keys are unchanged; LTR is unchanged.
+    /// Under RTL a *vertical* tab list additionally moves to
+    /// the inline-start (right) edge: the root row reverses so
+    /// the list sits right of the panel, and the underline
+    /// variant's accent border flips from the right edge to the
+    /// left edge (still facing the panel).
     #[must_use]
     pub fn direction(mut self, direction: ParagraphDirection) -> Tabs {
         self.direction = direction;
@@ -474,7 +480,7 @@ impl Tabs {
 
     /// Resolved writing direction for the current labels.
     #[must_use]
-    pub fn resolved_direction(&self) -> LayoutDirection {
+    pub fn resolved_direction(&self) -> TextLayoutDirection {
         let samples: Vec<&str> = self
             .entries
             .iter()
@@ -603,8 +609,12 @@ impl IntoElement for Tabs {
         }
         if self.variant == TabsVariant::Underline {
             header = if vertical {
+                let header = if layout_direction.is_rtl() {
+                    header.border_l_1()
+                } else {
+                    header.border_r_1()
+                };
                 header
-                    .border_r_1()
                     .border_color(colors.get(SemanticColor::Border))
                     .gap(tokens.spacing(1.0))
             } else {
@@ -663,7 +673,9 @@ impl IntoElement for Tabs {
                     } else {
                         background
                     });
-                    let tab = if vertical {
+                    let tab = if vertical && layout_direction.is_rtl() {
+                        tab.border_l_2()
+                    } else if vertical {
                         tab.border_r_2()
                     } else {
                         tab.border_b_2()
@@ -825,6 +837,11 @@ impl IntoElement for Tabs {
         } else {
             root.flex_col()
         };
+        if vertical && layout_direction.is_rtl() {
+            // Inline-start edge is the right: tab list right of
+            // the panel. Logical tab order is unchanged.
+            root = root.flex_row_reverse();
+        }
         if let Some(panel) = self.panel {
             root = if vertical {
                 root.child(div().flex_1().child(panel))

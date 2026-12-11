@@ -15,7 +15,8 @@
 
 use crate::icons::{Icon, IconKind};
 use crate::responsive::{
-    LayoutDirection, ResponsiveCondition, resolve_layout_direction_for_texts, wrap_responsive_rules,
+    ResponsiveCondition, TextLayoutDirection, resolve_layout_direction_for_texts,
+    wrap_responsive_rules,
 };
 use crate::semantic::SemanticColor;
 use crate::style::{Style, StyleProps};
@@ -311,7 +312,7 @@ impl Breadcrumb {
 
     /// Resolved writing direction for the current items.
     #[must_use]
-    pub fn resolved_direction(&self) -> LayoutDirection {
+    pub fn resolved_direction(&self) -> TextLayoutDirection {
         let samples: Vec<&str> = self.items.iter().map(|item| &**item.label).collect();
         resolve_layout_direction_for_texts(self.direction, &samples)
     }

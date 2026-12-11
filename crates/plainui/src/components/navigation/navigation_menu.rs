@@ -9,7 +9,8 @@
 //! `SelectionBehavior`.
 
 use crate::responsive::{
-    LayoutDirection, ResponsiveCondition, resolve_layout_direction_for_texts, wrap_responsive_rules,
+    ResponsiveCondition, TextLayoutDirection, resolve_layout_direction_for_texts,
+    wrap_responsive_rules,
 };
 use crate::semantic::SemanticColor;
 use crate::style::{Style, StyleProps};
@@ -408,9 +409,10 @@ impl NavigationMenu {
     /// the items within each section run right-to-left) and
     /// physical Left/Right keys swap: Right is logical
     /// previous, Left is logical next. Vertical menus keep
-    /// Up/Down logical navigation and are otherwise unchanged
-    /// (their item rows are not reversed); Home/End and LTR
-    /// are unchanged.
+    /// Up/Down logical navigation; under RTL each item row is
+    /// mirrored (label text at the inline-start right edge,
+    /// badge at the inline-end left edge) and section headers
+    /// right-align. Home/End and LTR are unchanged.
     #[must_use]
     pub fn direction(mut self, direction: ParagraphDirection) -> NavigationMenu {
         self.direction = direction;
@@ -419,7 +421,7 @@ impl NavigationMenu {
 
     /// Resolved writing direction for the current items.
     #[must_use]
-    pub fn resolved_direction(&self) -> LayoutDirection {
+    pub fn resolved_direction(&self) -> TextLayoutDirection {
         let samples: Vec<&str> = self
             .sections
             .iter()
@@ -744,13 +746,16 @@ impl IntoElement for NavigationMenu {
                         crate::accessibility::SemanticRole::Heading,
                     );
                     header_info.name = Some(header.clone().into());
-                    let header_el = div()
+                    let mut header_el = div()
                         .flex()
                         .px(tokens.spacing(3.0))
                         .pt(tokens.spacing(2.0))
                         .typography_token(tokens, TextSize::Xs, Weight::SemiBold, LineHeight::Snug)
-                        .text_color(colors.get(SemanticColor::MutedForeground))
-                        .child(header.clone());
+                        .text_color(colors.get(SemanticColor::MutedForeground));
+                    if rtl && !horizontal {
+                        header_el = header_el.text_right();
+                    }
+                    let header_el = header_el.child(header.clone());
                     group = group.child(crate::accessibility::wrap_accessible(
                         header_el.into_any_element(),
                         header_info,
@@ -790,7 +795,16 @@ impl IntoElement for NavigationMenu {
                     } else {
                         colors.get(SemanticColor::Foreground)
                     })
-                    .child(div().flex_1().child(item.label.clone()));
+                    .child(if rtl {
+                        div().flex_1().text_right().child(item.label.clone())
+                    } else {
+                        div().flex_1().child(item.label.clone())
+                    });
+                if rtl {
+                    // Badge at the inline-end edge, label text at
+                    // the inline-start edge (all orientations).
+                    entry = entry.flex_row_reverse();
+                }
                 if let Some(badge) = &item.badge {
                     entry = entry.child(
                         div()

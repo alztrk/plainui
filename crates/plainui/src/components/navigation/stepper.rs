@@ -11,7 +11,8 @@
 
 use crate::icons::{Icon, IconKind};
 use crate::responsive::{
-    LayoutDirection, ResponsiveCondition, resolve_layout_direction_for_texts, wrap_responsive_rules,
+    ResponsiveCondition, TextLayoutDirection, resolve_layout_direction_for_texts,
+    wrap_responsive_rules,
 };
 use crate::semantic::SemanticColor;
 use crate::style::{Style, StyleProps};
@@ -391,8 +392,11 @@ impl Stepper {
     /// Right is logical previous, Left is logical next. The
     /// check/number indicators are direction-symmetric and
     /// unchanged, connector fill still follows logical
-    /// progress (`index < current`), vertical steppers and
-    /// Up/Down/Home/End are unchanged, and LTR is unchanged.
+    /// progress (`index < current`), and Up/Down/Home/End are
+    /// unchanged; LTR is unchanged. A *vertical* stepper under
+    /// RTL mirrors each step row (indicator at the inline-start
+    /// right edge, texts to its left) and the connector's
+    /// alignment padding flips from left to right accordingly.
     #[must_use]
     pub fn direction(mut self, direction: ParagraphDirection) -> Stepper {
         self.direction = direction;
@@ -401,7 +405,7 @@ impl Stepper {
 
     /// Resolved writing direction for the current steps.
     #[must_use]
-    pub fn resolved_direction(&self) -> LayoutDirection {
+    pub fn resolved_direction(&self) -> TextLayoutDirection {
         let samples: Vec<&str> = self.steps.iter().map(|step| &**step.title).collect();
         resolve_layout_direction_for_texts(self.direction, &samples)
     }
@@ -808,7 +812,14 @@ impl IntoElement for Stepper {
                 );
             }
             cell = if vertical {
-                cell.flex_row().items_start().child(indicator).child(texts)
+                let cell = cell.flex_row().items_start();
+                let cell = if rtl {
+                    // Indicator at the inline-start (right) edge.
+                    cell.flex_row_reverse()
+                } else {
+                    cell
+                };
+                cell.child(indicator).child(texts)
             } else {
                 cell.flex_col().items_center().child(indicator).child(texts)
             };
@@ -823,7 +834,15 @@ impl IntoElement for Stepper {
                 root = root.child(cell);
                 if index + 1 < count {
                     let filled = index < current;
-                    root = root.child(div().flex().pl(tokens.spacing(4.0)).child(
+                    // Connector aligns under the indicator centre:
+                    // pad from the inline-start edge (left in LTR,
+                    // right under RTL, matching the reversed row).
+                    let connector_pad = if rtl {
+                        div().flex().pr(tokens.spacing(4.0))
+                    } else {
+                        div().flex().pl(tokens.spacing(4.0))
+                    };
+                    root = root.child(connector_pad.child(
                         div().w(px(2.0)).h(tokens.spacing(8.0)).bg(if filled {
                             colors.get(SemanticColor::Primary)
                         } else {

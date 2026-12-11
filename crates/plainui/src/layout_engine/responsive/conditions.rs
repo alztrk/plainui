@@ -263,8 +263,15 @@ impl ContainerCondition {
 /// `ParagraphDirection` (default `Auto`) and resolve it through
 /// this type at render time; all model indices/values stay in
 /// logical order regardless of the resolved direction.
+///
+/// Named `TextLayoutDirection` (not `LayoutDirection`) to avoid
+/// colliding with the layout engine's flex-direction type
+/// `crate::layout::LayoutDirection` (`Row`/`Column`/…): that type
+/// picks a box's main axis, this one only says whether inline
+/// progression follows writing direction. The two are independent
+/// axes of choice and both may appear in one component.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum LayoutDirection {
+pub enum TextLayoutDirection {
     /// Left-to-right inline progression (default).
     #[default]
     Ltr,
@@ -272,19 +279,19 @@ pub enum LayoutDirection {
     Rtl,
 }
 
-impl LayoutDirection {
+impl TextLayoutDirection {
     /// Whether this direction lays inline content right-to-left.
     #[must_use]
     pub const fn is_rtl(self) -> bool {
-        matches!(self, LayoutDirection::Rtl)
+        matches!(self, TextLayoutDirection::Rtl)
     }
 
     /// From a resolved text-engine direction.
     #[must_use]
-    pub const fn from_text_direction(direction: TextDirection) -> LayoutDirection {
+    pub const fn from_text_direction(direction: TextDirection) -> TextLayoutDirection {
         match direction {
-            TextDirection::Ltr => LayoutDirection::Ltr,
-            TextDirection::Rtl => LayoutDirection::Rtl,
+            TextDirection::Ltr => TextLayoutDirection::Ltr,
+            TextDirection::Rtl => TextLayoutDirection::Rtl,
         }
     }
 
@@ -292,17 +299,17 @@ impl LayoutDirection {
     #[must_use]
     pub const fn to_text_direction(self) -> TextDirection {
         match self {
-            LayoutDirection::Ltr => TextDirection::Ltr,
-            LayoutDirection::Rtl => TextDirection::Rtl,
+            TextLayoutDirection::Ltr => TextDirection::Ltr,
+            TextLayoutDirection::Rtl => TextDirection::Rtl,
         }
     }
 
     /// From a logical-property style direction.
     #[must_use]
-    pub const fn from_style_direction(direction: StyleDirection) -> LayoutDirection {
+    pub const fn from_style_direction(direction: StyleDirection) -> TextLayoutDirection {
         match direction {
-            StyleDirection::Ltr => LayoutDirection::Ltr,
-            StyleDirection::Rtl => LayoutDirection::Rtl,
+            StyleDirection::Ltr => TextLayoutDirection::Ltr,
+            StyleDirection::Rtl => TextLayoutDirection::Rtl,
         }
     }
 
@@ -310,8 +317,8 @@ impl LayoutDirection {
     #[must_use]
     pub const fn to_style_direction(self) -> StyleDirection {
         match self {
-            LayoutDirection::Ltr => StyleDirection::Ltr,
-            LayoutDirection::Rtl => StyleDirection::Rtl,
+            TextLayoutDirection::Ltr => StyleDirection::Ltr,
+            TextLayoutDirection::Rtl => StyleDirection::Rtl,
         }
     }
 
@@ -319,10 +326,10 @@ impl LayoutDirection {
     /// sample text: `Auto` resolves to LTR (the UAX #9 P3
     /// default, used when no sample text is available).
     #[must_use]
-    pub const fn from_paragraph_direction(mode: ParagraphDirection) -> LayoutDirection {
+    pub const fn from_paragraph_direction(mode: ParagraphDirection) -> TextLayoutDirection {
         match mode {
-            ParagraphDirection::Rtl => LayoutDirection::Rtl,
-            ParagraphDirection::Auto | ParagraphDirection::Ltr => LayoutDirection::Ltr,
+            ParagraphDirection::Rtl => TextLayoutDirection::Rtl,
+            ParagraphDirection::Auto | ParagraphDirection::Ltr => TextLayoutDirection::Ltr,
         }
     }
 
@@ -331,12 +338,12 @@ impl LayoutDirection {
     /// `Auto` uses the sample's first strong character, and
     /// `None`/strong-less samples resolve to LTR.
     #[must_use]
-    pub fn resolve(mode: ParagraphDirection, sample: Option<&str>) -> LayoutDirection {
+    pub fn resolve(mode: ParagraphDirection, sample: Option<&str>) -> TextLayoutDirection {
         match sample {
             Some(text) => {
-                LayoutDirection::from_text_direction(resolve_paragraph_direction(text, mode))
+                TextLayoutDirection::from_text_direction(resolve_paragraph_direction(text, mode))
             }
-            None => LayoutDirection::from_paragraph_direction(mode),
+            None => TextLayoutDirection::from_paragraph_direction(mode),
         }
     }
 
@@ -346,13 +353,16 @@ impl LayoutDirection {
     /// [`first_strong_direction`]), defaulting to LTR when none
     /// of the samples has one.
     #[must_use]
-    pub fn resolve_for_texts(mode: ParagraphDirection, samples: &[&str]) -> LayoutDirection {
+    pub fn resolve_for_texts(mode: ParagraphDirection, samples: &[&str]) -> TextLayoutDirection {
         match mode {
             ParagraphDirection::Auto => samples
                 .iter()
                 .find_map(|text| first_strong_direction(text))
-                .map_or(LayoutDirection::Ltr, LayoutDirection::from_text_direction),
-            explicit => LayoutDirection::from_paragraph_direction(explicit),
+                .map_or(
+                    TextLayoutDirection::Ltr,
+                    TextLayoutDirection::from_text_direction,
+                ),
+            explicit => TextLayoutDirection::from_paragraph_direction(explicit),
         }
     }
 
@@ -368,21 +378,24 @@ impl LayoutDirection {
 }
 
 /// Resolve a requested [`ParagraphDirection`] plus an optional
-/// sample text to a concrete [`LayoutDirection`]. Free-function
-/// form of [`LayoutDirection::resolve`] for component builders.
+/// sample text to a concrete [`TextLayoutDirection`]. Free-function
+/// form of [`TextLayoutDirection::resolve`] for component builders.
 #[must_use]
-pub fn resolve_layout_direction(mode: ParagraphDirection, sample: Option<&str>) -> LayoutDirection {
-    LayoutDirection::resolve(mode, sample)
+pub fn resolve_layout_direction(
+    mode: ParagraphDirection,
+    sample: Option<&str>,
+) -> TextLayoutDirection {
+    TextLayoutDirection::resolve(mode, sample)
 }
 
 /// Resolve a requested [`ParagraphDirection`] against several
 /// sample texts (logical order) to a concrete
-/// [`LayoutDirection`]. Free-function form of
-/// [`LayoutDirection::resolve_for_texts`].
+/// [`TextLayoutDirection`]. Free-function form of
+/// [`TextLayoutDirection::resolve_for_texts`].
 #[must_use]
 pub fn resolve_layout_direction_for_texts(
     mode: ParagraphDirection,
     samples: &[&str],
-) -> LayoutDirection {
-    LayoutDirection::resolve_for_texts(mode, samples)
+) -> TextLayoutDirection {
+    TextLayoutDirection::resolve_for_texts(mode, samples)
 }

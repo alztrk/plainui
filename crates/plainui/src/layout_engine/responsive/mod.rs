@@ -28,12 +28,20 @@
 //! same machinery for layout-level changes (direction, gaps).
 //!
 //! Writing direction for navigation-style components is resolved
-//! separately through [`LayoutDirection`]: a component stores the
+//! separately through [`TextLayoutDirection`]: a component stores the
 //! owner's requested text-engine `ParagraphDirection` and resolves
 //! it (against sample label text under `Auto`) with
 //! [`resolve_layout_direction`] / [`resolve_layout_direction_for_texts`].
 //! Logical model order is never changed by resolution — only
 //! visual row order and physical Left/Right key mapping.
+//!
+//! `TextLayoutDirection` (`Ltr`/`Rtl`) is intentionally distinct
+//! from the layout engine's flex `crate::layout::LayoutDirection`
+//! (`Row`/`Column`/`RowReverse`/`ColumnReverse`): the former is a
+//! resolved writing direction derived from the text engine, the
+//! latter is a box's main-axis choice. They answer different
+//! questions and must not share a name (they previously collided
+//! in the prelude).
 
 mod conditions;
 mod observed;
@@ -41,7 +49,7 @@ mod registry;
 mod scope_peer;
 mod wrapper;
 pub use conditions::{
-    ContainerCondition, LayoutDirection, ResponsiveCondition, ResponsiveOrientation,
+    ContainerCondition, ResponsiveCondition, ResponsiveOrientation, TextLayoutDirection,
     resolve_layout_direction, resolve_layout_direction_for_texts,
 };
 pub(crate) use observed::sweep_observers;

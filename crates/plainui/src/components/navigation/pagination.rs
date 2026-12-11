@@ -11,7 +11,7 @@
 use crate::components::button::{Button, ButtonVariant};
 use crate::icons::{Icon, IconKind};
 use crate::responsive::{
-    LayoutDirection, ResponsiveCondition, resolve_layout_direction, wrap_responsive_rules,
+    ResponsiveCondition, TextLayoutDirection, resolve_layout_direction, wrap_responsive_rules,
 };
 use crate::semantic::SemanticColor;
 use crate::style::{Style, StyleProps};
@@ -382,7 +382,7 @@ impl Pagination {
 
     /// Resolved writing direction (no sample text: `Auto` is LTR).
     #[must_use]
-    pub fn resolved_direction(&self) -> LayoutDirection {
+    pub fn resolved_direction(&self) -> TextLayoutDirection {
         resolve_layout_direction(self.direction, None)
     }
 

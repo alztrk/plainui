@@ -17,6 +17,18 @@
 //! a drag and save once at drag end / on a discrete keyboard
 //! commit, so `FileStore` writes never happen per drag-move.
 //!
+//! Multi-panel dock layouts ([`save_layout_docks`] /
+//! [`load_layout_docks`] / [`LayoutDocksPersistence`]) store
+//! many [`DockLayoutState`]s under one key, one per panel id:
+//! entries are joined with `;`, each entry is
+//! `"<panel_id>=<edge>|<floating>|<x>|<y>"` (the per-panel
+//! encoding of [`save_layout_dock`]). Panel ids containing
+//! `;`, `=`, `|`, or a newline cannot round-trip and are
+//! skipped on save; malformed entries are skipped on load
+//! (the caller's fallback for that panel is kept). The
+//! singular [`load_layout_dock`] / [`save_layout_dock`] and
+//! [`LayoutDockPersistence`] formats are unchanged.
+//!
 //! Two usage shapes:
 //!
 //! * Stateless one-shot helpers ([`load_layout_ratio`],
@@ -26,7 +38,8 @@
 //!   themselves (e.g. `SplitPanel`, which has no resize
 //!   interaction and therefore no internal save trigger).
 //! * Retained bindings ([`LayoutRatioPersistence`],
-//!   [`LayoutBoolPersistence`], [`LayoutDockPersistence`]) for
+//!   [`LayoutBoolPersistence`], [`LayoutDockPersistence`],
+//!   [`LayoutDocksPersistence`]) for
 //!   per-frame rebuilds: construct
 //!   the binding once, hand clones to the builders, and their
 //!   load falls back to the binding's cached current value
@@ -290,20 +303,24 @@ pub struct DockLayoutState {
     pub float_position: (f32, f32),
 }
 
-/// Load a [`DockLayoutState`] from `store`, or return `fallback`
-/// when absent or any field is missing/unparsable/non-finite.
-#[must_use]
-pub fn load_layout_dock(
-    store: &dyn PersistStore,
-    key: &str,
-    fallback: DockLayoutState,
-) -> DockLayoutState {
-    let Some(raw) = load_typed(store, key, |raw: &str| Some(raw.trim().to_string())) else {
-        return fallback;
-    };
+fn encode_dock_state(state: DockLayoutState) -> String {
+    let sanitize = |value: f32| if value.is_finite() { value } else { 0.0 };
+    format!(
+        "{}|{}|{}|{}",
+        state.dock.map_or("none", EdgeSide::name),
+        state.floating,
+        sanitize(state.float_position.0),
+        sanitize(state.float_position.1)
+    )
+}
+
+/// Decode one `"<edge>|<floating>|<x>|<y>"` entry; `None` when
+/// any field is missing/unparsable/non-finite (singular-load
+/// semantics: the caller keeps its fallback).
+fn decode_dock_state(raw: &str) -> Option<DockLayoutState> {
     let parts: Vec<&str> = raw.split('|').collect();
     if parts.len() != 4 {
-        return fallback;
+        return None;
     }
     let dock = if parts[0] == "none" {
         Some(None)
@@ -315,19 +332,33 @@ pub fn load_layout_dock(
         parts[2].parse::<f32>(),
         parts[3].parse::<f32>(),
     ) else {
-        return fallback;
+        return None;
     };
     if !x.is_finite() || !y.is_finite() {
-        return fallback;
+        return None;
     }
     match dock {
-        Some(dock) => DockLayoutState {
+        Some(dock) => Some(DockLayoutState {
             dock,
             floating,
             float_position: (x, y),
-        },
-        None => fallback,
+        }),
+        None => None,
     }
+}
+
+/// Load a [`DockLayoutState`] from `store`, or return `fallback`
+/// when absent or any field is missing/unparsable/non-finite.
+#[must_use]
+pub fn load_layout_dock(
+    store: &dyn PersistStore,
+    key: &str,
+    fallback: DockLayoutState,
+) -> DockLayoutState {
+    let Some(raw) = load_typed(store, key, |raw: &str| Some(raw.trim().to_string())) else {
+        return fallback;
+    };
+    decode_dock_state(&raw).unwrap_or(fallback)
 }
 
 /// Save a [`DockLayoutState`] under `key`. Non-finite position
@@ -337,15 +368,94 @@ pub fn save_layout_dock(
     key: &str,
     state: DockLayoutState,
 ) -> Result<(), PersistenceError> {
-    let sanitize = |value: f32| if value.is_finite() { value } else { 0.0 };
-    let encoded = format!(
-        "{}|{}|{}|{}",
-        state.dock.map_or("none", EdgeSide::name),
-        state.floating,
-        sanitize(state.float_position.0),
-        sanitize(state.float_position.1)
-    );
+    let encoded = encode_dock_state(state);
     save_typed(store, key, &encoded, |value: &String| value.clone())
+}
+
+/// Whether `panel_id` can round-trip through the multi-panel
+/// encoding (`"<panel_id>=..."` entries joined with `;`): ids
+/// containing `;`, `=`, `|`, or a newline are rejected.
+fn dock_panel_id_encodable(panel_id: &str) -> bool {
+    !panel_id.is_empty()
+        && !panel_id
+            .chars()
+            .any(|c| c == ';' || c == '=' || c == '|' || c == '\n' || c == '\r')
+}
+
+/// Encode multi-panel entries: `"<id>=<edge>|<floating>|<x>|<y>"`
+/// joined with `;`. Entries whose panel id cannot round-trip
+/// (see module docs) are skipped. An empty result encodes as
+/// the empty string.
+fn encode_layout_docks(entries: &[(impl AsRef<str>, DockLayoutState)]) -> String {
+    let mut encoded = String::new();
+    for (panel_id, state) in entries {
+        let panel_id = panel_id.as_ref();
+        if !dock_panel_id_encodable(panel_id) {
+            continue;
+        }
+        if !encoded.is_empty() {
+            encoded.push(';');
+        }
+        encoded.push_str(panel_id);
+        encoded.push('=');
+        encoded.push_str(&encode_dock_state(*state));
+    }
+    encoded
+}
+
+/// Save many panels' [`DockLayoutState`]s under one `key` (see
+/// module docs for the exact format). Non-finite position
+/// components are written as `0`; unencodable panel ids are
+/// skipped. Saving an empty slice writes the empty string.
+pub fn save_layout_docks(
+    store: &dyn PersistStore,
+    key: &str,
+    entries: &[(impl AsRef<str>, DockLayoutState)],
+) -> Result<(), PersistenceError> {
+    let encoded = encode_layout_docks(entries);
+    save_typed(store, key, &encoded, |value: &String| value.clone())
+}
+
+/// Load the multi-panel dock layout under `key`, resolved
+/// against `fallback` entries: the result has one entry per
+/// fallback entry, in fallback order — the stored state where
+/// the id was stored and decodable, otherwise the fallback
+/// state. Stored ids with no fallback entry are ignored (the
+/// result never invents panels the caller did not ask about);
+/// malformed/duplicate stored entries are skipped (first
+/// decodable occurrence wins). Absent/unreadable store values
+/// yield the fallbacks unchanged.
+#[must_use]
+pub fn load_layout_docks(
+    store: &dyn PersistStore,
+    key: &str,
+    fallback: &[(String, DockLayoutState)],
+) -> Vec<(String, DockLayoutState)> {
+    let stored: Vec<(String, DockLayoutState)> =
+        match load_typed(store, key, |raw: &str| Some(raw.trim().to_string())) {
+            Some(raw) if !raw.is_empty() => raw
+                .split(';')
+                .filter_map(|entry| {
+                    let (panel_id, state) = entry.split_once('=')?;
+                    let panel_id = panel_id.trim();
+                    if !dock_panel_id_encodable(panel_id) {
+                        return None;
+                    }
+                    decode_dock_state(state).map(|state| (panel_id.to_string(), state))
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
+    fallback
+        .iter()
+        .map(|(panel_id, state)| {
+            let resolved = stored
+                .iter()
+                .find(|(stored_id, _)| stored_id == panel_id)
+                .map_or(*state, |(_, stored_state)| *stored_state);
+            (panel_id.clone(), resolved)
+        })
+        .collect()
 }
 
 /// Retained dock binding behind the `DockablePanel::persist_dock*`
@@ -434,6 +544,136 @@ impl LayoutDockPersistence {
         match save_layout_dock(&*self.inner.store, &self.inner.key, state) {
             Ok(()) => {
                 *self.inner.last_saved.borrow_mut() = Some(state);
+                *self.inner.last_error.borrow_mut() = None;
+                Ok(())
+            }
+            Err(error) => {
+                *self.inner.last_error.borrow_mut() = Some(error.to_string());
+                Err(error)
+            }
+        }
+    }
+}
+
+/// Retained multi-panel dock binding (see
+/// [`save_layout_docks`] for the format); same contract as
+/// [`LayoutDockPersistence`], for layouts rebuilt per frame
+/// (e.g. one `DockLayout` whose panels dock/float between
+/// zones). Entries are compared as whole vectors for the
+/// duplicate-write skip, so entry order is significant:
+/// keep a stable order across rebuilds.
+#[derive(Clone)]
+pub struct LayoutDocksPersistence {
+    inner: Rc<DocksInner>,
+}
+
+struct DocksInner {
+    store: Rc<dyn PersistStore>,
+    key: String,
+    current: RefCell<Option<Vec<(String, DockLayoutState)>>>,
+    last_saved: RefCell<Option<Vec<(String, DockLayoutState)>>>,
+    last_error: RefCell<Option<String>>,
+}
+
+impl std::fmt::Debug for LayoutDocksPersistence {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LayoutDocksPersistence")
+            .field("key", &self.inner.key)
+            .field("current", &self.inner.current.borrow())
+            .field("last_error", &self.inner.last_error.borrow())
+            .finish()
+    }
+}
+
+impl LayoutDocksPersistence {
+    /// New binding for `store`/`key` (no IO until first load/save).
+    #[must_use]
+    pub fn new(store: Rc<dyn PersistStore>, key: impl Into<String>) -> LayoutDocksPersistence {
+        LayoutDocksPersistence {
+            inner: Rc::new(DocksInner {
+                store,
+                key: key.into(),
+                current: RefCell::new(None),
+                last_saved: RefCell::new(None),
+                last_error: RefCell::new(None),
+            }),
+        }
+    }
+
+    /// Storage key.
+    #[must_use]
+    pub fn key(&self) -> &str {
+        &self.inner.key
+    }
+
+    /// Current cached entries, when loaded/tracked/saved already.
+    #[must_use]
+    pub fn current(&self) -> Option<Vec<(String, DockLayoutState)>> {
+        self.inner.current.borrow().clone()
+    }
+
+    /// Last save error message, when the most recent save failed.
+    #[must_use]
+    pub fn last_error(&self) -> Option<String> {
+        self.inner.last_error.borrow().clone()
+    }
+
+    /// Cached entries when present, otherwise load from the
+    /// store once (resolved against `fallback` via
+    /// [`load_layout_docks`]) and cache them. When a cache
+    /// exists it wins wholesale — `fallback` entries for
+    /// panels added later are *not* merged in, so re-resolve
+    /// additions with [`Self::state_for`] or
+    /// [`load_layout_docks`] instead.
+    pub fn load_or(
+        &self,
+        fallback: &[(String, DockLayoutState)],
+    ) -> Vec<(String, DockLayoutState)> {
+        if let Some(current) = self.inner.current.borrow().clone() {
+            return current;
+        }
+        let value = load_layout_docks(&*self.inner.store, &self.inner.key, fallback);
+        *self.inner.current.borrow_mut() = Some(value.clone());
+        value
+    }
+
+    /// Cached state for one panel: the binding's current entry
+    /// when present, otherwise `fallback`. (After a
+    /// [`Self::load_or`] that populated the cache, an unknown
+    /// panel id still resolves to `fallback` here rather than
+    /// being dropped.)
+    #[must_use]
+    pub fn state_for(&self, panel_id: &str, fallback: DockLayoutState) -> DockLayoutState {
+        self.inner
+            .current
+            .borrow()
+            .as_ref()
+            .and_then(|entries| {
+                entries
+                    .iter()
+                    .find(|(id, _)| id == panel_id)
+                    .map(|(_, state)| *state)
+            })
+            .unwrap_or(fallback)
+    }
+
+    /// Remember `entries` without any IO.
+    pub fn track(&self, entries: Vec<(String, DockLayoutState)>) {
+        *self.inner.current.borrow_mut() = Some(entries);
+    }
+
+    /// Persist `entries`, skipping the write when they are
+    /// already the last saved entries. Intended for discrete
+    /// commits (a dock drop, a float drag end) — never per
+    /// drag-move.
+    pub fn save(&self, entries: Vec<(String, DockLayoutState)>) -> Result<(), PersistenceError> {
+        *self.inner.current.borrow_mut() = Some(entries.clone());
+        if self.inner.last_saved.borrow().as_ref() == Some(&entries) {
+            return Ok(());
+        }
+        match save_layout_docks(&*self.inner.store, &self.inner.key, &entries) {
+            Ok(()) => {
+                *self.inner.last_saved.borrow_mut() = Some(entries);
                 *self.inner.last_error.borrow_mut() = None;
                 Ok(())
             }

@@ -18,12 +18,15 @@ pub mod title_bar;
 pub mod toolbar;
 
 pub use dockable_panel::{
-    DockFloatHandler, DockLayout, DockablePanel, DockablePanelConfig, DockablePanelHandle,
+    DOCK_ZONE_FRACTION, DockDropHandler, DockDropTarget, DockDropTargets, DockDropZone,
+    DockFloatHandler, DockLayout, DockPreview, DockZone, DockablePanel, DockablePanelConfig,
+    DockablePanelHandle, dock_drop_zone_at, dock_preview_rect, dock_zone_at, new_dock_drop_targets,
+    upsert_dock_drop_target,
 };
 pub use layout_persistence::{
-    DockLayoutState, LayoutBoolPersistence, LayoutDockPersistence, LayoutRatioPersistence,
-    load_layout_bool, load_layout_dock, load_layout_ratio, save_layout_bool, save_layout_dock,
-    save_layout_ratio,
+    DockLayoutState, LayoutBoolPersistence, LayoutDockPersistence, LayoutDocksPersistence,
+    LayoutRatioPersistence, load_layout_bool, load_layout_dock, load_layout_docks,
+    load_layout_ratio, save_layout_bool, save_layout_dock, save_layout_docks, save_layout_ratio,
 };
 pub use resizable_panel::{ResizablePanel, ResizablePanelConfig, ResizablePanelHandle};
 pub use sidebar::{

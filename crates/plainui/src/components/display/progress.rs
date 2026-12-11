@@ -129,7 +129,7 @@ impl ProgressBar {
     /// Determinate progress at `percent` (`0..=100`, clamped).
     #[must_use]
     pub fn percent(id: impl Into<gpui::ElementId>, percent: f32) -> ProgressBar {
-        ProgressBar {
+        let bar = ProgressBar {
             styles: StyleProps::default(),
             accessibility: crate::accessibility::AccessibilityInfo::for_role(
                 crate::accessibility::SemanticRole::ProgressBar,
@@ -142,14 +142,17 @@ impl ProgressBar {
             id: id.into(),
             motion: None,
             effect: None,
-        }
+        };
+        let mut defaults = (*crate::config::current().progress).clone();
+        defaults.indeterminate = None;
+        bar.config(defaults)
     }
 
     /// Indeterminate progress (pulsing fill; schedules frames only
     /// while rendered).
     #[must_use]
     pub fn indeterminate(id: impl Into<gpui::ElementId>) -> ProgressBar {
-        ProgressBar {
+        let bar = ProgressBar {
             styles: StyleProps::default(),
             accessibility: crate::accessibility::AccessibilityInfo::for_role(
                 crate::accessibility::SemanticRole::ProgressBar,
@@ -162,7 +165,10 @@ impl ProgressBar {
             id: id.into(),
             motion: None,
             effect: None,
-        }
+        };
+        let mut defaults = (*crate::config::current().progress).clone();
+        defaults.indeterminate = None;
+        bar.config(defaults)
     }
 
     /// Reusable style overrides (merged over the component defaults).
@@ -223,6 +229,8 @@ impl ProgressBar {
 
     /// Apply a reusable [`ProgressBarConfig`]: only set fields are applied;
     /// later builders override the config.
+    /// Constructors auto-apply the global/scoped config first
+    /// (built-in → global/scoped → explicit `.config(..)` → builders).
     #[must_use]
     pub fn config(mut self, config: ProgressBarConfig) -> ProgressBar {
         if let Some(v) = config.indeterminate {

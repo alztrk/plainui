@@ -271,7 +271,7 @@ impl CommandPalette {
         if let Some(effect) = defaults.effect {
             palette.effect = Some(*effect);
         }
-        palette
+        palette.config((*crate::config::current().command_palette).clone())
     }
 
     /// Trigger element shown in place (empty = programmatic only).
@@ -352,6 +352,8 @@ impl CommandPalette {
 
     /// Apply a reusable [`CommandPaletteConfig`]: only set fields are
     /// applied; later builders override the config.
+    /// Constructors auto-apply the global/scoped config first
+    /// (built-in → global/scoped → explicit `.config(..)` → builders).
     #[must_use]
     pub fn config(mut self, config: CommandPaletteConfig) -> CommandPalette {
         if let Some(v) = config.placeholder {

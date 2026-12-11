@@ -142,7 +142,7 @@ impl AspectRatio {
     /// non-finite values fall back to 1.0).
     #[must_use]
     pub fn new(ratio: f32) -> AspectRatio {
-        AspectRatio {
+        let aspect = AspectRatio {
             theme: None,
             ratio: sanitize_ratio(ratio),
             child: None,
@@ -153,7 +153,10 @@ impl AspectRatio {
             accessibility: crate::accessibility::AccessibilityInfo::for_role(
                 crate::accessibility::SemanticRole::Group,
             ),
-        }
+        };
+        let mut defaults = (*crate::config::current().aspect_ratio).clone();
+        defaults.ratio = None;
+        aspect.config(defaults)
     }
 
     /// New box from a `width`/`height` pair (height 0 → ratio 1.0).
@@ -237,6 +240,8 @@ impl AspectRatio {
 
     /// Apply a reusable [`AspectRatioConfig`]: only set fields are
     /// applied; later builders override the config.
+    /// Constructors auto-apply the global/scoped config first
+    /// (built-in → global/scoped → explicit `.config(..)` → builders).
     #[must_use]
     pub fn config(mut self, config: AspectRatioConfig) -> AspectRatio {
         if let Some(v) = config.ratio {

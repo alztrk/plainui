@@ -22,6 +22,7 @@ pub(super) struct OverlayContent {
     pub(super) modal: bool,
     pub(super) drag_offset: f32,
     pub(super) resize_size: Option<f32>,
+    pub(super) direction: crate::text_engine::ParagraphDirection,
 }
 
 pub(super) struct OverlayContentState {
@@ -39,8 +40,16 @@ impl OverlayContent {
         content_size: Size<Pixels>,
         viewport: Bounds<Pixels>,
     ) -> OverlayFrame {
+        // Single placement computation site for anchored layers:
+        // mirror Top/Bottom Start/End under a resolved RTL
+        // direction before handing the config to the engine.
+        let resolved =
+            crate::responsive::TextLayoutDirection::from_paragraph_direction(self.direction);
         match self.mode {
-            LayerMode::Anchored => compute_overlay(anchor, content_size, viewport, &self.config),
+            LayerMode::Anchored => {
+                let config = mirror_overlay_config(self.config, resolved);
+                compute_overlay(anchor, content_size, viewport, &config)
+            }
             LayerMode::Center => {
                 let pad = f32::from(self.config.padding);
                 let width = content_size
@@ -131,7 +140,10 @@ impl OverlayContent {
                     .height
                     .min((viewport.size.height - px(pad * 2.0)).max(px(0.0)));
                 let stack_offset = px((f32::from(height) + gap) * index as f32);
-                let x = if position.is_start() {
+                // Toast Start/End are logical: under RTL the
+                // inline-start corner is the physical right.
+                let at_start = position.is_start() ^ resolved.is_rtl();
+                let x = if at_start {
                     viewport.origin.x + px(pad)
                 } else if position.is_center() {
                     viewport.origin.x + (viewport.size.width - width) / 2.0

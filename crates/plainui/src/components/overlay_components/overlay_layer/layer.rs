@@ -44,6 +44,7 @@ pub struct AnchoredLayer {
     pub(super) menu_focus: Option<FocusHandle>,
     pub(super) deferred: Option<AnyElement>,
     pub(super) drag: Option<DragSpec>,
+    pub(super) direction: crate::text_engine::ParagraphDirection,
 }
 
 impl AnchoredLayer {
@@ -83,6 +84,7 @@ impl AnchoredLayer {
             menu_focus: None,
             deferred: None,
             drag: None,
+            direction: crate::text_engine::ParagraphDirection::Auto,
         }
     }
 
@@ -90,6 +92,21 @@ impl AnchoredLayer {
     /// ignored for other layer modes).
     pub(crate) fn drag(mut self, drag: Option<DragSpec>) -> AnchoredLayer {
         self.drag = drag;
+        self
+    }
+
+    /// Requested writing direction (default `Auto`, resolving
+    /// LTR — the layer has no sample text). Under a resolved
+    /// RTL direction anchored Top/Bottom `Start`/`End`
+    /// placements mirror horizontally (see
+    /// [`mirror_placement`]) and toast-corner `Start`/`End`
+    /// positions swap sides; physical `Edge` sides and
+    /// Left/Right placements are unchanged.
+    pub(crate) fn direction(
+        mut self,
+        direction: crate::text_engine::ParagraphDirection,
+    ) -> AnchoredLayer {
+        self.direction = direction;
         self
     }
 
@@ -301,6 +318,7 @@ impl Element for AnchoredLayer {
                 modal: self.modal,
                 drag_offset: drag_offset_now,
                 resize_size: resize_now,
+                direction: self.direction,
             })
             .with_priority(self.priority())
             .into_any_element();

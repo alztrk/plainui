@@ -282,7 +282,10 @@ impl Dialog {
         self
     }
 
-    /// Reusable configuration.
+    /// Reusable configuration. Constructors auto-apply the
+    /// global/scoped component config, then the named preset (when
+    /// one is configured), first; an explicit `.config(..)` here
+    /// overrides both.
     #[must_use]
     pub fn config(mut self, config: DialogConfig) -> Dialog {
         self.config = self.config.merged(config);

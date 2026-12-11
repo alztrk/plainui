@@ -163,7 +163,7 @@ impl Sheet {
     /// resizable-with-snap-points on by default).
     #[must_use]
     pub fn new() -> Sheet {
-        Sheet {
+        let sheet = Sheet {
             header: None,
             body: None,
             footer: None,
@@ -176,7 +176,8 @@ impl Sheet {
             focus_handles: Vec::new(),
             theme: None,
             accessibility: AccessibilityInfo::for_role(SemanticRole::Dialog),
-        }
+        };
+        sheet.config((*crate::config::current().sheet).clone())
     }
 
     /// Header slot content (rendered in the drawer's header row,
@@ -264,6 +265,9 @@ impl Sheet {
     }
 
     /// Reusable configuration (merged over the current defaults).
+    /// Constructors auto-apply the global/scoped `sheet` config
+    /// first (built-in → global/scoped → explicit `.config(..)` →
+    /// builders; a named drawer preset still applies last, at render).
     #[must_use]
     pub fn config(mut self, config: SheetConfig) -> Sheet {
         self.config = self.config.merged(config);

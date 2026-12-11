@@ -143,7 +143,7 @@ impl Kbd {
     /// New single-key cap.
     #[must_use]
     pub fn new(key: impl Into<gpui::SharedString>) -> Kbd {
-        Kbd {
+        let kbd = Kbd {
             theme: None,
             keys: vec![key.into()],
             separator: "+".into(),
@@ -155,7 +155,8 @@ impl Kbd {
             accessibility: crate::accessibility::AccessibilityInfo::for_role(
                 crate::accessibility::SemanticRole::StaticText,
             ),
-        }
+        };
+        kbd.config((*crate::config::current().kbd).clone())
     }
 
     /// Key-combination cap: one cap per part joined by the separator
@@ -247,6 +248,8 @@ impl Kbd {
 
     /// Apply a reusable [`KbdConfig`]: only set fields are applied;
     /// later builders override the config.
+    /// Constructors auto-apply the global/scoped config first
+    /// (built-in → global/scoped → explicit `.config(..)` → builders).
     #[must_use]
     pub fn config(mut self, config: KbdConfig) -> Kbd {
         if let Some(v) = config.separator {

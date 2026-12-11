@@ -448,7 +448,7 @@ impl Alert {
     /// New alert of `variant` (default icon follows the variant).
     #[must_use]
     pub fn new(variant: AlertVariant) -> Alert {
-        Alert {
+        let alert = Alert {
             theme: None,
             variant,
             title: None,
@@ -468,7 +468,10 @@ impl Alert {
             accessibility: crate::accessibility::AccessibilityInfo::for_role(
                 crate::accessibility::SemanticRole::Alert,
             ),
-        }
+        };
+        let mut defaults = (*crate::config::current().alert).clone();
+        defaults.variant = None;
+        alert.config(defaults)
     }
 
     /// Reusable style overrides (merged over the component defaults).
@@ -528,7 +531,9 @@ impl Alert {
     }
 
     /// Apply a reusable [`AlertConfig`]: only set fields are applied;
-    /// later builders override the config.
+    /// later builders override the config. Constructors auto-apply
+    /// the global/scoped config first (built-in → global/scoped →
+    /// explicit `.config(..)` → builders).
     #[must_use]
     pub fn config(mut self, config: AlertConfig) -> Alert {
         if let Some(v) = config.variant {
@@ -785,7 +790,7 @@ impl Banner {
     /// New banner of `variant` (default icon follows the variant).
     #[must_use]
     pub fn new(variant: AlertVariant) -> Banner {
-        Banner {
+        let banner = Banner {
             theme: None,
             variant,
             title: None,
@@ -805,7 +810,10 @@ impl Banner {
             accessibility: crate::accessibility::AccessibilityInfo::for_role(
                 crate::accessibility::SemanticRole::Alert,
             ),
-        }
+        };
+        let mut defaults = (*crate::config::current().banner).clone();
+        defaults.variant = None;
+        banner.config(defaults)
     }
 
     /// Reusable style overrides (merged over the component defaults).
@@ -865,7 +873,9 @@ impl Banner {
     }
 
     /// Apply a reusable [`AlertConfig`]: only set fields are applied;
-    /// later builders override the config.
+    /// later builders override the config. Constructors auto-apply
+    /// the global/scoped config first (built-in → global/scoped →
+    /// explicit `.config(..)` → builders).
     #[must_use]
     pub fn config(mut self, config: AlertConfig) -> Banner {
         if let Some(v) = config.variant {

@@ -175,7 +175,7 @@ impl Image {
     /// (path, URI, embedded asset, `Arc<RenderImage>`, custom loader).
     #[must_use]
     pub fn new(source: impl Into<gpui::ImageSource>) -> Image {
-        Image {
+        let image = Image {
             theme: None,
             source: Some(source.into()),
             fallback: None,
@@ -190,7 +190,8 @@ impl Image {
             accessibility: crate::accessibility::AccessibilityInfo::for_role(
                 crate::accessibility::SemanticRole::Image,
             ),
-        }
+        };
+        image.config((*crate::config::current().image).clone())
     }
 
     /// Reusable style overrides (merged over the component defaults).
@@ -251,6 +252,8 @@ impl Image {
 
     /// Apply a reusable [`ImageConfig`]: only set fields are applied;
     /// later builders override the config.
+    /// Constructors auto-apply the global/scoped config first
+    /// (built-in → global/scoped → explicit `.config(..)` → builders).
     #[must_use]
     pub fn config(mut self, config: ImageConfig) -> Image {
         if let Some(v) = config.fit {

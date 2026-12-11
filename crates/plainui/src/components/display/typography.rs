@@ -249,7 +249,7 @@ impl Typography {
         text: impl Into<gpui::SharedString>,
         variant: TypographyVariant,
     ) -> Typography {
-        Typography {
+        let typography = Typography {
             theme: None,
             text: text.into(),
             variant,
@@ -261,7 +261,10 @@ impl Typography {
             motion: None,
             effect: None,
             accessibility: crate::accessibility::AccessibilityInfo::for_role(variant.role()),
-        }
+        };
+        let mut defaults = (*crate::config::current().typography).clone();
+        defaults.variant = None;
+        typography.config(defaults)
     }
 
     /// Display preset (`3xl`/bold/tight).
@@ -346,6 +349,8 @@ impl Typography {
 
     /// Apply a reusable [`TypographyConfig`]: only set fields are
     /// applied; later builders override the config.
+    /// Constructors auto-apply the global/scoped config first
+    /// (built-in → global/scoped → explicit `.config(..)` → builders).
     #[must_use]
     pub fn config(mut self, config: TypographyConfig) -> Typography {
         if let Some(v) = config.variant {

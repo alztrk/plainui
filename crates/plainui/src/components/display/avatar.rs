@@ -199,7 +199,7 @@ impl Avatar {
         if let Some(effect) = defaults.effect {
             avatar.effect = Some(*effect);
         }
-        avatar
+        avatar.config((*crate::config::current().avatar).clone())
     }
 
     /// Reusable style overrides (merged over the component defaults).
@@ -260,6 +260,8 @@ impl Avatar {
 
     /// Apply a reusable [`AvatarConfig`]: only set fields are applied;
     /// later builders override the config.
+    /// Constructors auto-apply the global/scoped config first
+    /// (built-in → global/scoped → explicit `.config(..)` → builders).
     #[must_use]
     pub fn config(mut self, config: AvatarConfig) -> Avatar {
         if let Some(v) = config.size {

@@ -193,7 +193,7 @@ impl Card {
         if let Some(effect) = defaults.effect {
             card.effect = Some(*effect);
         }
-        card
+        card.config((*crate::config::current().card).clone())
     }
 
     /// Reusable style overrides (merged over the component variant).
@@ -254,6 +254,8 @@ impl Card {
 
     /// Apply a reusable [`CardConfig`]: only set fields are applied;
     /// later builders override the config.
+    /// Constructors auto-apply the global/scoped config first
+    /// (built-in → global/scoped → explicit `.config(..)` → builders).
     #[must_use]
     pub fn config(mut self, config: CardConfig) -> Card {
         if let Some(v) = config.elevated {

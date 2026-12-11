@@ -1,9 +1,11 @@
 //! Timeline: vertical or horizontal event list (dot + connector
 //! line + title/time/description per event).
 
+use crate::responsive::{TextLayoutDirection, resolve_layout_direction_for_texts};
 use crate::semantic::SemanticColor;
 use crate::style::{Style, StyleProps};
 use crate::styling::TokenStyleExt;
+use crate::text_engine::ParagraphDirection;
 use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{LineHeight, Radius, TextSize, Weight};
 use gpui::{AnyElement, ElementId, Hsla, IntoElement, ParentElement, Styled, div, px};
@@ -96,6 +98,8 @@ pub struct TimelineConfig {
     /// Alternate event sides (vertical only; horizontal layout is
     /// inherently centred and ignores this flag).
     pub alternate: Option<bool>,
+    /// Requested writing direction (default `Auto`).
+    pub direction: Option<ParagraphDirection>,
     /// Base + conditional styles.
     pub styles: StyleProps,
     /// Motion applied to the whole component (config-level).
@@ -114,6 +118,7 @@ impl TimelineConfig {
         TimelineConfig {
             orientation: None,
             alternate: None,
+            direction: None,
             styles: StyleProps::new(),
             accessibility: crate::accessibility::AccessibilityConfig::new(),
             motion: None,
@@ -126,6 +131,13 @@ impl TimelineConfig {
     #[must_use]
     pub const fn orientation(mut self, value: TimelineOrientation) -> TimelineConfig {
         self.orientation = Some(value);
+        self
+    }
+
+    /// Set requested writing direction.
+    #[must_use]
+    pub const fn direction(mut self, value: ParagraphDirection) -> TimelineConfig {
+        self.direction = Some(value);
         self
     }
 
@@ -204,6 +216,7 @@ pub struct Timeline {
     theme: Option<Theme>,
     orientation: TimelineOrientation,
     alternate: bool,
+    direction: ParagraphDirection,
     events: Vec<TimelineEvent>,
     styles: StyleProps,
     identity: Option<ElementId>,
@@ -228,10 +241,11 @@ impl Timeline {
     /// New empty vertical timeline.
     #[must_use]
     pub fn new() -> Timeline {
-        Timeline {
+        let timeline = Timeline {
             theme: None,
             orientation: TimelineOrientation::default(),
             alternate: false,
+            direction: ParagraphDirection::Auto,
             events: Vec::new(),
             styles: StyleProps::default(),
             identity: None,
@@ -240,7 +254,8 @@ impl Timeline {
             accessibility: crate::accessibility::AccessibilityInfo::for_role(
                 crate::accessibility::SemanticRole::List,
             ),
-        }
+        };
+        timeline.config((*crate::config::current().timeline).clone())
     }
 
     /// Reusable style overrides (merged over the component defaults).
@@ -301,6 +316,8 @@ impl Timeline {
 
     /// Apply a reusable [`TimelineConfig`]: only set fields are
     /// applied; later builders override the config.
+    /// Constructors auto-apply the global/scoped config first
+    /// (built-in → global/scoped → explicit `.config(..)` → builders).
     #[must_use]
     pub fn config(mut self, config: TimelineConfig) -> Timeline {
         if let Some(v) = config.orientation {
@@ -308,6 +325,9 @@ impl Timeline {
         }
         if let Some(v) = config.alternate {
             self.alternate = v;
+        }
+        if let Some(v) = config.direction {
+            self.direction = v;
         }
         self.styles = self.styles.merge(config.styles);
         self.accessibility.merge_config(&config.accessibility);
@@ -390,6 +410,35 @@ impl Timeline {
         self
     }
 
+    /// Requested writing direction (default `Auto`).
+    ///
+    /// Resolution samples the event titles in logical order
+    /// under `Auto`. Under a resolved RTL direction a
+    /// *horizontal* timeline flows right-to-left (first event
+    /// at the right; each line-dot-line segment mirrors so the
+    /// transparent end stays on the outer edge). A *vertical*
+    /// timeline mirrors every row: the rail/dot column moves
+    /// to the inline-start (right) edge — equivalently each
+    /// row's alternate-side flip is XORed with RTL — and text
+    /// alignment follows the rail side. Event order and
+    /// colours are unchanged; LTR is unchanged.
+    #[must_use]
+    pub fn direction(mut self, direction: ParagraphDirection) -> Timeline {
+        self.direction = direction;
+        self
+    }
+
+    /// Resolved writing direction for the current event titles.
+    #[must_use]
+    pub fn resolved_direction(&self) -> TextLayoutDirection {
+        let samples: Vec<&str> = self
+            .events
+            .iter()
+            .map(|event| -> &str { event.title.as_ref() })
+            .collect();
+        resolve_layout_direction_for_texts(self.direction, &samples)
+    }
+
     /// Append an event.
     #[must_use]
     pub fn event(mut self, event: TimelineEvent) -> Timeline {
@@ -458,12 +507,15 @@ impl IntoElement for Timeline {
         let tokens = &theme.tokens;
         let line_color: Hsla = theme.colors.get(SemanticColor::Border);
         let total = self.events.len();
+        let rtl = self.resolved_direction().is_rtl();
 
         let element = match self.orientation {
             TimelineOrientation::Vertical => {
                 let mut column = div().flex().flex_col().gap(tokens.spacing(4.0));
                 for (index, mut event) in self.events.into_iter().enumerate() {
-                    let flipped = self.alternate && index % 2 == 1;
+                    // RTL mirrors the base side; `alternate` flips
+                    // from the (possibly mirrored) base rail side.
+                    let flipped = (self.alternate && index % 2 == 1) ^ rtl;
                     let dot_fill: Hsla = theme
                         .colors
                         .get(event.dot_color.unwrap_or(SemanticColor::Primary));
@@ -508,6 +560,9 @@ impl IntoElement for Timeline {
             }
             TimelineOrientation::Horizontal => {
                 let mut row = div().flex().flex_row().gap(tokens.spacing(4.0));
+                if rtl {
+                    row = row.flex_row_reverse();
+                }
                 for (index, mut event) in self.events.into_iter().enumerate() {
                     let dot_fill: Hsla = theme
                         .colors
@@ -545,7 +600,7 @@ impl IntoElement for Timeline {
                     } else {
                         div().flex_1().h(px(1.0)).bg(line_color)
                     };
-                    let segment = div()
+                    let mut segment = div()
                         .flex()
                         .flex_row()
                         .items_center()
@@ -554,6 +609,11 @@ impl IntoElement for Timeline {
                         .child(left_line)
                         .child(dot)
                         .child(right_line);
+                    if rtl {
+                        // Keep the transparent end segment on the
+                        // outer (inline-start) edge.
+                        segment = segment.flex_row_reverse();
+                    }
                     let mut item = div()
                         .flex()
                         .flex_col()
@@ -595,6 +655,7 @@ impl crate::config::ComponentConfigMerge for TimelineConfig {
         TimelineConfig {
             orientation: other.orientation.or(self.orientation),
             alternate: other.alternate.or(self.alternate),
+            direction: other.direction.or(self.direction),
             styles: self.styles.merge(other.styles),
             accessibility: self.accessibility.merged(other.accessibility),
             motion: other.motion.or(self.motion),

@@ -408,7 +408,7 @@ impl Rating {
     /// by default; use `.max(..)`/`.precision(..)` to change).
     #[must_use]
     pub fn new(id: impl Into<ElementId>, value: f32) -> Rating {
-        Rating {
+        let rating = Rating {
             id: id.into(),
             theme: None,
             max: 5,
@@ -425,7 +425,8 @@ impl Rating {
             motion: None,
             effect: None,
             accessibility: AccessibilityInfo::for_role(SemanticRole::Slider),
-        }
+        };
+        rating.config((*crate::config::current().rating).clone())
     }
 
     /// Uncontrolled rating backed by a shared [`RatingHandle`]:
@@ -598,6 +599,8 @@ impl Rating {
 
     /// Apply a reusable [`RatingConfig`]: only set fields are
     /// applied; later builders override the config.
+    /// Constructors auto-apply the global/scoped config first
+    /// (built-in → global/scoped → explicit `.config(..)` → builders).
     #[must_use]
     pub fn config(mut self, config: RatingConfig) -> Rating {
         if let Some(v) = config.max {

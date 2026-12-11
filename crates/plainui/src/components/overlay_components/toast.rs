@@ -723,7 +723,9 @@ impl Toast {
         self
     }
 
-    /// Reusable configuration.
+    /// Reusable configuration. Constructors auto-apply the
+    /// global/scoped `[notifications]` defaults first (built-in →
+    /// global/scoped → explicit `.config(..)` → builders).
     #[must_use]
     pub fn config(mut self, config: ToastConfig) -> Toast {
         self.config = self.config.merged(config);

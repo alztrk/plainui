@@ -2,6 +2,7 @@
 
 use crate::overlay::{OverlayConfig, OverlayMode, OverlayPlacement};
 use crate::styling::TokenStyleExt;
+use crate::text_engine::ParagraphDirection;
 use crate::theme::Theme;
 use gpui::{
     AnyElement, Element, ElementId, FocusHandle, InteractiveElement, IntoElement, ParentElement,
@@ -43,6 +44,7 @@ pub struct Tooltip {
     pub(super) focus_handle: Option<FocusHandle>,
     pub(super) content: TooltipContent,
     pub(super) config: OverlayConfig,
+    pub(super) direction: ParagraphDirection,
     pub(super) trigger: AnyElement,
     pub(super) hovered: Rc<Cell<bool>>,
 }
@@ -67,6 +69,7 @@ impl Tooltip {
             focus_handle: None,
             content: TooltipContent::Text(text.into()),
             config: OverlayConfig::default(),
+            direction: ParagraphDirection::Auto,
             trigger: div().into_any_element(),
             hovered,
         }
@@ -84,6 +87,7 @@ impl Tooltip {
             focus_handle: None,
             content: TooltipContent::Text(text),
             config: OverlayConfig::default(),
+            direction: ParagraphDirection::Auto,
             trigger: div().into_any_element(),
             hovered,
         }
@@ -100,6 +104,7 @@ impl Tooltip {
             focus_handle: None,
             content: TooltipContent::Text(config.text.into()),
             config: config.to_overlay_config(),
+            direction: config.direction,
             trigger: div().into_any_element(),
             hovered,
         }
@@ -170,6 +175,18 @@ impl Tooltip {
         self.config.mode = OverlayMode::Custom(placement);
         self.config.auto_flip = false;
         self.config.auto_shift = false;
+        self
+    }
+
+    /// Requested writing direction (default `Auto` → LTR;
+    /// explicit `ParagraphDirection::Rtl` only — bubble text
+    /// is not sampled). Under RTL, Top/Bottom `Start`/`End`
+    /// placements mirror horizontally via the shared
+    /// `mirror_placement` helper (Left/Right placements and
+    /// `Auto` are unchanged).
+    #[must_use]
+    pub fn direction(mut self, direction: ParagraphDirection) -> Tooltip {
+        self.direction = direction;
         self
     }
 
@@ -247,6 +264,7 @@ impl Tooltip {
             focus_handle: spec.focus_handle,
             content: spec.content,
             config: spec.config,
+            direction: spec.direction,
             trigger,
             hovered,
         }

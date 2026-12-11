@@ -658,7 +658,7 @@ impl Carousel {
     /// slotted page at render).
     #[must_use]
     pub fn new(id: impl Into<ElementId>, page: usize) -> Carousel {
-        Carousel {
+        let carousel = Carousel {
             id: id.into(),
             theme: None,
             page,
@@ -679,7 +679,8 @@ impl Carousel {
             motion: None,
             effect: None,
             accessibility: AccessibilityInfo::for_role(SemanticRole::Group),
-        }
+        };
+        carousel.config((*crate::config::current().carousel).clone())
     }
 
     /// Uncontrolled carousel backed by a shared [`CarouselHandle`]:
@@ -886,6 +887,8 @@ impl Carousel {
 
     /// Apply a reusable [`CarouselConfig`]: only set fields are
     /// applied; later builders override the config.
+    /// Constructors auto-apply the global/scoped config first
+    /// (built-in → global/scoped → explicit `.config(..)` → builders).
     #[must_use]
     pub fn config(mut self, config: CarouselConfig) -> Carousel {
         if let Some(v) = config.loop_wrap {

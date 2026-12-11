@@ -18,6 +18,7 @@ use super::layer::*;
 pub(super) struct OverlayBubble {
     pub(super) content: AnyElement,
     pub(super) config: OverlayConfig,
+    pub(super) direction: crate::text_engine::ParagraphDirection,
     pub(super) shared: Rc<RefCell<TooltipShared>>,
 }
 
@@ -75,7 +76,16 @@ impl Element for OverlayBubble {
             (true, Some(anchor)) => {
                 let content_size = window.layout_bounds(request_layout.content_layout).size;
                 let viewport = Bounds::new(point(px(0.0), px(0.0)), window.viewport_size());
-                let frame = compute_overlay(anchor, content_size, viewport, &self.config);
+                // Tooltip placement mirrors through the same
+                // shared helper as anchored layers (separate
+                // compute site, same semantics).
+                let config = crate::components::overlay_layer::mirror_overlay_config(
+                    self.config,
+                    crate::responsive::TextLayoutDirection::from_paragraph_direction(
+                        self.direction,
+                    ),
+                );
+                let frame = compute_overlay(anchor, content_size, viewport, &config);
                 frame.visible.then_some(frame)
             }
             _ => None,

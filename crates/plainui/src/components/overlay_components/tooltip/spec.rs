@@ -2,6 +2,7 @@
 
 use crate::overlay::{DEFAULT_OVERLAY_GAP, OverlayConfig, OverlayMode, OverlayPlacement};
 use crate::styling::TokenStyleExt;
+use crate::text_engine::ParagraphDirection;
 use crate::theme::Theme;
 use gpui::{
     AnyElement, Element, ElementId, FocusHandle, InteractiveElement, IntoElement, ParentElement,
@@ -51,6 +52,9 @@ pub struct TooltipConfig {
     pub hover_delay_ms: u64,
     /// Hide delay in milliseconds once the trigger deactivates (default 0).
     pub hide_delay_ms: u64,
+    /// Requested writing direction (default `Auto` → LTR):
+    /// under RTL, Top/Bottom Start/End placements mirror.
+    pub direction: ParagraphDirection,
 }
 
 impl TooltipConfig {
@@ -67,6 +71,7 @@ impl TooltipConfig {
             auto_shift: true,
             hover_delay_ms: 0,
             hide_delay_ms: 0,
+            direction: ParagraphDirection::Auto,
         }
     }
 
@@ -151,6 +156,13 @@ impl TooltipConfig {
         self
     }
 
+    /// Requested writing direction (default `Auto`).
+    #[must_use]
+    pub const fn direction(mut self, direction: ParagraphDirection) -> TooltipConfig {
+        self.direction = direction;
+        self
+    }
+
     /// Resolve into the shared overlay engine configuration.
     pub const fn to_overlay_config(self) -> OverlayConfig {
         OverlayConfig {
@@ -188,12 +200,15 @@ pub struct TooltipSpec {
     pub(super) focus_handle: Option<FocusHandle>,
     pub(super) content: TooltipContent,
     pub(super) config: OverlayConfig,
+    pub(super) direction: ParagraphDirection,
 }
 
 impl TooltipSpec {
     /// Spec from a static config (used by component config application).
     pub(crate) fn from_static(config: TooltipConfig) -> TooltipSpec {
-        TooltipSpec::from_text(config.text.into(), config.to_overlay_config())
+        let mut spec = TooltipSpec::from_text(config.text.into(), config.to_overlay_config());
+        spec.direction = config.direction;
+        spec
     }
 
     fn from_text(text: gpui::SharedString, config: OverlayConfig) -> TooltipSpec {
@@ -203,6 +218,7 @@ impl TooltipSpec {
             focus_handle: None,
             content: TooltipContent::Text(text),
             config,
+            direction: ParagraphDirection::Auto,
         }
     }
 }
@@ -256,6 +272,7 @@ impl IntoTooltipSpec for Tooltip {
             focus_handle: self.focus_handle,
             content: self.content,
             config: self.config,
+            direction: self.direction,
         }
     }
 }

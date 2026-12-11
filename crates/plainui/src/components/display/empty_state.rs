@@ -140,7 +140,7 @@ impl EmptyState {
     /// New empty state (set at least a title).
     #[must_use]
     pub fn new() -> EmptyState {
-        EmptyState {
+        let state = EmptyState {
             theme: None,
             title: None,
             description: None,
@@ -154,7 +154,8 @@ impl EmptyState {
             accessibility: crate::accessibility::AccessibilityInfo::for_role(
                 crate::accessibility::SemanticRole::Group,
             ),
-        }
+        };
+        state.config((*crate::config::current().empty_state).clone())
     }
 
     /// New empty state with `title`.
@@ -221,6 +222,8 @@ impl EmptyState {
 
     /// Apply a reusable [`EmptyStateConfig`]: only set fields are
     /// applied; later builders override the config.
+    /// Constructors auto-apply the global/scoped config first
+    /// (built-in → global/scoped → explicit `.config(..)` → builders).
     #[must_use]
     pub fn config(mut self, config: EmptyStateConfig) -> EmptyState {
         if let Some(v) = config.icon_color {

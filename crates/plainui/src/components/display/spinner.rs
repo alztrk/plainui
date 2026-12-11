@@ -136,7 +136,7 @@ impl Spinner {
     /// the animation state, as in GPUI's own animated elements).
     #[must_use]
     pub fn new(id: impl Into<ElementId>) -> Spinner {
-        Spinner {
+        let spinner = Spinner {
             styles: StyleProps::default(),
             accessibility: crate::accessibility::AccessibilityInfo::for_role(
                 crate::accessibility::SemanticRole::Status,
@@ -149,7 +149,8 @@ impl Spinner {
             duration: Duration::from_millis(700),
             motion: None,
             effect: None,
-        }
+        };
+        spinner.config((*crate::config::current().spinner).clone())
     }
 
     /// Reusable style overrides (merged over the component defaults).
@@ -212,6 +213,8 @@ impl Spinner {
 
     /// Apply a reusable [`SpinnerConfig`]: only set fields are applied;
     /// later builders override the config.
+    /// Constructors auto-apply the global/scoped config first
+    /// (built-in → global/scoped → explicit `.config(..)` → builders).
     #[must_use]
     pub fn config(mut self, config: SpinnerConfig) -> Spinner {
         if let Some(v) = config.size_px {

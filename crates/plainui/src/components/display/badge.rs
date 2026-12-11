@@ -229,7 +229,7 @@ impl Badge {
         if let Some(effect) = defaults.effect {
             badge.effect = Some(*effect);
         }
-        badge
+        badge.config((*crate::config::current().badge).clone())
     }
 
     /// Reusable style overrides (merged over the component variant).
@@ -290,6 +290,8 @@ impl Badge {
 
     /// Apply a reusable [`BadgeConfig`]: only set fields are applied;
     /// later builders override the config.
+    /// Constructors auto-apply the global/scoped config first
+    /// (built-in → global/scoped → explicit `.config(..)` → builders).
     #[must_use]
     pub fn config(mut self, config: BadgeConfig) -> Badge {
         if let Some(v) = config.variant {

@@ -176,7 +176,7 @@ impl Chip {
     /// New chip with `label`.
     #[must_use]
     pub fn new(label: impl Into<gpui::SharedString>) -> Chip {
-        Chip {
+        let chip = Chip {
             theme: None,
             label: label.into(),
             icon: None,
@@ -193,7 +193,8 @@ impl Chip {
             accessibility: crate::accessibility::AccessibilityInfo::for_role(
                 crate::accessibility::SemanticRole::Group,
             ),
-        }
+        };
+        chip.config((*crate::config::current().chip).clone())
     }
 
     /// Reusable style overrides (merged over the component defaults).
@@ -254,6 +255,8 @@ impl Chip {
 
     /// Apply a reusable [`ChipConfig`]: only set fields are applied;
     /// later builders override the config.
+    /// Constructors auto-apply the global/scoped config first
+    /// (built-in → global/scoped → explicit `.config(..)` → builders).
     #[must_use]
     pub fn config(mut self, config: ChipConfig) -> Chip {
         if let Some(v) = config.size {

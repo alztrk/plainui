@@ -1,9 +1,11 @@
 //! AvatarGroup: overlapping avatars with an overflow count chip.
 
 use crate::components::display::avatar::{Avatar, AvatarSize};
+use crate::responsive::{TextLayoutDirection, resolve_layout_direction};
 use crate::semantic::SemanticColor;
 use crate::style::{Style, StyleProps};
 use crate::styling::TokenStyleExt;
+use crate::text_engine::ParagraphDirection;
 use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{LineHeight, Radius, TextSize, Weight};
 use gpui::{AnyElement, ElementId, IntoElement, ParentElement, Styled, div};
@@ -31,6 +33,9 @@ pub struct AvatarGroupConfig {
     pub overlap_steps: Option<f32>,
     /// Stacking order.
     pub stacking: Option<AvatarStacking>,
+    /// Requested writing direction (default `Auto` → LTR; see
+    /// [`AvatarGroup::direction`]).
+    pub direction: Option<ParagraphDirection>,
     /// Base + conditional styles.
     pub styles: StyleProps,
     /// Motion applied to the whole component (config-level).
@@ -51,6 +56,7 @@ impl AvatarGroupConfig {
             max_visible: None,
             overlap_steps: None,
             stacking: None,
+            direction: None,
             styles: StyleProps::new(),
             accessibility: crate::accessibility::AccessibilityConfig::new(),
             motion: None,
@@ -84,6 +90,13 @@ impl AvatarGroupConfig {
     #[must_use]
     pub const fn stacking(mut self, value: AvatarStacking) -> AvatarGroupConfig {
         self.stacking = Some(value);
+        self
+    }
+
+    /// Set requested writing direction.
+    #[must_use]
+    pub const fn direction(mut self, value: ParagraphDirection) -> AvatarGroupConfig {
+        self.direction = Some(value);
         self
     }
 
@@ -157,6 +170,7 @@ pub struct AvatarGroup {
     max_visible: Option<usize>,
     overlap_steps: f32,
     stacking: AvatarStacking,
+    direction: ParagraphDirection,
     children: Vec<AnyElement>,
     styles: StyleProps,
     identity: Option<ElementId>,
@@ -181,12 +195,13 @@ impl AvatarGroup {
     /// New empty avatar group.
     #[must_use]
     pub fn new() -> AvatarGroup {
-        AvatarGroup {
+        let group = AvatarGroup {
             theme: None,
             size: None,
             max_visible: None,
             overlap_steps: 2.0,
             stacking: AvatarStacking::default(),
+            direction: ParagraphDirection::Auto,
             children: Vec::new(),
             styles: StyleProps::default(),
             identity: None,
@@ -195,7 +210,8 @@ impl AvatarGroup {
             accessibility: crate::accessibility::AccessibilityInfo::for_role(
                 crate::accessibility::SemanticRole::Group,
             ),
-        }
+        };
+        group.config((*crate::config::current().avatar_group).clone())
     }
 
     /// Reusable style overrides (merged over the component defaults).
@@ -256,6 +272,8 @@ impl AvatarGroup {
 
     /// Apply a reusable [`AvatarGroupConfig`]: only set fields are
     /// applied; later builders override the config.
+    /// Constructors auto-apply the global/scoped config first
+    /// (built-in → global/scoped → explicit `.config(..)` → builders).
     #[must_use]
     pub fn config(mut self, config: AvatarGroupConfig) -> AvatarGroup {
         if let Some(v) = config.size {
@@ -269,6 +287,9 @@ impl AvatarGroup {
         }
         if let Some(v) = config.stacking {
             self.stacking = v;
+        }
+        if let Some(v) = config.direction {
+            self.direction = v;
         }
         self.styles = self.styles.merge(config.styles);
         self.accessibility.merge_config(&config.accessibility);
@@ -372,6 +393,31 @@ impl AvatarGroup {
         self
     }
 
+    /// Requested writing direction (default `Auto`).
+    ///
+    /// Children are opaque elements, so there is no sample text
+    /// for `Auto` to resolve from: `Auto` resolves LTR (like
+    /// `Pagination`); pass `.direction(ParagraphDirection::Rtl)`
+    /// for RTL. Under a resolved RTL direction the row reverses
+    /// (first avatar at the inline-start right edge, overflow
+    /// chip at the inline-end left edge) and the overlap
+    /// negative margin flips from the physical left edge
+    /// (`ml`) to the physical right edge (`mr`), so each avatar
+    /// still overlaps its inline-start neighbour. Stacking
+    /// (`FirstOnTop`/`LastOnTop`) is by logical index and is
+    /// unchanged; LTR is unchanged.
+    #[must_use]
+    pub fn direction(mut self, direction: ParagraphDirection) -> AvatarGroup {
+        self.direction = direction;
+        self
+    }
+
+    /// Resolved writing direction (no sample text: `Auto` is LTR).
+    #[must_use]
+    pub fn resolved_direction(&self) -> TextLayoutDirection {
+        resolve_layout_direction(self.direction, None)
+    }
+
     /// Append any avatar-like element (sized by the caller).
     #[must_use]
     pub fn child(mut self, child: impl IntoElement) -> AvatarGroup {
@@ -425,7 +471,11 @@ impl IntoElement for AvatarGroup {
         };
         let overflow = total - visible_count;
 
+        let rtl = self.resolved_direction().is_rtl();
         let mut row = div().flex().flex_row().items_center();
+        if rtl {
+            row = row.flex_row_reverse();
+        }
         let overlap_px = f32::from(tokens.spacing(self.overlap_steps));
         let ring = theme.colors.get(SemanticColor::Background);
         let last = visible_count.saturating_sub(1);
@@ -441,7 +491,14 @@ impl IntoElement for AvatarGroup {
                 .border_color(ring)
                 .z_index(z);
             if index > 0 && overlap_px > 0.0 {
-                slot = slot.ml(gpui::px(-overlap_px));
+                // Overlap pulls each avatar toward its
+                // inline-start neighbour: physical left margin
+                // in LTR, physical right margin under RTL.
+                slot = if rtl {
+                    slot.mr(gpui::px(-overlap_px))
+                } else {
+                    slot.ml(gpui::px(-overlap_px))
+                };
             }
             row = row.child(slot.child(child));
         }
@@ -479,7 +536,11 @@ impl IntoElement for AvatarGroup {
                 .z_index(z)
                 .child(gpui::SharedString::from(format!("+{overflow}")));
             if (visible_count > 0 || total > 0) && overlap_px > 0.0 {
-                chip = chip.ml(gpui::px(-overlap_px));
+                chip = if rtl {
+                    chip.mr(gpui::px(-overlap_px))
+                } else {
+                    chip.ml(gpui::px(-overlap_px))
+                };
             }
             row = row.child(chip);
         }
@@ -511,6 +572,7 @@ impl crate::config::ComponentConfigMerge for AvatarGroupConfig {
             max_visible: other.max_visible.or(self.max_visible),
             overlap_steps: other.overlap_steps.or(self.overlap_steps),
             stacking: other.stacking.or(self.stacking),
+            direction: other.direction.or(self.direction),
             styles: self.styles.merge(other.styles),
             accessibility: self.accessibility.merged(other.accessibility),
             motion: other.motion.or(self.motion),

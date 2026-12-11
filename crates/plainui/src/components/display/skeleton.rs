@@ -127,7 +127,7 @@ impl Skeleton {
     /// New block skeleton.
     #[must_use]
     pub fn new(id: impl Into<gpui::ElementId>) -> Skeleton {
-        Skeleton {
+        let skeleton = Skeleton {
             styles: StyleProps::default(),
             accessibility: crate::accessibility::AccessibilityInfo::for_role(
                 crate::accessibility::SemanticRole::Group,
@@ -140,7 +140,8 @@ impl Skeleton {
             width_steps: 40.0,
             motion: None,
             effect: None,
-        }
+        };
+        skeleton.config((*crate::config::current().skeleton).clone())
     }
 
     /// Reusable style overrides (merged over the component defaults).
@@ -201,6 +202,8 @@ impl Skeleton {
 
     /// Apply a reusable [`SkeletonConfig`]: only set fields are applied;
     /// later builders override the config.
+    /// Constructors auto-apply the global/scoped config first
+    /// (built-in → global/scoped → explicit `.config(..)` → builders).
     #[must_use]
     pub fn config(mut self, config: SkeletonConfig) -> Skeleton {
         if let Some(v) = config.shape {

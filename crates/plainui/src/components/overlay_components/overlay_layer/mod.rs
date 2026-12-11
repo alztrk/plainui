@@ -28,7 +28,7 @@ mod layer;
 mod runtime;
 pub use api::{
     BackdropSpec, EdgeSide, LayerActions, LayerContext, LayerMode, OverlayContentBuilder,
-    ToastPosition, TriggerMode,
+    ToastPosition, TriggerMode, mirror_overlay_config, mirror_placement,
 };
 pub use drag::DragSpec;
 pub use layer::AnchoredLayer;

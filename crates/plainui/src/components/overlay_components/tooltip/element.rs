@@ -81,6 +81,7 @@ impl IntoElement for Tooltip {
         let bubble = gpui::deferred(OverlayBubble {
             content: bubble,
             config,
+            direction: self.direction,
             shared: shared.clone(),
         })
         .with_priority(2)

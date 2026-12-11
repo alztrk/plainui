@@ -193,7 +193,7 @@ impl Separator {
         if let Some(effect) = defaults.effect {
             separator.effect = Some(*effect);
         }
-        separator
+        separator.config((*crate::config::current().separator).clone())
     }
 
     /// Reusable style overrides (merged over the component defaults).
@@ -254,6 +254,8 @@ impl Separator {
 
     /// Apply a reusable [`SeparatorConfig`]: only set fields are applied;
     /// later builders override the config.
+    /// Constructors auto-apply the global/scoped config first
+    /// (built-in → global/scoped → explicit `.config(..)` → builders).
     #[must_use]
     pub fn config(mut self, config: SeparatorConfig) -> Separator {
         if let Some(v) = config.orientation {

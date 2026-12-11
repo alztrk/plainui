@@ -1,6 +1,7 @@
 //! api (split from `overlay_layer.rs`; see the parent module docs).
 
-use crate::overlay::DismissReason;
+use crate::overlay::{DismissReason, OverlayConfig, OverlayMode, OverlayPlacement};
+use crate::responsive::TextLayoutDirection;
 use crate::theme::Theme;
 use gpui::{
     AnyElement, App, Bounds, Element, FocusHandle, GlobalElementId, Hsla, IntoElement, Pixels,
@@ -142,6 +143,58 @@ impl ToastPosition {
     pub(crate) fn is_center(self) -> bool {
         matches!(self, ToastPosition::TopCenter | ToastPosition::BottomCenter)
     }
+}
+
+/// Mirror an anchored placement for a resolved writing
+/// direction.
+///
+/// The shared overlay engine (`compute_overlay`) treats
+/// `Start` as the physical left edge for Top/Bottom placements
+/// and as the physical top edge for Left/Right placements.
+/// Under RTL the *inline* start is the right edge, so
+/// Top/Bottom `Start`↔`End` swap. Left/Right placements keep
+/// their side (physical) and their vertical Start/End (top/
+/// bottom), which inline direction does not affect. LTR (the
+/// default) returns the placement unchanged. `Auto` mode has
+/// no requested placement and is unaffected (see
+/// [`mirror_overlay_config`]).
+#[must_use]
+pub fn mirror_placement(
+    placement: OverlayPlacement,
+    direction: TextLayoutDirection,
+) -> OverlayPlacement {
+    if !direction.is_rtl() {
+        return placement;
+    }
+    match placement {
+        OverlayPlacement::TopStart => OverlayPlacement::TopEnd,
+        OverlayPlacement::TopEnd => OverlayPlacement::TopStart,
+        OverlayPlacement::BottomStart => OverlayPlacement::BottomEnd,
+        OverlayPlacement::BottomEnd => OverlayPlacement::BottomStart,
+        other => other,
+    }
+}
+
+/// [`mirror_placement`] applied to an [`OverlayConfig`]'s mode:
+/// `Preferred`/`Fixed`/`Custom` placements mirror under RTL;
+/// `Auto` (no requested placement) and all other fields are
+/// unchanged.
+#[must_use]
+pub fn mirror_overlay_config(
+    mut config: OverlayConfig,
+    direction: TextLayoutDirection,
+) -> OverlayConfig {
+    config.mode = match config.mode {
+        OverlayMode::Preferred(placement) => {
+            OverlayMode::Preferred(mirror_placement(placement, direction))
+        }
+        OverlayMode::Fixed(placement) => OverlayMode::Fixed(mirror_placement(placement, direction)),
+        OverlayMode::Custom(placement) => {
+            OverlayMode::Custom(mirror_placement(placement, direction))
+        }
+        OverlayMode::Auto => OverlayMode::Auto,
+    };
+    config
 }
 
 /// Modal backdrop treatment (resolved tint evaluated at build).

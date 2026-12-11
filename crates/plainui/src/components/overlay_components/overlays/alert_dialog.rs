@@ -93,7 +93,11 @@ impl AlertDialog {
         self
     }
 
-    /// Reusable configuration.
+    /// Reusable configuration. The underlying dialog constructor
+    /// auto-applies the global/scoped `dialog` config and named
+    /// preset first; this explicit `.config(..)` overrides them
+    /// (the strict alert-dismissal defaults set by `new` are kept
+    /// unless this config replaces them).
     #[must_use]
     pub fn config(mut self, config: DialogConfig) -> AlertDialog {
         self.dialog = self.dialog.config(config);

@@ -9,7 +9,9 @@
 //! and body use the same flex layout so columns align), there is
 //! no sorting and no virtualization, and rows get optional zebra
 //! striping / hover tint. Selection is controlled
-//! (`selected` + `on_select`) with keyboard navigation via an
+//! (`selected` + `on_select`) by default, or uncontrolled via
+//! [`Table::uncontrolled`] + [`TableHandle`] (the handle owns
+//! `selected` and wins over the prop), with keyboard navigation via an
 //! optional focus handle. Accessibility emits the same
 //! Grid/GridRow/GridCell roles as DataGrid (header row index -1).
 //!
@@ -47,10 +49,52 @@ use gpui::{
     AnyElement, App, CursorStyle, ElementId, FocusHandle, InteractiveElement, IntoElement,
     KeyDownEvent, ParentElement, StatefulInteractiveElement, Styled, Window, div, px,
 };
+use std::cell::RefCell;
 use std::rc::Rc;
 
 /// Row selection handler receiving the selected row index.
 pub type TableSelectHandler = Rc<dyn Fn(usize, &mut Window, &mut App) + 'static>;
+
+/// Shared uncontrolled state for [`Table::uncontrolled`]:
+/// clone the handle into the table each render; interactions
+/// mutate it (and still fire `on_select` when set — the same
+/// contract as `DataGridHandle`). The handle owns `selected`;
+/// when present it wins over the controlled [`Table::selected`]
+/// prop entirely (see [`Table::uncontrolled`]).
+///
+/// ```rust
+/// use plainui::prelude::*;
+/// let handle = TableHandle::new();
+/// handle.set_selected(Some(2));
+/// assert_eq!(handle.selected(), Some(2));
+/// ```
+#[derive(Clone, Debug, Default)]
+pub struct TableHandle(Rc<RefCell<TableHandleState>>);
+
+/// Mutable payload behind [`TableHandle`].
+#[derive(Clone, Debug, Default)]
+struct TableHandleState {
+    selected: Option<usize>,
+}
+
+impl TableHandle {
+    /// New empty handle (nothing selected).
+    #[must_use]
+    pub fn new() -> TableHandle {
+        TableHandle::default()
+    }
+
+    /// Current selected row index, if any.
+    #[must_use]
+    pub fn selected(&self) -> Option<usize> {
+        self.0.borrow().selected
+    }
+
+    /// Set the selected row index (`None` clears).
+    pub fn set_selected(&self, selected: Option<usize>) {
+        self.0.borrow_mut().selected = selected;
+    }
+}
 
 /// Custom body-cell renderer: `(row, column, text, theme)`.
 /// Mirrors `DataGrid`'s `cell_renderer` contract (owner
@@ -242,6 +286,7 @@ pub struct Table {
     row_height: f32,
     selected: Option<usize>,
     on_select: Option<TableSelectHandler>,
+    handle: Option<TableHandle>,
     cell_renderer: Option<TableCellRenderer>,
     row_renderer: Option<TableRowRenderer>,
     header_slot: Option<AnyElement>,
@@ -272,6 +317,7 @@ impl std::fmt::Debug for Table {
             .field("columns", &self.columns.len())
             .field("rows", &self.rows.len())
             .field("selected", &self.selected)
+            .field("uncontrolled", &self.handle.is_some())
             .finish_non_exhaustive()
     }
 }
@@ -294,6 +340,7 @@ impl Table {
             row_height: 36.0,
             selected: None,
             on_select: None,
+            handle: None,
             cell_renderer: None,
             row_renderer: None,
             header_slot: None,
@@ -327,6 +374,38 @@ impl Table {
         table.config((*crate::config::current().table).clone())
     }
 
+    /// Uncontrolled table backed by a shared [`TableHandle`]
+    /// (mirrors [`Self::new`]'s argument order with the handle
+    /// inserted after `id`): the handle's `selected` is read each
+    /// render and **wins over** the controlled [`Self::selected`]
+    /// prop (ignored entirely in handle mode, including when the
+    /// handle selection is unset). Row clicks, keyboard
+    /// navigation, and semantic Select/Invoke/AddToSelection
+    /// write through the handle first and still fire `on_select`
+    /// when set (either alone suffices). Global/scoped config
+    /// defaults are applied exactly as in [`Self::new`].
+    #[must_use]
+    pub fn uncontrolled(
+        id: impl Into<ElementId>,
+        handle: TableHandle,
+        columns: Vec<TableColumn>,
+        rows: Vec<Vec<String>>,
+    ) -> Table {
+        Table {
+            handle: Some(handle),
+            ..Table::new(id, columns, rows)
+        }
+    }
+
+    /// Shared uncontrolled handle (see [`Self::uncontrolled`]):
+    /// when present, the handle's selection wins over
+    /// [`Self::selected`].
+    #[must_use]
+    pub fn handle(mut self, handle: TableHandle) -> Table {
+        self.handle = Some(handle);
+        self
+    }
+
     /// Uniform row height in logical px (default 36).
     #[must_use]
     pub fn row_height(mut self, height: f32) -> Table {
@@ -334,7 +413,9 @@ impl Table {
         self
     }
 
-    /// Controlled selected row.
+    /// Controlled selected row. Ignored entirely in uncontrolled
+    /// handle mode ([`Self::uncontrolled`]/[`Self::handle`]: the
+    /// handle wins).
     #[must_use]
     pub fn selected(mut self, selected: Option<usize>) -> Table {
         self.selected = selected;
@@ -550,7 +631,14 @@ impl IntoElement for Table {
         let colors = theme.colors.clone();
         let comp_id = self.id.clone();
         let row_height = px(self.row_height.max(1.0));
-        let selected = self.selected;
+        // Uncontrolled precedence: a present handle owns the
+        // selection and wins over the `selected` prop entirely
+        // (including when the handle selection is unset).
+        let handle = self.handle.clone();
+        let selected = match &handle {
+            Some(handle) => handle.selected(),
+            None => self.selected,
+        };
         let on_select = self.on_select.clone();
         let cell_renderer = self.cell_renderer.clone();
         let row_renderer = self.row_renderer.clone();
@@ -615,7 +703,7 @@ impl IntoElement for Table {
                 .flex_row()
                 .items_center()
                 .h(row_height)
-                .cursor(if on_select.is_some() {
+                .cursor(if on_select.is_some() || handle.is_some() {
                     CursorStyle::PointingHand
                 } else {
                     CursorStyle::Arrow
@@ -673,10 +761,18 @@ impl IntoElement for Table {
                     row_element = row_element.child(cell_div.into_any_element());
                 }
             }
-            if let Some(handler) = &on_select {
-                let handler = handler.clone();
+            if on_select.is_some() || handle.is_some() {
+                let handler = on_select.clone();
+                let row_handle = handle.clone();
                 row_element = row_element.on_click(move |_event, window, cx| {
-                    handler(row_ix, window, cx);
+                    // Write through the handle first, then fire
+                    // the callback when set (either alone suffices).
+                    if let Some(handle) = &row_handle {
+                        handle.set_selected(Some(row_ix));
+                    }
+                    if let Some(handler) = &handler {
+                        handler(row_ix, window, cx);
+                    }
                 });
             }
             let mut row_info = AccessibilityInfo::for_role(SemanticRole::GridRow);
@@ -686,6 +782,7 @@ impl IntoElement for Table {
             row_info.selected = Some(is_selected);
             let row_handler: SemanticActionHandler = {
                 let handler = on_select.clone();
+                let row_handle = handle.clone();
                 Rc::new(move |action, _bounds, window, cx| match action {
                     // Single-select table: AddToSelection
                     // ("make this row part of the selection")
@@ -694,15 +791,27 @@ impl IntoElement for Table {
                     // is no multi-selection set and no
                     // deselect-to-None callback in this
                     // contract (`Fn(usize)` cannot express it).
+                    // Handle write-through comes first; the
+                    // callback fires too when set. Either alone
+                    // is enough to support the action.
                     SemanticAction::Select
                     | SemanticAction::Invoke
-                    | SemanticAction::AddToSelection => match &handler {
-                        Some(handler) => {
-                            handler(row_ix, window, cx);
-                            Ok(())
+                    | SemanticAction::AddToSelection => {
+                        let mut handled = false;
+                        if let Some(handle) = &row_handle {
+                            handle.set_selected(Some(row_ix));
+                            handled = true;
                         }
-                        None => Err(ActionError::Unsupported),
-                    },
+                        if let Some(handler) = &handler {
+                            handler(row_ix, window, cx);
+                            handled = true;
+                        }
+                        if handled {
+                            Ok(())
+                        } else {
+                            Err(ActionError::Unsupported)
+                        }
+                    }
                     _ => Err(ActionError::Unsupported),
                 })
             };
@@ -739,8 +848,9 @@ impl IntoElement for Table {
             column = column.focus(move |style| style.border_color(ring));
         }
         if self.focus_handle.is_some() {
-            if let Some(handler) = &on_select {
-                let handler = handler.clone();
+            if on_select.is_some() || handle.is_some() {
+                let handler = on_select.clone();
+                let key_handle = handle.clone();
                 column = column.on_key_down(move |event: &KeyDownEvent, window, cx| {
                     let next = match event.keystroke.key.as_str() {
                         "down" => Some(selected.unwrap_or(0).saturating_add(1)),
@@ -753,7 +863,15 @@ impl IntoElement for Table {
                     };
                     if let Some(next) = next {
                         if row_count > 0 {
-                            handler(next.min(row_count - 1), window, cx);
+                            let next = next.min(row_count - 1);
+                            // Write through the handle first,
+                            // then fire the callback when set.
+                            if let Some(handle) = &key_handle {
+                                handle.set_selected(Some(next));
+                            }
+                            if let Some(handler) = &handler {
+                                handler(next, window, cx);
+                            }
                         }
                     }
                 });

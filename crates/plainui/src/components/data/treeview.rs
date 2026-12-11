@@ -8,7 +8,18 @@
 //! `expanded_ids` → [`TreeItem::expanded`]. Toggling always
 //! fires `on_toggle_expand(id, next)`; with a handle attached it
 //! also records the override so the tree works uncontrolled.
-//! Selection is controlled (`selected_id` + `on_select`).
+//! Selection is controlled (`selected_id` + `on_select`) in
+//! [`TreeView::new`]/[`TreeGrid::new`] mode. In uncontrolled
+//! mode ([`TreeView::uncontrolled`]/[`TreeGrid::uncontrolled`])
+//! the handle owns `selected_id` + `multi_selected` (stored
+//! sorted/deduplicated) as well as the expansion overrides, and
+//! wins over the `selected_id`/`multi_selected`/`expanded_ids`
+//! props entirely (those props are ignored, including when the
+//! handle selection is unset); interactions write through the
+//! handle first and still fire the callbacks when set. Merely
+//! attaching a handle via `.handle(..)` in controlled mode keeps
+//! the historical expansion-only semantics (selection stays
+//! prop-driven).
 //! Optional multi-selection (`multiple` + `multi_selected` +
 //! `on_multi_select`) toggles via Ctrl/Cmd+click or Ctrl+Space;
 //! keyboard movement runs over the shared
@@ -161,15 +172,61 @@ impl TreeItem {
     }
 }
 
-/// Shared uncontrolled expansion overrides for [`TreeView`] /
-/// [`TreeGrid`]: toggling records `id -> expanded` here so the
-/// tree expands/collapses without owner round-trips (the
-/// `on_toggle_expand` callback still fires).
+/// Mutable payload behind [`TreeViewHandle`].
+///
+/// Compatibility note: the handle's public tuple field `.0`
+/// previously held `Rc<RefCell<HashMap<String, bool>>>` directly.
+/// It now holds this state struct, which dereferences to the
+/// same expansion map (`state.get(id)`, `state.insert(..)`,
+/// iteration, … keep working through `Deref`/`DerefMut`); only
+/// code that *constructed* the field with a bare `HashMap` value
+/// changes type. The `new()`/`default()` constructors and the
+/// `override_for`/`set_expanded` methods are unchanged.
 #[derive(Clone, Debug, Default)]
-pub struct TreeViewHandle(pub Rc<RefCell<HashMap<String, bool>>>);
+pub struct TreeViewHandleState {
+    /// Expansion overrides (`id -> expanded`); reached through
+    /// `Deref`/`DerefMut` on this state for compatibility.
+    pub expanded: HashMap<String, bool>,
+    /// Primary selected item id (`None` = nothing selected).
+    pub selected_id: Option<String>,
+    /// Multi-selected item ids (stored sorted/deduplicated).
+    pub multi_selected: Vec<String>,
+}
+
+impl std::ops::Deref for TreeViewHandleState {
+    type Target = HashMap<String, bool>;
+    fn deref(&self) -> &Self::Target {
+        &self.expanded
+    }
+}
+
+impl std::ops::DerefMut for TreeViewHandleState {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.expanded
+    }
+}
+
+/// Sort + deduplicate `ids` in place (the order the handle
+/// stores and — in uncontrolled mode — reports multi-selection).
+fn normalize_ids(ids: &mut Vec<String>) {
+    ids.sort();
+    ids.dedup();
+}
+
+/// Shared uncontrolled state for [`TreeView`] / [`TreeGrid`]:
+/// toggling records `id -> expanded` here so the tree
+/// expands/collapses without owner round-trips (the
+/// `on_toggle_expand` callback still fires). In uncontrolled
+/// mode ([`TreeView::uncontrolled`]/[`TreeGrid::uncontrolled`])
+/// the same handle also owns the primary selection and the
+/// multi-selection; attached via `.handle(..)` alone it keeps
+/// its historical expansion-only role (see module docs).
+#[derive(Clone, Debug, Default)]
+pub struct TreeViewHandle(pub Rc<RefCell<TreeViewHandleState>>);
 
 impl TreeViewHandle {
-    /// New handle (no overrides; `TreeItem::expanded` applies).
+    /// New handle (no overrides; `TreeItem::expanded` applies,
+    /// nothing selected).
     #[must_use]
     pub fn new() -> TreeViewHandle {
         TreeViewHandle::default()
@@ -178,12 +235,48 @@ impl TreeViewHandle {
     /// Recorded override for `id`, when any.
     #[must_use]
     pub fn override_for(&self, id: &str) -> Option<bool> {
-        self.0.borrow().get(id).copied()
+        self.0.borrow().expanded.get(id).copied()
     }
 
     /// Set an expansion override.
     pub fn set_expanded(&self, id: impl Into<String>, expanded: bool) {
-        self.0.borrow_mut().insert(id.into(), expanded);
+        self.0.borrow_mut().expanded.insert(id.into(), expanded);
+    }
+
+    /// Current primary selected item id (uncontrolled mode).
+    #[must_use]
+    pub fn selected_id(&self) -> Option<String> {
+        self.0.borrow().selected_id.clone()
+    }
+
+    /// Set the primary selected item id (uncontrolled mode).
+    pub fn set_selected_id(&self, selected_id: Option<String>) {
+        self.0.borrow_mut().selected_id = selected_id;
+    }
+
+    /// Current multi-selected item ids (sorted, deduplicated).
+    #[must_use]
+    pub fn multi_selected(&self) -> Vec<String> {
+        self.0.borrow().multi_selected.clone()
+    }
+
+    /// Set multi-selected item ids (stored sorted/deduplicated,
+    /// matching the order reported in uncontrolled mode).
+    pub fn set_multi_selected(&self, selected: Vec<String>) {
+        let mut selected = selected;
+        normalize_ids(&mut selected);
+        self.0.borrow_mut().multi_selected = selected;
+    }
+
+    /// Toggle `id` in the multi-selection (stored
+    /// sorted/deduplicated) and return the new set.
+    pub fn toggle_multi_selected(&self, id: impl Into<String>) -> Vec<String> {
+        let id = id.into();
+        let mut state = self.0.borrow_mut();
+        let mut next = toggle_id(&state.multi_selected, &id);
+        normalize_ids(&mut next);
+        state.multi_selected = next.clone();
+        next
     }
 }
 
@@ -311,16 +404,82 @@ struct TreeHandlers {
     expanded_ids: Option<Vec<String>>,
     multi_selected: Vec<String>,
     multiple: bool,
+    /// Uncontrolled mode: the handle owns selection (and the
+    /// `multi_selected` snapshot above is the handle's set).
+    uncontrolled: bool,
 }
 
 impl TreeHandlers {
+    /// Whether selection interactions can be serviced at all
+    /// (uncontrolled handle alone suffices — no callback needed).
+    fn can_select(&self) -> bool {
+        self.on_select.is_some() || (self.uncontrolled && self.handle.is_some())
+    }
+
+    fn can_multi(&self) -> bool {
+        self.on_multi_select.is_some() || (self.uncontrolled && self.handle.is_some())
+    }
+
     fn select(&self, id: &str, disabled: bool, window: &mut Window, cx: &mut App) {
         if disabled {
             return;
         }
+        // Write through the handle first (uncontrolled), then
+        // fire the callback when set — either alone suffices.
+        if self.uncontrolled
+            && let Some(handle) = &self.handle
+        {
+            handle.set_selected_id(Some(id.to_string()));
+        }
         if let Some(handler) = &self.on_select {
             handler(id.to_string(), window, cx);
         }
+    }
+
+    /// Toggle `id` in the multi-selection: writes through the
+    /// handle first (uncontrolled, sorted/deduplicated), then
+    /// fires `on_multi_select` with the same set when set.
+    /// Returns whether the interaction was serviced.
+    fn toggle_multi(&self, id: &str, window: &mut Window, cx: &mut App) -> bool {
+        if !self.can_multi() {
+            return false;
+        }
+        let mut next = toggle_id(&self.multi_selected, id);
+        if self.uncontrolled {
+            normalize_ids(&mut next);
+            if let Some(handle) = &self.handle {
+                handle.set_multi_selected(next.clone());
+            }
+        }
+        if let Some(multi) = &self.on_multi_select {
+            multi(next, window, cx);
+        }
+        true
+    }
+
+    /// Remove `id` from the multi-selection (semantic
+    /// `RemoveFromSelection`); same write-through/fire order
+    /// and return contract as [`Self::toggle_multi`].
+    fn remove_multi(&self, id: &str, window: &mut Window, cx: &mut App) -> bool {
+        if !self.can_multi() {
+            return false;
+        }
+        let mut next: Vec<String> = self
+            .multi_selected
+            .iter()
+            .filter(|existing| existing.as_str() != id)
+            .cloned()
+            .collect();
+        if self.uncontrolled {
+            normalize_ids(&mut next);
+            if let Some(handle) = &self.handle {
+                handle.set_multi_selected(next.clone());
+            }
+        }
+        if let Some(multi) = &self.on_multi_select {
+            multi(next, window, cx);
+        }
+        true
     }
 
     fn toggle_expand(&self, id: &str, next: bool, window: &mut Window, cx: &mut App) {
@@ -406,9 +565,7 @@ fn tree_key_down(
         }
         "enter" | "space" => {
             if event.keystroke.key.as_str() == "space" && handlers.multiple {
-                if let Some(multi) = &handlers.on_multi_select {
-                    multi(toggle_id(&handlers.multi_selected, &id), window, cx);
-                }
+                handlers.toggle_multi(&id, window, cx);
                 return;
             }
             if node.has_children {
@@ -555,6 +712,9 @@ pub struct TreeView {
     expanded_ids: Option<Vec<String>>,
     on_toggle_expand: Option<TreeToggleExpandHandler>,
     handle: Option<TreeViewHandle>,
+    /// Set only by [`TreeView::uncontrolled`]: the handle owns
+    /// selection + multi-selection and wins over the props.
+    uncontrolled: bool,
     item_renderer: Option<TreeItemRenderer>,
     indent_px: f32,
     row_height: f32,
@@ -595,6 +755,7 @@ impl TreeView {
             expanded_ids: None,
             on_toggle_expand: None,
             handle: None,
+            uncontrolled: false,
             item_renderer: None,
             indent_px: 16.0,
             row_height: 32.0,
@@ -621,7 +782,36 @@ impl TreeView {
         tree_view.config((*crate::config::current().tree_view).clone())
     }
 
-    /// Controlled selected item id.
+    /// Uncontrolled tree backed by a shared [`TreeViewHandle`]:
+    /// the handle's `selected_id` / `multi_selected` /
+    /// expansion overrides are read each render and **win over**
+    /// the [`Self::selected_id`] / [`Self::multi_selected`] /
+    /// [`Self::expanded_ids`] props (those props are ignored
+    /// entirely in this mode, including when the handle selection
+    /// is unset). Clicks (incl. Ctrl/Cmd multi-toggle), keyboard
+    /// navigation, and semantic Select/AddToSelection/
+    /// RemoveFromSelection write through the handle first and
+    /// still fire `on_select` / `on_multi_select` /
+    /// `on_toggle_expand` when set (either alone suffices).
+    /// Global/scoped config defaults are applied exactly as in
+    /// [`Self::new`]. Attaching a handle via [`Self::handle`]
+    /// alone does **not** enter this mode (expansion-only, as
+    /// before).
+    #[must_use]
+    pub fn uncontrolled(
+        id: impl Into<ElementId>,
+        handle: TreeViewHandle,
+        items: Vec<TreeItem>,
+    ) -> TreeView {
+        TreeView {
+            uncontrolled: true,
+            handle: Some(handle),
+            ..TreeView::new(id, items)
+        }
+    }
+
+    /// Controlled selected item id. Ignored entirely in
+    /// uncontrolled mode ([`Self::uncontrolled`]: the handle wins).
     #[must_use]
     pub fn selected_id(mut self, selected_id: Option<String>) -> TreeView {
         self.selected_id = selected_id;
@@ -646,6 +836,8 @@ impl TreeView {
     }
 
     /// Controlled multi-selected ids (union-rendered with `selected_id`).
+    /// Ignored entirely in uncontrolled mode ([`Self::uncontrolled`]:
+    /// the handle wins).
     #[must_use]
     pub fn multi_selected(mut self, selected: Vec<String>) -> TreeView {
         self.multi_selected = selected;
@@ -664,6 +856,8 @@ impl TreeView {
 
     /// Controlled expanded ids (replaces `TreeItem::expanded`
     /// defaults when set; handle overrides still win).
+    /// Ignored entirely in uncontrolled mode ([`Self::uncontrolled`]:
+    /// only handle overrides and item defaults apply).
     #[must_use]
     pub fn expanded_ids(mut self, expanded_ids: Vec<String>) -> TreeView {
         self.expanded_ids = Some(expanded_ids);
@@ -681,6 +875,9 @@ impl TreeView {
     }
 
     /// Shared handle recording expansion overrides on toggle.
+    /// Expansion-only in controlled mode: selection stays
+    /// prop-driven (see [`Self::uncontrolled`] for handle-owned
+    /// selection).
     #[must_use]
     pub fn handle(mut self, handle: TreeViewHandle) -> TreeView {
         self.handle = Some(handle);
@@ -802,24 +999,36 @@ impl IntoElement for TreeView {
         let tokens = theme.tokens.clone();
         let colors = theme.colors.clone();
         let comp_id = self.id.clone();
-        let flat = flatten_tree(
-            &self.items,
-            self.handle.as_ref(),
-            self.expanded_ids.as_ref(),
-        );
+        // Uncontrolled precedence: the handle owns selection +
+        // multi-selection (and `expanded_ids` is ignored), even
+        // when the handle selection is unset.
+        let uncontrolled = self.uncontrolled && self.handle.is_some();
+        let effective_expanded_ids: Option<&Vec<String>> = if uncontrolled {
+            None
+        } else {
+            self.expanded_ids.as_ref()
+        };
+        let flat = flatten_tree(&self.items, self.handle.as_ref(), effective_expanded_ids);
+        let selected_id: Option<String> = match (&self.handle, uncontrolled) {
+            (Some(handle), true) => handle.selected_id(),
+            _ => self.selected_id.clone(),
+        };
+        let multi_selected: Vec<String> = match (&self.handle, uncontrolled) {
+            (Some(handle), true) => handle.multi_selected(),
+            _ => self.multi_selected.clone(),
+        };
         let handlers = TreeHandlers {
             on_select: self.on_select.clone(),
             on_multi_select: self.on_multi_select.clone(),
             on_toggle_expand: self.on_toggle_expand.clone(),
             handle: self.handle.clone(),
             expanded_ids: self.expanded_ids.clone(),
-            multi_selected: self.multi_selected.clone(),
+            multi_selected: multi_selected.clone(),
             multiple: self.multiple,
+            uncontrolled,
         };
         let indent_px = self.indent_px;
         let row_height = px(self.row_height.max(1.0));
-        let selected_id = self.selected_id.clone();
-        let multi_selected = self.multi_selected.clone();
 
         // Body rows via GPUI uniform_list virtualization (only
         // visible flattened rows build), mirroring DataGrid.
@@ -868,11 +1077,16 @@ impl IntoElement for TreeView {
                     .items_center()
                     .h(row_height)
                     .px(body_tokens.spacing(1.0))
-                    .cursor(if handlers.on_select.is_some() || node.has_children {
-                        CursorStyle::PointingHand
-                    } else {
-                        CursorStyle::Arrow
-                    })
+                    .cursor(
+                        if handlers.on_select.is_some()
+                            || handlers.uncontrolled
+                            || node.has_children
+                        {
+                            CursorStyle::PointingHand
+                        } else {
+                            CursorStyle::Arrow
+                        },
+                    )
                     .text_color(if is_selected {
                         body_colors.get(SemanticColor::PrimaryForeground)
                     } else if node.disabled {
@@ -902,6 +1116,7 @@ impl IntoElement for TreeView {
                         expanded_ids: handlers.expanded_ids.clone(),
                         multi_selected: handlers.multi_selected.clone(),
                         multiple: handlers.multiple,
+                        uncontrolled: handlers.uncontrolled,
                     };
                     let node_id = node.id.clone();
                     let node_has_children = node.has_children;
@@ -913,14 +1128,8 @@ impl IntoElement for TreeView {
                             _ => gpui::Modifiers::default(),
                         };
                         if click_handlers.multiple && modifiers.secondary() {
-                            if let Some(multi) = &click_handlers.on_multi_select {
-                                if !node_disabled {
-                                    multi(
-                                        toggle_id(&click_handlers.multi_selected, &node_id),
-                                        window,
-                                        cx,
-                                    );
-                                }
+                            if !node_disabled {
+                                click_handlers.toggle_multi(&node_id, window, cx);
                             }
                             return;
                         }
@@ -946,6 +1155,7 @@ impl IntoElement for TreeView {
                         expanded_ids: handlers.expanded_ids.clone(),
                         multi_selected: handlers.multi_selected.clone(),
                         multiple: handlers.multiple,
+                        uncontrolled: handlers.uncontrolled,
                     };
                     let node_id = node.id.clone();
                     let node_has_children = node.has_children;
@@ -965,7 +1175,7 @@ impl IntoElement for TreeView {
                                         cx,
                                     );
                                     Ok(())
-                                } else if click_handlers.on_select.is_some() {
+                                } else if click_handlers.can_select() {
                                     click_handlers.select(&node_id, false, window, cx);
                                     Ok(())
                                 } else {
@@ -980,17 +1190,20 @@ impl IntoElement for TreeView {
                                 click_handlers.toggle_expand(&node_id, false, window, cx);
                                 Ok(())
                             }
-                            Action::AddToSelection => match &click_handlers.on_multi_select {
-                                Some(multi) => {
-                                    multi(
-                                        toggle_id(&click_handlers.multi_selected, &node_id),
-                                        window,
-                                        cx,
-                                    );
+                            Action::AddToSelection => {
+                                if click_handlers.toggle_multi(&node_id, window, cx) {
                                     Ok(())
+                                } else {
+                                    Err(ActionError::Unsupported)
                                 }
-                                None => Err(ActionError::Unsupported),
-                            },
+                            }
+                            Action::RemoveFromSelection => {
+                                if click_handlers.remove_multi(&node_id, window, cx) {
+                                    Ok(())
+                                } else {
+                                    Err(ActionError::Unsupported)
+                                }
+                            }
                             _ => Err(ActionError::Unsupported),
                         }
                     })
@@ -1189,6 +1402,9 @@ pub struct TreeGrid {
     expanded_ids: Option<Vec<String>>,
     on_toggle_expand: Option<TreeToggleExpandHandler>,
     handle: Option<TreeViewHandle>,
+    /// Set only by [`TreeGrid::uncontrolled`]: the handle owns
+    /// selection + multi-selection and wins over the props.
+    uncontrolled: bool,
     item_renderer: Option<TreeItemRenderer>,
     cell_renderer: Option<TreeGridCellRenderer>,
     indent_px: f32,
@@ -1238,6 +1454,7 @@ impl TreeGrid {
             expanded_ids: None,
             on_toggle_expand: None,
             handle: None,
+            uncontrolled: false,
             item_renderer: None,
             cell_renderer: None,
             indent_px: 16.0,
@@ -1265,7 +1482,37 @@ impl TreeGrid {
         tree_grid.config((*crate::config::current().tree_grid).clone())
     }
 
-    /// Controlled selected item id.
+    /// Uncontrolled tree grid backed by a shared [`TreeViewHandle`]
+    /// (mirrors [`Self::new`]'s argument order with the handle
+    /// inserted after `id`): the handle's `selected_id` /
+    /// `multi_selected` / expansion overrides are read each render
+    /// and **win over** the [`Self::selected_id`] /
+    /// [`Self::multi_selected`] / [`Self::expanded_ids`] props
+    /// (ignored entirely in this mode, including when the handle
+    /// selection is unset). Clicks (incl. Ctrl/Cmd multi-toggle),
+    /// keyboard navigation, and semantic Select/AddToSelection/
+    /// RemoveFromSelection write through the handle first and
+    /// still fire `on_select` / `on_multi_select` /
+    /// `on_toggle_expand` when set. Global/scoped config defaults
+    /// are applied exactly as in [`Self::new`]. Attaching a handle
+    /// via [`Self::handle`] alone does **not** enter this mode
+    /// (expansion-only, as before).
+    #[must_use]
+    pub fn uncontrolled(
+        id: impl Into<ElementId>,
+        handle: TreeViewHandle,
+        items: Vec<TreeItem>,
+        columns: Vec<DataColumn>,
+    ) -> TreeGrid {
+        TreeGrid {
+            uncontrolled: true,
+            handle: Some(handle),
+            ..TreeGrid::new(id, items, columns)
+        }
+    }
+
+    /// Controlled selected item id. Ignored entirely in
+    /// uncontrolled mode ([`Self::uncontrolled`]: the handle wins).
     #[must_use]
     pub fn selected_id(mut self, selected_id: Option<String>) -> TreeGrid {
         self.selected_id = selected_id;
@@ -1289,7 +1536,8 @@ impl TreeGrid {
         self
     }
 
-    /// Controlled multi-selected ids.
+    /// Controlled multi-selected ids. Ignored entirely in
+    /// uncontrolled mode ([`Self::uncontrolled`]: the handle wins).
     #[must_use]
     pub fn multi_selected(mut self, selected: Vec<String>) -> TreeGrid {
         self.multi_selected = selected;
@@ -1307,6 +1555,9 @@ impl TreeGrid {
     }
 
     /// Controlled expanded ids (handle overrides still win).
+    /// Ignored entirely in uncontrolled mode
+    /// ([`Self::uncontrolled`]: only handle overrides and item
+    /// defaults apply).
     #[must_use]
     pub fn expanded_ids(mut self, expanded_ids: Vec<String>) -> TreeGrid {
         self.expanded_ids = Some(expanded_ids);
@@ -1324,6 +1575,9 @@ impl TreeGrid {
     }
 
     /// Shared handle recording expansion overrides on toggle.
+    /// Expansion-only in controlled mode: selection stays
+    /// prop-driven (see [`Self::uncontrolled`] for handle-owned
+    /// selection).
     #[must_use]
     pub fn handle(mut self, handle: TreeViewHandle) -> TreeGrid {
         self.handle = Some(handle);
@@ -1474,24 +1728,35 @@ impl IntoElement for TreeGrid {
         let tokens = theme.tokens.clone();
         let colors = theme.colors.clone();
         let comp_id = self.id.clone();
-        let flat = flatten_tree(
-            &self.items,
-            self.handle.as_ref(),
-            self.expanded_ids.as_ref(),
-        );
+        // Uncontrolled precedence: see TreeView (handle owns
+        // selection + multi-selection; `expanded_ids` ignored).
+        let uncontrolled = self.uncontrolled && self.handle.is_some();
+        let effective_expanded_ids: Option<&Vec<String>> = if uncontrolled {
+            None
+        } else {
+            self.expanded_ids.as_ref()
+        };
+        let flat = flatten_tree(&self.items, self.handle.as_ref(), effective_expanded_ids);
+        let selected_id: Option<String> = match (&self.handle, uncontrolled) {
+            (Some(handle), true) => handle.selected_id(),
+            _ => self.selected_id.clone(),
+        };
+        let multi_selected: Vec<String> = match (&self.handle, uncontrolled) {
+            (Some(handle), true) => handle.multi_selected(),
+            _ => self.multi_selected.clone(),
+        };
         let handlers = TreeHandlers {
             on_select: self.on_select.clone(),
             on_multi_select: self.on_multi_select.clone(),
             on_toggle_expand: self.on_toggle_expand.clone(),
             handle: self.handle.clone(),
             expanded_ids: self.expanded_ids.clone(),
-            multi_selected: self.multi_selected.clone(),
+            multi_selected: multi_selected.clone(),
             multiple: self.multiple,
+            uncontrolled,
         };
         let indent_px = self.indent_px;
         let row_height = px(self.row_height.max(1.0));
-        let selected_id = self.selected_id.clone();
-        let multi_selected = self.multi_selected.clone();
         let columns = self.columns.clone();
 
         // Header row (index -1).
@@ -1575,11 +1840,16 @@ impl IntoElement for TreeGrid {
                     .flex_row()
                     .items_center()
                     .h(row_height)
-                    .cursor(if handlers.on_select.is_some() || node.has_children {
-                        CursorStyle::PointingHand
-                    } else {
-                        CursorStyle::Arrow
-                    })
+                    .cursor(
+                        if handlers.on_select.is_some()
+                            || handlers.uncontrolled
+                            || node.has_children
+                        {
+                            CursorStyle::PointingHand
+                        } else {
+                            CursorStyle::Arrow
+                        },
+                    )
                     .text_color(if is_selected {
                         colors.get(SemanticColor::PrimaryForeground)
                     } else if node.disabled {
@@ -1672,6 +1942,7 @@ impl IntoElement for TreeGrid {
                         expanded_ids: handlers.expanded_ids.clone(),
                         multi_selected: handlers.multi_selected.clone(),
                         multiple: handlers.multiple,
+                        uncontrolled: handlers.uncontrolled,
                     };
                     let node_id = node.id.clone();
                     let node_has_children = node.has_children;
@@ -1683,14 +1954,8 @@ impl IntoElement for TreeGrid {
                             _ => gpui::Modifiers::default(),
                         };
                         if click_handlers.multiple && modifiers.secondary() {
-                            if let Some(multi) = &click_handlers.on_multi_select {
-                                if !node_disabled {
-                                    multi(
-                                        toggle_id(&click_handlers.multi_selected, &node_id),
-                                        window,
-                                        cx,
-                                    );
-                                }
+                            if !node_disabled {
+                                click_handlers.toggle_multi(&node_id, window, cx);
                             }
                             return;
                         }
@@ -1717,6 +1982,7 @@ impl IntoElement for TreeGrid {
                         expanded_ids: handlers.expanded_ids.clone(),
                         multi_selected: handlers.multi_selected.clone(),
                         multiple: handlers.multiple,
+                        uncontrolled: handlers.uncontrolled,
                     };
                     let node_id = node.id.clone();
                     let node_has_children = node.has_children;
@@ -1734,7 +2000,7 @@ impl IntoElement for TreeGrid {
                                         cx,
                                     );
                                     Ok(())
-                                } else if click_handlers.on_select.is_some() {
+                                } else if click_handlers.can_select() {
                                     click_handlers.select(&node_id, false, window, cx);
                                     Ok(())
                                 } else {
@@ -1748,6 +2014,20 @@ impl IntoElement for TreeGrid {
                             Action::Collapse | Action::Dismiss => {
                                 click_handlers.toggle_expand(&node_id, false, window, cx);
                                 Ok(())
+                            }
+                            Action::AddToSelection => {
+                                if click_handlers.toggle_multi(&node_id, window, cx) {
+                                    Ok(())
+                                } else {
+                                    Err(ActionError::Unsupported)
+                                }
+                            }
+                            Action::RemoveFromSelection => {
+                                if click_handlers.remove_multi(&node_id, window, cx) {
+                                    Ok(())
+                                } else {
+                                    Err(ActionError::Unsupported)
+                                }
                             }
                             _ => Err(ActionError::Unsupported),
                         }

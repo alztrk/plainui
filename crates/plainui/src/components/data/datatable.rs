@@ -34,6 +34,14 @@
 //! selected only while the global row is on the current
 //! page, and the global handler reports it on every
 //! selection change (mouse, keyboard, semantic Select).
+//! Uncontrolled mode ([`DataTable::uncontrolled`] +
+//! [`DataTableHandle`]) owns `page`/`sort`/`selected_global`
+//! in the handle and wins over those props entirely; the
+//! page-local pair keeps its exact meaning — the handle's
+//! global selection maps into the current page for rendering
+//! exactly like the controlled `selected_global` prop, and
+//! selections write the handle's global index
+//! (`page * page_size + page_local`, rendered page).
 //! The page-local pair keeps its exact historical meaning
 //! and both handlers may be registered together. Sorting
 //! is global (applied to all rows before slicing), paging
@@ -106,6 +114,7 @@ use gpui::{
     AnyElement, App, CursorStyle, ElementId, FocusHandle, InteractiveElement, IntoElement,
     ParentElement, StatefulInteractiveElement, Styled, Window, div, px,
 };
+use std::cell::RefCell;
 use std::rc::Rc;
 
 /// Sort-change handler receiving the next sort state
@@ -122,6 +131,81 @@ pub type DataTablePageHandler = Rc<dyn Fn(usize, &mut Window, &mut App) + 'stati
 /// Additive counterpart of the page-local
 /// [`TableSelectHandler`]; see [`DataTable::on_select_global`].
 pub type DataTableSelectGlobalHandler = Rc<dyn Fn(usize, &mut Window, &mut App) + 'static>;
+
+/// Shared uncontrolled state for [`DataTable::uncontrolled`]:
+/// clone the handle into the table each render; interactions
+/// mutate it (and still fire the `on_page_change` / `on_sort` /
+/// `on_select` / `on_select_global` callbacks when set — the
+/// same contract as `DataGridHandle`). The handle owns the
+/// stateful trio — `page`, `sort`, `selected_global` (the
+/// **global** index space, see the module docs; the page-local
+/// `selected`/`on_select` pair keeps its exact meaning and is
+/// derived for rendering exactly as the controlled
+/// `selected_global` prop is). When present it wins over the
+/// `page` / `sort` / `selected_global` props entirely (see
+/// [`DataTable::uncontrolled`]).
+///
+/// ```rust
+/// use plainui::prelude::*;
+/// let handle = DataTableHandle::new();
+/// handle.set_page(2);
+/// handle.set_selected_global(Some(7));
+/// assert_eq!(handle.page(), 2);
+/// assert_eq!(handle.selected_global(), Some(7));
+/// ```
+#[derive(Clone, Debug, Default)]
+pub struct DataTableHandle(Rc<RefCell<DataTableHandleState>>);
+
+/// Mutable payload behind [`DataTableHandle`].
+#[derive(Clone, Debug, Default)]
+struct DataTableHandleState {
+    page: usize,
+    sort: Option<SortState>,
+    selected_global: Option<usize>,
+}
+
+impl DataTableHandle {
+    /// New empty handle (page 0, unsorted, nothing selected).
+    #[must_use]
+    pub fn new() -> DataTableHandle {
+        DataTableHandle::default()
+    }
+
+    /// Current page (0-based; clamped to the last page when
+    /// rendered, exactly like the controlled prop).
+    #[must_use]
+    pub fn page(&self) -> usize {
+        self.0.borrow().page
+    }
+
+    /// Set the current page (0-based).
+    pub fn set_page(&self, page: usize) {
+        self.0.borrow_mut().page = page;
+    }
+
+    /// Current active sort state, if any.
+    #[must_use]
+    pub fn sort(&self) -> Option<SortState> {
+        self.0.borrow().sort
+    }
+
+    /// Set the active sort state.
+    pub fn set_sort(&self, sort: Option<SortState>) {
+        self.0.borrow_mut().sort = sort;
+    }
+
+    /// Current selected row by **global** index (into the
+    /// globally sorted rows), if any.
+    #[must_use]
+    pub fn selected_global(&self) -> Option<usize> {
+        self.0.borrow().selected_global
+    }
+
+    /// Set the selected row by **global** index.
+    pub fn set_selected_global(&self, selected_global: Option<usize>) {
+        self.0.borrow_mut().selected_global = selected_global;
+    }
+}
 
 /// Custom body-cell renderer, forwarded to the inner
 /// `Table`: `(global_row, column, text, theme)`. Same
@@ -372,6 +456,7 @@ pub struct DataTable {
     /// explicitly clears, overriding `selected`).
     selected_global: Option<Option<usize>>,
     on_select_global: Option<DataTableSelectGlobalHandler>,
+    handle: Option<DataTableHandle>,
     cell_renderer: Option<DataTableCellRenderer>,
     row_renderer: Option<DataTableRowRenderer>,
     header_slot: Option<AnyElement>,
@@ -396,6 +481,7 @@ impl std::fmt::Debug for DataTable {
             .field("rows", &self.rows.len())
             .field("page", &self.page)
             .field("page_size", &self.page_size)
+            .field("uncontrolled", &self.handle.is_some())
             .finish_non_exhaustive()
     }
 }
@@ -426,6 +512,7 @@ impl DataTable {
             on_select: None,
             selected_global: None,
             on_select_global: None,
+            handle: None,
             cell_renderer: None,
             row_renderer: None,
             header_slot: None,
@@ -463,6 +550,43 @@ impl DataTable {
         data_table.config((*crate::config::current().data_table).clone())
     }
 
+    /// Uncontrolled data table backed by a shared
+    /// [`DataTableHandle`] (mirrors [`Self::new`]'s argument
+    /// order with the handle inserted after `id`): the handle's
+    /// `page` / `sort` / `selected_global` are read each render
+    /// and **win over** the controlled [`Self::page`] /
+    /// [`Self::sort`] / [`Self::selected_global`] props (those
+    /// props are ignored entirely in handle mode, including when
+    /// the handle values are unset). Pagination clicks, sortable
+    /// header clicks (mouse + semantic Invoke/Select), and row
+    /// selections (mouse, keyboard, semantic Select — via the
+    /// inner `Table`) write through the handle first and still
+    /// fire `on_page_change` / `on_sort` / `on_select` /
+    /// `on_select_global` when set (either alone suffices;
+    /// handler order stays local-then-global). Global/scoped
+    /// config defaults are applied exactly as in [`Self::new`].
+    #[must_use]
+    pub fn uncontrolled(
+        id: impl Into<ElementId>,
+        handle: DataTableHandle,
+        columns: Vec<DataTableColumn>,
+        rows: Vec<Vec<String>>,
+    ) -> DataTable {
+        DataTable {
+            handle: Some(handle),
+            ..DataTable::new(id, columns, rows)
+        }
+    }
+
+    /// Shared uncontrolled handle (see [`Self::uncontrolled`]):
+    /// when present, the handle's page/sort/global selection win
+    /// over the controlled props.
+    #[must_use]
+    pub fn handle(mut self, handle: DataTableHandle) -> DataTable {
+        self.handle = Some(handle);
+        self
+    }
+
     /// Rows per page (default 25; clamped to at least 1).
     #[must_use]
     pub fn page_size(mut self, page_size: usize) -> DataTable {
@@ -471,7 +595,8 @@ impl DataTable {
     }
 
     /// Controlled current page (0-based; clamped to the last
-    /// page when rendered).
+    /// page when rendered). Ignored entirely in uncontrolled
+    /// handle mode ([`Self::uncontrolled`]: the handle wins).
     #[must_use]
     pub fn page(mut self, page: usize) -> DataTable {
         self.page = page;
@@ -489,7 +614,9 @@ impl DataTable {
     }
 
     /// Controlled sort state (echoed into header arrows;
-    /// applied to all rows before paging when set).
+    /// applied to all rows before paging when set). Ignored
+    /// entirely in uncontrolled handle mode
+    /// ([`Self::uncontrolled`]: the handle wins).
     #[must_use]
     pub fn sort(mut self, sort: Option<SortState>) -> DataTable {
         self.sort = sort;
@@ -510,6 +637,10 @@ impl DataTable {
     /// Controlled selected row (**page-local** index into the
     /// current page; see the module docs). For cross-page
     /// selection use [`Self::selected_global`] instead.
+    /// Ignored entirely in uncontrolled handle mode
+    /// ([`Self::uncontrolled`]/[`Self::handle`]: the handle's
+    /// global selection drives rendering, mapped into the
+    /// current page exactly like the controlled global prop).
     #[must_use]
     pub fn selected(mut self, selected: Option<usize>) -> DataTable {
         self.selected = selected;
@@ -536,7 +667,9 @@ impl DataTable {
     /// is on the current page, and `Some(None)` clears the
     /// selection even if `selected` is also set. When this
     /// builder is never called, `selected` behaves exactly
-    /// as before.
+    /// as before. Ignored entirely in uncontrolled handle mode
+    /// ([`Self::uncontrolled`]: the handle's
+    /// `selected_global` wins).
     #[must_use]
     pub fn selected_global(mut self, selected: Option<usize>) -> DataTable {
         self.selected_global = Some(selected);
@@ -712,10 +845,28 @@ impl IntoElement for DataTable {
         let colors = theme.colors.clone();
         let comp_id = self.id.clone();
 
+        // Uncontrolled precedence: a present handle owns
+        // page/sort/selected_global and wins over those props
+        // entirely (including when its values are unset).
+        let handle = self.handle.clone();
+        let effective_sort: Option<SortState> = match &handle {
+            Some(handle) => handle.sort(),
+            None => self.sort,
+        };
+        let effective_page: usize = match &handle {
+            Some(handle) => handle.page(),
+            None => self.page,
+        };
+        let effective_selected_global: Option<Option<usize>> = match &handle {
+            Some(handle) => Some(handle.selected_global()),
+            None => self.selected_global,
+        };
+
         // Global sort first, then page slice (controlled:
-        // rows only reorder when the owner echoes `sort` back).
+        // rows only reorder when the owner echoes `sort` back;
+        // in handle mode the handle's sort is applied directly).
         let mut sorted_rows = self.rows.clone();
-        if let Some(state) = self.sort
+        if let Some(state) = effective_sort
             && let Some(column) = state.column
         {
             sort_rows(&mut sorted_rows, column, state.direction);
@@ -725,7 +876,7 @@ impl IntoElement for DataTable {
         let current_page = if total_pages == 0 {
             0
         } else {
-            self.page.min(total_pages - 1)
+            effective_page.min(total_pages - 1)
         };
         let start = current_page.saturating_mul(page_size);
         let end = (start + page_size).min(sorted_rows.len());
@@ -737,7 +888,7 @@ impl IntoElement for DataTable {
 
         // Own clickable header (inner Table header labels are
         // blank — see module limitation note).
-        let sort = self.sort;
+        let sort = effective_sort;
         let on_sort = self.on_sort.clone();
         let mut header = div()
             .flex()
@@ -769,24 +920,32 @@ impl IntoElement for DataTable {
                 .px(tokens.spacing(2.0))
                 .py(tokens.spacing(2.0))
                 .text_color(colors.get(SemanticColor::MutedForeground))
-                .cursor(if column.sortable && on_sort.is_some() {
-                    CursorStyle::PointingHand
-                } else {
-                    CursorStyle::Arrow
-                })
+                .cursor(
+                    if column.sortable && (on_sort.is_some() || handle.is_some()) {
+                        CursorStyle::PointingHand
+                    } else {
+                        CursorStyle::Arrow
+                    },
+                )
                 .child(label.clone());
             cell = match column.align {
                 GridAlign::Start => cell.justify_start(),
                 GridAlign::Center => cell.justify_center(),
                 GridAlign::End => cell.justify_end(),
             };
-            if column.sortable
-                && let Some(handler) = &on_sort
-            {
-                let handler = handler.clone();
+            if column.sortable && (on_sort.is_some() || handle.is_some()) {
+                let handler = on_sort.clone();
+                let cell_handle = handle.clone();
                 let next = data_table_next_sort(sort, column_ix);
                 cell = cell.on_click(move |_event, window, cx| {
-                    handler(next, window, cx);
+                    // Write through the handle first, then fire
+                    // the callback when set.
+                    if let Some(handle) = &cell_handle {
+                        handle.set_sort(next);
+                    }
+                    if let Some(handler) = &handler {
+                        handler(next, window, cx);
+                    }
                 });
             }
             let mut cell_info = crate::accessibility::AccessibilityInfo::for_role(
@@ -803,15 +962,21 @@ impl IntoElement for DataTable {
             // (reports the next sort state). Header cells
             // carry no GridRow node, so this cannot
             // duplicate the inner Table's per-row GridRow.
-            if column.sortable
-                && let Some(sort_handler) = &on_sort
-            {
-                let handler = sort_handler.clone();
+            if column.sortable && (on_sort.is_some() || handle.is_some()) {
+                let handler = on_sort.clone();
+                let header_handle = handle.clone();
                 let next = data_table_next_sort(sort, column_ix);
                 let header_handler: SemanticActionHandler =
                     Rc::new(move |action, _bounds, window, cx| match action {
                         SemanticAction::Invoke | SemanticAction::Select => {
-                            handler(next, window, cx);
+                            // Write through the handle first,
+                            // then fire the callback when set.
+                            if let Some(handle) = &header_handle {
+                                handle.set_sort(next);
+                            }
+                            if let Some(handler) = &handler {
+                                handler(next, window, cx);
+                            }
                             Ok(())
                         }
                         _ => Err(ActionError::Unsupported),
@@ -840,7 +1005,11 @@ impl IntoElement for DataTable {
         // Effective page-local selection: a set
         // `selected_global` wins (mapped into this page or
         // cleared off-page); unset falls back to `selected`.
-        let effective_selected = match self.selected_global {
+        // In handle mode `effective_selected_global` is
+        // `Some(handle.selected_global())`, so the handle wins
+        // over both props entirely (its `None` clears), with the
+        // mapping/global index contract unchanged.
+        let effective_selected = match effective_selected_global {
             Some(Some(global)) if global >= start && global < end => Some(global - start),
             Some(_) => None,
             None => self.selected,
@@ -850,11 +1019,21 @@ impl IntoElement for DataTable {
             .zebra(self.zebra)
             .hover_rows(self.hover_rows)
             .selected(effective_selected);
-        if self.on_select.is_some() || self.on_select_global.is_some() {
+        if self.on_select.is_some() || self.on_select_global.is_some() || handle.is_some() {
             let local_handler = self.on_select.clone();
             let global_handler = self.on_select_global.clone();
+            let sel_handle = handle.clone();
             let base = start;
             table = table.on_select(move |row, window, cx| {
+                // Handle write-through first (global index,
+                // exactly the space `on_select_global` reports);
+                // handler order stays local-then-global. This
+                // closure is also what the inner Table's
+                // keyboard and semantic Select paths funnel
+                // through, so all selection inputs write back.
+                if let Some(handle) = &sel_handle {
+                    handle.set_selected_global(Some(base + row));
+                }
                 if let Some(handler) = &local_handler {
                     handler(row, window, cx);
                 }
@@ -913,10 +1092,19 @@ impl IntoElement for DataTable {
             if let Some(theme) = &self.theme {
                 pagination = pagination.theme(theme.clone());
             }
-            if let Some(handler) = &self.on_page_change {
-                let handler = handler.clone();
-                pagination =
-                    pagination.on_change(move |page, window, cx| handler(page, window, cx));
+            if self.on_page_change.is_some() || handle.is_some() {
+                let handler = self.on_page_change.clone();
+                let page_handle = handle.clone();
+                pagination = pagination.on_change(move |page, window, cx| {
+                    // Write through the handle first, then fire
+                    // the callback when set.
+                    if let Some(handle) = &page_handle {
+                        handle.set_page(page);
+                    }
+                    if let Some(handler) = &handler {
+                        handler(page, window, cx);
+                    }
+                });
             }
             let footer = div()
                 .flex()

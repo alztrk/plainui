@@ -94,7 +94,7 @@ pub use data::datagrid::{
     sort_rows, sort_rows_multi,
 };
 pub use data::datatable::{
-    DataTable, DataTableColumn, DataTableConfig, DataTablePageHandler,
+    DataTable, DataTableColumn, DataTableConfig, DataTableHandle, DataTablePageHandler,
     DataTableSelectGlobalHandler, DataTableSortHandler, data_table_next_sort,
     data_table_page_count,
 };
@@ -117,10 +117,10 @@ pub use data::scrollbar::{
     ScrollOrientation, ScrollPadding, ScrollSnapAlign, ScrollSnapConfig, ScrollSnapStrictness,
     Scrollbar, ScrollbarConfig, ScrollbarStyle, ScrollbarVisibility, scroll_item_into_view,
 };
-pub use data::table::{Table, TableColumn, TableConfig, TableSelectHandler};
+pub use data::table::{Table, TableColumn, TableConfig, TableHandle, TableSelectHandler};
 pub use data::treeview::{
     TreeGrid, TreeGridConfig, TreeItem, TreeMultiSelectHandler, TreeSelectHandler,
-    TreeToggleExpandHandler, TreeView, TreeViewConfig, TreeViewHandle,
+    TreeToggleExpandHandler, TreeView, TreeViewConfig, TreeViewHandle, TreeViewHandleState,
 };
 pub use display::alert::{Alert, AlertConfig, AlertVariant, Banner, NoticeHandler};
 pub use display::aspect_ratio::{AspectRatio, AspectRatioConfig};

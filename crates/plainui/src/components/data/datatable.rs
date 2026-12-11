@@ -403,7 +403,9 @@ impl std::fmt::Debug for DataTable {
 impl DataTable {
     /// New data table over `columns`/`rows` (string cells,
     /// row-major; missing cells render empty). Defaults:
-    /// page size 25, page 0, unsorted, zebra + hover on.
+    /// page size 25, page 0, unsorted, zebra + hover on. The
+    /// active global/scoped config is applied over the built-in
+    /// defaults, so explicit `.config(..)`/builders still win.
     #[must_use]
     pub fn new(
         id: impl Into<ElementId>,
@@ -458,7 +460,7 @@ impl DataTable {
         if let Some(effect) = defaults.effect {
             data_table.effect = Some(*effect);
         }
-        data_table
+        data_table.config((*crate::config::current().data_table).clone())
     }
 
     /// Rows per page (default 25; clamped to at least 1).

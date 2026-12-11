@@ -131,10 +131,12 @@ impl std::fmt::Debug for SplitPanel {
 }
 
 impl SplitPanel {
-    /// New horizontal split panel (ratio 0.5).
+    /// New horizontal split panel (ratio 0.5). The active
+    /// global/scoped config is applied over the built-in defaults,
+    /// so explicit `.config(..)`/builders still win.
     #[must_use]
     pub fn new(id: impl Into<ElementId>) -> SplitPanel {
-        SplitPanel {
+        (SplitPanel {
             id: id.into(),
             theme: None,
             orientation: Orientation::Horizontal,
@@ -148,7 +150,8 @@ impl SplitPanel {
             accessibility: crate::accessibility::AccessibilityInfo::for_role(
                 crate::accessibility::SemanticRole::Group,
             ),
-        }
+        })
+        .config((*crate::config::current().split_panel).clone())
     }
 
     /// Apply a reusable [`SplitPanelConfig`]: only set fields apply.

@@ -204,7 +204,9 @@ impl std::fmt::Debug for ListView {
 }
 
 impl ListView {
-    /// New list over string `items` (empty selection).
+    /// New list over string `items` (empty selection). The active
+    /// global/scoped config is applied over the built-in defaults,
+    /// so explicit `.config(..)`/builders still win.
     #[must_use]
     pub fn new(id: impl Into<ElementId>, items: Vec<String>) -> ListView {
         let mut list_view = ListView {
@@ -233,7 +235,7 @@ impl ListView {
         if let Some(effect) = defaults.effect {
             list_view.effect = Some(*effect);
         }
-        list_view
+        list_view.config((*crate::config::current().list_view).clone())
     }
 
     /// Uncontrolled list backed by a shared [`ListViewHandle`]

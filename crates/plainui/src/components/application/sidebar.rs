@@ -230,10 +230,12 @@ impl std::fmt::Debug for Sidebar {
 
 impl Sidebar {
     /// New sidebar with controlled `active` index (flattened
-    /// across sections; `None` = no selection).
+    /// across sections; `None` = no selection). The active
+    /// global/scoped config is applied over the built-in defaults,
+    /// so explicit `.config(..)`/builders still win.
     #[must_use]
     pub fn new(id: impl Into<ElementId>, active: Option<usize>) -> Sidebar {
-        Sidebar {
+        (Sidebar {
             id: id.into(),
             theme: None,
             active,
@@ -253,7 +255,8 @@ impl Sidebar {
             accessibility: crate::accessibility::AccessibilityInfo::for_role(
                 crate::accessibility::SemanticRole::Group,
             ),
-        }
+        })
+        .config((*crate::config::current().sidebar).clone())
     }
 
     /// Uncontrolled sidebar backed by a shared [`SidebarHandle`].

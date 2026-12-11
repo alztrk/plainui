@@ -186,10 +186,13 @@ impl std::fmt::Debug for ResizablePanel {
 }
 
 impl ResizablePanel {
-    /// New panel at controlled `ratio` (first pane share).
+    /// New panel at controlled `ratio` (first pane share; the
+    /// constructor argument wins over a global `ratio`). The
+    /// active global/scoped config is applied over the built-in
+    /// defaults, so explicit `.config(..)`/builders still win.
     #[must_use]
     pub fn new(id: impl Into<ElementId>, ratio: f32) -> ResizablePanel {
-        ResizablePanel {
+        let panel = ResizablePanel {
             id: id.into(),
             theme: None,
             ratio: ratio.clamp(0.0, 1.0),
@@ -211,7 +214,11 @@ impl ResizablePanel {
             accessibility: crate::accessibility::AccessibilityInfo::for_role(
                 crate::accessibility::SemanticRole::Separator,
             ),
-        }
+        };
+        // The constructor `ratio` argument wins over global config.
+        let mut global = (*crate::config::current().resizable_panel).clone();
+        global.ratio = None;
+        panel.config(global)
     }
 
     /// Uncontrolled panel backed by a shared [`ResizablePanelHandle`].

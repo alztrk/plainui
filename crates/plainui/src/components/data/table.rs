@@ -278,7 +278,9 @@ impl std::fmt::Debug for Table {
 
 impl Table {
     /// New table over `columns`/`rows` (string cells, row-major).
-    /// Missing cells in short rows render empty.
+    /// Missing cells in short rows render empty. The active
+    /// global/scoped config is applied over the built-in defaults,
+    /// so explicit `.config(..)`/builders still win.
     #[must_use]
     pub fn new(
         id: impl Into<ElementId>,
@@ -322,7 +324,7 @@ impl Table {
         if let Some(effect) = defaults.effect {
             table.effect = Some(*effect);
         }
-        table
+        table.config((*crate::config::current().table).clone())
     }
 
     /// Uniform row height in logical px (default 36).

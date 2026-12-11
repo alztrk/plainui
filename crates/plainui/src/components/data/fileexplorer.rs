@@ -488,7 +488,10 @@ impl std::fmt::Debug for FileExplorer {
 
 impl FileExplorer {
     /// New explorer over app-supplied `entries` (no path: no up
-    /// row, directory double-clicks only fire `on_open`).
+    /// row, directory double-clicks only fire `on_open`). The
+    /// active global/scoped config is applied over the built-in
+    /// defaults (including sort/view defaults), so explicit
+    /// `.config(..)`/builders still win.
     #[must_use]
     pub fn new(id: impl Into<ElementId>, entries: Vec<FileEntry>) -> FileExplorer {
         let mut file_explorer = FileExplorer {
@@ -533,7 +536,7 @@ impl FileExplorer {
         if let Some(effect) = defaults.effect {
             file_explorer.effect = Some(*effect);
         }
-        file_explorer
+        file_explorer.config((*crate::config::current().file_explorer).clone())
     }
 
     /// Explorer over the directory at `path`, read with

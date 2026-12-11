@@ -76,9 +76,12 @@ impl std::fmt::Debug for StatusBar {
 
 impl StatusBar {
     /// New status bar (default height from [`ControlSize::Sm`]).
+    /// The active global/scoped config is applied over the
+    /// built-in defaults, so explicit `.config(..)`/builders
+    /// still win.
     #[must_use]
     pub fn new(id: impl Into<ElementId>) -> StatusBar {
-        StatusBar {
+        (StatusBar {
             id: id.into(),
             theme: None,
             size: ControlSize::Sm,
@@ -89,7 +92,8 @@ impl StatusBar {
             accessibility: crate::accessibility::AccessibilityInfo::for_role(
                 crate::accessibility::SemanticRole::Status,
             ),
-        }
+        })
+        .config((*crate::config::current().status_bar).clone())
     }
 
     /// Apply a reusable [`StatusBarConfig`]: only set fields apply.

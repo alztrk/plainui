@@ -288,6 +288,9 @@ impl std::fmt::Debug for PropertyGrid {
 
 impl PropertyGrid {
     /// New grid over `rows` (controlled; owner applies changes).
+    /// The active global/scoped config is applied over the
+    /// built-in defaults, so explicit `.config(..)`/builders
+    /// still win.
     #[must_use]
     pub fn new(id: impl Into<ElementId>, rows: Vec<PropertyRow>) -> PropertyGrid {
         let mut property_grid = PropertyGrid {
@@ -314,7 +317,7 @@ impl PropertyGrid {
         if let Some(effect) = defaults.effect {
             property_grid.effect = Some(*effect);
         }
-        property_grid
+        property_grid.config((*crate::config::current().property_grid).clone())
     }
 
     /// Change handler `(row_index, new_value)` for Bool/Number

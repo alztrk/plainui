@@ -579,7 +579,9 @@ impl std::fmt::Debug for TreeView {
 }
 
 impl TreeView {
-    /// New tree over `items` (no selection).
+    /// New tree over `items` (no selection). The active
+    /// global/scoped config is applied over the built-in defaults,
+    /// so explicit `.config(..)`/builders still win.
     #[must_use]
     pub fn new(id: impl Into<ElementId>, items: Vec<TreeItem>) -> TreeView {
         let mut tree_view = TreeView {
@@ -616,7 +618,7 @@ impl TreeView {
         if let Some(effect) = defaults.effect {
             tree_view.effect = Some(*effect);
         }
-        tree_view
+        tree_view.config((*crate::config::current().tree_view).clone())
     }
 
     /// Controlled selected item id.
@@ -1215,7 +1217,9 @@ impl std::fmt::Debug for TreeGrid {
 impl TreeGrid {
     /// New tree grid. `columns[0]` is the tree column; item
     /// `values[i]` fills `columns[i + 1]`. With no columns, rows
-    /// render as a single auto-width tree cell.
+    /// render as a single auto-width tree cell. The active
+    /// global/scoped config is applied over the built-in defaults,
+    /// so explicit `.config(..)`/builders still win.
     #[must_use]
     pub fn new(
         id: impl Into<ElementId>,
@@ -1258,7 +1262,7 @@ impl TreeGrid {
         if let Some(effect) = defaults.effect {
             tree_grid.effect = Some(*effect);
         }
-        tree_grid
+        tree_grid.config((*crate::config::current().tree_grid).clone())
     }
 
     /// Controlled selected item id.

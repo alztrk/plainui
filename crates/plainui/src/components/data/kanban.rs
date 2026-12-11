@@ -282,7 +282,9 @@ impl std::fmt::Debug for Kanban {
 }
 
 impl Kanban {
-    /// New board over controlled `columns`.
+    /// New board over controlled `columns`. The active
+    /// global/scoped config is applied over the built-in defaults,
+    /// so explicit `.config(..)`/builders still win.
     #[must_use]
     pub fn new(id: impl Into<ElementId>, columns: Vec<KanbanColumn>) -> Kanban {
         let mut kanban = Kanban {
@@ -313,7 +315,7 @@ impl Kanban {
         if let Some(effect) = defaults.effect {
             kanban.effect = Some(*effect);
         }
-        kanban
+        kanban.config((*crate::config::current().kanban).clone())
     }
 
     /// Move handler `(card_id, from_column, to_column, index)`.

@@ -140,10 +140,12 @@ impl std::fmt::Debug for Toolbar {
 }
 
 impl Toolbar {
-    /// New horizontal toolbar.
+    /// New horizontal toolbar. The active global/scoped config is
+    /// applied over the built-in defaults, so explicit
+    /// `.config(..)`/builders still win.
     #[must_use]
     pub fn new(id: impl Into<ElementId>) -> Toolbar {
-        Toolbar {
+        (Toolbar {
             id: id.into(),
             theme: None,
             orientation: Orientation::Horizontal,
@@ -154,7 +156,8 @@ impl Toolbar {
             accessibility: crate::accessibility::AccessibilityInfo::for_role(
                 crate::accessibility::SemanticRole::Toolbar,
             ),
-        }
+        })
+        .config((*crate::config::current().toolbar).clone())
     }
 
     /// Apply a reusable [`ToolbarConfig`]: only set fields apply.

@@ -76,9 +76,12 @@ impl std::fmt::Debug for TitleBar {
 
 impl TitleBar {
     /// New title bar (empty; set `.title(..)` for the heading).
+    /// The active global/scoped config is applied over the
+    /// built-in defaults, so explicit `.config(..)`/builders
+    /// still win.
     #[must_use]
     pub fn new(id: impl Into<ElementId>) -> TitleBar {
-        TitleBar {
+        (TitleBar {
             id: id.into(),
             theme: None,
             title: None,
@@ -90,7 +93,8 @@ impl TitleBar {
             accessibility: crate::accessibility::AccessibilityInfo::for_role(
                 crate::accessibility::SemanticRole::Group,
             ),
-        }
+        })
+        .config((*crate::config::current().title_bar).clone())
     }
 
     /// Apply a reusable [`TitleBarConfig`]: only set fields apply.

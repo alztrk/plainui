@@ -12,6 +12,28 @@
 //! (`selected` + `on_select`) with keyboard navigation via an
 //! optional focus handle. Accessibility emits the same
 //! Grid/GridRow/GridCell roles as DataGrid (header row index -1).
+//!
+//! Custom rendering (additive, all off by default): a
+//! [`Table::cell_renderer`] replaces the default text content
+//! of each body cell (the renderer receives the *original*
+//! row/column indices into the slices given to
+//! [`Table::new`], the cell text, and the resolved theme);
+//! a [`Table::row_renderer`] replaces a whole row's interior
+//! and takes precedence over `cell_renderer` (the row
+//! container, selection tint/click, and the `GridRow`
+//! semantic node still come from the table — see the
+//! builder docs for the exact credentials retained/lost).
+//! [`Table::header_slot`] / [`Table::footer_slot`] add an
+//! owner element above the column header / below the body
+//! without replacing either.
+//!
+//! Keyboard/focus audit: keyboard navigation exists only
+//! when a [`Table::focus_handle`] is supplied (tab stop +
+//! arrow/Page/Home/End handling on the container; see
+//! [`Table::focus_handle`]). Without a handle there is no
+//! tab stop and no key handling — mouse click and semantic
+//! `Select` still work. This absence is by design (opt-in
+//! focus), not an oversight.
 
 use crate::accessibility::{
     AccessibilityInfo, SemanticRole, wrap_accessible, wrap_accessible_with_actions,
@@ -29,6 +51,35 @@ use std::rc::Rc;
 
 /// Row selection handler receiving the selected row index.
 pub type TableSelectHandler = Rc<dyn Fn(usize, &mut Window, &mut App) + 'static>;
+
+/// Custom body-cell renderer: `(row, column, text, theme)`.
+/// Mirrors `DataGrid`'s `cell_renderer` contract (owner
+/// produces any element, indices are the originals into the
+/// `rows`/`columns` slices given to [`Table::new`]) with two
+/// differences forced by this component's shape: the theme
+/// is passed (the `Window`/`App` pair `DataGrid` passes is
+/// unavailable here because a `Table` builds its element
+/// tree eagerly in `into_element`, outside any
+/// `uniform_list` closure), so the signature is
+/// `(row_ix, col_ix, text, theme)` — no `Window`/`App`.
+/// The returned element is placed inside the standard
+/// flex-1 cell container (padding/alignment still apply);
+/// missing cells in short rows pass `""`.
+pub type TableCellRenderer = Rc<dyn Fn(usize, usize, &str, &Theme) -> AnyElement + 'static>;
+
+/// Custom whole-row renderer: `(row, row_texts, theme)`.
+/// `row` is the original index into the `rows` slice given
+/// to [`Table::new`]; `row_texts` is that row's cell texts.
+/// When set it replaces the row *interior* (all cells) and
+/// takes precedence over [`Table::cell_renderer`]. The
+/// table still supplies the row container (id, height,
+/// selection/zebra/hover tint, click handler) and the
+/// `GridRow` accessibility/semantic-action wrapper, so
+/// selection and semantic `Select` keep working; per-cell
+/// `GridCell` nodes are **not** emitted for such rows (the
+/// owner element is an opaque subtree — see
+/// [`Table::row_renderer`]).
+pub type TableRowRenderer = Rc<dyn Fn(usize, &[String], &Theme) -> AnyElement + 'static>;
 
 /// One table column (automatic width — cells flex equally).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -191,6 +242,17 @@ pub struct Table {
     row_height: f32,
     selected: Option<usize>,
     on_select: Option<TableSelectHandler>,
+    cell_renderer: Option<TableCellRenderer>,
+    row_renderer: Option<TableRowRenderer>,
+    header_slot: Option<AnyElement>,
+    footer_slot: Option<AnyElement>,
+    /// `true` (default): rows/cells carry the `GridRow`/
+    /// `GridCell` accessibility wrappers and per-row
+    /// semantic actions. `false`: rows/cells are plain
+    /// elements (an embedding component that owns the
+    /// semantics itself — e.g. a future own-row composition
+    /// — uses this to avoid duplicate `GridRow` nodes).
+    row_semantics: bool,
     zebra: bool,
     hover_rows: bool,
     focus_handle: Option<FocusHandle>,
@@ -230,6 +292,11 @@ impl Table {
             row_height: 36.0,
             selected: None,
             on_select: None,
+            cell_renderer: None,
+            row_renderer: None,
+            header_slot: None,
+            footer_slot: None,
+            row_semantics: true,
             zebra: true,
             hover_rows: true,
             focus_handle: None,
@@ -279,6 +346,87 @@ impl Table {
         self
     }
 
+    /// Custom body-cell renderer (defaults to plain text
+    /// cells). Signature:
+    /// `|row_ix, col_ix, text, theme| -> AnyElement` — the
+    /// row/column indices are the originals into the slices
+    /// given to [`Table::new`] (this table has no filter/
+    /// reorder view, so they are also the rendered
+    /// positions), `text` is the cell's string (`""` for
+    /// missing cells in short rows), and `theme` is the
+    /// resolved theme (`.theme(..)` override or the active
+    /// theme). The returned element replaces the text
+    /// inside the standard flex-1 cell container, so
+    /// column alignment/padding still apply; the cell's
+    /// `GridCell` accessibility node still carries the
+    /// original `text` as its name. Unlike `DataGrid`'s
+    /// renderer there is no `Window`/`App` pair (see
+    /// [`TableCellRenderer`]).
+    #[must_use]
+    pub fn cell_renderer(
+        mut self,
+        renderer: impl Fn(usize, usize, &str, &Theme) -> AnyElement + 'static,
+    ) -> Table {
+        self.cell_renderer = Some(Rc::new(renderer));
+        self
+    }
+
+    /// Custom whole-row renderer (defaults to per-cell
+    /// rendering). Signature:
+    /// `|row_ix, row_texts, theme| -> AnyElement` with the
+    /// original row index (see [`Table::cell_renderer`]).
+    /// Takes precedence over `cell_renderer` when both are
+    /// set. The returned element replaces the row's
+    /// interior (all cells); the table still supplies the
+    /// row container (id, height, selection/zebra/hover
+    /// tint, click-to-select) and the `GridRow`
+    /// accessibility + semantic-action (`Select`/`Invoke`/
+    /// `AddToSelection`) wrapper, so selection semantics
+    /// are preserved. Per-cell `GridCell` nodes are not
+    /// emitted for such rows — the owner element is opaque;
+    /// owners needing cell-level semantics should use
+    /// `cell_renderer` per cell instead.
+    #[must_use]
+    pub fn row_renderer(
+        mut self,
+        renderer: impl Fn(usize, &[String], &Theme) -> AnyElement + 'static,
+    ) -> Table {
+        self.row_renderer = Some(Rc::new(renderer));
+        self
+    }
+
+    /// Header slot: an owner element rendered above the
+    /// column header row (additive — the labelled header
+    /// row still renders below it). Last call wins.
+    #[must_use]
+    pub fn header_slot(mut self, element: impl IntoElement) -> Table {
+        self.header_slot = Some(element.into_any_element());
+        self
+    }
+
+    /// Footer slot: an owner element rendered below the
+    /// body rows (additive strip; no footer exists by
+    /// default, so this is the only footer content).
+    /// Last call wins.
+    #[must_use]
+    pub fn footer_slot(mut self, element: impl IntoElement) -> Table {
+        self.footer_slot = Some(element.into_any_element());
+        self
+    }
+
+    /// Per-row accessibility/semantic emission (default
+    /// `true`). When `false`, body rows and cells are
+    /// plain elements — no `GridRow`/`GridCell` wrappers
+    /// and no per-row semantic actions — for embedders
+    /// that own those semantics themselves (guaranteeing
+    /// exactly one `GridRow` per row across the
+    /// composition). Mouse-click selection is unaffected.
+    #[must_use]
+    pub fn row_semantics(mut self, enabled: bool) -> Table {
+        self.row_semantics = enabled;
+        self
+    }
+
     /// Zebra striping on odd rows (default `true`).
     #[must_use]
     pub fn zebra(mut self, zebra: bool) -> Table {
@@ -293,7 +441,13 @@ impl Table {
         self
     }
 
-    /// Focus handle for keyboard row navigation (tab stop).
+    /// Focus handle for keyboard row navigation (tab stop;
+    /// arrow/Page/Home/End keys move the selection, clamped
+    /// to the row count). This is the **only** keyboard
+    /// path: without a handle there is no tab stop and no
+    /// key handling (mouse click and semantic `Select`
+    /// still work). The container also receives the focus
+    /// ring border while focused.
     #[must_use]
     pub fn focus_handle(mut self, handle: FocusHandle) -> Table {
         self.focus_handle = Some(handle);
@@ -388,7 +542,7 @@ where
 impl IntoElement for Table {
     type Element = AnyElement;
 
-    fn into_element(self) -> AnyElement {
+    fn into_element(mut self) -> AnyElement {
         let theme = resolve_theme(self.theme.clone());
         let tokens = theme.tokens.clone();
         let colors = theme.colors.clone();
@@ -396,6 +550,9 @@ impl IntoElement for Table {
         let row_height = px(self.row_height.max(1.0));
         let selected = self.selected;
         let on_select = self.on_select.clone();
+        let cell_renderer = self.cell_renderer.clone();
+        let row_renderer = self.row_renderer.clone();
+        let row_semantics = self.row_semantics;
 
         // Header row (index -1 in the a11y tree), auto-width cells.
         let mut header = div()
@@ -423,13 +580,17 @@ impl IntoElement for Table {
                 .text_color(colors.get(SemanticColor::MutedForeground))
                 .child(label.clone());
             let cell = aligned(cell, column.align);
-            let mut cell_info = AccessibilityInfo::for_role(SemanticRole::GridCell);
-            cell_info.name = Some(label.into());
-            cell_info.grid_row = Some(-1);
-            cell_info.grid_column = Some(column_ix as i32);
-            cell_info.grid_row_span = Some(1);
-            cell_info.grid_column_span = Some(1);
-            header = header.child(wrap_accessible(cell.into_any_element(), cell_info, None));
+            if row_semantics {
+                let mut cell_info = AccessibilityInfo::for_role(SemanticRole::GridCell);
+                cell_info.name = Some(label.into());
+                cell_info.grid_row = Some(-1);
+                cell_info.grid_column = Some(column_ix as i32);
+                cell_info.grid_row_span = Some(1);
+                cell_info.grid_column_span = Some(1);
+                header = header.child(wrap_accessible(cell.into_any_element(), cell_info, None));
+            } else {
+                header = header.child(cell.into_any_element());
+            }
         }
 
         // Body rows: plain divs (no virtualization — small data only).
@@ -471,27 +632,44 @@ impl IntoElement for Table {
                 let hover_bg = colors.get(SemanticColor::Muted);
                 row_element = row_element.hover(move |style| style.bg(hover_bg));
             }
+            if let Some(renderer) = &row_renderer {
+                // Whole-row interior replacement (takes
+                // precedence over cell_renderer): the row
+                // container + GridRow wrap below are still
+                // supplied by the table; no GridCell nodes.
+                row_element = row_element.child(renderer(row_ix, row, &theme));
+            }
             for (column_ix, column) in self.columns.iter().enumerate() {
+                if row_renderer.is_some() {
+                    break;
+                }
                 let text = row.get(column_ix).cloned().unwrap_or_default();
                 let cell_div = div()
                     .flex()
                     .flex_1()
                     .min_w(px(0.0))
                     .items_center()
-                    .px(tokens.spacing(2.0))
-                    .child(text.clone());
+                    .px(tokens.spacing(2.0));
+                let cell_div = match &cell_renderer {
+                    Some(renderer) => cell_div.child(renderer(row_ix, column_ix, &text, &theme)),
+                    None => cell_div.child(text.clone()),
+                };
                 let cell_div = aligned(cell_div, column.align);
-                let mut cell_info = AccessibilityInfo::for_role(SemanticRole::GridCell);
-                cell_info.name = Some(text.into());
-                cell_info.grid_row = Some(row_ix as i32);
-                cell_info.grid_column = Some(column_ix as i32);
-                cell_info.grid_row_span = Some(1);
-                cell_info.grid_column_span = Some(1);
-                row_element = row_element.child(wrap_accessible(
-                    cell_div.into_any_element(),
-                    cell_info,
-                    None,
-                ));
+                if row_semantics {
+                    let mut cell_info = AccessibilityInfo::for_role(SemanticRole::GridCell);
+                    cell_info.name = Some(text.into());
+                    cell_info.grid_row = Some(row_ix as i32);
+                    cell_info.grid_column = Some(column_ix as i32);
+                    cell_info.grid_row_span = Some(1);
+                    cell_info.grid_column_span = Some(1);
+                    row_element = row_element.child(wrap_accessible(
+                        cell_div.into_any_element(),
+                        cell_info,
+                        None,
+                    ));
+                } else {
+                    row_element = row_element.child(cell_div.into_any_element());
+                }
             }
             if let Some(handler) = &on_select {
                 let handler = handler.clone();
@@ -507,7 +685,16 @@ impl IntoElement for Table {
             let row_handler: SemanticActionHandler = {
                 let handler = on_select.clone();
                 Rc::new(move |action, _bounds, window, cx| match action {
-                    SemanticAction::Select | SemanticAction::Invoke => match &handler {
+                    // Single-select table: AddToSelection
+                    // ("make this row part of the selection")
+                    // selects this row, exactly like Select.
+                    // RemoveFromSelection is Unsupported: there
+                    // is no multi-selection set and no
+                    // deselect-to-None callback in this
+                    // contract (`Fn(usize)` cannot express it).
+                    SemanticAction::Select
+                    | SemanticAction::Invoke
+                    | SemanticAction::AddToSelection => match &handler {
                         Some(handler) => {
                             handler(row_ix, window, cx);
                             Ok(())
@@ -517,12 +704,16 @@ impl IntoElement for Table {
                     _ => Err(ActionError::Unsupported),
                 })
             };
-            body = body.child(wrap_accessible_with_actions(
-                row_element.into_any_element(),
-                row_info,
-                None,
-                row_handler,
-            ));
+            body = if row_semantics {
+                body.child(wrap_accessible_with_actions(
+                    row_element.into_any_element(),
+                    row_info,
+                    None,
+                    row_handler,
+                ))
+            } else {
+                body.child(row_element.into_any_element())
+            };
         }
 
         let row_count = self.rows.len();
@@ -532,9 +723,14 @@ impl IntoElement for Table {
             .flex()
             .flex_col()
             .flex_1()
-            .min_h(px(0.0))
-            .child(header)
-            .child(body_wrap);
+            .min_h(px(0.0));
+        if let Some(slot) = self.header_slot.take() {
+            column = column.child(slot);
+        }
+        column = column.child(header).child(body_wrap);
+        if let Some(slot) = self.footer_slot.take() {
+            column = column.child(slot);
+        }
         if let Some(focus) = &self.focus_handle {
             column = column.track_focus(focus).tab_stop(true);
             let ring = colors.focus_ring;

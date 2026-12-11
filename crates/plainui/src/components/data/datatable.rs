@@ -46,11 +46,60 @@
 //! `on_select_global` without changing what the owner
 //! stores; callers that keep page-local state need no
 //! change at all.
+//!
+//! Custom rendering (additive): [`DataTable::cell_renderer`]
+//! forwards to the inner `Table`, but its row index is the
+//! **global** index into the globally sorted row list
+//! (`page * page_size + page_local`, in sorted order — the
+//! same space as `selected_global`), not the page-local
+//! index the inner table sees; the DataTable adds the page
+//! offset when forwarding. (The pre-sort input index is
+//! unrecoverable: sorting reorders the row clones before
+//! paging, so no renderer here can report it.)
+//! [`DataTable::row_renderer`] likewise forwards with the
+//! global index and replaces the row interior while the
+//! inner table still supplies the row container and the
+//! single `GridRow` semantic node (see below).
+//! [`DataTable::header_slot`] renders above the sortable
+//! header; [`DataTable::footer_slot`] renders below the
+//! pagination footer (also when there are no pages).
+//!
+//! Semantic actions: this component emits **no `GridRow`
+//! node of its own** — exactly one `GridRow` per data row
+//! is emitted by the inner `Table` (its header-strip cells
+//! aside, see the wart above), whose row handler is wired
+//! through the forwarding `on_select` closure below, so
+//! semantic `Select`/`Invoke`/`AddToSelection` on a row
+//! report through the page-local handler and the global
+//! handler (global index) in that order.
+//! `RemoveFromSelection` is unsupported (single-select
+//! contract, no deselect callback — see `Table`'s row
+//! handler).
+//! `DataTable`'s own semantic surface is the sortable
+//! header cells (`Invoke`/`Select` ≡ a header click,
+//! reporting the next sort state) — no `GridRow`, hence no
+//! duplication. Page changes need no DataTable handler:
+//! the footer is `Pagination`, whose page buttons are
+//! `Button`s (semantic activation built in) flowing into
+//! `on_page_change` — that logic is not duplicated here.
+//!
+//! Keyboard/focus audit: [`DataTable::focus_handle`] is a
+//! passthrough to the inner `Table` (tab stop +
+//! arrow/Page/Home/End page-local navigation, reported
+//! local-then-global like clicks/semantic Select). Without
+//! a handle there is no tab stop/key navigation on the
+//! grid (mouse + semantic still work). Header sorting has
+//! no keyboard shortcut (mouse click or semantic
+//! `Invoke`/`Select` on the header cell only); pagination
+//! buttons keep their own tab stops via `Pagination`.
 
 use crate::components::data::datagrid::{GridAlign, SortDirection, SortState, sort_rows};
-use crate::components::data::table::{Table, TableColumn, TableSelectHandler};
+use crate::components::data::table::{
+    Table, TableCellRenderer, TableColumn, TableRowRenderer, TableSelectHandler,
+};
 use crate::components::navigation::pagination::Pagination;
 use crate::semantic::SemanticColor;
+use crate::semantic_actions::{ActionError, SemanticAction, SemanticActionHandler};
 use crate::style::StyleProps;
 use crate::theme::{Theme, resolve_theme};
 use gpui::{
@@ -73,6 +122,22 @@ pub type DataTablePageHandler = Rc<dyn Fn(usize, &mut Window, &mut App) + 'stati
 /// Additive counterpart of the page-local
 /// [`TableSelectHandler`]; see [`DataTable::on_select_global`].
 pub type DataTableSelectGlobalHandler = Rc<dyn Fn(usize, &mut Window, &mut App) + 'static>;
+
+/// Custom body-cell renderer, forwarded to the inner
+/// `Table`: `(global_row, column, text, theme)`. Same
+/// signature as [`TableCellRenderer`], but `global_row` is
+/// the index into the globally sorted row list
+/// (`page * page_size + page_local` in sorted order — the
+/// `selected_global` space), **not** the page-local index
+/// the inner table sees (the offset is added here when
+/// forwarding); see [`DataTable::cell_renderer`].
+pub type DataTableCellRenderer = TableCellRenderer;
+
+/// Custom whole-row renderer, forwarded to the inner
+/// `Table`: `(global_row, row_texts, theme)` with the same
+/// global-index contract as [`DataTableCellRenderer`]; see
+/// [`DataTable::row_renderer`].
+pub type DataTableRowRenderer = TableRowRenderer;
 
 /// One data-table column. Unlike [`TableColumn`] it carries a
 /// `sortable` flag because the header is clickable here.
@@ -307,6 +372,10 @@ pub struct DataTable {
     /// explicitly clears, overriding `selected`).
     selected_global: Option<Option<usize>>,
     on_select_global: Option<DataTableSelectGlobalHandler>,
+    cell_renderer: Option<DataTableCellRenderer>,
+    row_renderer: Option<DataTableRowRenderer>,
+    header_slot: Option<AnyElement>,
+    footer_slot: Option<AnyElement>,
     zebra: bool,
     hover_rows: bool,
     focus_handle: Option<FocusHandle>,
@@ -355,6 +424,10 @@ impl DataTable {
             on_select: None,
             selected_global: None,
             on_select_global: None,
+            cell_renderer: None,
+            row_renderer: None,
+            header_slot: None,
+            footer_slot: None,
             zebra: true,
             hover_rows: true,
             focus_handle: None,
@@ -484,6 +557,69 @@ impl DataTable {
         self
     }
 
+    /// Custom body-cell renderer, forwarded to the inner
+    /// `Table`. Signature:
+    /// `|row_ix, col_ix, text, theme| -> AnyElement` (same
+    /// contract as [`Table::cell_renderer`]), except
+    /// `row_ix` is the **global** index into the globally
+    /// sorted row list (`page * page_size + page_local` in
+    /// sorted order — the [`Self::selected_global`] space;
+    /// the page offset is added when forwarding). The
+    /// pre-sort input index cannot be reported (sorting
+    /// reorders the rows before paging).
+    #[must_use]
+    pub fn cell_renderer(
+        mut self,
+        renderer: impl Fn(usize, usize, &str, &Theme) -> AnyElement + 'static,
+    ) -> DataTable {
+        self.cell_renderer = Some(Rc::new(renderer));
+        self
+    }
+
+    /// Custom whole-row renderer, forwarded to the inner
+    /// `Table`. Signature:
+    /// `|row_ix, row_texts, theme| -> AnyElement` with the
+    /// same global-index contract as
+    /// [`Self::cell_renderer`]. Takes precedence over
+    /// `cell_renderer`. The inner table still supplies the
+    /// row container (selection tint/click) and the single
+    /// per-row `GridRow` semantic node, so semantic
+    /// `Select`/`Invoke`/`AddToSelection` and
+    /// `selected_global` rendering keep working; per-cell
+    /// `GridCell` nodes are not emitted for such rows (see
+    /// [`Table::row_renderer`]). This fits the composition
+    /// cleanly because the row interior is the only part
+    /// the renderer replaces — no row construction moves
+    /// into this file.
+    #[must_use]
+    pub fn row_renderer(
+        mut self,
+        renderer: impl Fn(usize, &[String], &Theme) -> AnyElement + 'static,
+    ) -> DataTable {
+        self.row_renderer = Some(Rc::new(renderer));
+        self
+    }
+
+    /// Header slot: an owner element rendered above the
+    /// sortable header row (additive — the clickable
+    /// labelled header still renders below it). Last call
+    /// wins.
+    #[must_use]
+    pub fn header_slot(mut self, element: impl IntoElement) -> DataTable {
+        self.header_slot = Some(element.into_any_element());
+        self
+    }
+
+    /// Footer slot: an owner element rendered below the
+    /// pagination footer (additive strip; rendered even
+    /// when there are no pages and hence no pagination).
+    /// Last call wins.
+    #[must_use]
+    pub fn footer_slot(mut self, element: impl IntoElement) -> DataTable {
+        self.footer_slot = Some(element.into_any_element());
+        self
+    }
+
     /// Uniform row height in logical px (default 36).
     #[must_use]
     pub fn row_height(mut self, height: f32) -> DataTable {
@@ -506,7 +642,14 @@ impl DataTable {
     }
 
     /// Focus handle for keyboard row navigation (tab stop;
-    /// passthrough to the inner `Table`, page-local).
+    /// passthrough to the inner `Table`, page-local —
+    /// arrow/Page/Home/End steps are reported local-then-
+    /// global like clicks). Without a handle there is no
+    /// tab stop or key navigation on the grid (mouse and
+    /// semantic `Select` still work); header sorting has
+    /// no keyboard shortcut (mouse/semantic `Invoke` on
+    /// the header cell), and the `Pagination` buttons keep
+    /// their own tab stops.
     #[must_use]
     pub fn focus_handle(mut self, handle: FocusHandle) -> DataTable {
         self.focus_handle = Some(handle);
@@ -561,7 +704,7 @@ impl DataTable {
 impl IntoElement for DataTable {
     type Element = AnyElement;
 
-    fn into_element(self) -> AnyElement {
+    fn into_element(mut self) -> AnyElement {
         let theme = resolve_theme(self.theme.clone());
         let tokens = theme.tokens.clone();
         let colors = theme.colors.clone();
@@ -652,11 +795,38 @@ impl IntoElement for DataTable {
             cell_info.grid_column = Some(column_ix as i32);
             cell_info.grid_row_span = Some(1);
             cell_info.grid_column_span = Some(1);
-            header = header.child(crate::accessibility::wrap_accessible(
-                cell.into_any_element(),
-                cell_info,
-                None,
-            ));
+            // Own semantic surface: a sortable header cell
+            // with a registered sort handler also answers
+            // semantic Invoke/Select exactly like a click
+            // (reports the next sort state). Header cells
+            // carry no GridRow node, so this cannot
+            // duplicate the inner Table's per-row GridRow.
+            if column.sortable
+                && let Some(sort_handler) = &on_sort
+            {
+                let handler = sort_handler.clone();
+                let next = data_table_next_sort(sort, column_ix);
+                let header_handler: SemanticActionHandler =
+                    Rc::new(move |action, _bounds, window, cx| match action {
+                        SemanticAction::Invoke | SemanticAction::Select => {
+                            handler(next, window, cx);
+                            Ok(())
+                        }
+                        _ => Err(ActionError::Unsupported),
+                    });
+                header = header.child(crate::accessibility::wrap_accessible_with_actions(
+                    cell.into_any_element(),
+                    cell_info,
+                    None,
+                    header_handler,
+                ));
+            } else {
+                header = header.child(crate::accessibility::wrap_accessible(
+                    cell.into_any_element(),
+                    cell_info,
+                    None,
+                ));
+            }
         }
 
         // Body: the inner Table over the current page only.
@@ -691,6 +861,30 @@ impl IntoElement for DataTable {
                 }
             });
         }
+        // Forward custom renderers, translating the inner
+        // table's page-local row index into the global
+        // (globally sorted) index this component's
+        // renderer contract promises (`start` is this
+        // page's offset into the sorted rows, the same
+        // base the global selection handler above uses).
+        // The inner table keeps `row_semantics` at its
+        // default (`true`): it remains the sole emitter of
+        // per-row GridRow nodes + semantic actions, so
+        // rows rendered here carry exactly one GridRow.
+        if let Some(renderer) = &self.cell_renderer {
+            let renderer = renderer.clone();
+            let base = start;
+            table = table.cell_renderer(move |row_ix, col_ix, text, theme| {
+                renderer(base + row_ix, col_ix, text, theme)
+            });
+        }
+        if let Some(renderer) = &self.row_renderer {
+            let renderer = renderer.clone();
+            let base = start;
+            table = table.row_renderer(move |row_ix, row_texts, theme| {
+                renderer(base + row_ix, row_texts, theme)
+            });
+        }
         if let Some(theme) = &self.theme {
             table = table.theme(theme.clone());
         }
@@ -704,9 +898,11 @@ impl IntoElement for DataTable {
             .flex()
             .flex_col()
             .flex_1()
-            .min_h(px(0.0))
-            .child(header)
-            .child(body);
+            .min_h(px(0.0));
+        if let Some(slot) = self.header_slot.take() {
+            column = column.child(slot);
+        }
+        column = column.child(header).child(body);
 
         // Footer: shared Pagination control (0-based pages).
         if total_pages > 0 {
@@ -731,6 +927,11 @@ impl IntoElement for DataTable {
                 .py(tokens.spacing(1.0))
                 .child(pagination);
             column = column.child(footer);
+        }
+        // Footer slot below the pagination (also when
+        // there are no pages and hence no pagination).
+        if let Some(slot) = self.footer_slot.take() {
+            column = column.child(slot);
         }
 
         let element = self

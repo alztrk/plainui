@@ -10,9 +10,13 @@
 
 use crate::components::button::{Button, ButtonVariant};
 use crate::icons::{Icon, IconKind};
+use crate::responsive::{
+    LayoutDirection, ResponsiveCondition, resolve_layout_direction, wrap_responsive_rules,
+};
 use crate::semantic::SemanticColor;
 use crate::style::{Style, StyleProps};
 use crate::styling::TokenStyleExt;
+use crate::text_engine::ParagraphDirection;
 use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{LineHeight, TextSize, Weight};
 use gpui::{
@@ -138,6 +142,10 @@ pub struct PaginationConfig {
     pub accessibility: crate::accessibility::AccessibilityConfig,
     /// Custom visual variant style (merged under explicit styles).
     pub custom_variant: Option<Style>,
+    /// Requested writing direction (`None` keeps the builder's).
+    pub direction: Option<ParagraphDirection>,
+    /// Hide the page-number run at/below the `sm` breakpoint.
+    pub responsive_collapse: Option<bool>,
 }
 
 impl PaginationConfig {
@@ -154,7 +162,23 @@ impl PaginationConfig {
             motion: None,
             motion_trigger: crate::motion::AnimationTrigger::Mount,
             effect: None,
+            direction: None,
+            responsive_collapse: None,
         }
+    }
+
+    /// Set requested writing direction.
+    #[must_use]
+    pub const fn direction(mut self, value: ParagraphDirection) -> PaginationConfig {
+        self.direction = Some(value);
+        self
+    }
+
+    /// Set responsive collapse of the page-number run.
+    #[must_use]
+    pub const fn responsive_collapse(mut self, value: bool) -> PaginationConfig {
+        self.responsive_collapse = Some(value);
+        self
     }
 
     /// Pages shown on each side of the current page.
@@ -268,6 +292,8 @@ impl crate::config::ComponentConfigMerge for PaginationConfig {
                 self.motion_trigger
             },
             effect: other.effect.or(self.effect),
+            direction: other.direction.or(self.direction),
+            responsive_collapse: other.responsive_collapse.or(self.responsive_collapse),
         }
     }
 }
@@ -292,6 +318,9 @@ pub struct Pagination {
     )>,
     effect: Option<crate::effects::EffectConfig>,
     accessibility: crate::accessibility::AccessibilityInfo,
+    direction: ParagraphDirection,
+    responsive_collapse: bool,
+    responsive_rules: Vec<(ResponsiveCondition, Style)>,
 }
 
 impl std::fmt::Debug for Pagination {
@@ -328,7 +357,54 @@ impl Pagination {
             accessibility: crate::accessibility::AccessibilityInfo::for_role(
                 crate::accessibility::SemanticRole::Group,
             ),
+            direction: ParagraphDirection::Auto,
+            responsive_collapse: false,
+            responsive_rules: Vec::new(),
         }
+    }
+
+    /// Requested writing direction (default `Auto`).
+    ///
+    /// Pagination has no owner label text to sample, so `Auto`
+    /// resolves LTR; pass `.direction(ParagraphDirection::Rtl)`
+    /// for RTL. Under a resolved RTL direction the whole row is
+    /// visually reversed (Previous at the right, page numbers
+    /// descending left-to-right), the Previous/Next chevrons
+    /// swap sides (`ChevronRight`/`ChevronLeft`), and physical
+    /// Right/Left keys swap: Right is logical previous, Left is
+    /// logical next. Page indices, Home/End, and Up/Down remain
+    /// logical; LTR is unchanged.
+    #[must_use]
+    pub fn direction(mut self, direction: ParagraphDirection) -> Pagination {
+        self.direction = direction;
+        self
+    }
+
+    /// Resolved writing direction (no sample text: `Auto` is LTR).
+    #[must_use]
+    pub fn resolved_direction(&self) -> LayoutDirection {
+        resolve_layout_direction(self.direction, None)
+    }
+
+    /// Opt-in responsive collapse (default false): hide the
+    /// windowed page-number run (Previous/Next stay) at or below
+    /// the `sm` breakpoint (config `breakpoint_width("sm")`,
+    /// default 640 logical px), via the shared `Responsive`
+    /// wrapper around the page-list row. Hidden pages remain
+    /// reachable through Previous/Next and the keyboard handler.
+    #[must_use]
+    pub fn responsive_collapse(mut self, collapse: bool) -> Pagination {
+        self.responsive_collapse = collapse;
+        self
+    }
+
+    /// Viewport responsive rule applied to the whole component
+    /// via the shared `Responsive` wrapper (rules apply in
+    /// registration order).
+    #[must_use]
+    pub fn responsive(mut self, condition: ResponsiveCondition, style: Style) -> Pagination {
+        self.responsive_rules.push((condition, style));
+        self
     }
 
     /// Uncontrolled pagination backed by a shared
@@ -462,6 +538,12 @@ impl Pagination {
         if let Some(effect) = config.effect {
             self.effect = Some(*effect);
         }
+        if let Some(direction) = config.direction {
+            self.direction = direction;
+        }
+        if let Some(collapse) = config.responsive_collapse {
+            self.responsive_collapse = collapse;
+        }
         self
     }
 
@@ -594,11 +676,18 @@ impl IntoElement for Pagination {
             })
         };
 
+        let layout_direction = self.resolved_direction();
+        let rtl = layout_direction.is_rtl();
         let mut row = div()
             .flex()
             .flex_row()
             .items_center()
             .gap(tokens.spacing(1.0));
+        if rtl {
+            // Visual order only; DOM/logical order (Previous,
+            // pages ascending, Next) is retained.
+            row = row.flex_row_reverse();
+        }
 
         // Previous page.
         let prev_disabled = disabled || current == 0;
@@ -610,7 +699,11 @@ impl IntoElement for Pagination {
                 SharedString::from("Previous"),
             )
             .variant(ButtonVariant::Ghost)
-            .icon(Icon::new(IconKind::ChevronLeft))
+            .icon(Icon::new(if rtl {
+                IconKind::ChevronRight
+            } else {
+                IconKind::ChevronLeft
+            }))
             .disabled(prev_disabled)
             .accessible_label("Previous page")
             .on_click(move |_event, window, cx| {
@@ -621,7 +714,16 @@ impl IntoElement for Pagination {
         }
 
         // Windowed page run (page buttons reuse the Button contract
-        // for keyboard/semantic activation).
+        // for keyboard/semantic activation). Built as its own row
+        // so `.responsive_collapse(..)` can hide exactly this run.
+        let mut pages_row = div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(tokens.spacing(1.0));
+        if rtl {
+            pages_row = pages_row.flex_row_reverse();
+        }
         for slot in page_window(total, current, self.siblings, self.boundaries) {
             match slot {
                 PageSlot::Page(page) => {
@@ -645,10 +747,10 @@ impl IntoElement for Pagination {
                         button = button.accessible_description("current page");
                     }
                     button = self.with_theme(button);
-                    row = row.child(button);
+                    pages_row = pages_row.child(button);
                 }
                 PageSlot::Ellipsis => {
-                    row = row.child(
+                    pages_row = pages_row.child(
                         div()
                             .flex()
                             .items_center()
@@ -665,6 +767,21 @@ impl IntoElement for Pagination {
                 }
             }
         }
+        let mut pages_element: AnyElement = pages_row.into_any_element();
+        if self.responsive_collapse {
+            let sm = crate::config::current()
+                .breakpoint_width("sm")
+                .unwrap_or(640.0);
+            let mut wrapped = crate::responsive::Responsive::new(pages_element).viewport(
+                ResponsiveCondition::new().max_width(sm),
+                Style::new().visible(false),
+            );
+            if let Some(theme) = &comp_theme {
+                wrapped = wrapped.theme(theme.clone());
+            }
+            pages_element = wrapped.into_any_element();
+        }
+        row = row.child(pages_element);
 
         // Next page.
         let next_disabled = disabled || current + 1 >= total;
@@ -673,7 +790,11 @@ impl IntoElement for Pagination {
             let next_page = (current + 1).min(total.saturating_sub(1));
             let mut button = Button::with_id((base_id.clone(), "next"), SharedString::from("Next"))
                 .variant(ButtonVariant::Ghost)
-                .icon(Icon::new(IconKind::ChevronRight))
+                .icon(Icon::new(if rtl {
+                    IconKind::ChevronLeft
+                } else {
+                    IconKind::ChevronRight
+                }))
                 .disabled(next_disabled)
                 .accessible_label("Next page")
                 .on_click(move |_event, window, cx| {
@@ -690,11 +811,20 @@ impl IntoElement for Pagination {
             row = row.track_focus(focus).tab_stop(true);
             let apply = apply.clone();
             let key_selection = selection.clone();
+            let key_rtl = rtl;
             row = row.on_key_down(move |event: &KeyDownEvent, window, cx| {
                 let mut key_selection = key_selection.clone();
+                // Physical Left/Right follow the visual row
+                // (reversed under RTL): Right is logical
+                // previous, Left is logical next. Up/Down and
+                // Home/End stay logical.
                 let next = match event.keystroke.key.as_str() {
-                    "right" | "down" => key_selection.move_next(),
-                    "left" | "up" => key_selection.move_previous(),
+                    "right" if !key_rtl => key_selection.move_next(),
+                    "right" => key_selection.move_previous(),
+                    "down" => key_selection.move_next(),
+                    "left" if !key_rtl => key_selection.move_previous(),
+                    "left" => key_selection.move_next(),
+                    "up" => key_selection.move_previous(),
                     "home" => key_selection.move_first(),
                     "end" => key_selection.move_last(),
                     _ => None,
@@ -715,16 +845,20 @@ impl IntoElement for Pagination {
         .apply_all(row, &theme, self.disabled);
         let mut a11y_info = self.accessibility.clone();
         a11y_info.disabled = self.disabled;
-        crate::accessibility::wrap_accessible(
-            crate::motion::wrap_config_motion_effect(
-                styled.into_any_element(),
-                comp_id.as_ref(),
-                motion_cfg,
-                effect_cfg,
-                comp_theme,
+        wrap_responsive_rules(
+            crate::accessibility::wrap_accessible(
+                crate::motion::wrap_config_motion_effect(
+                    styled.into_any_element(),
+                    comp_id.as_ref(),
+                    motion_cfg,
+                    effect_cfg,
+                    comp_theme.clone(),
+                ),
+                a11y_info,
+                a11y_focus,
             ),
-            a11y_info,
-            a11y_focus,
+            comp_theme,
+            self.responsive_rules.clone(),
         )
     }
 }

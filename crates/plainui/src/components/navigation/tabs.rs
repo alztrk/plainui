@@ -1,9 +1,13 @@
 //! Tabs: controlled active-tab selection with keyboard navigation,
 //! or uncontrolled via a shared [`TabsHandle`].
 
+use crate::responsive::{
+    LayoutDirection, ResponsiveCondition, resolve_layout_direction_for_texts, wrap_responsive_rules,
+};
 use crate::semantic::SemanticColor;
 use crate::style::{Style, StyleProps};
 use crate::styling::TokenStyleExt;
+use crate::text_engine::ParagraphDirection;
 use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{LineHeight, Radius, TextSize, Weight};
 use gpui::{
@@ -89,6 +93,8 @@ pub struct TabsConfig {
     pub effect: Option<Box<crate::effects::EffectConfig>>,
     /// Accessibility defaults.
     pub accessibility: crate::accessibility::AccessibilityConfig,
+    /// Requested writing direction (`None` keeps the builder's).
+    pub direction: Option<ParagraphDirection>,
 }
 
 impl TabsConfig {
@@ -102,7 +108,15 @@ impl TabsConfig {
             motion: None,
             motion_trigger: crate::motion::AnimationTrigger::Mount,
             effect: None,
+            direction: None,
         }
+    }
+
+    /// Set requested writing direction.
+    #[must_use]
+    pub const fn direction(mut self, value: ParagraphDirection) -> TabsConfig {
+        self.direction = Some(value);
+        self
     }
 
     /// Set variant.
@@ -199,6 +213,8 @@ pub struct Tabs {
     wrap_navigation: bool,
     typeahead_enabled: bool,
     accessibility: crate::accessibility::AccessibilityInfo,
+    direction: ParagraphDirection,
+    responsive_rules: Vec<(ResponsiveCondition, Style)>,
 }
 
 impl std::fmt::Debug for Tabs {
@@ -238,6 +254,8 @@ impl Tabs {
             orientation: TabsOrientation::Horizontal,
             wrap_navigation: true,
             typeahead_enabled: true,
+            direction: ParagraphDirection::Auto,
+            responsive_rules: Vec::new(),
         };
         let defaults = crate::config::current().tabs.clone();
         if let Some(variant) = defaults.variant {
@@ -342,6 +360,9 @@ impl Tabs {
         if let Some(effect) = config.effect {
             self.effect = Some(*effect);
         }
+        if let Some(direction) = config.direction {
+            self.direction = direction;
+        }
         self
     }
 
@@ -432,6 +453,43 @@ impl Tabs {
     #[must_use]
     pub fn orientation(mut self, orientation: TabsOrientation) -> Tabs {
         self.orientation = orientation;
+        self
+    }
+
+    /// Requested writing direction (default `Auto`).
+    ///
+    /// Resolution (see `crate::responsive::LayoutDirection`)
+    /// samples the tab labels in logical order under `Auto`.
+    /// Under a resolved RTL direction a *horizontal* tab list
+    /// is visually reversed (first tab at the right) and the
+    /// physical Left/Right keys swap meaning: Right moves to
+    /// the logical previous tab, Left to the logical next tab.
+    /// Logical indices, Home/End, typeahead, and the vertical
+    /// list's Up/Down keys are unchanged; LTR is unchanged.
+    #[must_use]
+    pub fn direction(mut self, direction: ParagraphDirection) -> Tabs {
+        self.direction = direction;
+        self
+    }
+
+    /// Resolved writing direction for the current labels.
+    #[must_use]
+    pub fn resolved_direction(&self) -> LayoutDirection {
+        let samples: Vec<&str> = self
+            .entries
+            .iter()
+            .map(|(_id, label)| -> &str { label.as_ref() })
+            .collect();
+        resolve_layout_direction_for_texts(self.direction, &samples)
+    }
+
+    /// Viewport responsive rule applied to the whole component
+    /// via the shared `Responsive` wrapper (rules apply in
+    /// registration order). For container/breakpoint variants
+    /// wrap the built component in `Responsive::new(..)` instead.
+    #[must_use]
+    pub fn responsive(mut self, condition: ResponsiveCondition, style: Style) -> Tabs {
+        self.responsive_rules.push((condition, style));
         self
     }
 
@@ -533,9 +591,15 @@ impl IntoElement for Tabs {
             }
         }
         let vertical = self.orientation == TabsOrientation::Vertical;
+        let layout_direction = self.resolved_direction();
         let mut header = div().flex().flex_row();
         if vertical {
             header = header.flex_col();
+        } else if layout_direction.is_rtl() {
+            // Visual order only: DOM/logical tab order (and the
+            // semantic tree) keeps insertion order; the first
+            // tab renders at the right.
+            header = header.flex_row_reverse();
         }
         if self.variant == TabsVariant::Underline {
             header = if vertical {
@@ -703,6 +767,7 @@ impl IntoElement for Tabs {
             let key_selection = selection.clone();
             let key_peer = self.peer_id.clone();
             let key_vertical = vertical;
+            let key_rtl = layout_direction.is_rtl();
             let key_typeahead = self.typeahead_enabled;
             let key_labels: Vec<String> = self
                 .entries
@@ -719,9 +784,16 @@ impl IntoElement for Tabs {
                 let mut key_selection = key_selection.clone();
                 let key = event.keystroke.key.as_str();
                 let next = match key {
-                    "right" if !key_vertical => key_selection.move_next(),
+                    // Horizontal: physical Right/Left follow the
+                    // visual (reversed under RTL) tab order, so
+                    // under RTL Right is logical previous and
+                    // Left is logical next. Vertical Up/Down and
+                    // Home/End stay logical in both directions.
+                    "right" if !key_vertical && !key_rtl => key_selection.move_next(),
+                    "right" if !key_vertical && key_rtl => key_selection.move_previous(),
                     "down" if key_vertical => key_selection.move_next(),
-                    "left" if !key_vertical => key_selection.move_previous(),
+                    "left" if !key_vertical && !key_rtl => key_selection.move_previous(),
+                    "left" if !key_vertical && key_rtl => key_selection.move_next(),
                     "up" if key_vertical => key_selection.move_previous(),
                     "home" => key_selection.move_first(),
                     "end" => key_selection.move_last(),
@@ -768,16 +840,20 @@ impl IntoElement for Tabs {
             ..self.styles
         }
         .apply_all(root, &theme, false);
-        crate::accessibility::wrap_accessible(
-            crate::motion::wrap_config_motion_effect(
-                styled.into_any_element(),
-                comp_id.as_ref(),
-                motion_cfg,
-                effect_cfg,
-                comp_theme,
+        wrap_responsive_rules(
+            crate::accessibility::wrap_accessible(
+                crate::motion::wrap_config_motion_effect(
+                    styled.into_any_element(),
+                    comp_id.as_ref(),
+                    motion_cfg,
+                    effect_cfg,
+                    comp_theme.clone(),
+                ),
+                a11y_info,
+                a11y_focus,
             ),
-            a11y_info,
-            a11y_focus,
+            comp_theme,
+            self.responsive_rules.clone(),
         )
     }
 }
@@ -802,6 +878,7 @@ impl crate::config::ComponentConfigMerge for TabsConfig {
                 self.motion_trigger
             },
             effect: other.effect.or(self.effect),
+            direction: other.direction.or(self.direction),
         }
     }
 }

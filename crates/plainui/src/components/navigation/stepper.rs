@@ -10,9 +10,13 @@
 //! the shared `SelectionBehavior` (required, no wrapping).
 
 use crate::icons::{Icon, IconKind};
+use crate::responsive::{
+    LayoutDirection, ResponsiveCondition, resolve_layout_direction_for_texts, wrap_responsive_rules,
+};
 use crate::semantic::SemanticColor;
 use crate::style::{Style, StyleProps};
 use crate::styling::TokenStyleExt;
+use crate::text_engine::ParagraphDirection;
 use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{LineHeight, Radius, TextSize, Weight};
 use gpui::{
@@ -168,6 +172,8 @@ pub struct StepperConfig {
     pub accessibility: crate::accessibility::AccessibilityConfig,
     /// Custom visual variant style (merged under explicit styles).
     pub custom_variant: Option<Style>,
+    /// Requested writing direction (`None` keeps the builder's).
+    pub direction: Option<ParagraphDirection>,
 }
 
 impl StepperConfig {
@@ -184,7 +190,15 @@ impl StepperConfig {
             motion: None,
             motion_trigger: crate::motion::AnimationTrigger::Mount,
             effect: None,
+            direction: None,
         }
+    }
+
+    /// Set requested writing direction.
+    #[must_use]
+    pub const fn direction(mut self, value: ParagraphDirection) -> StepperConfig {
+        self.direction = Some(value);
+        self
     }
 
     /// Set orientation.
@@ -298,6 +312,7 @@ impl crate::config::ComponentConfigMerge for StepperConfig {
                 self.motion_trigger
             },
             effect: other.effect.or(self.effect),
+            direction: other.direction.or(self.direction),
         }
     }
 }
@@ -322,6 +337,8 @@ pub struct Stepper {
     )>,
     effect: Option<crate::effects::EffectConfig>,
     accessibility: crate::accessibility::AccessibilityInfo,
+    direction: ParagraphDirection,
+    responsive_rules: Vec<(ResponsiveCondition, Style)>,
 }
 
 impl std::fmt::Debug for Stepper {
@@ -359,7 +376,43 @@ impl Stepper {
             accessibility: crate::accessibility::AccessibilityInfo::for_role(
                 crate::accessibility::SemanticRole::List,
             ),
+            direction: ParagraphDirection::Auto,
+            responsive_rules: Vec::new(),
         }
+    }
+
+    /// Requested writing direction (default `Auto`).
+    ///
+    /// Resolution samples the step titles in logical order
+    /// under `Auto`. Under a resolved RTL direction a
+    /// *horizontal* stepper row is visually reversed (step 0
+    /// and its connector at the right, progress flowing
+    /// right-to-left) and physical Left/Right keys swap:
+    /// Right is logical previous, Left is logical next. The
+    /// check/number indicators are direction-symmetric and
+    /// unchanged, connector fill still follows logical
+    /// progress (`index < current`), vertical steppers and
+    /// Up/Down/Home/End are unchanged, and LTR is unchanged.
+    #[must_use]
+    pub fn direction(mut self, direction: ParagraphDirection) -> Stepper {
+        self.direction = direction;
+        self
+    }
+
+    /// Resolved writing direction for the current steps.
+    #[must_use]
+    pub fn resolved_direction(&self) -> LayoutDirection {
+        let samples: Vec<&str> = self.steps.iter().map(|step| &**step.title).collect();
+        resolve_layout_direction_for_texts(self.direction, &samples)
+    }
+
+    /// Viewport responsive rule applied to the whole component
+    /// via the shared `Responsive` wrapper (rules apply in
+    /// registration order).
+    #[must_use]
+    pub fn responsive(mut self, condition: ResponsiveCondition, style: Style) -> Stepper {
+        self.responsive_rules.push((condition, style));
+        self
     }
 
     /// Uncontrolled stepper backed by a shared [`StepperHandle`].
@@ -499,6 +552,9 @@ impl Stepper {
         if let Some(effect) = config.effect {
             self.effect = Some(*effect);
         }
+        if let Some(direction) = config.direction {
+            self.direction = direction;
+        }
         self
     }
 
@@ -622,12 +678,20 @@ impl IntoElement for Stepper {
             })
         };
 
+        let layout_direction = self.resolved_direction();
+        let rtl = layout_direction.is_rtl();
         let circle = tokens.spacing(8.0);
         let mut root = if vertical {
             div().flex().flex_col()
         } else {
             div().flex().flex_row().items_start()
         };
+        if rtl && !vertical {
+            // Visual order only: steps/connectors keep logical
+            // DOM order; progress fill (`index < current`) and
+            // step states are unaffected.
+            root = root.flex_row_reverse();
+        }
 
         for (index, step) in self.steps.iter().enumerate() {
             let state = step.effective_state(index, current);
@@ -786,13 +850,19 @@ impl IntoElement for Stepper {
             root = root.track_focus(focus).tab_stop(true);
             let apply = apply.clone();
             let key_selection = selection.clone();
+            let key_rtl = rtl;
             root = root.on_key_down(move |event: &KeyDownEvent, window, cx| {
                 let mut key_selection = key_selection.clone();
+                // Horizontal Left/Right follow the visual row
+                // (reversed under RTL); vertical Up/Down and
+                // Home/End stay logical.
                 let next = match event.keystroke.key.as_str() {
                     "down" if vertical => key_selection.move_next(),
-                    "right" if !vertical => key_selection.move_next(),
+                    "right" if !vertical && !key_rtl => key_selection.move_next(),
+                    "right" if !vertical && key_rtl => key_selection.move_previous(),
                     "up" if vertical => key_selection.move_previous(),
-                    "left" if !vertical => key_selection.move_previous(),
+                    "left" if !vertical && !key_rtl => key_selection.move_previous(),
+                    "left" if !vertical && key_rtl => key_selection.move_next(),
                     "home" => key_selection.move_first(),
                     "end" => key_selection.move_last(),
                     _ => None,
@@ -813,16 +883,20 @@ impl IntoElement for Stepper {
         .apply_all(root, &theme, self.disabled);
         let mut a11y_info = self.accessibility.clone();
         a11y_info.disabled = self.disabled;
-        crate::accessibility::wrap_accessible(
-            crate::motion::wrap_config_motion_effect(
-                styled.into_any_element(),
-                comp_id.as_ref(),
-                motion_cfg,
-                effect_cfg,
-                comp_theme,
+        wrap_responsive_rules(
+            crate::accessibility::wrap_accessible(
+                crate::motion::wrap_config_motion_effect(
+                    styled.into_any_element(),
+                    comp_id.as_ref(),
+                    motion_cfg,
+                    effect_cfg,
+                    comp_theme.clone(),
+                ),
+                a11y_info,
+                a11y_focus,
             ),
-            a11y_info,
-            a11y_focus,
+            comp_theme,
+            self.responsive_rules.clone(),
         )
     }
 }

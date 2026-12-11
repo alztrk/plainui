@@ -14,9 +14,13 @@
 //! items always render.
 
 use crate::icons::{Icon, IconKind};
+use crate::responsive::{
+    LayoutDirection, ResponsiveCondition, resolve_layout_direction_for_texts, wrap_responsive_rules,
+};
 use crate::semantic::SemanticColor;
 use crate::style::{Style, StyleProps};
 use crate::styling::TokenStyleExt;
+use crate::text_engine::ParagraphDirection;
 use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{LineHeight, TextSize, Weight};
 use gpui::{
@@ -125,6 +129,8 @@ pub struct BreadcrumbConfig {
     pub accessibility: crate::accessibility::AccessibilityConfig,
     /// Custom visual variant style (merged under explicit styles).
     pub custom_variant: Option<Style>,
+    /// Requested writing direction (`None` keeps the builder's).
+    pub direction: Option<ParagraphDirection>,
 }
 
 impl BreadcrumbConfig {
@@ -138,7 +144,15 @@ impl BreadcrumbConfig {
             motion: None,
             motion_trigger: crate::motion::AnimationTrigger::Mount,
             effect: None,
+            direction: None,
         }
+    }
+
+    /// Set requested writing direction.
+    #[must_use]
+    pub const fn direction(mut self, value: ParagraphDirection) -> BreadcrumbConfig {
+        self.direction = Some(value);
+        self
     }
 
     /// Motion with explicit trigger.
@@ -228,6 +242,7 @@ impl crate::config::ComponentConfigMerge for BreadcrumbConfig {
                 self.motion_trigger
             },
             effect: other.effect.or(self.effect),
+            direction: other.direction.or(self.direction),
         }
     }
 }
@@ -246,6 +261,8 @@ pub struct Breadcrumb {
     )>,
     effect: Option<crate::effects::EffectConfig>,
     accessibility: crate::accessibility::AccessibilityInfo,
+    direction: ParagraphDirection,
+    responsive_rules: Vec<(ResponsiveCondition, Style)>,
 }
 
 impl std::fmt::Debug for Breadcrumb {
@@ -272,7 +289,40 @@ impl Breadcrumb {
             accessibility: crate::accessibility::AccessibilityInfo::for_role(
                 crate::accessibility::SemanticRole::Group,
             ),
+            direction: ParagraphDirection::Auto,
+            responsive_rules: Vec::new(),
         }
+    }
+
+    /// Requested writing direction (default `Auto`).
+    ///
+    /// Resolution samples the item labels in trail order under
+    /// `Auto`. Under a resolved RTL direction the trail row is
+    /// visually reversed (current page at the left) while
+    /// logical trail order is retained, and the separator is
+    /// flipped: icon separators use the existing
+    /// `Icon::flip_horizontal` mirror; a text separator of
+    /// `›`/`>` becomes `‹`/`<` (any other text is left as-is).
+    #[must_use]
+    pub fn direction(mut self, direction: ParagraphDirection) -> Breadcrumb {
+        self.direction = direction;
+        self
+    }
+
+    /// Resolved writing direction for the current items.
+    #[must_use]
+    pub fn resolved_direction(&self) -> LayoutDirection {
+        let samples: Vec<&str> = self.items.iter().map(|item| &**item.label).collect();
+        resolve_layout_direction_for_texts(self.direction, &samples)
+    }
+
+    /// Viewport responsive rule applied to the whole component
+    /// via the shared `Responsive` wrapper (rules apply in
+    /// registration order).
+    #[must_use]
+    pub fn responsive(mut self, condition: ResponsiveCondition, style: Style) -> Breadcrumb {
+        self.responsive_rules.push((condition, style));
+        self
     }
 
     /// Append an item.
@@ -360,6 +410,9 @@ impl Breadcrumb {
         if let Some(effect) = config.effect {
             self.effect = Some(*effect);
         }
+        if let Some(direction) = config.direction {
+            self.direction = direction;
+        }
         self
     }
 
@@ -438,31 +491,61 @@ impl IntoElement for Breadcrumb {
         let tokens = &theme.tokens;
         let colors = &theme.colors;
 
+        let layout_direction = self.resolved_direction();
+        let rtl = layout_direction.is_rtl();
         let mut row = div()
             .flex()
             .flex_row()
             .items_center()
             .gap(tokens.spacing(2.0));
+        if rtl {
+            // Visual order only; logical trail order is retained.
+            row = row.flex_row_reverse();
+        }
         for (index, item) in self.items.into_iter().enumerate() {
             if index > 0 {
                 // Decorative separator (never registered).
                 let separator = match &self.separator {
-                    Separator::Icon(icon) => div()
-                        .flex()
-                        .items_center()
-                        .text_color(colors.get(SemanticColor::MutedForeground))
-                        .child(
-                            icon.size_px(tokens.spacing(3.5))
-                                .semantic_color(SemanticColor::MutedForeground),
-                        )
-                        .into_any_element(),
-                    Separator::Text(text) => div()
-                        .flex()
-                        .items_center()
-                        .typography_token(tokens, TextSize::Sm, Weight::Normal, LineHeight::Snug)
-                        .text_color(colors.get(SemanticColor::MutedForeground))
-                        .child(text.clone())
-                        .into_any_element(),
+                    Separator::Icon(icon) => {
+                        // Existing mirror mechanism: flip the
+                        // (default chevron-right, or any custom)
+                        // separator icon horizontally under RTL.
+                        let icon = if rtl {
+                            (*icon).flip_horizontal()
+                        } else {
+                            *icon
+                        };
+                        div()
+                            .flex()
+                            .items_center()
+                            .text_color(colors.get(SemanticColor::MutedForeground))
+                            .child(
+                                icon.size_px(tokens.spacing(3.5))
+                                    .semantic_color(SemanticColor::MutedForeground),
+                            )
+                            .into_any_element()
+                    }
+                    Separator::Text(text) => {
+                        let text = if rtl && &*text == "\u{203a}" {
+                            SharedString::from("\u{2039}")
+                        } else if rtl && &*text == ">" {
+                            SharedString::from("<")
+                        } else {
+                            text.clone()
+                        };
+                        div()
+                            .flex()
+                            .items_center()
+                            .typography_token(
+                                tokens,
+                                TextSize::Sm,
+                                Weight::Normal,
+                                LineHeight::Snug,
+                            )
+                            .text_color(colors.get(SemanticColor::MutedForeground))
+                            .child(text)
+                            .into_any_element()
+                    }
                 };
                 row = row.child(separator);
             }
@@ -543,16 +626,20 @@ impl IntoElement for Breadcrumb {
             ..self.styles
         }
         .apply_all(row, &theme, false);
-        crate::accessibility::wrap_accessible(
-            crate::motion::wrap_config_motion_effect(
-                styled.into_any_element(),
-                comp_id.as_ref(),
-                motion_cfg,
-                effect_cfg,
-                comp_theme,
+        wrap_responsive_rules(
+            crate::accessibility::wrap_accessible(
+                crate::motion::wrap_config_motion_effect(
+                    styled.into_any_element(),
+                    comp_id.as_ref(),
+                    motion_cfg,
+                    effect_cfg,
+                    comp_theme.clone(),
+                ),
+                self.accessibility.clone(),
+                None,
             ),
-            self.accessibility.clone(),
-            None,
+            comp_theme,
+            self.responsive_rules.clone(),
         )
     }
 }

@@ -8,9 +8,13 @@
 //! insertion order. Selection decisions go through the shared
 //! `SelectionBehavior`.
 
+use crate::responsive::{
+    LayoutDirection, ResponsiveCondition, resolve_layout_direction_for_texts, wrap_responsive_rules,
+};
 use crate::semantic::SemanticColor;
 use crate::style::{Style, StyleProps};
 use crate::styling::TokenStyleExt;
+use crate::text_engine::ParagraphDirection;
 use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{LineHeight, Radius, TextSize, Weight};
 use gpui::{
@@ -199,6 +203,8 @@ pub struct NavigationMenuConfig {
     pub accessibility: crate::accessibility::AccessibilityConfig,
     /// Custom visual variant style (merged under explicit styles).
     pub custom_variant: Option<Style>,
+    /// Requested writing direction (`None` keeps the builder's).
+    pub direction: Option<ParagraphDirection>,
 }
 
 impl NavigationMenuConfig {
@@ -214,7 +220,15 @@ impl NavigationMenuConfig {
             motion: None,
             motion_trigger: crate::motion::AnimationTrigger::Mount,
             effect: None,
+            direction: None,
         }
+    }
+
+    /// Set requested writing direction.
+    #[must_use]
+    pub const fn direction(mut self, value: ParagraphDirection) -> NavigationMenuConfig {
+        self.direction = Some(value);
+        self
     }
 
     /// Set orientation.
@@ -320,6 +334,7 @@ impl crate::config::ComponentConfigMerge for NavigationMenuConfig {
                 self.motion_trigger
             },
             effect: other.effect.or(self.effect),
+            direction: other.direction.or(self.direction),
         }
     }
 }
@@ -343,6 +358,8 @@ pub struct NavigationMenu {
     )>,
     effect: Option<crate::effects::EffectConfig>,
     accessibility: crate::accessibility::AccessibilityInfo,
+    direction: ParagraphDirection,
+    responsive_rules: Vec<(ResponsiveCondition, Style)>,
 }
 
 impl std::fmt::Debug for NavigationMenu {
@@ -378,7 +395,47 @@ impl NavigationMenu {
             accessibility: crate::accessibility::AccessibilityInfo::for_role(
                 crate::accessibility::SemanticRole::Menu,
             ),
+            direction: ParagraphDirection::Auto,
+            responsive_rules: Vec::new(),
         }
+    }
+
+    /// Requested writing direction (default `Auto`).
+    ///
+    /// Resolution samples the item labels in flat insertion
+    /// order under `Auto`. Under a resolved RTL direction a
+    /// *horizontal* menu is visually reversed (sections and
+    /// the items within each section run right-to-left) and
+    /// physical Left/Right keys swap: Right is logical
+    /// previous, Left is logical next. Vertical menus keep
+    /// Up/Down logical navigation and are otherwise unchanged
+    /// (their item rows are not reversed); Home/End and LTR
+    /// are unchanged.
+    #[must_use]
+    pub fn direction(mut self, direction: ParagraphDirection) -> NavigationMenu {
+        self.direction = direction;
+        self
+    }
+
+    /// Resolved writing direction for the current items.
+    #[must_use]
+    pub fn resolved_direction(&self) -> LayoutDirection {
+        let samples: Vec<&str> = self
+            .sections
+            .iter()
+            .flat_map(|section| section.items.iter())
+            .map(|item| &**item.label)
+            .collect();
+        resolve_layout_direction_for_texts(self.direction, &samples)
+    }
+
+    /// Viewport responsive rule applied to the whole component
+    /// via the shared `Responsive` wrapper (rules apply in
+    /// registration order).
+    #[must_use]
+    pub fn responsive(mut self, condition: ResponsiveCondition, style: Style) -> NavigationMenu {
+        self.responsive_rules.push((condition, style));
+        self
     }
 
     /// Uncontrolled menu backed by a shared
@@ -522,6 +579,9 @@ impl NavigationMenu {
         if let Some(effect) = config.effect {
             self.effect = Some(*effect);
         }
+        if let Some(direction) = config.direction {
+            self.direction = direction;
+        }
         self
     }
 
@@ -614,6 +674,8 @@ impl IntoElement for NavigationMenu {
         let tokens = &theme.tokens;
         let colors = &theme.colors;
         let horizontal = self.orientation == NavigationMenuOrientation::Horizontal;
+        let layout_direction = self.resolved_direction();
+        let rtl = layout_direction.is_rtl();
         let active = self.effective_active();
         let count = self.item_count();
 
@@ -660,6 +722,11 @@ impl IntoElement for NavigationMenu {
         } else {
             div().flex().flex_col().gap(tokens.spacing(2.0))
         };
+        if rtl && horizontal {
+            // Visual order only; flat logical indices and
+            // section order in the tree are retained.
+            root = root.flex_row_reverse();
+        }
 
         let mut flat_index = 0usize;
         for section in self.sections.into_iter() {
@@ -668,6 +735,9 @@ impl IntoElement for NavigationMenu {
             } else {
                 div().flex().flex_col().gap(tokens.spacing(1.0))
             };
+            if rtl && horizontal {
+                group = group.flex_row_reverse();
+            }
             if let Some(header) = &section.header {
                 if !header.is_empty() {
                     let mut header_info = crate::accessibility::AccessibilityInfo::for_role(
@@ -793,13 +863,19 @@ impl IntoElement for NavigationMenu {
             root = root.track_focus(focus).tab_stop(true);
             let apply = apply.clone();
             let key_selection = selection.clone();
+            let key_rtl = rtl;
             root = root.on_key_down(move |event: &KeyDownEvent, window, cx| {
                 let mut key_selection = key_selection.clone();
+                // Horizontal Left/Right already orientation-aware;
+                // under RTL they follow the reversed visual row.
+                // Vertical Up/Down and Home/End stay logical.
                 let next = match event.keystroke.key.as_str() {
                     "down" if !horizontal => key_selection.move_next(),
-                    "right" if horizontal => key_selection.move_next(),
+                    "right" if horizontal && !key_rtl => key_selection.move_next(),
+                    "right" if horizontal && key_rtl => key_selection.move_previous(),
                     "up" if !horizontal => key_selection.move_previous(),
-                    "left" if horizontal => key_selection.move_previous(),
+                    "left" if horizontal && !key_rtl => key_selection.move_previous(),
+                    "left" if horizontal && key_rtl => key_selection.move_next(),
                     "home" => key_selection.move_first(),
                     "end" => key_selection.move_last(),
                     _ => None,
@@ -823,16 +899,20 @@ impl IntoElement for NavigationMenu {
             a11y_info.role = crate::accessibility::SemanticRole::MenuBar;
         }
         a11y_info.disabled = self.disabled;
-        crate::accessibility::wrap_accessible(
-            crate::motion::wrap_config_motion_effect(
-                styled.into_any_element(),
-                comp_id.as_ref(),
-                motion_cfg,
-                effect_cfg,
-                comp_theme,
+        wrap_responsive_rules(
+            crate::accessibility::wrap_accessible(
+                crate::motion::wrap_config_motion_effect(
+                    styled.into_any_element(),
+                    comp_id.as_ref(),
+                    motion_cfg,
+                    effect_cfg,
+                    comp_theme.clone(),
+                ),
+                a11y_info,
+                a11y_focus,
             ),
-            a11y_info,
-            a11y_focus,
+            comp_theme,
+            self.responsive_rules.clone(),
         )
     }
 }

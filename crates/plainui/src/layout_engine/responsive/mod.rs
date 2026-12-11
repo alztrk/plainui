@@ -26,13 +26,24 @@
 //!
 //! (Shown as text, not a doctest.) Flex and Container integrate the
 //! same machinery for layout-level changes (direction, gaps).
+//!
+//! Writing direction for navigation-style components is resolved
+//! separately through [`LayoutDirection`]: a component stores the
+//! owner's requested text-engine `ParagraphDirection` and resolves
+//! it (against sample label text under `Auto`) with
+//! [`resolve_layout_direction`] / [`resolve_layout_direction_for_texts`].
+//! Logical model order is never changed by resolution — only
+//! visual row order and physical Left/Right key mapping.
 
 mod conditions;
 mod observed;
 mod registry;
 mod scope_peer;
 mod wrapper;
-pub use conditions::{ContainerCondition, ResponsiveCondition, ResponsiveOrientation};
+pub use conditions::{
+    ContainerCondition, LayoutDirection, ResponsiveCondition, ResponsiveOrientation,
+    resolve_layout_direction, resolve_layout_direction_for_texts,
+};
 pub(crate) use observed::sweep_observers;
 pub use observed::{
     Observed, ObservedEntry, ObservedHandler, ObservedVisibility, ResizeObserver,
@@ -44,4 +55,6 @@ pub use scope_peer::{
     PeerSnapshot, PeerState, ScopeCondition, ScopeSnapshot, StyleScope, clear_peer_state,
     peer_state, publish_peer_state, query_container_div, update_peer_state,
 };
-pub use wrapper::{ContainerMeasure, Responsive, ResponsiveView, ResponsiveViewState};
+pub use wrapper::{
+    ContainerMeasure, Responsive, ResponsiveView, ResponsiveViewState, wrap_responsive_rules,
+};

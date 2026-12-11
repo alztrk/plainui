@@ -1,5 +1,9 @@
 //! conditions (split from `responsive.rs`; see the parent module docs).
 
+use crate::style::StyleDirection;
+use crate::text_engine::{
+    ParagraphDirection, TextDirection, first_strong_direction, resolve_paragraph_direction,
+};
 use gpui::{Pixels, Size};
 
 /// Orientation condition.
@@ -245,4 +249,140 @@ impl ContainerCondition {
         }
         true
     }
+}
+
+/// Resolved inline (layout) direction for components whose
+/// visual/keyboard order follows writing direction (tab lists,
+/// breadcrumbs, pagination, steppers, navigation menus).
+///
+/// This is deliberately **not** a second direction system: it is
+/// a thin, resolved view over the text engine's
+/// [`ParagraphDirection`] / [`TextDirection`] model (and mirrors
+/// [`StyleDirection`] for logical-property resolution).
+/// Components store the owner's requested
+/// `ParagraphDirection` (default `Auto`) and resolve it through
+/// this type at render time; all model indices/values stay in
+/// logical order regardless of the resolved direction.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum LayoutDirection {
+    /// Left-to-right inline progression (default).
+    #[default]
+    Ltr,
+    /// Right-to-left inline progression.
+    Rtl,
+}
+
+impl LayoutDirection {
+    /// Whether this direction lays inline content right-to-left.
+    #[must_use]
+    pub const fn is_rtl(self) -> bool {
+        matches!(self, LayoutDirection::Rtl)
+    }
+
+    /// From a resolved text-engine direction.
+    #[must_use]
+    pub const fn from_text_direction(direction: TextDirection) -> LayoutDirection {
+        match direction {
+            TextDirection::Ltr => LayoutDirection::Ltr,
+            TextDirection::Rtl => LayoutDirection::Rtl,
+        }
+    }
+
+    /// The equivalent resolved text-engine direction.
+    #[must_use]
+    pub const fn to_text_direction(self) -> TextDirection {
+        match self {
+            LayoutDirection::Ltr => TextDirection::Ltr,
+            LayoutDirection::Rtl => TextDirection::Rtl,
+        }
+    }
+
+    /// From a logical-property style direction.
+    #[must_use]
+    pub const fn from_style_direction(direction: StyleDirection) -> LayoutDirection {
+        match direction {
+            StyleDirection::Ltr => LayoutDirection::Ltr,
+            StyleDirection::Rtl => LayoutDirection::Rtl,
+        }
+    }
+
+    /// The equivalent logical-property style direction.
+    #[must_use]
+    pub const fn to_style_direction(self) -> StyleDirection {
+        match self {
+            LayoutDirection::Ltr => StyleDirection::Ltr,
+            LayoutDirection::Rtl => StyleDirection::Rtl,
+        }
+    }
+
+    /// Explicit-mode view of a requested mode, ignoring any
+    /// sample text: `Auto` resolves to LTR (the UAX #9 P3
+    /// default, used when no sample text is available).
+    #[must_use]
+    pub const fn from_paragraph_direction(mode: ParagraphDirection) -> LayoutDirection {
+        match mode {
+            ParagraphDirection::Rtl => LayoutDirection::Rtl,
+            ParagraphDirection::Auto | ParagraphDirection::Ltr => LayoutDirection::Ltr,
+        }
+    }
+
+    /// Resolve `mode` against one optional sample text via
+    /// [`resolve_paragraph_direction`]: explicit modes win;
+    /// `Auto` uses the sample's first strong character, and
+    /// `None`/strong-less samples resolve to LTR.
+    #[must_use]
+    pub fn resolve(mode: ParagraphDirection, sample: Option<&str>) -> LayoutDirection {
+        match sample {
+            Some(text) => {
+                LayoutDirection::from_text_direction(resolve_paragraph_direction(text, mode))
+            }
+            None => LayoutDirection::from_paragraph_direction(mode),
+        }
+    }
+
+    /// Resolve `mode` against several sample texts (in logical
+    /// order): explicit modes win; under `Auto` the first
+    /// sample with a strong character decides (via
+    /// [`first_strong_direction`]), defaulting to LTR when none
+    /// of the samples has one.
+    #[must_use]
+    pub fn resolve_for_texts(mode: ParagraphDirection, samples: &[&str]) -> LayoutDirection {
+        match mode {
+            ParagraphDirection::Auto => samples
+                .iter()
+                .find_map(|text| first_strong_direction(text))
+                .map_or(LayoutDirection::Ltr, LayoutDirection::from_text_direction),
+            explicit => LayoutDirection::from_paragraph_direction(explicit),
+        }
+    }
+
+    /// Whether the visual *Right* arrow/key means "logical
+    /// next" under this direction (true under LTR, false under
+    /// RTL, where Right means logical previous). Logical
+    /// next/previous indices are never changed by direction —
+    /// only which physical key maps to them.
+    #[must_use]
+    pub const fn right_is_next(self) -> bool {
+        !self.is_rtl()
+    }
+}
+
+/// Resolve a requested [`ParagraphDirection`] plus an optional
+/// sample text to a concrete [`LayoutDirection`]. Free-function
+/// form of [`LayoutDirection::resolve`] for component builders.
+#[must_use]
+pub fn resolve_layout_direction(mode: ParagraphDirection, sample: Option<&str>) -> LayoutDirection {
+    LayoutDirection::resolve(mode, sample)
+}
+
+/// Resolve a requested [`ParagraphDirection`] against several
+/// sample texts (logical order) to a concrete
+/// [`LayoutDirection`]. Free-function form of
+/// [`LayoutDirection::resolve_for_texts`].
+#[must_use]
+pub fn resolve_layout_direction_for_texts(
+    mode: ParagraphDirection,
+    samples: &[&str],
+) -> LayoutDirection {
+    LayoutDirection::resolve_for_texts(mode, samples)
 }

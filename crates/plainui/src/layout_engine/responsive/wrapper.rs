@@ -72,6 +72,29 @@ impl Responsive {
     }
 }
 
+/// Wrap `child` in one [`Responsive`] viewport rule per
+/// `(condition, style)` pair, in registration order. Shared by
+/// component `.responsive(condition, style)` builders so they do
+/// not each re-implement rule wrapping; with no rules the child
+/// is returned unchanged. `theme`, when set, is forwarded to
+/// every wrapper for semantic-colour resolution in rule styles.
+#[must_use]
+pub fn wrap_responsive_rules(
+    child: AnyElement,
+    theme: Option<Theme>,
+    rules: Vec<(ResponsiveCondition, Style)>,
+) -> AnyElement {
+    let mut element = child;
+    for (condition, style) in rules {
+        let wrapped = Responsive::new(element).viewport(condition, style);
+        element = match &theme {
+            Some(theme) => wrapped.theme(theme.clone()).into_any_element(),
+            None => wrapped.into_any_element(),
+        };
+    }
+    element
+}
+
 impl std::fmt::Debug for Responsive {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Responsive")

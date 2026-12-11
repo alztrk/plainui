@@ -20,6 +20,14 @@
 //! `Slider`). Keyboard (when a focus handle is set) and the
 //! Semantic Action Engine funnel through the shared
 //! `RangeBehavior`, exactly like `Slider`.
+//!
+//! Automation writes accept `SetValue(f64)` (UIA RangeValue) and
+//! `SetText(String)` (UIA Value pattern, also exposed via the
+//! `value_text`; parsed as one finite number). Values clamp to
+//! `0.0..=max` and snap to the configured precision through the
+//! same `commit(..)` path as pointer/keyboard; non-finite or
+//! unparseable payloads are `InvalidValue`, and disabled/
+//! read-only ratings reject writes (`Disabled`/`ReadOnly`).
 
 use crate::accessibility::{AccessibilityConfig, AccessibilityInfo, SemanticRole};
 use crate::semantic::SemanticColor;
@@ -253,6 +261,12 @@ impl std::fmt::Debug for Rating {
             .finish_non_exhaustive()
     }
 }
+
+/// Normalize a semantic write payload to the numeric action the
+/// shared `RangeBehavior` consumes: `SetText` (UIA Value pattern)
+/// is parsed as one finite number, non-finite `SetValue` payloads
+/// are rejected. Finite out-of-range values pass through and are
+/// clamped/snapped by the behaviour and `commit`.
 
 /// Snap `value` to `0.0..=max` at `precision` steps.
 fn snapped(value: f32, max: usize, precision: RatingPrecision) -> f32 {
@@ -673,6 +687,7 @@ impl IntoElement for Rating {
         a11y_info.value_now = Some(f64::from(effective));
         a11y_info.value_text = Some(format!("{effective} of {max} stars").into());
         a11y_info.disabled = self.disabled;
+        a11y_info.read_only = self.read_only;
         let a11y_focus = self.focus_handle.clone();
 
         let theme = resolve_theme(self.theme.clone());
@@ -843,7 +858,7 @@ impl IntoElement for Rating {
             root = root.track_focus(handle).tab_stop(true);
             let ring = theme.colors.focus_ring;
             root = root.focus(move |style| style.border_color(ring));
-            if interactive && self.on_change.is_some() {
+            if interactive && (self.on_change.is_some() || self.handle.is_some()) {
                 let behavior = self.behavior();
                 let handler = self.on_change.clone();
                 let shared = self.handle.clone();
@@ -877,20 +892,13 @@ impl IntoElement for Rating {
             let shared = self.handle.clone();
             let behavior = self.behavior();
             Rc::new(move |action, _bounds, window, cx| {
-                let Some(handler) = &handler else {
+                if handler.is_none() && shared.is_none() {
                     return Err(crate::semantic_actions::ActionError::Unsupported);
-                };
+                }
+                let action = crate::components::forms::slider::as_numeric_action(action)?;
                 let mut behavior = behavior;
                 let next = behavior.handle_action(action)?;
-                commit(
-                    next,
-                    max,
-                    precision,
-                    &shared,
-                    &Some(handler.clone()),
-                    window,
-                    cx,
-                );
+                commit(next, max, precision, &shared, &handler, window, cx);
                 Ok(())
             })
         };

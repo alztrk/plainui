@@ -19,7 +19,24 @@
 //! Clicking a box focuses the root and moves the caret there.
 //! The root exposes the existing `TextInput` accessibility
 //! role with a "`{entered} of {length} digits entered`"
-//! value text; individual boxes are presentational.
+//! value text; individual boxes are presentational. The actual
+//! digit string is additionally exposed as `text_value` (UIA
+//! Text pattern), with no selection range (there is no selection
+//! model; the uncontrolled caret is internal state).
+//!
+//! Automation writes: `SetText(String)` (UIA Value pattern —
+//! `SetValue` on an Edit control arrives as text) and
+//! `SetValue(f64)` (programmatic clients) both *replace* the
+//! whole value: non-digits are filtered out (the same rule as
+//! construction and paste), the result is truncated to
+//! `.length(..)`, the caret moves to the end, and the edit goes
+//! through the same [`commit_otp`] path as typing/paste — one
+//! `on_change` with the full new digit string, plus `on_complete`
+//! when it reaches the configured length. `SetValue(f64)` only
+//! accepts finite, non-negative, integral values (it is rendered
+//! as an integer digit string first); anything else is
+//! `InvalidValue`. Disabled inputs answer `Disabled`;
+//! `SetTextSelection` is `Unsupported` (no selection model).
 
 use crate::accessibility::{AccessibilityInfo, SemanticRole};
 use crate::semantic::SemanticColor;
@@ -484,6 +501,7 @@ impl IntoElement for OTPInput {
 
         let mut a11y_info = self.accessibility.clone();
         a11y_info.value_text = Some(format!("{digit_count} of {length} digits entered").into());
+        a11y_info.text_value = Some(digits.clone().into());
         a11y_info.disabled = self.disabled;
         let a11y_focus = self.focus_handle.clone();
         let comp_id = self.id.clone();
@@ -670,8 +688,51 @@ impl IntoElement for OTPInput {
             }
         }
 
+        // Semantic writes (accessibility/programmatic) replace the
+        // whole digit string and reuse the typing/paste commit path.
+        let semantic_handler: crate::semantic_actions::SemanticActionHandler = {
+            let semantic_handle = self.handle.clone();
+            let semantic_change = self.on_change.clone();
+            let semantic_complete = self.on_complete.clone();
+            let current_digits = digits.clone();
+            let disabled = self.disabled;
+            Rc::new(move |action, _bounds, window, cx| {
+                use crate::semantic_actions::{ActionError, SemanticAction};
+                if disabled {
+                    return Err(ActionError::Disabled);
+                }
+                if semantic_handle.is_none() && semantic_change.is_none() {
+                    return Err(ActionError::Unsupported);
+                }
+                let replacement: String = match action {
+                    SemanticAction::SetText(text) => digits_of(&text),
+                    SemanticAction::SetValue(value) => {
+                        if !value.is_finite() || value < 0.0 || value.fract() != 0.0 {
+                            return Err(ActionError::InvalidValue);
+                        }
+                        digits_of(&format!("{value:.0}"))
+                    }
+                    _ => return Err(ActionError::Unsupported),
+                };
+                let next: String = replacement.chars().take(length).collect();
+                let caret = next.chars().count();
+                commit_otp(
+                    &semantic_handle,
+                    &semantic_change,
+                    &semantic_complete,
+                    &current_digits,
+                    next,
+                    caret,
+                    length,
+                    window,
+                    cx,
+                );
+                Ok(())
+            })
+        };
+
         let styled = self.styles.apply_all(root, &theme, self.disabled);
-        crate::accessibility::wrap_accessible(
+        crate::accessibility::wrap_accessible_with_actions(
             crate::motion::wrap_config_motion_effect(
                 styled.into_any_element(),
                 Some(&comp_id),
@@ -681,6 +742,7 @@ impl IntoElement for OTPInput {
             ),
             a11y_info,
             a11y_focus,
+            semantic_handler,
         )
     }
 }

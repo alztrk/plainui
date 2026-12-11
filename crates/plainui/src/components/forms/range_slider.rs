@@ -18,6 +18,21 @@
 //! its reachable bounds. Semantic Increment/Decrement/SetValue
 //! act on the low thumb (the slider role reports the full
 //! range boundaries with both values in its value text).
+//!
+//! Semantic thumb semantics (deliberately narrower than the
+//! keyboard ones): `active_thumb`/pointer-grabbed thumb only
+//! steers *keyboard* arrows; automation writes always address
+//! the low thumb, because the single UIA RangeValue pattern this
+//! node exposes carries `value_now = low` (min/max are the range
+//! bounds, and the high thumb is only visible in `value_text` as
+//! `"{low} to {high}"`). `SetText` (UIA Value pattern, also
+//! exposed via that `value_text`) accepts one finite number and
+//! sets the low thumb to it; the `"{low} to {high}"` echo form is
+//! *not* parsed and yields `InvalidValue`, as do non-finite
+//! payloads. Finite values clamp/step-snap via the shared
+//! `RangeBehavior` and then against the high thumb, so
+//! `low <= high` always holds after a semantic write; writes go
+//! through the same `commit_pair` path as pointer/keyboard.
 
 use crate::semantic::SemanticColor;
 use crate::style::{Style as PlainStyle, StyleProps};
@@ -521,6 +536,12 @@ impl RangeSlider {
     }
 }
 
+/// Normalize a semantic write payload to the numeric action the
+/// shared `RangeBehavior` consumes: `SetText` (UIA Value pattern)
+/// is parsed as one finite number, non-finite `SetValue` payloads
+/// are rejected. Finite out-of-range values pass through and are
+/// clamped/stepped by the behaviour.
+
 /// Snap one value through the shared range behaviour.
 fn snap_one(min: f32, max: f32, step: Option<f32>, value: f32) -> f32 {
     let mut behavior = crate::interaction::RangeBehavior::new(min, max, value);
@@ -778,6 +799,7 @@ impl IntoElement for RangeSlider {
                 if handler.is_none() && semantic_handle.is_none() {
                     return Err(crate::semantic_actions::ActionError::Unsupported);
                 }
+                let action = crate::components::forms::slider::as_numeric_action(action)?;
                 // Semantic actions address the low thumb.
                 let mut behavior = crate::interaction::RangeBehavior::new(min, max, current.0)
                     .disabled(disabled)

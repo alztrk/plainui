@@ -7,6 +7,17 @@
 //! bottom) and use the same keyboard contract (Up/Right increase,
 //! Down/Left decrease). Controlled `value` in `[min, max]` with
 //! optional step snapping.
+//!
+//! Automation clients may write the value two ways, both funnelled
+//! through the shared [`crate::interaction::RangeBehavior`] commit
+//! path (clamp + step snap, then handle + `on_change`):
+//! `SetValue(f64)` (UIA RangeValue pattern) and `SetText(String)`
+//! (UIA Value pattern, which this node also exposes because it
+//! carries a `value_text`; the text is parsed as one finite
+//! number). Non-finite or unparseable payloads are `InvalidValue`;
+//! out-of-range finite values clamp (and step-snap) instead of
+//! erroring. Disabled/read-only sliders reject writes with
+//! `Disabled`/`ReadOnly` from the behaviour.
 
 use crate::components::separator::Orientation;
 use crate::components::tooltip::{IntoTooltipSpec, TooltipSpec};
@@ -591,6 +602,30 @@ impl Slider {
     }
 }
 
+/// Normalize a semantic write payload to the numeric action the
+/// shared `RangeBehavior` consumes: `SetText` (UIA Value pattern)
+/// is parsed as one finite number, non-finite `SetValue` payloads
+/// are rejected. Finite out-of-range values pass through and are
+/// clamped/stepped by the behaviour.
+/// Normalize a semantic action for numeric range-like controls:
+/// UIA ValuePattern `SetValue(text)` arrives as
+/// `SemanticAction::SetText` (GPUI maps it); parse it to
+/// `SetValue(f64)`, rejecting non-finite payloads. Shared by
+/// Slider/RangeSlider/Rating (one activation contract).
+pub(crate) fn as_numeric_action(
+    action: crate::semantic_actions::SemanticAction,
+) -> Result<crate::semantic_actions::SemanticAction, crate::semantic_actions::ActionError> {
+    use crate::semantic_actions::{ActionError, SemanticAction};
+    match action {
+        SemanticAction::SetText(text) => match text.trim().parse::<f64>() {
+            Ok(value) if value.is_finite() => Ok(SemanticAction::SetValue(value)),
+            _ => Err(ActionError::InvalidValue),
+        },
+        SemanticAction::SetValue(value) if !value.is_finite() => Err(ActionError::InvalidValue),
+        other => Ok(other),
+    }
+}
+
 fn snap_value(min: f32, max: f32, step: Option<f32>, fraction: f32) -> f32 {
     // Shared range behaviour owns clamp+step normalization.
     let raw = min + fraction.clamp(0.0, 1.0) * (max - min);
@@ -804,6 +839,7 @@ impl IntoElement for Slider {
         a11y_info.value_now = Some(f64::from(self.effective_value()));
         a11y_info.value_text = Some(format!("{}", self.effective_value()).into());
         a11y_info.disabled = self.disabled;
+        a11y_info.read_only = self.read_only;
         let semantic_handler: crate::semantic_actions::SemanticActionHandler = {
             let handler = self.on_change.clone();
             let semantic_handle = self.handle.clone();
@@ -811,9 +847,10 @@ impl IntoElement for Slider {
             let disabled = self.disabled;
             let peer_id = self.peer_id.clone();
             std::rc::Rc::new(move |action, _bounds, window, cx| {
-                let Some(handler) = &handler else {
+                if handler.is_none() && semantic_handle.is_none() {
                     return Err(crate::semantic_actions::ActionError::Unsupported);
-                };
+                }
+                let action = as_numeric_action(action)?;
                 let mut behavior = behavior;
                 let next = behavior.handle_action(action)?;
                 if let Some(handle) = &semantic_handle {
@@ -824,7 +861,9 @@ impl IntoElement for Slider {
                         peer.disabled = disabled;
                     });
                 }
-                handler(next, window, cx);
+                if let Some(handler) = &handler {
+                    handler(next, window, cx);
+                }
                 Ok(())
             })
         };
@@ -872,9 +911,8 @@ impl IntoElement for Slider {
             let behavior = self.behavior();
             let handler = self.on_change.clone();
             let key_peer = self.peer_id.clone();
-            if !self.disabled {
+            if !self.disabled && (self.on_change.is_some() || self.handle.is_some()) {
                 element = element.on_key_down(move |event: &KeyDownEvent, window, cx| {
-                    let Some(handler) = &handler else { return };
                     let mut behavior = behavior;
                     let next = match event.keystroke.key.as_str() {
                         "left" | "down" => behavior.decrement(),
@@ -892,16 +930,16 @@ impl IntoElement for Slider {
                                 peer.disabled = false;
                             });
                         }
-                        handler(next, window, cx);
+                        if let Some(handler) = &handler {
+                            handler(next, window, cx);
+                        }
                     }
                 });
             }
         }
-        if !self.disabled
-            && !self.read_only
-            && let Some(handler) = &self.on_change
+        if !self.disabled && !self.read_only && (self.on_change.is_some() || self.handle.is_some())
         {
-            let handler = handler.clone();
+            let handler = self.on_change.clone();
             let sink = bounds_sink.clone();
             let (min, max, step) = (self.min, self.max, self.step);
             let slider_handle = self.handle.clone();
@@ -963,7 +1001,9 @@ impl IntoElement for Slider {
                             if let Some(handle) = &slider_handle {
                                 handle.set(value);
                             }
-                            handler(value, window, cx);
+                            if let Some(handler) = &handler {
+                                handler(value, window, cx);
+                            }
                         }
                     }
                 })
@@ -997,7 +1037,9 @@ impl IntoElement for Slider {
                         if let Some(handle) = &slider_handle {
                             handle.set(value);
                         }
-                        handler(value, window, cx);
+                        if let Some(handler) = &handler {
+                            handler(value, window, cx);
+                        }
                     }
                 })
                 .on_mouse_up(MouseButton::Left, {

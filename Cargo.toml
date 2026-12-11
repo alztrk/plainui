@@ -1,17 +1,20 @@
 [workspace]
 resolver = "2"
 members = ["crates/plainui", "crates/showcase"]
-# Vendored GPUI 0.2.2 (see vendor/gpui/README-PLAINUI.md): consumed as a
-# path dependency, not a workspace member. Future renderer patches land
-# as separate commits on top of the pristine upstream snapshot.
-exclude = ["vendor/gpui"]
+# Vendored GPUI 0.3.0 core + Windows platform/renderer sibling crates (see
+# vendor/gpui/README-PLAINUI.md): consumed as path dependencies, not workspace
+# members. Renderer/layout/typography/UIA patches land as separate commits on
+# top of the pristine upstream snapshots.
+exclude = ["vendor/gpui", "vendor/gpui_renderer_d3d11", "vendor/gpui_platform_windows"]
 
 [workspace.package]
 version = "1.0.0"
 edition = "2024"
-# Phase 0 baseline tested with rustc 1.95.0. Lower MSRVs are not claimed
-# until they are actually verified in CI (see .dev/docs/architecture/ARCHITECTURE.md).
-rust-version = "1.95"
+# GPUI 0.3.0 migration (2026-12-12): gpui 0.3.0 is edition 2024 with no MSRV
+# guarantee and tracks latest stable; the Phase 0 rustc 1.95.0 baseline is
+# superseded by rustc 1.100.1 (toolchain default). Lower MSRVs are not claimed
+# until actually verified (see .dev/docs/architecture/ARCHITECTURE.md).
+rust-version = "1.100"
 description = "PlainUI is a native, customizable UI library for GPUI"
 # License: MIT, selected by the project owner (see LICENSE and README.md).
 license = "MIT"
@@ -20,21 +23,47 @@ license = "MIT"
 
 [workspace.dependencies]
 # GPUI is pre-1.0 and breaking changes are expected between releases, so
-# it is pinned exactly. "=0.2.2" is the latest crates.io release that
-# builds with the Phase 0 toolchain (rustc 1.95) on Windows.
-# Zed `main` (researched 2026-12-07, rev fb4fcc2084f0fe9015d68f2abac6b162c85bfd93)
-# already requires rustc 1.100.0 and is therefore not usable as the Phase 0
-# baseline. See .dev/docs/research/GPUI_CAPABILITIES.md for the pinned-vs-main comparison
-# and the upgrade gate that must be revisited before Phase 1.
+# it is pinned exactly. "=0.3.0" is the current crates.io release of the
+# independent gpui repo (zed-industries/gpui); it requires rustc 1.100.0+
+# (edition 2024, no MSRV guarantee) — the toolchain was bumped to 1.100.1
+# for this migration. See .dev/docs/research/GPUI_CAPABILITIES.md and
+# .dev/docs/research/GPUI_0_3_0_MIGRATION.md.
 #
-#_vendored (2026-12-07): the exact "=0.2.2" crates.io release is vendored
-# at vendor/gpui and consumed by path, so PlainUI's minimal renderer
-# patches (see .dev/docs/architecture/ARCHITECTURE.md "Native Rendering Engine") reach every
-# consumer of this repository without manual patching. `version` keeps
-# the pin honest; the path wins locally. Publishing to crates.io will
-# require publishing the vendored gpui (as a fork crate) or switching
-# this dep to a git dependency — tracked in .dev/docs/architecture/ARCHITECTURE.md.
-gpui = { version = "=0.2.2", path = "vendor/gpui" }
+#_vendored (2026-12-12): gpui 0.3.0 is a platform-agnostic core; the
+# concrete platform + renderer live in sibling crates (gpui_platform,
+# gpui_platform_windows, gpui_renderer_d3d11, …) consumed from crates.io.
+# The core is vendored at vendor/gpui and consumed by path so PlainUI's
+# renderer/layout/typography/UIA patches (see
+# .dev/docs/architecture/ARCHITECTURE.md "Native Rendering Engine" and
+# vendor/gpui/README-PLAINUI.md) reach every consumer of this repository
+# without manual patching. `version` keeps the pin honest; the path wins
+# locally. Sibling crates that depend on `gpui = "=0.3.0"` unify onto this
+# path dependency. Publishing to crates.io will require publishing the
+# vendored gpui (as a fork crate) or switching this dep to a git
+# dependency — tracked in .dev/docs/architecture/ARCHITECTURE.md.
+#
+# The two Windows sibling crates are vendored the same way (they are the
+# crates the vendored core's `PlatformWindow`/renderer contract is
+# implemented against): gpui_renderer_d3d11 (DirectX 11 renderer) and
+# gpui_platform_windows (Windows platform: window, events, IME, UIA).
+# Their internal `gpui = "=0.3.0"` deps unify onto the path gpui below
+# (verified with `cargo tree`: exactly one gpui in the graph).
+gpui = { path = "vendor/gpui", version = "=0.3.0" }
+gpui_renderer_d3d11 = { path = "vendor/gpui_renderer_d3d11", version = "=0.3.0" }
+gpui_platform_windows = { path = "vendor/gpui_platform_windows", version = "=0.3.0" }
+
+# Unification: the registry `gpui_platform` selector crate depends on
+# `gpui` / `gpui_platform_windows` / `gpui_renderer_d3d11` from crates.io.
+# Without patches, cargo keeps TWO parallel stacks (verified: `cargo tree -d`
+# showed a second registry gpui + platform_windows + renderer), and
+# `gpui_platform::application()` would return the registry gpui's
+# `Application` while PlainUI uses the vendored one. `[patch.crates-io]`
+# redirects every registry edge of the three vendored crates onto the path
+# copies, collapsing the graph to a single gpui (verified with `cargo tree`).
+[patch.crates-io]
+gpui = { path = "vendor/gpui" }
+gpui_renderer_d3d11 = { path = "vendor/gpui_renderer_d3d11" }
+gpui_platform_windows = { path = "vendor/gpui_platform_windows" }
 
 [workspace.lints.rust]
 unsafe_code = "deny"

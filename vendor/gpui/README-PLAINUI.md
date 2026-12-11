@@ -1,6 +1,6 @@
-# Vendored GPUI 0.2.2 — PlainUI renderer patches
+# Vendored GPUI 0.3.0 — PlainUI renderer patches
 
-This directory is a verbatim copy of the crates.io `gpui 0.2.2`
+This directory is a verbatim copy of the crates.io `gpui 0.3.0`
 release (`src/`, `resources/`, `build.rs`, `Cargo.toml`,
 `LICENSE-APACHE`, `README.md` from the published package), plus
 this file. It is consumed by PlainUI as a path dependency
@@ -9,11 +9,30 @@ repository gets the patched GPUI automatically — no manual
 `[patch]` step (which Cargo does not propagate to downstream
 workspaces anyway).
 
+GPUI 0.3.0 split the old monolithic crate into a platform-agnostic
+core (`gpui`, vendored here) plus sibling crates for the concrete
+platform and renderer. Two of those siblings are vendored alongside
+this core and carry their own PlainUI patches (grep `PlainUI patch`
+in each):
+
+- `vendor/gpui_renderer_d3d11` — the DirectX 11 renderer
+  (fx capture/composite, procedural gradients, custom shaders,
+  blend modes, device-loss hardening).
+- `vendor/gpui_platform_windows` — the Windows platform
+  (window, events, IME, DirectWrite, Windows UI Automation
+  provider in `src/uia.rs`).
+
+The remaining siblings (`gpui_platform` selector, `gpui_macros`,
+`scheduler`, `shared_string`, …) stay on crates.io; the root
+`[patch.crates-io]` unifies every registry edge onto the vendored
+core so the graph holds exactly one `gpui` (verified with
+`cargo tree`).
+
 Patch policy:
 
 - The pristine snapshot is the first commit that adds this
   directory. Every subsequent change here is a PlainUI renderer
-  patch in its own commit, diffable against upstream 0.2.2 with
+  patch in its own commit, diffable against upstream 0.3.0 with
   plain `git log -p vendor/gpui`.
 - Patches are minimal and additive where possible: new public
   `Window` APIs in a `plainui_fx` namespace style, new scene
@@ -30,7 +49,9 @@ Patch policy:
   except the documented patch commits.
 
 Patch inventory (each its own `gpui-patch:` commit; grep
-`PlainUI patch` in `src/` for the markers):
+`PlainUI patch` in `src/` for the markers). Items marked
+*(renderer)* live in the vendored `gpui_renderer_d3d11` sibling and
+*(windows)* in `gpui_platform_windows`; the rest are in this core:
 
 - Grid template styles (`Style::grid_template_*`).
 - fx capture/composite (DirectX + Blade), ordered compositing,
@@ -39,14 +60,15 @@ Patch inventory (each its own `gpui-patch:` commit; grep
 - Structural generated element ids for id-less elements.
 - Input-modality tracking (`Window::shows_focus_visible`),
   `FocusHandle::focus_id`, `GlobalElementId: Clone`.
-- User custom fragment shaders (runtime HLSL compile on DirectX,
-  pipeline cache bounded at 32, `Window::validate_custom_shader`
+- *(renderer)* User custom fragment shaders (runtime HLSL compile on
+  DirectX, pipeline cache bounded at 32, `Window::validate_custom_shader`
   diagnostics).
-- Windows UI Automation provider (`src/platform/windows/uia.rs`:
-  `WM_GETOBJECT` fragment tree + control patterns over the
-  `UiaSnapshotNode` snapshot; `Win32_UI_Accessibility` feature).
+- Windows UI Automation provider (vendored sibling
+  `gpui_platform_windows/src/uia.rs`: `WM_GETOBJECT` fragment tree
+  + control patterns over the `UiaSnapshotNode` snapshot;
+  `Win32_UI_Accessibility` feature).
 - IME: composition/candidate window position refresh on every
-  `WM_IME_COMPOSITION` update (`platform/windows/events.rs`).
+  `WM_IME_COMPOSITION` update (sibling `gpui_platform_windows/src/events.rs`).
 - Typography completion: letter/word spacing in shaping
   (cluster-wise, cache-keyed), whitespace modes
   (Pre/PreWrap/PreLine/BreakSpaces + collapse in `shape_text`),
@@ -65,17 +87,17 @@ Patch inventory (each its own `gpui-patch:` commit; grep
 - Grid: `Style::justify_items`/`justify_self`, `grid_rtl`
   (column-track reversal in conversion — explicit/named/auto
   placements mirror through Taffy itself).
-- Multi-texture custom shaders: `CustomQuad` gains
+- *(renderer)* Multi-texture custom shaders: `CustomQuad` gains
   `texture2/3_hash + sampler2/3_packed` (mirrored in the HLSL
   prelude); renderer binds `t3/s2`, `t4/s3`, unbinds after;
   primary user texture moved to its documented `t2` slot
   (was overwriting the `t1` structured buffer).
-- Device-loss hardening: recovery clears PlainUI custom
+- *(renderer)* Device-loss hardening: recovery clears PlainUI custom
   pipeline/texture/sampler caches + instance buffer and bumps
   a device-generation counter; `Window::fx_device_generation`
   / `fx_feature_level` / `fx_adapter_name` expose capability
   facts captured at device creation.
-- CSS blend modes: `FxCapture.blend_mode` + `FxQuad.pad2`;
+- *(renderer)* CSS blend modes: `FxCapture.blend_mode` + `FxQuad.pad2`;
   backdrop region copied to the blur texture as `t_blend`,
   W3C formulas in `fx_quad_fragment` (DirectX only).
 - Negative z-index paint phase: `Style::paint_split` +

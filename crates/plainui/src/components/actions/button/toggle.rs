@@ -44,6 +44,7 @@ pub struct ToggleButton {
     pub(super) peer_id: Option<String>,
     pub(super) structure: ButtonStructure,
     pub(super) behavior: ButtonBehavior,
+    pub(super) accessibility: crate::accessibility::AccessibilityInfo,
 }
 
 impl std::fmt::Debug for ToggleButton {
@@ -82,6 +83,9 @@ impl ToggleButton {
             peer_id: None,
             structure: ButtonStructure::new(),
             behavior: ButtonBehavior::new(),
+            accessibility: crate::accessibility::AccessibilityInfo::for_role(
+                crate::accessibility::SemanticRole::ToggleButton,
+            ),
             loading_indicator: None,
             loading: false,
             on_focus: None,
@@ -113,6 +117,49 @@ impl ToggleButton {
             handle: Some(handle),
             ..ToggleButton::new(id, label, false)
         }
+    }
+
+    /// Apply a reusable [`ButtonConfig`] (the shared button-family
+    /// config): only set fields are applied; later builders override
+    /// the config. Honest subset — this struct has button-core slots
+    /// for `variant`/`size`/`styles`/`disabled`/`loading`/`tooltip`/
+    /// `accessibility`, applied exactly as [`Button::config`] applies
+    /// them (there is no shared applier to call: `Button::config` is
+    /// inline on `Button` and its fields differ). Skipped, with no
+    /// slot to apply to: `cursor` (render hardcodes `cursor: None` and
+    /// there is no cursor builder), `custom_variant`/`radius` (render
+    /// hardcodes `radius_override: None`; the plain style is
+    /// `styles.effective(..)`), `full_width` (render hardcodes
+    /// `full_width: false`), and `motion`/`effect` (no wrap fields or
+    /// render wrap on this component).
+    ///
+    /// Constructor note: [`ToggleButton::new`] deliberately does NOT
+    /// auto-apply the global `[components.button]` defaults
+    /// (`ButtonDefaults`): it does not delegate to `Button::with_id`/
+    /// `apply_config_defaults`, its built-in variant is `Soft`
+    /// (selected state renders primary; not `Solid`), and there is
+    /// no shared applier for a non-`Button` struct — so no mapping
+    /// is invented here.
+    #[must_use]
+    pub fn config(mut self, config: ButtonConfig) -> ToggleButton {
+        if let Some(variant) = config.variant {
+            self.variant = variant;
+        }
+        if let Some(size) = config.size {
+            self.size = size;
+        }
+        self.styles = self.styles.merge(config.styles);
+        self.accessibility.merge_config(&config.accessibility);
+        if let Some(disabled) = config.disabled {
+            self.disabled = disabled;
+        }
+        if let Some(loading) = config.loading {
+            self.loading = loading;
+        }
+        if let Some(tooltip) = config.tooltip {
+            self = self.tooltip(tooltip);
+        }
+        self
     }
 
     /// Hover tooltip: text, a static TooltipConfig, or a Tooltip instance.
@@ -413,10 +460,10 @@ impl IntoElement for ToggleButton {
     type Element = AnyElement;
 
     fn into_element(self) -> AnyElement {
-        let mut a11y_info = crate::accessibility::AccessibilityInfo::for_role(
-            crate::accessibility::SemanticRole::ToggleButton,
-        );
-        a11y_info.name = self.label.clone();
+        let mut a11y_info = self.accessibility.clone();
+        if a11y_info.name.is_none() {
+            a11y_info.name = self.label.clone();
+        }
         let selected = self
             .handle
             .as_ref()

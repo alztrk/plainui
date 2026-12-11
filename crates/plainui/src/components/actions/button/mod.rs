@@ -67,12 +67,12 @@ pub use core_types::{
     ButtonBehavior, ButtonSize, ButtonStructure, ButtonStyleOverride, ButtonVariant,
     ContentAlignment, IconPosition,
 };
-pub use group::{ButtonGroup, ToggleHandle, ToggleHandler};
+pub use group::{ButtonGroup, ButtonGroupConfig, ToggleHandle, ToggleHandler};
 pub use icon_button::IconButton;
 pub use interaction_config::InteractionConfig;
 pub use segmented_control::{
     SegmentedChangeHandler, SegmentedControl, SegmentedControlConfig, SegmentedControlHandle,
 };
-pub use split_button::{SplitButton, SplitButtonHandle};
+pub use split_button::{SplitButton, SplitButtonConfig, SplitButtonHandle};
 pub use toggle::ToggleButton;
 pub use toggle_group::{ToggleGroup, ToggleGroupConfig, ToggleGroupHandle, ToggleGroupHandler};

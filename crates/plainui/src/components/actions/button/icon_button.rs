@@ -92,6 +92,51 @@ impl IconButton {
         }
     }
 
+    /// Apply a reusable [`ButtonConfig`] (the shared button-family
+    /// config): only set fields are applied; later builders override
+    /// the config. Honest subset — this struct has button-core slots
+    /// for `variant`/`size`/`styles`/`disabled`/`loading`/`cursor`/
+    /// `tooltip`/`accessibility`, applied exactly as
+    /// [`Button::config`] applies them (there is no shared applier to
+    /// call: `Button::config` is inline on `Button` and its fields
+    /// differ). Skipped, with no slot to apply to:
+    /// `custom_variant`/`radius` (render hardcodes `radius_override:
+    /// None` and the plain style is `styles.effective(..)`),
+    /// `full_width` (square geometry: width is forced to the control
+    /// height at render), and `motion`/`effect` (no wrap fields or
+    /// render wrap on this component).
+    ///
+    /// Constructor note: [`IconButton::new`] deliberately does NOT
+    /// auto-apply the global `[components.button]` defaults
+    /// (`ButtonDefaults`): it does not delegate to `Button::with_id`/
+    /// `apply_config_defaults`, its built-in variant is `Ghost`
+    /// (not `Solid`), and there is no shared applier for a non-`Button`
+    /// struct — so no mapping is invented here.
+    #[must_use]
+    pub fn config(mut self, config: ButtonConfig) -> IconButton {
+        if let Some(variant) = config.variant {
+            self.variant = variant;
+        }
+        if let Some(size) = config.size {
+            self.size = size;
+        }
+        self.styles = self.styles.merge(config.styles);
+        self.accessibility.merge_config(&config.accessibility);
+        if let Some(disabled) = config.disabled {
+            self.disabled = disabled;
+        }
+        if let Some(loading) = config.loading {
+            self.loading = loading;
+        }
+        if let Some(cursor) = config.cursor {
+            self.cursor = Some(cursor);
+        }
+        if let Some(tooltip) = config.tooltip {
+            self = self.tooltip(tooltip);
+        }
+        self
+    }
+
     /// Hover tooltip: text, a static TooltipConfig, or a Tooltip instance.
     /// State is keyed by this component's id, fully independent per trigger.
     #[must_use]

@@ -6,7 +6,7 @@ use crate::styling::TokenStyleExt;
 use crate::theme::resolve_theme;
 use crate::tokens::Radius;
 use gpui::{
-    AnyElement, App, Div, ElementId, InteractiveElement, IntoElement, ParentElement,
+    AnyElement, App, ElementId, InteractiveElement, IntoElement, ParentElement,
     StatefulInteractiveElement, Styled, Window, div, px,
 };
 use std::rc::Rc;
@@ -40,6 +40,166 @@ impl SplitButtonHandle {
     }
 }
 
+/// Reusable split-button configuration (static data only; callbacks
+/// and runtime state stay on the builder). Apply with
+/// [`SplitButton::config`]: only set fields are applied, later
+/// builders override the config. `disabled`/`styles`/
+/// `custom_variant`/`accessibility` are forwarded to the main inner
+/// [`Button`] through a [`super::ButtonConfig`] (the chevron segment
+/// inherits the main button's disabled/variant/size at render);
+/// `motion`/`effect` wrap the whole split button instead, so they
+/// animate/move both segments together. The container-level
+/// `.style(..)` builders on [`SplitButton`] itself remain the
+/// escape hatch for whole-row styling.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SplitButtonConfig {
+    /// Disabled state (forwarded to the main button; the chevron
+    /// segment derives its disabled state from the main button).
+    pub disabled: Option<bool>,
+    /// Base + conditional styles (forwarded to the main button).
+    pub styles: StyleProps,
+    /// Motion applied to the whole split button (config-level).
+    pub motion: Option<crate::motion::AnimationConfig>,
+    /// Trigger for `motion`.
+    pub motion_trigger: crate::motion::AnimationTrigger,
+    /// Surface effect applied to the whole split button.
+    pub effect: Option<Box<crate::effects::EffectConfig>>,
+    /// Accessibility defaults (forwarded to the main button).
+    pub accessibility: crate::accessibility::AccessibilityConfig,
+    /// Custom visual variant style (forwarded to the main button;
+    /// merged under its explicit styles there).
+    pub custom_variant: Option<crate::style::Style>,
+}
+
+impl crate::accessibility::ComponentAccessibilityConfig for SplitButtonConfig {
+    fn accessibility_field(&mut self) -> &mut crate::accessibility::AccessibilityConfig {
+        &mut self.accessibility
+    }
+}
+
+impl SplitButtonConfig {
+    /// Empty configuration (no fields set).
+    pub const fn new() -> SplitButtonConfig {
+        SplitButtonConfig {
+            disabled: None,
+            styles: StyleProps::new(),
+            accessibility: crate::accessibility::AccessibilityConfig::new(),
+            custom_variant: None,
+            motion: None,
+            motion_trigger: crate::motion::AnimationTrigger::Mount,
+            effect: None,
+        }
+    }
+
+    /// Set disabled (main button + chevron segment).
+    #[must_use]
+    pub const fn disabled(mut self, value: bool) -> SplitButtonConfig {
+        self.disabled = Some(value);
+        self
+    }
+
+    /// Base style (merged into the base slot of the main button styles).
+    #[must_use]
+    pub const fn style(mut self, style: Style) -> SplitButtonConfig {
+        self.styles.style = self.styles.style.merge(style);
+        self
+    }
+
+    /// Full conditional style set (forwarded to the main button).
+    #[must_use]
+    pub const fn styles(mut self, styles: StyleProps) -> SplitButtonConfig {
+        self.styles = styles;
+        self
+    }
+
+    /// Custom visual variant style (forwarded to the main button).
+    #[must_use]
+    pub const fn custom_variant(mut self, style: Style) -> SplitButtonConfig {
+        self.custom_variant = Some(style);
+        self
+    }
+
+    /// Motion with explicit trigger (whole split button).
+    #[must_use]
+    pub const fn motion(
+        mut self,
+        config: crate::motion::AnimationConfig,
+        trigger: crate::motion::AnimationTrigger,
+    ) -> SplitButtonConfig {
+        self.motion = Some(config);
+        self.motion_trigger = trigger;
+        self
+    }
+
+    /// Enter (mount) motion.
+    #[must_use]
+    pub const fn enter_animation(
+        mut self,
+        config: crate::motion::AnimationConfig,
+    ) -> SplitButtonConfig {
+        self.motion = Some(config);
+        self.motion_trigger = crate::motion::AnimationTrigger::Mount;
+        self
+    }
+
+    /// Hover-scrubbed motion.
+    #[must_use]
+    pub const fn hover_animation(
+        mut self,
+        config: crate::motion::AnimationConfig,
+    ) -> SplitButtonConfig {
+        self.motion = Some(config);
+        self.motion_trigger = crate::motion::AnimationTrigger::Hover;
+        self
+    }
+
+    /// Surface effect (whole split button).
+    #[must_use]
+    pub fn effect(mut self, effect: crate::effects::EffectConfig) -> SplitButtonConfig {
+        self.effect = Some(Box::new(effect));
+        self
+    }
+
+    /// Named animation from the active config (`[animations.<name>]`,
+    /// resolved at call time; unknown names leave motion unset).
+    #[must_use]
+    pub fn animation_preset(mut self, name: &str) -> SplitButtonConfig {
+        if let Some(animation) = crate::config::current().animation_named(name) {
+            self.motion = Some(animation);
+            self.motion_trigger = crate::motion::AnimationTrigger::Mount;
+        }
+        self
+    }
+
+    /// Named effect from the active config (`[effects.<name>]`,
+    /// resolved at call time; unknown names leave effect unset).
+    #[must_use]
+    pub fn effect_preset(mut self, name: &str) -> SplitButtonConfig {
+        if let Some(effect) = crate::config::current().effect_named(name) {
+            self.effect = Some(Box::new(effect));
+        }
+        self
+    }
+}
+
+impl crate::config::ComponentConfigMerge for SplitButtonConfig {
+    fn merged(self, other: SplitButtonConfig) -> SplitButtonConfig {
+        SplitButtonConfig {
+            disabled: other.disabled.or(self.disabled),
+            styles: self.styles.merge(other.styles),
+            accessibility: self.accessibility.merged(other.accessibility),
+            custom_variant: other.custom_variant.or(self.custom_variant),
+            motion: other.motion.or(self.motion),
+            motion_trigger: if other.motion.is_some() {
+                other.motion_trigger
+            } else {
+                self.motion_trigger
+            },
+            effect: other.effect.or(self.effect),
+        }
+    }
+}
+
 /// Main-action + dropdown split button (controlled `open` state, or
 /// uncontrolled via [`SplitButton::uncontrolled`]).
 pub struct SplitButton {
@@ -55,6 +215,11 @@ pub struct SplitButton {
     pub(super) on_blur: Option<crate::components::focus_watcher::FocusHandler>,
     pub(super) on_mouse_enter: Option<crate::components::focus_watcher::FocusHandler>,
     pub(super) on_mouse_leave: Option<crate::components::focus_watcher::FocusHandler>,
+    pub(super) motion: Option<(
+        crate::motion::AnimationConfig,
+        crate::motion::AnimationTrigger,
+    )>,
+    pub(super) effect: Option<crate::effects::EffectConfig>,
 }
 
 impl std::fmt::Debug for SplitButton {
@@ -71,6 +236,14 @@ impl SplitButton {
     /// [`Button`]); the chevron toggles the `menu` panel.
     #[must_use]
     pub fn new(main: Button, open: bool) -> SplitButton {
+        // Constructor auto-apply: the active global/scoped
+        // `[components.split_button]` config is applied on top of the
+        // built-in defaults (precedence: built-in → global → explicit
+        // `.config(..)` → builders). The `open` constructor argument
+        // is protected: `SplitButtonConfig` has no open field, so the
+        // global config can never override it (the `Switch` checked
+        // pattern). The main button's own `[components.button]`
+        // defaults were already applied when it was constructed.
         SplitButton {
             main,
             open,
@@ -84,7 +257,37 @@ impl SplitButton {
             on_blur: None,
             on_mouse_enter: None,
             on_mouse_leave: None,
+            motion: None,
+            effect: None,
         }
+        .config((*crate::config::current().split_button).clone())
+    }
+
+    /// Apply a reusable [`SplitButtonConfig`]: only set fields are
+    /// applied; later builders override the config.
+    /// `disabled`/`styles`/`custom_variant`/`accessibility` are
+    /// forwarded to the main inner [`Button`] as a
+    /// [`super::ButtonConfig`] (honest mapping: those are exactly the
+    /// fields the shared button core consumes; the chevron segment
+    /// inherits disabled/variant/size from the main button at
+    /// render). `motion`/`effect` are stored split-button-level and
+    /// wrap the whole component (both segments) at render via
+    /// `wrap_config_motion_effect` keyed by the main button's id.
+    #[must_use]
+    pub fn config(mut self, config: SplitButtonConfig) -> SplitButton {
+        if let Some(motion) = config.motion {
+            self.motion = Some((motion, config.motion_trigger));
+        }
+        if let Some(effect) = config.effect {
+            self.effect = Some(*effect);
+        }
+        let mut button_config = super::ButtonConfig::new();
+        button_config.disabled = config.disabled;
+        button_config.styles = config.styles;
+        button_config.custom_variant = config.custom_variant;
+        button_config.accessibility = config.accessibility;
+        self.main = self.main.config(button_config);
+        self
     }
 
     /// Uncontrolled split button backed by a shared
@@ -234,9 +437,12 @@ impl SplitButton {
 }
 
 impl IntoElement for SplitButton {
-    type Element = Div;
+    type Element = AnyElement;
 
-    fn into_element(self) -> Div {
+    fn into_element(self) -> AnyElement {
+        let motion_cfg = self.motion;
+        let effect_cfg = self.effect;
+        let comp_theme = self.main.theme.clone();
         let theme = resolve_theme(self.main.theme.clone());
         let main_id = self.main.id.clone();
         let tooltip_focus_handle = self.main.focus_handle.clone();
@@ -356,16 +562,26 @@ impl IntoElement for SplitButton {
                 );
             }
         }
-        match self.tooltip {
+        let root = match self.tooltip {
             Some(spec) => crate::components::tooltip::wrap_trigger_div(
                 (main_id.clone(), "tooltip").into(),
                 Some(theme.clone()),
                 tooltip_focus_handle,
                 spec,
                 root.into_any_element(),
-            ),
-            None => root,
-        }
+            )
+            .into_any_element(),
+            None => root.into_any_element(),
+        };
+        // Config-level motion/effect wrap the whole split button
+        // (both segments), keyed by the main button's id.
+        crate::motion::wrap_config_motion_effect(
+            root,
+            Some(&main_id),
+            motion_cfg,
+            effect_cfg,
+            comp_theme,
+        )
     }
 }
 

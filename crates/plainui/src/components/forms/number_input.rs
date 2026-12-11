@@ -362,6 +362,43 @@ impl NumberInputState {
         self
     }
 
+    /// Apply a reusable [`NumberInputConfig`]: only set fields are
+    /// applied; later builders override the config. By-value builder
+    /// style matching the sibling entity states (`TextInputState::
+    /// config`, `PasswordInputState::config`): the `Rc<NumberCore>`
+    /// cells are set here and `sync_inner` pushes
+    /// disabled/read-only (and the placeholder) into the inner
+    /// [`TextInputState`] on the next render, so no `cx` is needed.
+    /// Precedence: built-in defaults → global/scoped
+    /// `[components.number_input]` config (auto-applied at
+    /// construction in [`Self::new`]) → explicit `.config(..)` →
+    /// builders.
+    ///
+    /// Skipped fields, with evidence: `min`/`max` are not fields of
+    /// [`NumberInputConfig`] (nor of the `[components.number_input]`
+    /// schema) — the range is an immutable constructor argument
+    /// stored as plain `f32`s in the core, so there is nothing honest
+    /// to apply post-construction; and there are no styles/a11y fields
+    /// on the config or parity builders/styling slots on this entity
+    /// — style/accessibility for the field itself goes through the
+    /// [`Self::text_input`] escape hatch (the inner entity's own
+    /// builders), while this entity's root slider semantics are
+    /// derived from the core at render.
+    #[must_use]
+    pub fn config(self, config: NumberInputConfig) -> NumberInputState {
+        if let Some(step) = config.step {
+            self.core.step.set(Some(step).filter(|step| *step > 0.0));
+        }
+        if let Some(v) = config.disabled {
+            self.core.disabled.set(v);
+        }
+        if let Some(v) = config.read_only {
+            self.core.read_only.set(v);
+        }
+        self.core.bump();
+        self
+    }
+
     fn sync_inner(&self, cx: &mut Context<Self>) {
         if self.core.generation.get() == self.core.applied_generation.get() {
             return;

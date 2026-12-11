@@ -20,6 +20,14 @@
 //! move the focused day by one day (left/right) or one week
 //! (up/down), PageUp/PageDown move by month, Home/End jump to the
 //! first/last day of the viewed month, and Enter/Space select.
+//!
+//! Semantic actions: each day cell is a single `GridCell` handler
+//! node (`Invoke`/`Select`/`AddToSelection` run the same commit
+//! handler as a click; disabled days return
+//! `ActionError::Disabled`, `RemoveFromSelection` is unsupported —
+//! see `render_calendar`). Each picker trigger is a single handler
+//! node over the whole component (the `Select` pattern; routed
+//! through `OverlayTriggerBehavior` — see `picker_semantic`).
 
 use crate::accessibility::{AccessibilityConfig, AccessibilityInfo, SemanticRole};
 use crate::semantic::SemanticColor;
@@ -1121,6 +1129,19 @@ fn render_calendar(core: CalCore) -> Stateful<Div> {
             info.selected = Some(is_selected || is_endpoint);
             info.disabled = cell_disabled;
             let commit_cell = on_commit.clone();
+            // Semantic path = click path: `Invoke`/`Select`/
+            // `AddToSelection` all call the same `on_commit`
+            // handler a click calls (for the range picker that is
+            // the shared pending-start logic, so a second semantic
+            // selection completes the range exactly like a second
+            // click). `AddToSelection` ("make this date part of
+            // the selection") selects this date, mirroring the
+            // single-select handlers in `tabs`/`table`.
+            // `RemoveFromSelection` stays unsupported: there is
+            // no deselect-to-`None` callback in this contract.
+            // This wrapper is the cell's only a11y handler node:
+            // it carries the `GridCell` info (ISO date name,
+            // selected/disabled state) exactly once.
             let semantic_handler: crate::semantic_actions::SemanticActionHandler =
                 Rc::new(move |action, _bounds, window, cx| {
                     use crate::semantic_actions::{ActionError, SemanticAction};
@@ -1901,6 +1922,16 @@ fn picker_layer(
 }
 
 /// Semantic toggle handler for a picker trigger (mirrors `Select`).
+///
+/// The trigger surface (`picker_trigger`) is a plain `div`, not a
+/// `Button`, so this is its only handler node (applied once, over
+/// the whole component, exactly as `Select` wraps its root).
+/// `OverlayTriggerBehavior::handle_action` maps `Expand` → open,
+/// `Collapse`/`Dismiss` → close (the same `on_open_change(false)`
+/// the Escape key runs), and `Invoke` → toggle, all through the
+/// same `on_open_change` the click/Enter/Space paths use; a
+/// disabled picker yields `ActionError::Disabled` from the
+/// behavior, and any other action is `Unsupported`.
 fn picker_semantic(
     open: bool,
     disabled: bool,
@@ -2824,6 +2855,17 @@ impl TimePicker {
 }
 
 /// One stepper column (label, `+`, value, `-`) in the time popover.
+///
+/// Semantic coverage (verified, no handler added here): the
+/// stepper fields are real `Button`s (`+`/`−`), which already
+/// expose `Invoke` running the same `on_click` stepper handler
+/// (`button_semantic_handler` in `button.rs`). The centre value
+/// is a static text `div` — there is no `TextInput` entity or
+/// editable field node, and `SetText`/`SetValue` have no clean
+/// target: the steppers are precomputed `StepHandler`s over the
+/// `current` snapshot, with no parse-and-commit path to reuse.
+/// Wrapping the readout would invent a second commit path, so
+/// it deliberately stays a plain (non-handler) text node.
 #[allow(clippy::too_many_arguments)]
 fn time_column(
     id: &ElementId,

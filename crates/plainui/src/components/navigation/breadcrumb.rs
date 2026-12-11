@@ -8,11 +8,20 @@
 //! (`AccessibilityInfo` has no dedicated `aria-current` field yet —
 //! see the module note in `into_element`).
 //!
-//! Overflow collapsing is intentionally not implemented: GPUI div
-//! trees have no build-time width measurement here, so collapsing
-//! middle items would need element-state/prepaint plumbing. All
-//! items always render.
+//! Overflow collapsing is count-based (no width measurement):
+//! with `.max_visible(Some(n))` set and more items than the
+//! effective cap, rendering shows the first item, an ellipsis
+//! item, and the last `n - 1` items (the ellipsis is an extra
+//! slot beyond the `n` real items shown); the items between are
+//! not rendered. See [`Breadcrumb::max_visible`] for the exact
+//! semantics, including the clamp for caps below 2. The ellipsis
+//! is a [`crate::components::button::Button`] named
+//! `"<N> more item(s)"` (N = hidden count); it fires the
+//! `.on_overflow_click(..)` handler when one is set and is
+//! otherwise inert (semantic `Invoke` returns `Unsupported`,
+//! existing `Button` semantics).
 
+use crate::components::button::{Button, ButtonSize, ButtonVariant};
 use crate::icons::{Icon, IconKind};
 use crate::responsive::{
     ResponsiveCondition, TextLayoutDirection, resolve_layout_direction_for_texts,
@@ -25,8 +34,8 @@ use crate::text_engine::ParagraphDirection;
 use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{LineHeight, TextSize, Weight};
 use gpui::{
-    AnyElement, App, ClickEvent, CursorStyle, ElementId, InteractiveElement, IntoElement,
-    ParentElement, SharedString, StatefulInteractiveElement, Styled, Window, div,
+    AnyElement, App, ClickEvent, CursorStyle, ElementId, FocusHandle, InteractiveElement,
+    IntoElement, ParentElement, SharedString, StatefulInteractiveElement, Styled, Window, div,
 };
 use std::rc::Rc;
 
@@ -132,6 +141,13 @@ pub struct BreadcrumbConfig {
     pub custom_variant: Option<Style>,
     /// Requested writing direction (`None` keeps the builder's).
     pub direction: Option<ParagraphDirection>,
+    /// Maximum number of real breadcrumb items shown before the
+    /// middle items collapse behind an ellipsis item
+    /// (`None` = unlimited, every item renders). Values below 2
+    /// are treated as 2 when applied (first item + ellipsis +
+    /// last item is the smallest honest collapse). TOML:
+    /// `[components.breadcrumb] max_visible = 4`.
+    pub max_visible: Option<usize>,
 }
 
 impl BreadcrumbConfig {
@@ -146,7 +162,17 @@ impl BreadcrumbConfig {
             motion_trigger: crate::motion::AnimationTrigger::Mount,
             effect: None,
             direction: None,
+            max_visible: None,
         }
+    }
+
+    /// Set the maximum number of real items shown before middle
+    /// items collapse behind an ellipsis item (`None` =
+    /// unlimited). Values below 2 are treated as 2 when applied.
+    #[must_use]
+    pub const fn max_visible(mut self, value: Option<usize>) -> BreadcrumbConfig {
+        self.max_visible = value;
+        self
     }
 
     /// Set requested writing direction.
@@ -244,6 +270,7 @@ impl crate::config::ComponentConfigMerge for BreadcrumbConfig {
             },
             effect: other.effect.or(self.effect),
             direction: other.direction.or(self.direction),
+            max_visible: other.max_visible.or(self.max_visible),
         }
     }
 }
@@ -264,18 +291,32 @@ pub struct Breadcrumb {
     accessibility: crate::accessibility::AccessibilityInfo,
     direction: ParagraphDirection,
     responsive_rules: Vec<(ResponsiveCondition, Style)>,
+    max_visible: Option<usize>,
+    on_overflow_click: Option<BreadcrumbClickHandler>,
+    overflow_focus_handle: Option<FocusHandle>,
 }
 
 impl std::fmt::Debug for Breadcrumb {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Breadcrumb")
             .field("items", &self.items.len())
+            .field("max_visible", &self.max_visible)
+            .field("has_overflow_handler", &self.on_overflow_click.is_some())
             .finish_non_exhaustive()
     }
 }
 
 impl Breadcrumb {
     /// New empty breadcrumb (add items with `.item(..)`).
+    ///
+    /// Auto-applies the active global/scoped
+    /// `[components.breadcrumb]` config (`current().breadcrumb`),
+    /// including `max_visible`; precedence: built-in defaults →
+    /// global/scoped config → explicit `.config(..)` → builders.
+    /// (This constructor previously did not auto-apply, unlike
+    /// `Switch::new`; the auto-apply is now wired so the config
+    /// `max_visible` flows through construction like every other
+    /// config field.)
     #[must_use]
     pub fn new() -> Breadcrumb {
         Breadcrumb {
@@ -292,7 +333,11 @@ impl Breadcrumb {
             ),
             direction: ParagraphDirection::Auto,
             responsive_rules: Vec::new(),
+            max_visible: None,
+            on_overflow_click: None,
+            overflow_focus_handle: None,
         }
+        .config((*crate::config::current().breadcrumb).clone())
     }
 
     /// Requested writing direction (default `Auto`).
@@ -337,6 +382,77 @@ impl Breadcrumb {
     #[must_use]
     pub fn items(mut self, items: impl IntoIterator<Item = BreadcrumbItem>) -> Breadcrumb {
         self.items.extend(items);
+        self
+    }
+
+    /// Maximum number of real items shown before middle items
+    /// collapse behind an ellipsis item (`None` = unlimited;
+    /// default). Exact semantics:
+    ///
+    /// - Let `effective = max(n, 2)` for `Some(n)` (values 0 and
+    ///   1 clamp to 2: first item + ellipsis + last item is the
+    ///   smallest collapse that keeps both ends visible).
+    /// - Collapsing happens only when `items.len() > effective`.
+    /// - When it collapses, the rendered slots are exactly: the
+    ///   first item, the ellipsis item, then the last
+    ///   `effective - 1` items — i.e. `effective` real items plus
+    ///   the ellipsis slot. The hidden count is
+    ///   `items.len() - effective` (always ≥ 1 when collapsed).
+    /// - The ellipsis is a `Button` (Ghost, extra-small) labelled
+    ///   `…` with accessible name `"<hidden> more item"` /
+    ///   `"<hidden> more items"`; the configured separator is
+    ///   rendered around it exactly as around real items, and
+    ///   under RTL the ellipsis keeps its logical position
+    ///   (second slot) while the row reversal mirrors the whole
+    ///   trail, separator flipping included.
+    /// - A current-page item inside the hidden range is not
+    ///   rendered (and so loses its "current page" marking);
+    ///   keep the current item first/last, or raise the cap, when
+    ///   that matters.
+    ///
+    /// This is a count-based cap, not a width measurement: GPUI
+    /// div trees have no build-time width measurement here.
+    #[must_use]
+    pub fn max_visible(mut self, max: Option<usize>) -> Breadcrumb {
+        self.max_visible = max;
+        self
+    }
+
+    /// Handler fired when the overflow ellipsis item is activated
+    /// (mouse click, and semantic `Invoke` — e.g. assistive-tech
+    /// or programmatic activation, which funnels through the same
+    /// `Button` handler). For keyboard Enter/Space the ellipsis
+    /// additionally needs a focus handle (see
+    /// `.overflow_focus_handle(..)`); GPUI then delivers the same
+    /// click handler for keyboard activation.
+    ///
+    /// Without a handler the ellipsis is inert but still
+    /// registered: mouse clicks do nothing and semantic `Invoke`
+    /// returns `ActionError::Unsupported` (existing `Button`
+    /// semantics for a handler-less button). Callbacks stay on
+    /// the builder (config carries only `max_visible` data).
+    #[must_use]
+    pub fn on_overflow_click(
+        mut self,
+        handler: impl Fn(&mut Window, &mut App) + 'static,
+    ) -> Breadcrumb {
+        self.on_overflow_click = Some(Rc::new(handler));
+        self
+    }
+
+    /// Focus handle for the overflow ellipsis item, making it a
+    /// keyboard tab stop (create it in the owning view via
+    /// `cx.focus_handle()`, the `Button` convention). Without a
+    /// handle the ellipsis is not tabbable — the same posture as
+    /// the breadcrumb items themselves today and as embedded
+    /// `Button`s elsewhere (pagination/calendar) when no handle
+    /// is supplied; it remains mouse-activatable (when a handler
+    /// is set) and present in the accessibility tree. There is
+    /// no item roving/tab-index management: the ellipsis simply
+    /// joins the tab order at its trail position when focused.
+    #[must_use]
+    pub fn overflow_focus_handle(mut self, handle: FocusHandle) -> Breadcrumb {
+        self.overflow_focus_handle = Some(handle);
         self
     }
 
@@ -413,6 +529,9 @@ impl Breadcrumb {
         }
         if let Some(direction) = config.direction {
             self.direction = direction;
+        }
+        if let Some(max_visible) = config.max_visible {
+            self.max_visible = Some(max_visible);
         }
         self
     }
@@ -503,8 +622,25 @@ impl IntoElement for Breadcrumb {
             // Visual order only; logical trail order is retained.
             row = row.flex_row_reverse();
         }
-        for (index, item) in self.items.into_iter().enumerate() {
-            if index > 0 {
+        // Overflow plan (count-based; see `max_visible` docs):
+        // first item + ellipsis slot + last `effective - 1` items.
+        enum BreadcrumbSlot {
+            Item(usize),
+            Overflow,
+        }
+        let total = self.items.len();
+        let effective_max = self.max_visible.map(|n| n.max(2));
+        let (slots, hidden_count): (Vec<BreadcrumbSlot>, usize) = match effective_max {
+            Some(effective) if total > effective => {
+                let tail_start = total - (effective - 1);
+                let mut slots = vec![BreadcrumbSlot::Item(0), BreadcrumbSlot::Overflow];
+                slots.extend((tail_start..total).map(BreadcrumbSlot::Item));
+                (slots, total - effective)
+            }
+            _ => ((0..total).map(BreadcrumbSlot::Item).collect(), 0),
+        };
+        for (position, slot) in slots.into_iter().enumerate() {
+            if position > 0 {
                 // Decorative separator (never registered).
                 let separator = match &self.separator {
                     Separator::Icon(icon) => {
@@ -550,6 +686,42 @@ impl IntoElement for Breadcrumb {
                 };
                 row = row.child(separator);
             }
+            let index = match slot {
+                BreadcrumbSlot::Overflow => {
+                    // Ellipsis item: a real `Button` (semantic
+                    // `Invoke` + mouse click funnel into
+                    // `on_overflow_click` when set; handler-less
+                    // `Invoke` is `Unsupported` — existing `Button`
+                    // semantics). Accessible name carries the
+                    // hidden count; the visible label is `…`.
+                    let accessible_name = if hidden_count == 1 {
+                        SharedString::from("1 more item")
+                    } else {
+                        SharedString::from(format!("{hidden_count} more items"))
+                    };
+                    let mut overflow_button =
+                        Button::with_id((base_id.clone(), "overflow"), "\u{2026}")
+                            .variant(ButtonVariant::Ghost)
+                            .size(ButtonSize::Xs)
+                            .accessible_label(accessible_name);
+                    if let Some(theme) = &self.theme {
+                        overflow_button = overflow_button.theme(theme.clone());
+                    }
+                    if let Some(handle) = &self.overflow_focus_handle {
+                        overflow_button = overflow_button.focus_handle(handle.clone());
+                    }
+                    if let Some(handler) = &self.on_overflow_click {
+                        let handler = handler.clone();
+                        overflow_button = overflow_button.on_click(move |_event, window, cx| {
+                            handler(window, cx);
+                        });
+                    }
+                    row = row.child(overflow_button);
+                    continue;
+                }
+                BreadcrumbSlot::Item(index) => index,
+            };
+            let item = &self.items[index];
             let is_current = item.current;
             let clickable = !is_current && item.on_click.is_some();
             let mut entry = div()

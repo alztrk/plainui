@@ -6,6 +6,18 @@
 //! `"PlainUiSelectableText"` key context — call
 //! [`crate::components::text_input::bind_keys`] once at app startup),
 //! and clipboard copy. There is no caret and no editing.
+//!
+//! Configuration: [`SelectableTextConfig`] (applied with the
+//! by-value `.config(..)` builder, the `TextInputState`
+//! convention) covers the typography/style/accessibility subset
+//! this entity actually renders — font size/weight, line height,
+//! `StyleProps`, custom variant, and accessibility defaults.
+//! Motion/effect are intentionally absent: this entity's render
+//! does not wrap motion/effect (there is no identity/motion/
+//! effect state to key them on — render is `StyleProps::apply_all`
+//! plus the dynamic accessibility wrapper), so config fields for
+//! them would be dishonest. Constructors auto-apply the active
+//! global/scoped `[components.selectable_text]` config.
 
 use super::text_input::{
     Backspace, Copy, Cut, Delete, End, Enter, Home, Left, LineDown, LineUp, PaintLine, Paste, Redo,
@@ -24,6 +36,92 @@ use gpui::{
 };
 use std::ops::Range;
 
+/// Reusable selectable-text configuration (static data only).
+/// Apply with `.config(..)`: only set fields are applied, later
+/// builders override the config. This is the subset of the
+/// `TextInputConfig`/`SwitchConfig` shape that this entity
+/// honestly renders: typography (`font_size`/`font_weight`/
+/// `line_height`, mirroring the entity's builders), `styles`,
+/// `custom_variant`, and `accessibility`. No motion/effect
+/// fields: the entity render wraps neither (see module docs).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SelectableTextConfig {
+    /// Font size token.
+    pub font_size: Option<TextSize>,
+    /// Font weight.
+    pub font_weight: Option<Weight>,
+    /// Line-height step.
+    pub line_height: Option<LineHeight>,
+    /// Base + conditional styles.
+    pub styles: StyleProps,
+    /// Accessibility defaults.
+    pub accessibility: crate::accessibility::AccessibilityConfig,
+    /// Custom visual variant style (merged under explicit styles).
+    pub custom_variant: Option<PlainStyle>,
+}
+
+impl SelectableTextConfig {
+    /// Empty configuration (no fields set).
+    #[must_use]
+    pub const fn new() -> SelectableTextConfig {
+        SelectableTextConfig {
+            font_size: None,
+            font_weight: None,
+            line_height: None,
+            styles: StyleProps::new(),
+            accessibility: crate::accessibility::AccessibilityConfig::new(),
+            custom_variant: None,
+        }
+    }
+
+    /// Set font size.
+    #[must_use]
+    pub const fn font_size(mut self, value: TextSize) -> SelectableTextConfig {
+        self.font_size = Some(value);
+        self
+    }
+
+    /// Set font weight.
+    #[must_use]
+    pub const fn font_weight(mut self, value: Weight) -> SelectableTextConfig {
+        self.font_weight = Some(value);
+        self
+    }
+
+    /// Set line height.
+    #[must_use]
+    pub const fn line_height(mut self, value: LineHeight) -> SelectableTextConfig {
+        self.line_height = Some(value);
+        self
+    }
+
+    /// Custom visual variant style.
+    #[must_use]
+    pub const fn custom_variant(mut self, style: PlainStyle) -> SelectableTextConfig {
+        self.custom_variant = Some(style);
+        self
+    }
+}
+
+impl crate::accessibility::ComponentAccessibilityConfig for SelectableTextConfig {
+    fn accessibility_field(&mut self) -> &mut crate::accessibility::AccessibilityConfig {
+        &mut self.accessibility
+    }
+}
+
+impl crate::config::ComponentConfigMerge for SelectableTextConfig {
+    fn merged(self, other: SelectableTextConfig) -> SelectableTextConfig {
+        SelectableTextConfig {
+            font_size: other.font_size.or(self.font_size),
+            font_weight: other.font_weight.or(self.font_weight),
+            line_height: other.line_height.or(self.line_height),
+            styles: self.styles.merge(other.styles),
+            accessibility: self.accessibility.merged(other.accessibility),
+            custom_variant: other.custom_variant.or(self.custom_variant),
+        }
+    }
+}
+
 /// Read-only selectable text entity.
 pub struct SelectableTextState {
     engine: crate::text_engine::TextEditingEngine,
@@ -38,10 +136,21 @@ pub struct SelectableTextState {
     paint_transform: Option<crate::rendering::Transform2D>,
     // Boxed: StyleProps is ~6 KiB (see TextInputState).
     styles: Box<StyleProps>,
+    accessibility: crate::accessibility::AccessibilityInfo,
 }
 
 impl SelectableTextState {
     /// New selectable text.
+    ///
+    /// Auto-applies the active global/scoped
+    /// `[components.selectable_text]` config
+    /// (`current().selectable_text`); precedence: built-in
+    /// defaults → global/scoped config → explicit `.config(..)`
+    /// → builders. This is clean here (unlike a render-only
+    /// entity) because construction already happens inside
+    /// `cx.new(|cx| SelectableTextState::new(cx, ..))`, the same
+    /// read point `MaskedInputState::new`/`PasswordInputState::new`
+    /// use for their global configs.
     #[must_use]
     pub fn new(cx: &mut Context<Self>, text: impl Into<String>) -> SelectableTextState {
         SelectableTextState {
@@ -56,7 +165,11 @@ impl SelectableTextState {
             last_lines: Vec::new(),
             display_map_cache: None,
             paint_transform: None,
+            accessibility: crate::accessibility::AccessibilityInfo::for_role(
+                crate::accessibility::SemanticRole::StaticText,
+            ),
         }
+        .config((*crate::config::current().selectable_text).clone())
     }
 
     /// Replace the theme after creation (notifies observers).
@@ -128,6 +241,86 @@ impl SelectableTextState {
         build: impl FnOnce(PlainStyle) -> PlainStyle,
     ) -> SelectableTextState {
         self.styles.disabled = build(PlainStyle::new());
+        self
+    }
+
+    /// Apply a reusable [`SelectableTextConfig`]: only set fields
+    /// are applied; later builders override the config. The
+    /// by-value consuming-builder shape matches `TextInputState`
+    /// (the entity sibling convention; `MaskedInputState`/
+    /// `PasswordInputState` use the same shape). Constructors
+    /// auto-apply the active global/scoped config (precedence:
+    /// built-in defaults → global/scoped config → explicit
+    /// `.config(..)` → builders).
+    ///
+    /// Note there is deliberately no `apply_config(&mut self)`
+    /// sibling: no forms entity exposes one, and post-construction
+    /// reconfiguration goes through `cx.update` + setters
+    /// (`set_theme`, `set_text`) or by rebuilding the entity.
+    #[must_use]
+    pub fn config(mut self, config: SelectableTextConfig) -> SelectableTextState {
+        if let Some(v) = config.font_size {
+            self.font_size = v;
+        }
+        if let Some(v) = config.font_weight {
+            self.font_weight = v;
+        }
+        if let Some(v) = config.line_height {
+            self.line_height = v;
+        }
+        self.styles = Box::new(std::mem::take(&mut self.styles).merge(config.styles));
+        self.accessibility.merge_config(&config.accessibility);
+        if let Some(custom) = config.custom_variant {
+            self.styles.style = custom.merge(self.styles.style);
+        }
+        self
+    }
+
+    /// Accessibility semantics (role/name/state + tree
+    /// registration), merged over the `StaticText` role node.
+    /// The dynamic text/selection/read-only values are still
+    /// refreshed per render and win over config-provided ones.
+    #[must_use]
+    pub fn accessibility(
+        mut self,
+        config: crate::accessibility::AccessibilityConfig,
+    ) -> SelectableTextState {
+        self.accessibility.merge_config(&config);
+        self
+    }
+
+    /// Accessible name (independent of the displayed text).
+    #[must_use]
+    pub fn accessible_label(mut self, label: impl Into<gpui::SharedString>) -> SelectableTextState {
+        self.accessibility.name = Some(label.into());
+        self
+    }
+
+    /// Accessible description.
+    #[must_use]
+    pub fn accessible_description(
+        mut self,
+        description: impl Into<gpui::SharedString>,
+    ) -> SelectableTextState {
+        self.accessibility.description = Some(description.into());
+        self
+    }
+
+    /// Focus-visible indicator style (keyboard focus only).
+    #[must_use]
+    pub fn focus_visible(
+        mut self,
+        build: impl FnOnce(PlainStyle) -> PlainStyle,
+    ) -> SelectableTextState {
+        self.accessibility.focus_visible_style = Some(build(PlainStyle::new()));
+        self
+    }
+
+    /// Custom visual variant style (merged under `.style(..)`
+    /// overrides).
+    #[must_use]
+    pub fn custom_variant(mut self, style: PlainStyle) -> SelectableTextState {
+        self.styles.style = style.merge(self.styles.style);
         self
     }
 
@@ -624,9 +817,11 @@ impl Render for SelectableTextState {
             .on_action(cx.listener(|_this: &mut Self, _event: &Paste, _w, _cx| {}))
             .child(SelectablePaintElement { state: cx.entity() });
         let styled = (*self.styles).apply_all(element, &theme, false);
-        let info = crate::accessibility::AccessibilityInfo::for_role(
-            crate::accessibility::SemanticRole::StaticText,
-        );
+        // Stored accessibility info (config/builders merged over
+        // the `StaticText` role defaults); the dynamic closure
+        // below still refreshes text value/selection/read-only
+        // per render.
+        let info = self.accessibility.clone();
         let semantic_entity = cx.entity();
         let dynamic_entity = cx.entity();
         crate::accessibility::AccessibleElement::with_dynamic(

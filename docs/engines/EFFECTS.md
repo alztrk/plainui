@@ -210,7 +210,7 @@ supported would be a fake API, so PlainUI does not do that.
 
 ```rust
 let caps = EffectCapabilities::current();
-caps.linear_gradient && caps.multiple_shadows; // true on GPUI 0.2.2
+caps.linear_gradient && caps.multiple_shadows; // true on GPUI 0.3.0
 caps.scale || caps.blur || caps.color_filter;  // true where fx is supported (DirectX/Blade); false on Metal/test
 caps.supports_transform(my_transform);
 caps.supports_filter(my_filter);

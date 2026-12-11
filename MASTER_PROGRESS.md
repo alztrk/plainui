@@ -57,7 +57,7 @@ or upstream limit.
   (decorative wiring fixed 2026-12-09).
 - Legacy `*State` headless helpers: **FOUNDATION-ONLY** (superseded
   by `*Behavior` types).
-- Keyboard drag&drop: **MISSING** (GPUI 0.2.2 limit, documented).
+- Keyboard drag&drop: **MISSING** (GPUI 0.3.0 limit, documented).
 - Recipes-only by policy (not core gaps): Breadcrumb, Pagination,
   Sidebar, Combobox, DatePicker, TreeView, Stepper, Carousel, Toolbar.
 
@@ -112,8 +112,8 @@ or upstream limit.
 ## Blockers (real, external)
 
 1. Linux/macOS verification hosts absent (item 22; Blade/Metal fx).
-2. GPUI 0.2.2 pin: no springs/container-query/AccessKit from main;
-   bidi, smooth caret, keyboard drag bounded by upstream.
+2. GPUI 0.3.0 pin: springs/container-query/AccessKit now native;
+   bidi, smooth caret, keyboard drag still bounded by upstream.
 3. Windows runtime verification (UIA interop with real screen
    readers, IME, GPU visual output) is owner-run by policy outside
    the headless-check exception.

@@ -8,6 +8,29 @@ compile verification is reported per change in `ROADMAP.md`.
 
 ## Unreleased
 
+### GPUI 0.3.0 migration (vendored core + Windows siblings)
+
+- Migrated the pinned GPUI from `=0.2.2` to `=0.3.0` (toolchain bumped
+  to rustc 1.100.1, edition 2024). The 0.3.0 core is platform-agnostic,
+  so PlainUI now vendors it at `vendor/gpui` together with the Windows
+  siblings `gpui_renderer_d3d11` and `gpui_platform_windows`, unified
+  onto a single `gpui` via `[patch.crates-io]`; PlainUI's renderer /
+  layout / typography / UIA patches are re-applied as `gpui-patch:`
+  commits (inventory in `vendor/gpui/README-PLAINUI.md`).
+- 0.3.0 brings natively what was `main`-only at Phase 0: physical
+  springs (`with_spring`), `container_query`, `App::reduce_motion`,
+  AccessKit accessibility roles, `focus_visible`, and the split
+  `gpui_platform` crate. All PlainUI capabilities are preserved
+  (Native GPU Renderer, Glass Engine, shaders, effects, layout, text
+  editing, motion, accessibility, pointer capture, components);
+  `cargo check --locked --all-targets` is green with zero errors and
+  zero warnings.
+- Public API adapted to 0.3.0 idioms (`gpui_platform::application()`,
+  `TaskExt::detach_and_log_err`, `FocusHandle::focus(window, cx)`,
+  `ShapedLine::paint` signature, blanket `IntoElement`, etc.); runtime
+  behaviour remains owner-verified. See
+  `.dev/docs/research/GPUI_0_3_0_MIGRATION.md` and `ROADMAP.md`.
+
 ### Repository & source reorganisation (Faz 0 redo, post-1.0.0)
 
 - Library modules grouped by responsibility (`core`, `headless`,

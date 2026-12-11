@@ -255,7 +255,7 @@ tests, benchmarks or the showcase); **planned** = not started.
     `DropTarget<T>` (`can_drop` type+predicate gating,
     session-driven hover highlight, drop handlers) on GPUI's
     native drag sessions. See `DRAGDROP.md`. Keyboard drag
-    equivalents remain recipe-level (no GPUI support in 0.2.2,
+    equivalents remain recipe-level (no GPUI support in 0.3.0,
     documented).
 14. **Virtualization & Data Engine — ✅ implementation-complete
     (compile-verified).** `virtualization` module: headless
@@ -498,9 +498,11 @@ generated files reference via `super::`, cfg imports in
 1. **GPUI upgrade gate** — re-evaluate pinning GPUI `main` (or a newer
    release) once it builds with an acceptable toolchain; smoke-test the
    `gpui_platform` split, springs, container queries, reduced motion, and
-   accessibility on Windows. Until then, no main-only APIs. *(Re-evaluated
-   at Phase 1 start: upstream unchanged, pin retained — see
-   `.dev/docs/research/GPUI_CAPABILITIES.md` §12.)*
+    accessibility on Windows. *(Resolved 2026-12-12: migrated to
+    `gpui = "=0.3.0"`, which carries springs, container queries, reduced
+    motion, and AccessKit natively; the core is vendored at `vendor/gpui`
+    with the Windows siblings. See `.dev/docs/research/GPUI_CAPABILITIES.md`
+    §12 and `.dev/docs/research/GPUI_0_3_0_MIGRATION.md`.)*
 2. **Public repository** — owner decision on GitHub organisation/name and
    only then: remote creation/push (explicitly forbidden in Phase 0; the
    repository is not shared publicly yet). Licence was decided by the
@@ -519,7 +521,7 @@ Goal: the minimum, real design-system core everything else composes on.
   equivalence tests, opacity/mix/tint/shade/lighten/darken/saturate/
   desaturate/contrast helpers.
 - [x] Design tokens: spacing/density, typography (sizes, weights, line
-  heights, letter spacing — token only, GPUI 0.2.2 has no Styled setter),
+  heights, letter spacing — token only, upstream GPUI has no Styled setter),
   radii, border widths, shadows, opacity roles, icon/control sizing,
   layer convention, durations/delays/easing, breakpoints (pure
   evaluation), container sizes, cursor roles. All fields public defaults.
@@ -591,7 +593,7 @@ redesigned showcase with a page per component and foundation pages kept.
   custom variant styles from Rust consts or TOML), text-input
   leading/trailing slot views.
 - [x] Layout engine: Flex (responsive rules at layout time), Grid
-  (counts-only, per GPUI 0.2.2 limits), Stack/HStack/VStack,
+  (counts-only, per upstream GPUI limits), Stack/HStack/VStack,
   Center, Spacer, Wrap, Split, Box, scoped Container.
 - [x] Responsive engine + container queries: viewport conditions
   (size/orientation/scale, named breakpoints), measured ancestor
@@ -700,7 +702,7 @@ blanket `MotionExt`/`EffectExt` traits, `ButtonConfig`, and the
 full TOML schema (`[motion]`, `[easings/springs/transitions/
 animations/stagger/gradients/effects/transforms/filters.*]`),
 with Motion/Effects showcase pages. **Deferred/blocked by GPUI
-0.2.2:** rendered scale/rotation (computed only), blur/backdrop
+0.3.0 upstream:** rendered scale/rotation (computed only), blur/backdrop
 blur, radial gradients, colour filters, and FLIP layout animation
 (paint translation only) — see `.dev/docs/research/RENDERING_CAPABILITIES.md`.
 Runtime feel is owner-verified in the showcase.
@@ -708,7 +710,7 @@ Runtime feel is owner-verified in the showcase.
 **Follow-up (P0 fixes + Native Rendering Engine):** owner manual
 checks found scrollbar/tooltip regressions whose root cause was
 frame scheduling from inside draw (`Window::refresh()` is a no-op
-while drawing in GPUI 0.2.2) plus a stateless-trigger layout-skip
+while drawing in GPUI 0.3.0) plus a stateless-trigger layout-skip
 dead end — fixed at the root (request_animation_frame, layout-time
 activity checks, AutoHide scrollbar mode, definite ScrollArea
 sizing). SplitButton junction notches were fixed properly via the

@@ -1,6 +1,6 @@
 # Stacking & Z-Index
 
-GPUI 0.2.2 has no z-index: paint order is tree paint order. PlainUI
+GPUI 0.3.0 has no z-index: paint order is tree paint order. PlainUI
 adds a real stacking level on top of the vendored GPUI (see the
 patch inventory in `vendor/gpui/README-PLAINUI.md`):
 

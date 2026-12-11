@@ -114,9 +114,9 @@ additive schema-v1 sections. `EffectConfig` gained
 ## Vendored GPUI (path dependency)
 
 PlainUI now consumes GPUI from `vendor/gpui` (a pristine
-crates.io gpui 0.2.2 snapshot plus minimal, separately-committed
+crates.io gpui 0.3.0 snapshot plus minimal, separately-committed
 renderer patches: grid templates, fx capture/composite). The
-workspace `Cargo.toml` pins `gpui = { version = "=0.2.2", path =
+workspace `Cargo.toml` pins `gpui = { version = "=0.3.0", path =
 "vendor/gpui" }` — consumers of this repository get the patched
 GPUI automatically. Consequence: publishing PlainUI to crates.io
 requires publishing the vendored GPUI (fork crate) or switching

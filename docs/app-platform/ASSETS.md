@@ -36,7 +36,7 @@ available_font_families(window); // discovered families
 has_font_family(window, "Inter"); // case-insensitive
 ```
 
-GPUI 0.2.2 has no font-file discovery — walk directories in
+GPUI 0.3.0 has no font-file discovery — walk directories in
 app code and pass bytes to `register_fonts`. `FontStack`
 (family + ordered fallbacks) applies onto any `TextStyle` and
 derives from theme typography tokens.

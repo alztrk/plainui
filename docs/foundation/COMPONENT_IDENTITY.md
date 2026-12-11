@@ -5,10 +5,10 @@ presence, tooltip timers, overlay open state) without forcing users
 to hand out ids for static trees — and without the collisions the
 old label-derived approach allowed.
 
-## The GPUI contract (vendored 0.2.2 + PlainUI patch)
+## The GPUI contract (vendored 0.3.0 + PlainUI patch)
 
 GPUI element state is keyed by `GlobalElementId`: the stack of
-explicit `ElementId`s from ancestors. Upstream 0.2.2 gives elements
+explicit `ElementId`s from ancestors. Upstream 0.3.0 gives elements
 whose `id()` returns `None` **no** identity at all (stateless
 fallback — elapsed time cannot persist). The vendored patch
 (`gpui-patch: structural generated element ids`) assigns every

@@ -8,8 +8,9 @@ picking silently.
 ## Project in one paragraph
 
 PlainUI is an original, native Rust UI library built **on GPUI** (pinned
-`gpui = "=0.2.2"`, vendored at `vendor/gpui` with minimal separately-committed
-renderer patches), inspired by Tailwind CSS utilities/responsive design,
+`gpui = "=0.3.0"`, vendored at `vendor/gpui` together with the Windows
+`gpui_renderer_d3d11` / `gpui_platform_windows` siblings, with minimal
+separately-committed renderer patches), inspired by Tailwind CSS utilities/responsive design,
 shadcn/ui's customisable components, and modern animation libraries —
 with no HTML/CSS/JS, no WebView/browser engine, no runtime CSS parser, and
 no dependence on other UI component libraries. The design system
@@ -50,17 +51,20 @@ uncontrolled handles) and preserve explicit escape hatches. Read
    publishing the repository/crate is a separate owner decision — never
    publish or push without explicit approval.
 5. **GPUI is vendored with minimal, separately-committed patches;
-   never float its version.** The pin is exact (`=0.2.2`) for
+   never float its version.** The pin is exact (`=0.3.0`) for
    reproducibility; patches land as individual `gpui-patch:` commits
    (see `vendor/gpui/README-PLAINUI.md` inventory) only when a
    capability cannot be built on public GPUI APIs. Any version bump
    requires the project owner's approval, updated source research in
    `.dev/docs/research/GPUI_CAPABILITIES.md`, and a full green check run.
-   Remember: current GPUI `main` needs rustc 1.100.0 and adds
+   The 0.3.0 core is platform-agnostic: PlainUI vendors it plus the
+   Windows siblings `gpui_renderer_d3d11` and `gpui_platform_windows`
+   and unifies the graph via `[patch.crates-io]` (one `gpui` in the
+   tree). 0.3.0 needs rustc 1.100.0 (edition 2024) and brings
    `gpui_platform`, springs (`with_spring`), `container_query`,
-   `App::reduce_motion`, and AccessKit accessibility — **none of which
-   exist in the pinned 0.2.2**. Never write code or docs that assume
-   main-only APIs without recording the upgrade decision first.
+   `App::reduce_motion`, and AccessKit accessibility. Never write code
+   or docs that assume a newer-GPUI API without recording the upgrade
+   decision first.
 
 6. **Library distribution model.** PlainUI is a native UI *library*
    consumed as a Cargo dependency by other Rust projects — not an
@@ -141,7 +145,7 @@ uncontrolled handles) and preserve explicit escape hatches. Read
   timers/frames, no full-surface repaint effects without justification.
   Scheduling follow-up frames from inside draw (`prepaint`/
   `request_layout`) must use `Window::request_animation_frame` —
-  GPUI 0.2.2's `Window::refresh()` is a no-op while drawing
+  GPUI 0.3.0's `Window::refresh()` is a no-op while drawing
   (verified in `window.rs`), which silently freezes state flips
   on idle windows. Wrapper elements (motion/effects/tooltip/
   presence) must preserve child hover, hit-testing, event
@@ -159,7 +163,7 @@ uncontrolled handles) and preserve explicit escape hatches. Read
   `crates/plainui`, added only with their real implementation. The
   showcase, when its phase comes, is a separate non-published binary.
 - **Windows first, but never Windows-only.** Verify on Windows/rustc
-  1.95.0; keep OS specifics out of the library core; label macOS/Linux
+  1.100.1; keep OS specifics out of the library core; label macOS/Linux
   status as verified or unverified truthfully.
 
 ## Documentation rules
@@ -170,7 +174,7 @@ uncontrolled handles) and preserve explicit escape hatches. Read
 - Preserve facts and commitments when rewriting existing docs; a warmer
   or shorter rewrite must not invent new promises, owners, or deadlines.
 - `.dev/docs/research/GPUI_CAPABILITIES.md` entries need source references (crate/module/
-  symbol) and a baseline tag: *pinned 0.2.2*, *main only*, *partial*, or
+  symbol) and a baseline tag: *pinned 0.3.0*, *newer than pin*, *partial*, or
   *not found in inspected source*.
 
 ## Verification (required before declaring done)

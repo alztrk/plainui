@@ -75,22 +75,10 @@ impl Showcase {
                                 div()
                                     .flex_1()
                                     .min_w(px(320.0))
-                                    .min_h(px(164.0))
+                                    .min_h(px(88.0))
                                     .flex()
-                                    .flex_col()
+                                    .items_center()
                                     .justify_center()
-                                    .gap(theme.tokens.spacing(3.0))
-                                    .child(
-                                        div()
-                                            .typography_token(
-                                                &theme.tokens,
-                                                TextSize::Xs,
-                                                Weight::SemiBold,
-                                                LineHeight::Snug,
-                                            )
-                                            .text_theme(theme, SemanticColor::MutedForeground)
-                                            .child("LIVE PREVIEW"),
-                                    )
                                     .child(
                                         Button::new("Save changes")
                                             .variant(ButtonVariant::Solid)
@@ -99,17 +87,7 @@ impl Showcase {
                                                 "Live preview: save changes",
                                             )),
                                     )
-                                    .child(
-                                        div()
-                                            .typography_token(
-                                                &theme.tokens,
-                                                TextSize::Sm,
-                                                Weight::Normal,
-                                                LineHeight::Snug,
-                                            )
-                                            .text_theme(theme, SemanticColor::MutedForeground)
-                                            .child("Activate it to see the event above."),
-                                    ),
+                                    ,
                             ),
                         ),
                 ),
@@ -305,7 +283,7 @@ impl Showcase {
                 self.section(
                     "Vertical",
                     self.preview(
-                        div().child(
+                        div().w(px(180.0)).child(
                             ButtonGroup::new(vec![
                                 Button::with_id("grp-top", "Top")
                                     .variant(ButtonVariant::Soft)
@@ -804,7 +782,7 @@ impl Showcase {
                 self.section(
                     "Vertical slider (syncs with the value slider above)",
                     self.preview(
-                        div().h(px(180.0)).child(
+                        div().w(px(64.0)).h(px(180.0)).flex().justify_center().child(
                             Slider::new("slider-vertical", 0.0, 100.0, self.slider_value)
                                 .orientation(Orientation::Vertical)
                                 .focus_handle(self.slider_focus.clone())
@@ -956,6 +934,6 @@ impl Showcase {
                             let _ = weak_highlight.update(app, |this, cx| { this.select_highlight = index; cx.notify(); });
                         }),
                 ))
-                .child(div().typography_token(&theme.tokens, TextSize::Sm, Weight::Normal, LineHeight::Snug).text_theme(&theme, SemanticColor::MutedForeground).child("Click to open; arrow keys move, Enter selects, Escape closes.")))))
+                )))
     }
 }

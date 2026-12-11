@@ -53,7 +53,7 @@ DropTarget::new("basket", "basket", session.clone())
 ## Limits (honest)
 
 - GPUI drag sessions are pointer-driven; there is no keyboard
-  drag equivalent in GPUI 0.2.2. Equivalent outcomes belong in
+  drag equivalent in GPUI 0.3.0. Equivalent outcomes belong in
   commands/semantic actions (recipes), not a parallel keyboard
   drag state machine.
 - Payloads are cloned into the session (`T: Clone`); sources

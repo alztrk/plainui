@@ -39,7 +39,7 @@ Every command binds the single payload action
 not a keymap-file format), so any number of dynamic commands
 share one action type. `bind_keys` validates keystroke specs
 (`gpui::Keystroke::parse` per token) and returns skipped specs
-instead of panicking. GPUI 0.2.2 has no keybinding-removal API:
+instead of panicking. GPUI 0.3.0 has no keybinding-removal API:
 bind once after registration; changing a keybinding means
 rebinding (later bindings are found first by the keymap).
 

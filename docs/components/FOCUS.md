@@ -68,7 +68,7 @@ the helper), so caret movement is never hijacked.
 ## Partial/unverified
 
 - Spatial navigation requires the app to supply candidate bounds
-  (no auto-discovery of focusable geometry in GPUI 0.2.2).
+  (no auto-discovery of focusable geometry in GPUI 0.3.0).
 - Focus restoration when the original trigger was unmounted while a
   modal was open falls back to no-restore (GPUI drops the handle);
   the modal does not resurrect dead handles.

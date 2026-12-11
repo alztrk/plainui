@@ -10,7 +10,7 @@ by the animated element's id, so the same config on two components
 never shares playback state.
 
 Capability truth first: several things people expect from a motion
-system are **not renderable** through GPUI 0.2.2's public API.
+system are **not renderable** through GPUI 0.3.0's public API.
 PlainUI computes them (and reports them through handles) but does
 not fake-render them. The full matrix is in
 `.dev/docs/research/RENDERING_CAPABILITIES.md`.
@@ -22,7 +22,7 @@ not fake-render them. The full matrix is in
 | Colour / length / radius / etc. | Yes, via styles | `TransitionDriver` + `interpolate_style` below |
 | Scale | Yes (fx capture, Windows/Linux) | subtree captured offscreen, composited with the scale matrix; computed-only fallback elsewhere |
 | Rotation | Yes (fx capture, Windows/Linux) | same capture composite; centre-origin by default |
-| Layout size/position (FLIP) | **Partial** | GPUI 0.2.2 has no FLIP/layout-animation API; PlainUI measures before/after bounds (`flip_layout()`) and animates paint transform, size changes apply next frame | `layout_animation` = paint translation; FLIP via `AnimatedView` layout-flip fields |
+| Layout size/position (FLIP) | **Partial** | GPUI 0.3.0 has no FLIP/layout-animation API; PlainUI measures before/after bounds (`flip_layout()`) and animates paint transform, size changes apply next frame | `layout_animation` = paint translation; FLIP via `AnimatedView` layout-flip fields |
 
 ## Timing model
 
@@ -35,7 +35,7 @@ not fake-render them. The full matrix is in
 - Frames are requested (`Window::request_animation_frame`) **only
   while an animation is actually running** (or during its delay).
   Idle components cost nothing: no timers, no idle frames. (GPUI
-  0.2.2's `Window::refresh()` is a no-op *while drawing* — in-draw
+  0.3.0's `Window::refresh()` is a no-op *while drawing* — in-draw
   scheduling must use `request_animation_frame`, the mechanism
   GPUI's own `AnimationElement` uses; relying on `refresh()` from
   prepaint silently freezes state flips on idle windows.)
@@ -212,9 +212,9 @@ per-view `.preference(..)` override → `[motion]` config → system.
   Functional meaning is preserved (state still changes).
 - `Disabled` (or `[motion] enabled = false`): identity sample
   always — instant state changes, no frames requested.
-- `System`: GPUI 0.2.2 exposes **no** OS reduced-motion query
-  (`App::reduce_motion` is main-only). On Windows PlainUI queries
-  the native setting directly (`SPI_GETCLIENTAREAANIMATION` —
+- `System`: GPUI 0.3.0 exposes `App::reduce_motion`/`set_reduce_motion`.
+  On Windows PlainUI also queries the native setting directly
+  (`SPI_GETCLIENTAREAANIMATION` —
   animations disabled there means reduced motion); the
   `PLAINUI_REDUCED_MOTION` environment variable overrides on
   every platform, and non-Windows targets without the env var

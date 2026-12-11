@@ -23,7 +23,7 @@ open_shell_window(cx, &config, |_window, cx| {
 
 `ShellConfig::window_options(cx)` maps to
 `gpui::WindowOptions` (movable/resizable/minimizable
-pass-through; GPUI 0.2.2 has no maximizable flag, so none is
+pass-through; GPUI 0.3.0 has no maximizable flag, so none is
 offered). `close_window(window)` delegates to
 `Window::remove_window`.
 

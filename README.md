@@ -131,8 +131,9 @@ Implemented today (foundation + core, summarised):
   placement, typed dismissal, focus traps, portal-style deferred
   painting). See `OVERLAYS.md`.
 - The native showcase: `cargo run -p plainui-showcase`.
-- GPUI pinned exactly (`gpui = "=0.2.2"`) with a committed `Cargo.lock` —
-  see “GPUI version” below for why, and what current GPUI `main` adds.
+- GPUI pinned exactly (`gpui = "=0.3.0"`, vendored core + Windows
+  platform/renderer siblings) with a committed `Cargo.lock` — see
+  “GPUI version” below for why.
 - Rustfmt, Clippy, EditorConfig, `.gitignore`, and GitHub Actions CI
   (format/lint/build/test; Windows is the required gate, macOS/Linux are
   best-effort until their native dependencies are verified).
@@ -198,9 +199,9 @@ users keep one dependency and one coherent public API. See
 
 ## Quick start (Phase 0 reality check)
 
-Prerequisites: a stable Rust toolchain. Phase 0 was verified with
-**rustc 1.95.0 on Windows**; that is the declared baseline
-(`rust-version = "1.95"`) until CI proves lower versions. Windows is the
+Prerequisites: a stable Rust toolchain. The GPUI 0.3.0 migration was
+verified with **rustc 1.100.1 on Windows**; that is the declared baseline
+(`rust-version = "1.100"`) until CI proves lower versions. Windows is the
 primary development platform; macOS and Linux are supported by design but
 not yet verified in CI (see `.dev/docs/research/GPUI_CAPABILITIES.md` §12).
 
@@ -265,16 +266,19 @@ dependency graph instead of a second, independently-versioned one.
 
 ## GPUI version
 
-PlainUI pins GPUI **exactly** (`=0.2.2`, the latest crates.io release)
+PlainUI pins GPUI **exactly** (`=0.3.0`, the latest crates.io release)
 because GPUI is pre-1.0 and still has breaking changes between versions.
-Current Zed `main` was researched in Phase 0 but already requires
-rustc 1.100.0, so it cannot be the baseline with a stable 1.95 toolchain.
-`main` also adds capabilities PlainUI wants later — physical springs,
-container queries, `App::reduce_motion`, an AccessKit accessibility tree,
-and a split `gpui_platform` crate. The full, source-verified comparison is
-in `.dev/docs/research/GPUI_CAPABILITIES.md`, including an explicit
-upgrade gate to revisit before Phase 1. Do not float GPUI with
-`version = "*"` in your own projects if you depend on this pin.
+The 0.3.0 core is platform-agnostic, so PlainUI vendors the core
+(`vendor/gpui`) plus the two Windows siblings it renders through
+(`gpui_renderer_d3d11`, `gpui_platform_windows`) and unifies the graph
+with `[patch.crates-io]`; PlainUI's renderer/layout/typography/UIA
+patches live in those vendored trees. 0.3.0 requires rustc 1.100.0
+(edition 2024), which is the toolchain baseline. It also brings the
+capabilities PlainUI previously tracked on `main` — physical springs,
+container queries, `App::reduce_motion`, an AccessKit accessibility
+tree, and the split `gpui_platform` crate. The full, source-verified
+comparison is in `.dev/docs/research/GPUI_CAPABILITIES.md`. Do not float
+GPUI with `version = "*"` in your own projects if you depend on this pin.
 
 ## Design commitments
 
@@ -292,10 +296,10 @@ Summarised from `.dev/docs/policies/DESIGN_PRINCIPLES.md`:
    stay idle-friendly (no busy CPU/GPU when nothing changes), avoid
    unnecessary `unsafe`.
 6. Accessibility and reduced motion are design inputs, not afterthoughts —
-   with the honest caveat that upstream GPUI 0.2.2 has no accessibility
-   tree (AccessKit exists only on `main`); PlainUI carries its own
-   semantic tree and a Windows UIA bridge in the vendored patch series
-   (see `.dev/docs/research/GPUI_CAPABILITIES.md` §11 and `ACCESSIBILITY.md`).
+   upstream GPUI 0.3.0 adds an AccessKit accessibility tree and
+   `App::reduce_motion`; PlainUI also carries its own semantic tree and a
+   Windows UIA bridge in the vendored patch series (see
+   `.dev/docs/research/GPUI_CAPABILITIES.md` §11 and `ACCESSIBILITY.md`).
 7. Evolve in verified phases — no placeholder APIs, dummy components, or
    dead code shipped as if it worked.
 

@@ -14,8 +14,8 @@ design assets from other UI libraries.
 
 ## Prerequisites
 
-- Stable Rust. Phase 0 is verified with **rustc 1.95.0**; the workspace
-  declares `rust-version = "1.95"` (edition 2024). Do not lower the MSRV
+- Stable Rust. The GPUI 0.3.0 migration is verified with **rustc 1.100.1**; the workspace
+  declares `rust-version = "1.100"` (edition 2024). Do not lower the MSRV
   without CI evidence across the claimed range.
 - Windows is the primary development platform. macOS/Linux contributions
   are welcome, but their CI jobs are best-effort until native
@@ -69,7 +69,7 @@ $env:RUSTC_WRAPPER = ""   RUSTC_WRAPPER="" cargo test
   components, or “coming soon” stubs. A module appears together with its
   working implementation and tests. (Phase 0's planned module map in
   `.dev/docs/architecture/ARCHITECTURE.md` is documentation, not scaffolding.)
-- **GPUI pin discipline.** GPUI is pinned exactly (`=0.2.2`) because it is
+- **GPUI pin discipline.** GPUI is pinned exactly (`=0.3.0`, vendored) because it is
   pre-1.0. Bumping it requires: updating `.dev/docs/research/GPUI_CAPABILITIES.md` with the
   new source evidence, re-running every check above, and a commit message
   explaining what changed in GPUI that PlainUI depends on. Never float

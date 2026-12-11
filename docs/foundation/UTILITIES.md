@@ -37,7 +37,7 @@ let clamped = Label::new("A long label …")
 Generic setters: `w_length/h_length/size_length/min_w_length/…`.
 `StyleLength::parse("50%")` / `parse("2rem")` / `parse("auto")`
 mirror the TOML forms. Viewport/container units do not exist in
-GPUI 0.2.2 (see `.dev/docs/research/CSS_COVERAGE.md`).
+GPUI 0.3.0 (see `.dev/docs/research/CSS_COVERAGE.md`).
 
 ## Logical properties
 
@@ -56,7 +56,7 @@ the logical one.
   display-none: no layout, paint, hit-testing, or a11y node.
 - `relative()` / `absolute()` with `top/right/bottom/left`,
   `inset`, `inset_x`, `inset_y` (negative insets allowed).
-  `fixed`/`sticky` do not exist in GPUI 0.2.2 — see the coverage
+  `fixed`/`sticky` do not exist in GPUI 0.3.0 — see the coverage
   matrix for the overlay-engine alternative.
 
 ## Overflow shorthand

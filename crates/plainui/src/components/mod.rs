@@ -65,8 +65,9 @@ pub use actions::button::{
 };
 pub use application::dockable_panel::{
     DOCK_ZONE_FRACTION, DockDropHandler, DockDropTarget, DockDropTargets, DockDropZone,
-    DockFloatHandler, DockLayout, DockPreview, DockZone, DockablePanel, DockablePanelConfig,
-    DockablePanelHandle, dock_drop_zone_at, dock_preview_rect, dock_zone_at, new_dock_drop_targets,
+    DockFloatHandler, DockLayout, DockLayoutHandle, DockLayoutModel, DockPreview, DockZone,
+    DockablePanel, DockablePanelConfig, DockablePanelHandle, dock_drop_zone_at,
+    dock_handle_drop_zone_at, dock_preview_rect, dock_zone_at, new_dock_drop_targets,
     upsert_dock_drop_target,
 };
 pub use application::layout_persistence::{
@@ -83,13 +84,14 @@ pub use application::status_bar::{StatusBar, StatusBarConfig};
 pub use application::title_bar::{TitleBar, TitleBarConfig};
 pub use application::toolbar::{Toolbar, ToolbarConfig, ToolbarDensity, ToolbarGroup};
 pub use data::datagrid::{
-    DataColumn, DataGrid, DataGridViewEntry, GRID_MIN_COLUMN_WIDTH, GridAlign, GridCellEditHandler,
-    GridCellEditorRenderer, GridEditCancel, GridEditCommit, GridEditKey, GridEditKeyHandler,
-    GridMultiSelectHandler, GridMultiSortHandler, GridReorderHandler, GridSelectHandler,
-    GridSortHandler, SortDirection, SortState, data_grid_filter_indices,
-    data_grid_group_is_collapsed, data_grid_index_of_row_id, data_grid_row_id_at,
-    data_grid_view_entries, data_grid_view_entries_collapsed, data_grid_view_map,
-    data_grid_visible_index_of_row_id, sort_rows, sort_rows_multi,
+    DataColumn, DataGrid, DataGridConfig, DataGridHandle, DataGridViewEntry, GRID_MIN_COLUMN_WIDTH,
+    GridAlign, GridCellEditHandler, GridCellEditorRenderer, GridEditCancel, GridEditCommit,
+    GridEditKey, GridEditKeyHandler, GridMultiSelectHandler, GridMultiSortHandler,
+    GridReorderHandler, GridSelectHandler, GridSortHandler, SortDirection, SortState,
+    data_grid_filter_indices, data_grid_group_is_collapsed, data_grid_index_of_row_id,
+    data_grid_row_id_at, data_grid_split_frozen_entries, data_grid_view_entries,
+    data_grid_view_entries_collapsed, data_grid_view_map, data_grid_visible_index_of_row_id,
+    sort_rows, sort_rows_multi,
 };
 pub use data::datatable::{
     DataTable, DataTableColumn, DataTableConfig, DataTablePageHandler,

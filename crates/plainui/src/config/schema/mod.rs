@@ -1494,6 +1494,14 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
             }
         }
         config.kanban.column_width = want_positive(&mut values, "components.kanban.column_width")?;
+        config.data_grid.row_height =
+            want_positive(&mut values, "components.data_grid.row_height")?;
+        config.data_grid.frozen_columns =
+            want_u64(&mut values, "components.data_grid.frozen_columns")?.map(|v| v as usize);
+        config.data_grid.frozen_rows =
+            want_u64(&mut values, "components.data_grid.frozen_rows")?.map(|v| v as usize);
+        config.data_grid.group_by =
+            want_u64(&mut values, "components.data_grid.group_by")?.map(|v| v as usize);
         // Direction defaults for navigation components
         // ([components.<x>] direction = "ltr"|"rtl"|"auto").
         fn paragraph_direction_from(
@@ -1931,6 +1939,7 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
             "combobox",
             "multi_select",
             "autocomplete",
+            "data_grid",
         ] {
             if let Some(raw) = want_str(&mut values, &format!("components.{name}.motion"))? {
                 component_motion_refs.push((name.to_string(), raw));
@@ -1988,6 +1997,7 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
                     | "property_grid"
                     | "file_explorer"
                     | "kanban"
+                    | "data_grid"
             ) {
                 if let Some(raw) = want_str(&mut values, &format!("components.{name}.variant"))? {
                     component_variant_refs.push((name.to_string(), raw));

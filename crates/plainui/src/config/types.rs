@@ -438,6 +438,8 @@ pub struct PlainUIConfig {
     pub file_explorer: Box<crate::components::data::fileexplorer::FileExplorerConfig>,
     /// Kanban defaults ([components.kanban]).
     pub kanban: Box<crate::components::data::kanban::KanbanConfig>,
+    /// Data-grid defaults ([components.data_grid]).
+    pub data_grid: Box<crate::components::data::datagrid::DataGridConfig>,
     /// Named typography presets.
     pub typographies: Vec<(String, TypographyPreset)>,
     /// Named shadow presets.

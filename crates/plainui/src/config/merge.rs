@@ -390,6 +390,8 @@ impl PlainUIConfig {
             *overrides.file_explorer,
         );
         *self.kanban = merge_component_config(std::mem::take(&mut *self.kanban), *overrides.kanban);
+        *self.data_grid =
+            merge_component_config(std::mem::take(&mut *self.data_grid), *overrides.data_grid);
         self
     }
 }

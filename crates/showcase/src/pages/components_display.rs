@@ -16,7 +16,7 @@ impl Showcase {
         div()
             .flex()
             .flex_col()
-            .gap(theme.tokens.spacing(8.0))
+            .gap(theme.tokens.spacing(6.0))
             .child(self.event_line())
             .child(
                 self.section(
@@ -137,7 +137,7 @@ impl Showcase {
         div()
             .flex()
             .flex_col()
-            .gap(theme.tokens.spacing(8.0))
+            .gap(theme.tokens.spacing(6.0))
             .child(self.section("Variants", self.preview(row(theme).children(variants))))
             .child(
                 self.section(
@@ -165,17 +165,17 @@ impl Showcase {
         div()
             .flex()
             .flex_col()
-            .gap(theme.tokens.spacing(8.0))
+            .gap(theme.tokens.spacing(6.0))
             .child(
                 self.section(
                     "Sizes",
                     self.preview(
                         row(theme)
-                            .child(Avatar::new("Ada Lovelace").size(AvatarSize::Xs))
-                            .child(Avatar::new("Ada Lovelace").size(AvatarSize::Sm))
-                            .child(Avatar::new("Ada Lovelace").size(AvatarSize::Md))
-                            .child(Avatar::new("Grace Hopper").size(AvatarSize::Lg))
-                            .child(Avatar::new("Alan Turing").size(AvatarSize::Xl)),
+                            .child(Avatar::new("AB").size(AvatarSize::Xs))
+                            .child(Avatar::new("CD").size(AvatarSize::Sm))
+                            .child(Avatar::new("EF").size(AvatarSize::Md))
+                            .child(Avatar::new("GH").size(AvatarSize::Lg))
+                            .child(Avatar::new("JK").size(AvatarSize::Xl)),
                     ),
                 ),
             )
@@ -184,10 +184,10 @@ impl Showcase {
                     "Deterministic colours",
                     self.preview(
                         row(theme)
-                            .child(Avatar::new("Marie Curie"))
-                            .child(Avatar::new("Katherine Johnson"))
-                            .child(Avatar::new("Edsger Dijkstra"))
-                            .child(Avatar::new("Barbara Liskov")),
+                            .child(Avatar::new("AB"))
+                            .child(Avatar::new("CD"))
+                            .child(Avatar::new("EF"))
+                            .child(Avatar::new("GH")),
                     ),
                 ),
             )
@@ -202,15 +202,15 @@ impl Showcase {
         div()
             .flex()
             .flex_col()
-            .gap(theme.tokens.spacing(8.0))
+            .gap(theme.tokens.spacing(6.0))
             .child(self.event_line())
             .child(
                 self.section(
                     "Default card",
                     self.preview(
                         Card::new()
-                            .title("Project update")
-                            .description("Phase 2 components are live in the showcase.")
+                            .title("Card title")
+                            .description("Optional supporting text.")
                             .child(
                                 div()
                                     .typography_token(
@@ -220,10 +220,10 @@ impl Showcase {
                                         LineHeight::Normal,
                                     )
                                     .text_theme(&theme, SemanticColor::Foreground)
-                                    .child("Card body content rendered through the child slot."),
+                                    .child("Content slot"),
                             )
                             .footer(
-                                Button::with_id("card-action", "View report")
+                                Button::with_id("card-action", "Action")
                                     .size(ButtonSize::Sm)
                                     .on_click(Self::click_log(cx, "Card action")),
                             ),
@@ -243,7 +243,7 @@ impl Showcase {
                                     LineHeight::Normal,
                                 )
                                 .text_theme(&theme, SemanticColor::Foreground)
-                                .child("Shadow from the token scale (md)."),
+                                .child("Content slot"),
                         ),
                     ),
                 ),
@@ -255,7 +255,7 @@ impl Showcase {
         div()
             .flex()
             .flex_col()
-            .gap(theme.tokens.spacing(8.0))
+            .gap(theme.tokens.spacing(6.0))
             .child(
                 self.section(
                     "Horizontal",
@@ -307,7 +307,7 @@ impl Showcase {
         div()
             .flex()
             .flex_col()
-            .gap(theme.tokens.spacing(8.0))
+            .gap(theme.tokens.spacing(6.0))
             .child(
                 self.section(
                     "Determinate",
@@ -360,7 +360,7 @@ impl Showcase {
         div()
             .flex()
             .flex_col()
-            .gap(theme.tokens.spacing(8.0))
+            .gap(theme.tokens.spacing(6.0))
             .child(self.section(
                 "Default rotation",
                 self.preview(
@@ -380,7 +380,7 @@ impl Showcase {
         div()
             .flex()
             .flex_col()
-            .gap(theme.tokens.spacing(8.0))
+            .gap(theme.tokens.spacing(6.0))
             .child(
                 self.section(
                     "Block and circle",

@@ -156,7 +156,7 @@ impl Page {
         Page::Skeleton,
     ];
 
-    pub const OVERLAY_COMPONENTS: [Page; 2] = [Page::Tooltip, Page::Overlays];
+    pub const OVERLAY_COMPONENTS: [Page; 3] = [Page::Tooltip, Page::Overlays, Page::Accessibility];
 
     pub const DATA: [Page; 6] = [
         Page::ScrollArea,
@@ -980,12 +980,12 @@ impl Showcase {
             variable_state: variable_list_state(200, gpui::ListAlignment::Top, 60.0),
             grid_scroll: plainui::gpui::UniformListScrollHandle::new(),
             grid_rows: vec![
-                vec!["Alice".into(), "Engineer".into(), "92".into()],
-                vec!["Bob".into(), "Designer".into(), "78".into()],
-                vec!["Carol".into(), "Engineer".into(), "88".into()],
-                vec!["Dan".into(), "Manager".into(), "64".into()],
-                vec!["Erin".into(), "Designer".into(), "95".into()],
-                vec!["Frank".into(), "Engineer".into(), "71".into()],
+                vec!["Row 1".into(), "Text".into(), "92".into()],
+                vec!["Row 2".into(), "Number".into(), "78".into()],
+                vec!["Row 3".into(), "Text".into(), "88".into()],
+                vec!["Row 4".into(), "Boolean".into(), "64".into()],
+                vec!["Row 5".into(), "Number".into(), "95".into()],
+                vec!["Row 6".into(), "Text".into(), "71".into()],
             ],
             grid_sort: None,
             grid_selected: None,
@@ -1258,7 +1258,7 @@ impl Showcase {
             ("Navigation", &Page::NAVIGATION[..]),
             ("Display", &Page::DISPLAY[..]),
             ("Data and text", &Page::DATA[..]),
-            ("Overlays", &Page::OVERLAY_COMPONENTS[..]),
+            ("Overlays and accessibility", &Page::OVERLAY_COMPONENTS[..]),
         ] {
             if !pages.iter().any(|page| matches(*page)) {
                 continue;

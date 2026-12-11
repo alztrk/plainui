@@ -86,8 +86,7 @@ impl Showcase {
                                                 cx,
                                                 "Live preview: save changes",
                                             )),
-                                    )
-                                    ,
+                                    ),
                             ),
                         ),
                 ),
@@ -222,7 +221,7 @@ impl Showcase {
         div()
             .flex()
             .flex_col()
-            .gap(theme.tokens.spacing(8.0))
+            .gap(theme.tokens.spacing(6.0))
             .child(self.event_line())
             .child(self.section("Variants", self.preview(row(theme).children(rows))))
             .child(self.section("Sizes", self.preview(row(theme).children(sizes))))
@@ -249,7 +248,7 @@ impl Showcase {
         div()
             .flex()
             .flex_col()
-            .gap(theme.tokens.spacing(8.0))
+            .gap(theme.tokens.spacing(6.0))
             .child(self.event_line())
             .child(self.section(
                 "Text group",
@@ -314,7 +313,7 @@ impl Showcase {
         div()
             .flex()
             .flex_col()
-            .gap(theme.tokens.spacing(8.0))
+            .gap(theme.tokens.spacing(6.0))
             .child(self.event_line())
             .child(
                 self.section(
@@ -423,7 +422,7 @@ impl Showcase {
         div()
             .flex()
             .flex_col()
-            .gap(theme.tokens.spacing(8.0))
+            .gap(theme.tokens.spacing(6.0))
             .child(self.event_line())
             .child(
                 self.section(
@@ -493,7 +492,7 @@ impl Showcase {
         div()
             .flex()
             .flex_col()
-            .gap(theme.tokens.spacing(8.0))
+            .gap(theme.tokens.spacing(6.0))
             .child(self.event_line())
             .child(self.section(
                 "Default",
@@ -521,7 +520,7 @@ impl Showcase {
         div()
             .flex()
             .flex_col()
-            .gap(theme.tokens.spacing(8.0))
+            .gap(theme.tokens.spacing(6.0))
             .child(self.section("Multi-line", self.preview(col(theme).child(self.textarea_input.clone()))))
             .child(self.section("Notes", self.preview(div().typography_token(&theme.tokens, TextSize::Sm, Weight::Normal, LineHeight::Normal).text_theme(theme, SemanticColor::MutedForeground).child("Enter inserts a new line. The field shows its first four lines; longer content scrolls with the wheel and tracks the caret line."))))
     }
@@ -531,7 +530,7 @@ impl Showcase {
         div()
             .flex()
             .flex_col()
-            .gap(theme.tokens.spacing(8.0))
+            .gap(theme.tokens.spacing(6.0))
             .child(
                 self.section(
                     "Form labels",
@@ -578,7 +577,7 @@ impl Showcase {
         div()
             .flex()
             .flex_col()
-            .gap(theme.tokens.spacing(8.0))
+            .gap(theme.tokens.spacing(6.0))
             .child(self.event_line())
             .child(
                 self.section(
@@ -647,7 +646,7 @@ impl Showcase {
         div()
             .flex()
             .flex_col()
-            .gap(theme.tokens.spacing(8.0))
+            .gap(theme.tokens.spacing(6.0))
             .child(self.event_line())
             .child(
                 self.section(
@@ -691,7 +690,7 @@ impl Showcase {
         div()
             .flex()
             .flex_col()
-            .gap(theme.tokens.spacing(8.0))
+            .gap(theme.tokens.spacing(6.0))
             .child(self.event_line())
             .child(
                 self.section(
@@ -727,7 +726,7 @@ impl Showcase {
         div()
             .flex()
             .flex_col()
-            .gap(theme.tokens.spacing(8.0))
+            .gap(theme.tokens.spacing(6.0))
             .child(self.event_line())
             .child(
                 self.section(
@@ -782,18 +781,24 @@ impl Showcase {
                 self.section(
                     "Vertical slider (syncs with the value slider above)",
                     self.preview(
-                        div().w(px(64.0)).h(px(180.0)).flex().justify_center().child(
-                            Slider::new("slider-vertical", 0.0, 100.0, self.slider_value)
-                                .orientation(Orientation::Vertical)
-                                .focus_handle(self.slider_focus.clone())
-                                .on_change(move |value, _w, app| {
-                                    let _ = weak_v.update(app, |this, cx| {
-                                        this.slider_value = value;
-                                        this.last_event = format!("Vertical slider: {value:.0}");
-                                        cx.notify();
-                                    });
-                                }),
-                        ),
+                        div()
+                            .w(px(64.0))
+                            .h(px(180.0))
+                            .flex()
+                            .justify_center()
+                            .child(
+                                Slider::new("slider-vertical", 0.0, 100.0, self.slider_value)
+                                    .orientation(Orientation::Vertical)
+                                    .focus_handle(self.slider_focus.clone())
+                                    .on_change(move |value, _w, app| {
+                                        let _ = weak_v.update(app, |this, cx| {
+                                            this.slider_value = value;
+                                            this.last_event =
+                                                format!("Vertical slider: {value:.0}");
+                                            cx.notify();
+                                        });
+                                    }),
+                            ),
                     ),
                 ),
             )
@@ -817,7 +822,7 @@ impl Showcase {
         div()
             .flex()
             .flex_col()
-            .gap(theme.tokens.spacing(8.0))
+            .gap(theme.tokens.spacing(6.0))
             .child(self.event_line())
             .child(
                 self.section(
@@ -871,7 +876,7 @@ impl Showcase {
         div()
             .flex()
             .flex_col()
-            .gap(theme.tokens.spacing(8.0))
+            .gap(theme.tokens.spacing(6.0))
             .child(self.event_line())
             .child(
                 self.section(
@@ -912,28 +917,45 @@ impl Showcase {
         div()
             .flex()
             .flex_col()
-            .gap(theme.tokens.spacing(8.0))
+            .gap(theme.tokens.spacing(6.0))
             .child(self.event_line())
-            .child(self.section("Fruit select", self.preview(col(&theme)
-                .child(div().w(px(320.0)).child(
-                    Select::new("fruit-select", self.select_value)
-                        .placeholder("Choose a fruit…")
-                        .option("apple", "Apple")
-                        .option("pear", "Pear")
-                        .option("plum", "Plum")
-                        .open(self.select_open)
-                        .highlighted(Some(self.select_highlight))
-                        .focus_handle(self.select_focus.clone())
-                        .on_change(move |value: &'static str, _w, app| {
-                            let _ = weak.update(app, |this, cx| { this.select_value = Some(value); this.last_event = format!("Selected: {value}"); cx.notify(); });
-                        })
-                        .on_open_change(move |open, _w, app| {
-                            let _ = weak_open.update(app, |this, cx| { this.select_open = open; cx.notify(); });
-                        })
-                        .on_highlight_change(move |index, _w, app| {
-                            let _ = weak_highlight.update(app, |this, cx| { this.select_highlight = index; cx.notify(); });
-                        }),
-                ))
-                )))
+            .child(
+                self.section(
+                    "Fruit select",
+                    self.preview(
+                        col(&theme).child(
+                            div().w(px(320.0)).child(
+                                Select::new("fruit-select", self.select_value)
+                                    .placeholder("Choose a fruit…")
+                                    .option("apple", "Apple")
+                                    .option("pear", "Pear")
+                                    .option("plum", "Plum")
+                                    .open(self.select_open)
+                                    .highlighted(Some(self.select_highlight))
+                                    .focus_handle(self.select_focus.clone())
+                                    .on_change(move |value: &'static str, _w, app| {
+                                        let _ = weak.update(app, |this, cx| {
+                                            this.select_value = Some(value);
+                                            this.last_event = format!("Selected: {value}");
+                                            cx.notify();
+                                        });
+                                    })
+                                    .on_open_change(move |open, _w, app| {
+                                        let _ = weak_open.update(app, |this, cx| {
+                                            this.select_open = open;
+                                            cx.notify();
+                                        });
+                                    })
+                                    .on_highlight_change(move |index, _w, app| {
+                                        let _ = weak_highlight.update(app, |this, cx| {
+                                            this.select_highlight = index;
+                                            cx.notify();
+                                        });
+                                    }),
+                            ),
+                        ),
+                    ),
+                ),
+            )
     }
 }

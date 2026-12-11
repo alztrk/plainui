@@ -16,11 +16,11 @@ impl Showcase {
         let session = self.dnd_session.clone();
         let mut sources = div().flex().flex_col().gap(theme.tokens.spacing(2.0));
         for (id, label) in [
-            ("dnd-apple", "Apple"),
-            ("dnd-banana", "Banana"),
-            ("dnd-cherry", "Cherry"),
-            ("dnd-coconut", "Coconut"),
-            ("dnd-date", "Date"),
+            ("dnd-item-a", "A item"),
+            ("dnd-item-b", "B item"),
+            ("dnd-item-c", "C item"),
+            ("dnd-item-d", "D item"),
+            ("dnd-item-e", "E item"),
         ] {
             let chip = div()
                 .px(theme.tokens.spacing(4.0))
@@ -64,7 +64,7 @@ impl Showcase {
                                 LineHeight::Snug,
                             )
                             .text_theme(&theme, SemanticColor::MutedForeground)
-                            .child("(empty — drop here)".to_string()),
+                            .child("No items".to_string()),
                     );
                 } else {
                     for item in borrowed.iter() {
@@ -85,11 +85,11 @@ impl Showcase {
         let basket_items = self.dnd_basket.clone();
         let basket = DropTarget::new("dnd-basket", "basket", session.clone())
             .theme(theme.clone())
-            .child(target_body("Basket (accepts all)", &self.dnd_basket))
+            .child(target_body("All items", &self.dnd_basket))
             .on_drop(move |payload, _window, app| {
                 basket_items.borrow_mut().push(payload.clone());
                 let _ = weak_basket.update(app, |this, cx| {
-                    this.last_event = format!("Dropped {payload} into Basket");
+                    this.last_event = format!("Dropped {payload} into All items");
                     cx.notify();
                 });
             });
@@ -97,7 +97,7 @@ impl Showcase {
         let favorites = DropTarget::new("dnd-favorites", "favorites", session.clone())
             .theme(theme.clone())
             .accept(|name: &String| name.starts_with('C'))
-            .child(target_body("Favorites (C-names only)", &self.dnd_favorites))
+            .child(target_body("C items", &self.dnd_favorites))
             .on_drop(move |payload, _window, app| {
                 fav_items.borrow_mut().push(payload.clone());
                 let _ = weak_fav.update(app, |this, cx| {
@@ -108,11 +108,11 @@ impl Showcase {
         div()
             .flex()
             .flex_col()
-            .gap(theme.tokens.spacing(8.0))
+            .gap(theme.tokens.spacing(6.0))
             .child(self.event_line())
             .child(
                 self.section(
-                    "Drag chips onto the targets (hover highlights via the session signal)",
+                    "Drag chips to a target",
                     self.preview(
                         div()
                             .flex()
@@ -125,10 +125,6 @@ impl Showcase {
                     ),
                 ),
             )
-            .child(super::helpers::note(
-                &theme,
-                "Payloads are typed Strings carried by GPUI's drag session (downcast by type); the session payload/hover signals drive highlighting. Sources copy on drag — drag the same chip repeatedly.",
-            ))
     }
 
     pub(crate) fn virtualization_page(&self, cx: &mut Context<Self>) -> Div {
@@ -139,7 +135,7 @@ impl Showcase {
         div()
             .flex()
             .flex_col()
-            .gap(theme.tokens.spacing(8.0))
+            .gap(theme.tokens.spacing(6.0))
             .child(self.event_line())
             .child(
                 self.section(
@@ -150,7 +146,7 @@ impl Showcase {
                             .flex_col()
                             .gap(theme.tokens.spacing(2.0))
                             .child(
-                                div().w(px(340.0)).h(px(220.0)).child(
+                                div().w(px(340.0)).h(px(220.0)).flex().flex_col().child(
                                     VirtualList::new("virt-fixed", 10_000, 36.0)
                                         .scroll_handle(self.virtual_scroll.clone())
                                         .accessible_label("Virtual rows")
@@ -165,12 +161,15 @@ impl Showcase {
                                         }),
                                 ),
                             )
-                            .child(
-                                Button::with_id("virt-jump", "Scroll to row 5000 (centered)")
-                                    .on_click(move |_event, _window, _cx| {
-                                        scroll_virtual_list_to(&scroll_jump, 5_000, VirtualAlign::Center);
-                                    }),
-                            ),
+                            .child(Button::with_id("virt-jump", "Go to row 5000").on_click(
+                                move |_event, _window, _cx| {
+                                    scroll_virtual_list_to(
+                                        &scroll_jump,
+                                        5_000,
+                                        VirtualAlign::Center,
+                                    );
+                                },
+                            )),
                     ),
                 ),
             )
@@ -178,7 +177,7 @@ impl Showcase {
                 self.section(
                     "Variable-height list (GPUI list)",
                     self.preview(
-                        div().w(px(340.0)).h(px(220.0)).child(
+                        div().w(px(340.0)).h(px(220.0)).flex().flex_col().child(
                             VariableVirtualList::new(self.variable_state.clone())
                                 .accessible_label("Variable rows")
                                 .item(|ix, _window, _cx| {
@@ -203,7 +202,7 @@ impl Showcase {
                 self.section(
                     "DataGrid (sortable headers, click + keyboard selection)",
                     self.preview(
-                        div().w(px(480.0)).h(px(240.0)).child(
+                        div().w(px(480.0)).h(px(240.0)).flex().flex_col().child(
                             DataGrid::new(
                                 "grid-demo",
                                 vec![
@@ -243,10 +242,6 @@ impl Showcase {
                     ),
                 ),
             )
-            .child(super::helpers::note(
-                &theme,
-                "Headless windowing math (FixedWindow/VariableWindow in plainui::virtualization) mirrors the ranges GPUI renders; scroll handles are stored in this view and passed in per rebuild.",
-            ))
     }
 
     pub(crate) fn charts_page(&self, _cx: &mut Context<Self>) -> Div {
@@ -262,7 +257,7 @@ impl Showcase {
         div()
             .flex()
             .flex_col()
-            .gap(theme.tokens.spacing(8.0))
+            .gap(theme.tokens.spacing(6.0))
             .child(self.event_line())
             .child(
                 self.section(
@@ -271,13 +266,16 @@ impl Showcase {
                         div().w(px(520.0)).child(
                             Chart::new("chart-bars", ChartKind::Bars)
                                 .theme(theme.clone())
-                                .title("Weekly downloads")
+                                .title("Grouped bars")
                                 .categories(days)
                                 .add_series(
-                                    "Stable",
+                                    "Series A",
                                     vec![42.0, 55.0, 48.0, 61.0, 74.0, 39.0, 52.0],
                                 )
-                                .add_series("Beta", vec![18.0, 24.0, 31.0, 27.0, 36.0, 22.0, 29.0]),
+                                .add_series(
+                                    "Series B",
+                                    vec![18.0, 24.0, 31.0, 27.0, 36.0, 22.0, 29.0],
+                                ),
                         ),
                     ),
                 ),
@@ -289,10 +287,10 @@ impl Showcase {
                         div().w(px(520.0)).child(
                             Chart::new("chart-lines", ChartKind::Lines)
                                 .theme(theme.clone())
-                                .title("Monthly active users (k)")
+                                .title("Line series")
                                 .categories(months.clone())
-                                .add_series("2025", vec![10.0, 14.0, 13.0, 19.0, 24.0, 22.0])
-                                .add_series("2026", vec![16.0, 18.0, 23.0, 27.0, 33.0, 31.0]),
+                                .add_series("Series A", vec![10.0, 14.0, 13.0, 19.0, 24.0, 22.0])
+                                .add_series("Series B", vec![16.0, 18.0, 23.0, 27.0, 33.0, 31.0]),
                         ),
                     ),
                 ),
@@ -304,7 +302,7 @@ impl Showcase {
                         div().w(px(520.0)).child(
                             Chart::new("chart-area", ChartKind::Area)
                                 .theme(theme.clone())
-                                .title("Storage used (GB)")
+                                .title("Area series")
                                 .categories(months.clone())
                                 .add_series("Used", vec![4.0, 7.0, 6.0, 11.0, 15.0, 19.0]),
                         ),
@@ -341,7 +339,7 @@ impl Showcase {
         div()
             .flex()
             .flex_col()
-            .gap(theme.tokens.spacing(8.0))
+            .gap(theme.tokens.spacing(6.0))
             .child(self.event_line())
             .child(
                 self.section(
@@ -478,7 +476,7 @@ impl Showcase {
         div()
             .flex()
             .flex_col()
-            .gap(theme.tokens.spacing(8.0))
+            .gap(theme.tokens.spacing(6.0))
             .child(self.section(
                 "Classic + Auto (default)",
                 div()

@@ -94,7 +94,7 @@ impl Showcase {
         div()
             .flex()
             .flex_col()
-            .gap(theme.tokens.spacing(8.0))
+            .gap(theme.tokens.spacing(6.0))
             .child(self.section(
                 "Live accessibility tree (inspector)",
                 div()
@@ -317,7 +317,8 @@ impl Showcase {
         div()
             .flex()
             .flex_col()
-            .gap(theme.tokens.spacing(8.0))
+            .gap(theme.tokens.spacing(6.0))
+            .child(self.event_line())
             .child(self.section(
                 "Popover",
                 div()
@@ -333,7 +334,7 @@ impl Showcase {
                             .config(POPOVER_CFG)
                             .trigger(Button::new("Open popover"))
                             .header(Label::new("Popover header"))
-                            .content(Label::new("Rich content with header/footer slots. Escape or outside-click closes."))
+                            .content(Label::new("Header, content, and footer slots."))
                             .footer(Label::new("Footer slot")),
                     ),
             ))
@@ -370,10 +371,9 @@ impl Showcase {
                                 }
                             }),
                     )
-                    .child(demo_label(theme, &format!("Last event: {}", self.last_event)))
                     .child(note(
                         theme,
-                        "Arrow keys + typeahead navigate; Enter/Space select; submenus open after a short hover dwell and survive the pointer crossing to them (safe triangle + close grace), nesting in the overlay stack (Escape closes the topmost only).",
+                        "Arrow keys and typeahead navigate. Escape closes the top menu.",
                     )),
             ))
             .child(self.section(
@@ -395,7 +395,7 @@ impl Showcase {
                                     .border_1()
                                     .border_color(theme.colors.get(SemanticColor::Border))
                                     .bg(theme.colors.get(SemanticColor::Muted))
-                                    .child("Right-click here (or Shift+F10 when focused)"),
+                                    .child("Right-click or press Shift+F10"),
                             )
                             .item(MenuItem::new("copy", "Copy"))
                             .item(MenuItem::new("paste", "Paste"))
@@ -442,7 +442,7 @@ impl Showcase {
                                 }
                             })
                             .title("Settings")
-                            .description("Configure your application")
+                            .description("Dialog description")
                             .content(
                                 div()
                                     .flex()
@@ -469,7 +469,7 @@ impl Showcase {
                     )
                     .child(note(
                         theme,
-                        "Modal dialogs block background interaction, trap Tab inside, close on Escape/outside click (configurable), and restore focus on close. Nested overlays stack above their owner dialog.",
+                        "Tab stays inside while the dialog is open; closing restores focus.",
                     )),
             ))
             .child(self.section(
@@ -479,7 +479,7 @@ impl Showcase {
                     .flex_col()
                     .gap(theme.tokens.spacing(3.0))
                     .child(
-                        Button::new("Delete project").variant(ButtonVariant::Destructive).on_click({
+                        Button::new("Delete item").variant(ButtonVariant::Destructive).on_click({
                             let weak = weak_alert.clone();
                             move |_event, _window, app| {
                                 let _ = weak.update(app, |this, cx| {
@@ -501,7 +501,7 @@ impl Showcase {
                                     });
                                 }
                             })
-                            .title("Delete project?")
+                            .title("Delete item?")
                             .description("This cannot be undone.")
                             .destructive(true)
                             .cancel("Cancel", {
@@ -519,7 +519,7 @@ impl Showcase {
                                 move |_window, app| {
                                     let _ = weak.update(app, |this, cx| {
                                         this.alert_open = false;
-                                        this.last_event = "project deleted (demo)".to_string();
+                                        this.last_event = "Item deleted".to_string();
                                         cx.notify();
                                     });
                                 }
@@ -562,7 +562,7 @@ impl Showcase {
                                 }
                             })
                             .header(Label::new("Drawer"))
-                            .content(Label::new("Edge-docked panel with modal backdrop blur. Drag it right to dismiss, drag its inner (left) edge to resize; Escape/outside also closes.")),
+                            .content(Label::new("Drawer content")),
                     ),
             ))
             .child(self.section(
@@ -582,8 +582,7 @@ impl Showcase {
                                     |_event, _window, cx| {
                                         let _ = notify_toast(
                                             cx,
-                                            ToastData::success("Settings saved")
-                                                .description("Your changes are live."),
+                                            ToastData::success("Success"),
                                         );
                                     },
                                 ),
@@ -593,9 +592,9 @@ impl Showcase {
                                     |_event, _window, cx| {
                                         let _ = notify_toast(
                                             cx,
-                                            ToastData::info("Update available")
+                                            ToastData::info("Information")
                                                 .persistent()
-                                                .action("Install", |_window, _cx| {}),
+                                                .action("Action", |_window, _cx| {}),
                                         );
                                     },
                                 ),
@@ -605,17 +604,17 @@ impl Showcase {
                                     |_event, _window, cx| {
                                         let _ = notify_toast(
                                             cx,
-                                            ToastData::loading("Uploading..."),
+                                            ToastData::loading("Loading…"),
                                         );
                                     },
                                 ),
                             ),
                     )
-                    .child(Toast::success("Inline toast example (auto-dismisses)"))
+                    .child(Toast::success("Inline toast"))
                     .child(ToastHost::new())
                     .child(note(
                         theme,
-                        "Programmatic toasts queue in the window manager (max visible, dedup keys, update-in-place via ToastHandle), pause on hover, and never steal focus. Inline Toast elements render standalone.",
+                        "ToastHost displays queued notifications; Toast also works inline.",
                     )),
             ))
             .child(self.section(
@@ -629,7 +628,7 @@ impl Showcase {
                                 .flex_col()
                                 .gap(theme.tokens.spacing(2.0))
                                 .child(Label::new("Rich hover content"))
-                                .child(Label::new("Interactive elements inside stay clickable; moving onto the card keeps it open.")),
+                .child(Label::new("The card stays open while hovered.")),
                         ),
                 ),
             ))
@@ -680,7 +679,7 @@ impl Showcase {
         div()
             .flex()
             .flex_col()
-            .gap(theme.tokens.spacing(8.0))
+            .gap(theme.tokens.spacing(6.0))
             .child(
                 self.section(
                     "Adaptive Auto placement (default)",

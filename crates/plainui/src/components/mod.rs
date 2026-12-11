@@ -64,7 +64,13 @@ pub use actions::button::{
     ToggleGroupHandler, ToggleHandle, ToggleHandler,
 };
 pub use application::dockable_panel::{
-    DockFloatHandler, DockLayout, DockablePanel, DockablePanelConfig, DockablePanelHandle,
+    DOCK_ZONE_FRACTION, DockDropHandler, DockDropTarget, DockDropTargets, DockDropZone,
+    DockFloatHandler, DockLayout, DockPreview, DockZone, DockablePanel, DockablePanelConfig,
+    DockablePanelHandle, dock_drop_zone_at, dock_preview_rect, dock_zone_at, new_dock_drop_targets,
+    upsert_dock_drop_target,
+};
+pub use application::layout_persistence::{
+    DockLayoutState, LayoutDocksPersistence, load_layout_docks, save_layout_docks,
 };
 pub use application::resizable_panel::{
     ResizablePanel, ResizablePanelConfig, ResizablePanelHandle,
@@ -78,9 +84,12 @@ pub use application::title_bar::{TitleBar, TitleBarConfig};
 pub use application::toolbar::{Toolbar, ToolbarConfig, ToolbarDensity, ToolbarGroup};
 pub use data::datagrid::{
     DataColumn, DataGrid, DataGridViewEntry, GRID_MIN_COLUMN_WIDTH, GridAlign, GridCellEditHandler,
-    GridCellEditorRenderer, GridEditCancel, GridEditCommit, GridMultiSelectHandler,
-    GridMultiSortHandler, GridReorderHandler, GridSelectHandler, GridSortHandler, SortDirection,
-    SortState, data_grid_filter_indices, data_grid_view_entries, sort_rows, sort_rows_multi,
+    GridCellEditorRenderer, GridEditCancel, GridEditCommit, GridEditKey, GridEditKeyHandler,
+    GridMultiSelectHandler, GridMultiSortHandler, GridReorderHandler, GridSelectHandler,
+    GridSortHandler, SortDirection, SortState, data_grid_filter_indices,
+    data_grid_group_is_collapsed, data_grid_index_of_row_id, data_grid_row_id_at,
+    data_grid_view_entries, data_grid_view_entries_collapsed, data_grid_view_map,
+    data_grid_visible_index_of_row_id, sort_rows, sort_rows_multi,
 };
 pub use data::datatable::{
     DataTable, DataTableColumn, DataTableConfig, DataTablePageHandler,

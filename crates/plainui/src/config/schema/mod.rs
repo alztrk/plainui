@@ -1494,6 +1494,52 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
             }
         }
         config.kanban.column_width = want_positive(&mut values, "components.kanban.column_width")?;
+        // Direction defaults for navigation components
+        // ([components.<x>] direction = "ltr"|"rtl"|"auto").
+        fn paragraph_direction_from(
+            raw: &str,
+            key: &str,
+        ) -> Result<crate::text_engine::ParagraphDirection> {
+            use crate::text_engine::ParagraphDirection;
+            Ok(match raw.trim().to_lowercase().as_str() {
+                "ltr" | "left-to-right" => ParagraphDirection::Ltr,
+                "rtl" | "right-to-left" => ParagraphDirection::Rtl,
+                "auto" | "inherit" => ParagraphDirection::Auto,
+                other => {
+                    return Err(validation(format!(
+                        "{key}: unknown direction {other:?} (expected ltr, rtl, or auto)"
+                    )));
+                }
+            })
+        }
+        if let Some(raw) = want_str(&mut values, "components.tabs.direction")? {
+            config.tabs.direction =
+                Some(paragraph_direction_from(&raw, "components.tabs.direction")?);
+        }
+        if let Some(raw) = want_str(&mut values, "components.breadcrumb.direction")? {
+            config.breadcrumb.direction = Some(paragraph_direction_from(
+                &raw,
+                "components.breadcrumb.direction",
+            )?);
+        }
+        if let Some(raw) = want_str(&mut values, "components.pagination.direction")? {
+            config.pagination.direction = Some(paragraph_direction_from(
+                &raw,
+                "components.pagination.direction",
+            )?);
+        }
+        if let Some(raw) = want_str(&mut values, "components.stepper.direction")? {
+            config.stepper.direction = Some(paragraph_direction_from(
+                &raw,
+                "components.stepper.direction",
+            )?);
+        }
+        if let Some(raw) = want_str(&mut values, "components.navigation_menu.direction")? {
+            config.navigation_menu.direction = Some(paragraph_direction_from(
+                &raw,
+                "components.navigation_menu.direction",
+            )?);
+        }
         config.sidebar.collapsed = want_bool(&mut values, "components.sidebar.collapsed")?;
         config.sidebar.width = want_positive(&mut values, "components.sidebar.width")?;
         config.sidebar.collapsed_width =
@@ -1882,6 +1928,9 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
             "property_grid",
             "file_explorer",
             "kanban",
+            "combobox",
+            "multi_select",
+            "autocomplete",
         ] {
             if let Some(raw) = want_str(&mut values, &format!("components.{name}.motion"))? {
                 component_motion_refs.push((name.to_string(), raw));
@@ -1949,9 +1998,6 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
         // no motion/effect fields, so only the accessible
         // label/description keys are consumed for them here.
         for name in [
-            "combobox",
-            "multi_select",
-            "autocomplete",
             "sidebar",
             "toolbar",
             "status_bar",

@@ -168,7 +168,8 @@ pub use crate::responsive::{
     ContainerCondition, Observed, ObservedEntry, ObservedHandler, ObservedVisibility, PeerSnapshot,
     PeerState, ResizeObserver, Responsive, ResponsiveCondition, ResponsiveOrientation,
     ScopeCondition, ScopeSnapshot, StyleScope, VisibilityObserver, clear_peer_state,
-    publish_peer_state,
+    publish_peer_state, resolve_layout_direction, resolve_layout_direction_for_texts,
+    wrap_responsive_rules,
 };
 pub use crate::richtext::{
     Callout, CalloutVariant, CodeBlock, RichText, SpanStyle, TextLink, TextSpan, measure_text,

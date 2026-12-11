@@ -2144,11 +2144,10 @@ impl Style {
             None => {}
         }
         if self.strikethrough == Some(true) {
-            element.text_style().get_or_insert_default().strikethrough =
-                Some(gpui::StrikethroughStyle {
-                    thickness: px(1.0),
-                    color: None,
-                });
+            element.text_style().strikethrough = Some(gpui::StrikethroughStyle {
+                thickness: px(1.0),
+                color: None,
+            });
         }
         if let Some(opacity) = self.opacity {
             element.style().opacity = Some(opacity.clamp(0.0, 1.0));
@@ -2211,7 +2210,7 @@ impl Style {
                 .foreground
                 .map(|color| color.resolve(theme))
                 .unwrap_or_else(|| theme.colors.get(SemanticColor::Foreground));
-            let text_style = element.text_style().get_or_insert_default();
+            let text_style = element.text_style();
             if let Some(white_space) = self.white_space {
                 text_style.white_space = Some(white_space.to_gpui());
             }

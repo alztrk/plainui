@@ -4,9 +4,8 @@ use crate::config::PlainUIConfig;
 use crate::style::StyleDirection;
 use crate::theme::Theme;
 use gpui::{
-    AlignContent, AlignItems, App, DefiniteLength, Display, Element, FlexDirection, FlexWrap,
-    InteractiveElement, IntoElement, JustifyContent, LayoutId, ParentElement, Refineable,
-    StyleRefinement, Styled, Window, px,
+    AlignContent, AlignItems, App, DefiniteLength, Display, FlexDirection, FlexWrap,
+    JustifyContent, LayoutId, StyleRefinement, Window, px,
 };
 use std::rc::Rc;
 
@@ -311,8 +310,7 @@ impl LayoutConfig {
 }
 
 /// Scroll-wheel handler.
-pub type ScrollHandler =
-    std::rc::Rc<dyn Fn(&gpui::ScrollWheelEvent, &mut Window, &mut App) + 'static>;
+pub type ScrollHandler = std::rc::Rc<dyn Fn(&gpui::ScrollEvent, &mut Window, &mut App) + 'static>;
 
 pub(super) fn child_scoped<R>(
     theme: &Option<Theme>,

@@ -349,6 +349,7 @@ pub fn point_in_polygon(point: Vec2, points: &[Vec2]) -> bool {
     let mut previous = points[points.len() - 1];
     for &current in points {
         inside ^= ray_cast_crosses(point, previous, current);
+        previous = current;
     }
     inside
 }

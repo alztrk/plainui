@@ -5,8 +5,8 @@
 
 use plainui::devtools::{DiagnosticsPanel, measure};
 use plainui::gpui::{
-    App, Application, Bounds, Context, IntoElement, ParentElement, Render, SharedString, Styled,
-    Window, WindowBounds, WindowOptions, div, prelude::*, px, size,
+    App, Bounds, Context, IntoElement, ParentElement, Render, SharedString, Styled, Window,
+    WindowBounds, WindowOptions, div, prelude::*, px, size,
 };
 use plainui::prelude::*;
 
@@ -43,7 +43,7 @@ impl Render for DevToolsView {
 fn main() {
     let measured: u64 = measure("example.setup", || 21 * 2);
     println!("measured example.setup = {measured} (see DevTools page for samples)");
-    Application::new()
+    gpui_platform::application()
         .with_assets(PlainUiAssets::new())
         .run(|cx: &mut App| {
             let _ = PlainUI::init(cx);
@@ -64,7 +64,7 @@ fn main() {
                     })
                 },
             )
-            .expect("devtools example window");
+            .detach_and_log_err(cx);
             cx.activate(true);
         });
 }

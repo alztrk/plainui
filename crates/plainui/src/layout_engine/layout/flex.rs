@@ -386,7 +386,7 @@ impl Flex {
     #[must_use]
     pub fn on_scroll(
         mut self,
-        handler: impl Fn(&gpui::ScrollWheelEvent, &mut Window, &mut App) + 'static,
+        handler: impl Fn(&gpui::ScrollEvent, &mut Window, &mut App) + 'static,
     ) -> Flex {
         self.on_scroll = Some(std::rc::Rc::new(handler));
         self
@@ -621,14 +621,6 @@ impl Element for FlexElement {
     }
 }
 
-impl IntoElement for FlexElement {
-    type Element = FlexElement;
-
-    fn into_element(self) -> FlexElement {
-        self
-    }
-}
-
 impl IntoElement for Flex {
     type Element = gpui::AnyElement;
 
@@ -644,7 +636,7 @@ impl IntoElement for Flex {
                     .clone()
                     .unwrap_or_else(|| gpui::ElementId::Name("plainui-flex-scroll".into()));
                 return <gpui::Div as gpui::InteractiveElement>::id(div(), scroll_id)
-                    .on_scroll_wheel(move |event, window, cx| {
+                    .on_scroll(move |event, window, cx| {
                         handler(event, window, cx);
                     })
                     .child(element)
@@ -669,7 +661,7 @@ impl IntoElement for Flex {
                     .clone()
                     .unwrap_or_else(|| gpui::ElementId::Name("plainui-flex-scroll".into()));
                 <gpui::Div as gpui::InteractiveElement>::id(div(), scroll_id)
-                    .on_scroll_wheel(move |event, window, cx| {
+                    .on_scroll(move |event, window, cx| {
                         handler(event, window, cx);
                     })
                     .child(element)

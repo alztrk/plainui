@@ -1,11 +1,10 @@
 //! glass_config (split from `effects.rs`; see the parent module docs).
 
-use crate::motion::{Interpolate, sanitize};
+use crate::motion::sanitize;
 use crate::style::StyleColor;
-use gpui::{Element, Hsla, IntoElement, Refineable, Styled};
+use gpui::Hsla;
 
 use super::config::*;
-use super::ext::*;
 use super::transform_filter::*;
 
 /// Legacy frosted-glass preset. Backdrop blur and saturation

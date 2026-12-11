@@ -1,10 +1,7 @@
 //! area (split from `scrollbar.rs`; see the parent module docs).
 
 use crate::theme::Theme;
-use gpui::{
-    AnyElement, AppContext, Element as GpuiElement, ElementId, InteractiveElement, IntoElement,
-    ParentElement, Pixels, Render, ScrollHandle, StatefulInteractiveElement, Styled, px,
-};
+use gpui::{AnyElement, ElementId, IntoElement, Pixels, ScrollHandle, px};
 
 use super::core::*;
 
@@ -159,8 +156,8 @@ pub fn scroll_item_into_view(handle: &ScrollHandle, item_index: usize, margin: S
     } else if content_bottom + margin.bottom > oy + view_h {
         oy = content_bottom + margin.bottom - view_h;
     }
-    ox = ox.clamp(0.0, f32::from(max_offset.width));
-    oy = oy.clamp(0.0, f32::from(max_offset.height));
+    ox = ox.clamp(0.0, f32::from(max_offset.x));
+    oy = oy.clamp(0.0, f32::from(max_offset.y));
     handle.set_offset(gpui::point(px(-ox), px(-oy)));
 }
 

@@ -650,7 +650,7 @@ impl MaskedInputState {
     /// Focus the inner field (blocked while disabled).
     pub fn focus(&self, window: &mut Window, cx: &mut App) {
         let handle = self.input.read(cx).focus_handle(cx);
-        handle.focus(window);
+        handle.focus(window, cx);
     }
 
     /// Whether the inner field currently has keyboard focus.

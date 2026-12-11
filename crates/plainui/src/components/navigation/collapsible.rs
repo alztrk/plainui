@@ -655,8 +655,6 @@ impl AccordionConfig {
         }
     }
 
-    /// Set disabled.
-    #[must_use]
     /// Set requested writing direction.
     #[must_use]
     pub const fn direction(mut self, value: ParagraphDirection) -> AccordionConfig {
@@ -664,6 +662,8 @@ impl AccordionConfig {
         self
     }
 
+    /// Set disabled.
+    #[must_use]
     pub const fn disabled(mut self, value: bool) -> AccordionConfig {
         self.disabled = Some(value);
         self

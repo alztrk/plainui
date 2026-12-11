@@ -371,15 +371,27 @@ impl CommandRegistry {
             .collect();
         for (id, keybinding, context) in entries {
             let Some(spec) = keybinding else { continue };
-            if !valid_keystroke_spec(&spec) {
+            if !valid_keystroke_spec(&spec, cx) {
                 skipped.push(format!("{id}: invalid keybinding {spec:?}"));
                 continue;
             }
-            bindings.push(KeyBinding::new(
-                &spec,
-                InvokePlainUiCommand { id: id.to_string() },
-                context,
-            ));
+            // 0.3.0: dynamic keybinding specs load through
+            // `KeyBinding::load` (resolves `secondary-` against the
+            // host OS); `KeyBinding::new` requires `&'static str`.
+            let context_predicate = context
+                .map(|context| gpui::KeyBindingContextPredicate::parse(context).unwrap())
+                .map(Rc::new);
+            bindings.push(
+                KeyBinding::load(
+                    &spec,
+                    Box::new(InvokePlainUiCommand { id: id.to_string() }),
+                    context_predicate,
+                    false,
+                    None,
+                    cx,
+                )
+                .unwrap(),
+            );
         }
         if !bindings.is_empty() {
             cx.bind_keys(bindings);
@@ -443,11 +455,11 @@ fn is_subsequence(needle: &str, haystack: &str) -> bool {
     true
 }
 
-fn valid_keystroke_spec(spec: &str) -> bool {
+fn valid_keystroke_spec(spec: &str, cx: &App) -> bool {
     !spec.trim().is_empty()
         && spec
             .split_whitespace()
-            .all(|token| gpui::Keystroke::parse(token).is_ok())
+            .all(|token| gpui::Keystroke::parse_with_os(token, cx.platform_info().os).is_ok())
 }
 
 thread_local! {

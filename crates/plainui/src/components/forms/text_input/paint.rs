@@ -4,9 +4,8 @@ use crate::semantic::SemanticColor;
 use crate::theme::resolve_theme;
 use crate::tokens::LineHeight;
 use gpui::{
-    App, Bounds, ElementId, ElementInputHandler, Entity, Focusable, GlobalElementId, Hsla,
-    InspectorElementId, IntoElement, LayoutId, PaintQuad, Pixels, Style, Styled, TextRun,
-    UnderlineStyle, Window, point, px, relative, size,
+    App, Bounds, ElementId, ElementInputHandler, Entity, GlobalElementId, Hsla, InspectorElementId,
+    LayoutId, PaintQuad, Pixels, Style, TextRun, UnderlineStyle, Window, point, px, relative, size,
 };
 
 use super::state::*;
@@ -21,14 +20,6 @@ pub(super) struct PaintState {
     pub(super) lines: Vec<PaintLine>,
     pub(super) selection_quads: Vec<PaintQuad>,
     pub(super) cursor_quad: Option<PaintQuad>,
-}
-
-impl IntoElement for TextPaintElement {
-    type Element = Self;
-
-    fn into_element(self) -> Self {
-        self
-    }
 }
 
 impl gpui::Element for TextPaintElement {
@@ -324,9 +315,14 @@ impl gpui::Element for TextPaintElement {
         let focused = self.input.read(cx).focused;
         let blink_visible = self.input.read(cx).blink_visible;
         for line in &prepaint.lines {
-            let _ = line
-                .line
-                .paint(line.bounds.origin, window.line_height(), window, cx);
+            let _ = line.line.paint(
+                line.bounds.origin,
+                window.line_height(),
+                gpui::TextAlign::Left,
+                None,
+                window,
+                cx,
+            );
         }
         if focused
             && blink_visible

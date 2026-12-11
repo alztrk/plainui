@@ -16,12 +16,7 @@
 //! Focus-visible (keyboard-only ring) is GPUI-`main`-only; on the pinned
 //! GPUI the ring follows GPUI focus styling — see `.dev/docs/research/GPUI_CAPABILITIES.md`.
 
-use crate::components::tooltip::IntoTooltipSpec;
-use crate::styling::TokenStyleExt;
-use gpui::{
-    App, ClickEvent, Div, InteractiveElement, IntoElement, MouseDownEvent, MouseUpEvent,
-    ParentElement, Stateful, StatefulInteractiveElement, Styled, Window,
-};
+use gpui::{App, ClickEvent, Div, MouseDownEvent, MouseUpEvent, Stateful, Window};
 use std::rc::Rc;
 
 /// Click/press handler shared by the button family.

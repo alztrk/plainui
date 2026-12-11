@@ -2,9 +2,9 @@
 
 use crate::lifecycle::path_key;
 use gpui::{
-    AnyElement, App, AppContext, Bounds, Element as GpuiElement, ElementId, GlobalElementId,
-    InspectorElementId, InteractiveElement, IntoElement, LayoutId, ParentElement, Pixels, Point,
-    ScrollHandle, Size, Style, Styled, Window, point, px, relative,
+    AnyElement, App, Bounds, Element as GpuiElement, ElementId, GlobalElementId,
+    InspectorElementId, LayoutId, Pixels, Point, ScrollHandle, Size, Style, Window, point, px,
+    relative,
 };
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
@@ -65,7 +65,7 @@ impl ScrollDriverState {
             }
             let snapped = axis_snap.snap_amount(
                 amount,
-                f32::from(max_offset.height),
+                f32::from(max_offset.y),
                 f32::from(bounds.size.height),
             );
             out.y = px(-snapped);
@@ -78,7 +78,7 @@ impl ScrollDriverState {
             }
             let snapped = axis_snap.snap_amount(
                 amount,
-                f32::from(max_offset.width),
+                f32::from(max_offset.x),
                 f32::from(bounds.size.width),
             );
             out.x = px(-snapped);
@@ -199,7 +199,7 @@ pub(super) fn publish_scroll_state(
         path: path.to_vec(),
         bounds,
         offset: handle.offset(),
-        max_offset: handle.max_offset(),
+        max_offset: handle.max_offset().into(),
         generation: crate::lifecycle::current_generation(),
     };
     SCROLL_PUBLISH.with(|registry| {
@@ -300,14 +300,6 @@ pub(super) struct ScrollDriver {
     pub(super) behavior: ScrollBehaviorConfig,
     pub(super) orientation: ScrollOrientation,
     pub(super) padding: ScrollPadding,
-}
-
-impl IntoElement for ScrollDriver {
-    type Element = Self;
-
-    fn into_element(self) -> Self {
-        self
-    }
 }
 
 impl GpuiElement for ScrollDriver {

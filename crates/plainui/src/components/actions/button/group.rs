@@ -11,14 +11,9 @@
 //! layout direction and the roving axis rather than published
 //! a11y state.
 
-use crate::components::tooltip::IntoTooltipSpec;
 use crate::connected::{GroupOrientation, GroupPosition};
 use crate::style::{Style, StyleProps};
-use crate::styling::TokenStyleExt;
-use gpui::{
-    AnyElement, App, FocusHandle, InteractiveElement, IntoElement, ParentElement,
-    StatefulInteractiveElement, Styled, Window, div,
-};
+use gpui::{AnyElement, App, FocusHandle, IntoElement, ParentElement, Styled, Window, div};
 use std::rc::Rc;
 
 use super::button::*;
@@ -380,7 +375,7 @@ impl IntoElement for ButtonGroup {
                         if let Some(next) =
                             crate::focus::roving_index(current, handles.len(), canonical)
                         {
-                            handles[next].focus(window);
+                            handles[next].focus(window, cx);
                             crate::focus::track(window, &handles[next]);
                             cx.stop_propagation();
                         }

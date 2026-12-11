@@ -6,8 +6,8 @@ use crate::style::{Style, StyleDirection};
 use crate::theme::{Theme, resolve_theme};
 use gpui::{
     App, Bounds, DefiniteLength, Display, Element, ElementId, GlobalElementId, InspectorElementId,
-    InteractiveElement, IntoElement, LayoutId, ParentElement, Pixels, Refineable,
-    Style as GpuiStyle, StyleRefinement, Styled, Window, div, px,
+    IntoElement, LayoutId, ParentElement, Pixels, Refineable, Style as GpuiStyle, StyleRefinement,
+    Styled, Window, div, px,
 };
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -165,13 +165,15 @@ impl GridTrackSize {
 
     fn to_gpui(&self) -> gpui::GridTrackSizingFunction {
         match self {
-            GridTrackSize::Px(v) => gpui::GridTrackSizingFunction::Length(px(*v)),
-            GridTrackSize::Percent(f) => gpui::GridTrackSizingFunction::Percent(*f),
-            GridTrackSize::Fr(f) => gpui::GridTrackSizingFunction::Fr(*f),
+            GridTrackSize::Px(value) => gpui::GridTrackSizingFunction::Length(px(*value)),
+            GridTrackSize::Percent(value) => gpui::GridTrackSizingFunction::Percent(*value),
+            GridTrackSize::Fr(value) => gpui::GridTrackSizingFunction::Fr(*value),
             GridTrackSize::Auto => gpui::GridTrackSizingFunction::Auto,
             GridTrackSize::MinContent => gpui::GridTrackSizingFunction::MinContent,
             GridTrackSize::MaxContent => gpui::GridTrackSizingFunction::MaxContent,
-            GridTrackSize::FitContent(v) => gpui::GridTrackSizingFunction::FitContent(px(*v)),
+            GridTrackSize::FitContent(value) => {
+                gpui::GridTrackSizingFunction::FitContent(px(*value))
+            }
             GridTrackSize::MinMax(min, max) => gpui::GridTrackSizingFunction::MinMax(
                 std::boxed::Box::new(min.to_gpui()),
                 std::boxed::Box::new(max.to_gpui()),
@@ -634,21 +636,28 @@ impl GridConfig {
     /// refinement (display must already be `Grid` or is set by
     /// the caller).
     pub fn apply_to_style(&self, style: &mut StyleRefinement) {
+        // 0.3.0: `grid_cols`/`grid_rows` are `GridTemplate`
+        // (repeat count + min-size policy); a plain count maps to
+        // `repeat(N, minmax(0, 1fr))` via `GridTemplateMinSize::Zero`.
+        let repeat_template = |count: u16| gpui::GridTemplate {
+            repeat: count,
+            min_size: gpui::GridTemplateMinSize::Zero,
+        };
         if let Some(cols) = self.cols {
-            style.grid_cols = Some(cols);
+            style.grid_cols = Some(repeat_template(cols));
         }
         if let Some(rows) = self.rows {
-            style.grid_rows = Some(rows);
+            style.grid_rows = Some(repeat_template(rows));
         }
         if self.areas_valid() && !self.areas.is_empty() {
             if self.rows.is_none() && self.row_template.is_empty() {
                 if let Ok(rows) = u16::try_from(self.areas.len()) {
-                    style.grid_rows = Some(rows.max(1));
+                    style.grid_rows = Some(repeat_template(rows.max(1)));
                 }
             }
             if self.cols.is_none() && self.column_template.is_empty() {
                 if let Ok(columns) = u16::try_from(self.areas.first().map_or(0, Vec::len)) {
-                    style.grid_cols = Some(columns.max(1));
+                    style.grid_cols = Some(repeat_template(columns.max(1)));
                 }
             }
         }
@@ -1159,14 +1168,6 @@ impl Element for GridAreaChild {
     }
 }
 
-impl IntoElement for GridAreaChild {
-    type Element = GridAreaChild;
-
-    fn into_element(self) -> GridAreaChild {
-        self
-    }
-}
-
 /// Custom element used when a [`Grid`] has responsive rules:
 /// track templates are computed in `request_layout` from the
 /// live viewport / container measurements.
@@ -1252,13 +1253,5 @@ impl crate::gpui::Element for GridElement {
                 }
             }
         }
-    }
-}
-
-impl IntoElement for GridElement {
-    type Element = GridElement;
-
-    fn into_element(self) -> GridElement {
-        self
     }
 }

@@ -62,6 +62,7 @@ use gpui::{
 };
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::sync::Arc;
 
 /// OTP change handler receiving the new digit string.
 pub type OtpChangeHandler = Rc<dyn Fn(String, &mut Window, &mut App) + 'static>;
@@ -565,7 +566,7 @@ impl IntoElement for OTPInput {
             };
             let mut bx = div()
                 .id(gpui::ElementId::NamedChild(
-                    Box::new(self.id.clone()),
+                    Arc::new(self.id.clone()),
                     format!("box-{index}").into(),
                 ))
                 .flex()
@@ -597,7 +598,7 @@ impl IntoElement for OTPInput {
                 let click_focus = self.focus_handle.clone();
                 bx = bx.on_click(move |_event: &ClickEvent, window, cx| {
                     if let Some(focus) = &click_focus {
-                        focus.focus(window);
+                        focus.focus(window, cx);
                     }
                     // Move the caret to this box: keep digits
                     // before it and drop the rest (retype from
@@ -682,7 +683,7 @@ impl IntoElement for OTPInput {
                                 handle.set_caret(current.chars().count());
                             }
                         }
-                        _ if event.keystroke.modifiers.secondary() && key == "v" => {
+                        _ if event.keystroke.modifiers.secondary(cx) && key == "v" => {
                             if let Some(text) =
                                 cx.read_from_clipboard().and_then(|item| item.text())
                             {
@@ -706,9 +707,9 @@ impl IntoElement for OTPInput {
                     }
                 });
                 let focus = self.focus_handle.clone();
-                root = root.on_click(move |_event: &ClickEvent, window, _cx| {
+                root = root.on_click(move |_event: &ClickEvent, window, cx| {
                     if let Some(handle) = &focus {
-                        handle.focus(window);
+                        handle.focus(window, cx);
                     }
                 });
             }

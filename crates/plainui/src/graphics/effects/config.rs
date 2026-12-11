@@ -1,16 +1,12 @@
 //! config (split from `effects.rs`; see the parent module docs).
 
-use crate::motion::{Interpolate, sanitize};
+use crate::motion::sanitize;
 use crate::style::StyleColor;
 use crate::theme::Theme;
 use crate::tokens::ShadowLevel;
-use gpui::{
-    AbsoluteLength, Background, Bounds, BoxShadow, Element, Hsla, IntoElement, Pixels, Refineable,
-    Styled, px,
-};
+use gpui::{AbsoluteLength, Background, Bounds, BoxShadow, Hsla, Pixels, Styled, px};
 
 use super::capabilities::*;
-use super::ext::*;
 use super::gradient::*;
 use super::transform_filter::*;
 

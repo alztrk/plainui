@@ -5,13 +5,12 @@ use crate::style::StyleColor;
 use crate::theme::Theme;
 use gpui::{
     AnyElement, App, Bounds, Element, ElementId, GlobalElementId, Hsla, InspectorElementId,
-    IntoElement, LayoutId, Pixels, Refineable, Styled, Window, div,
+    IntoElement, LayoutId, Pixels, Window, div,
 };
 use std::time::{Duration, Instant};
 
 use super::capabilities::*;
 use super::config::*;
-use super::ext::*;
 use super::gradient::*;
 use super::transform_filter::*;
 use super::view::*;
@@ -592,13 +591,5 @@ impl Element for TransitionView {
             window,
             cx,
         );
-    }
-}
-
-impl IntoElement for TransitionView {
-    type Element = TransitionView;
-
-    fn into_element(self) -> TransitionView {
-        self
     }
 }

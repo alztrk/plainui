@@ -426,7 +426,7 @@ impl NavigationMenu {
             .sections
             .iter()
             .flat_map(|section| section.items.iter())
-            .map(|item| &**item.label)
+            .map(|item| &*item.label)
             .collect();
         resolve_layout_direction_for_texts(self.direction, &samples)
     }

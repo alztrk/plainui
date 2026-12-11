@@ -2,8 +2,8 @@
 
 use crate::theme::Theme;
 use gpui::{
-    AnyElement, Div, Element, ElementId, FocusHandle, InteractiveElement, IntoElement,
-    ParentElement, Stateful, Styled, div,
+    AnyElement, Div, ElementId, FocusHandle, InteractiveElement, IntoElement, ParentElement,
+    Stateful, Styled, div,
 };
 
 use super::component::*;

@@ -4,10 +4,7 @@ use crate::components::tooltip::{IntoTooltipSpec, TooltipSpec};
 use crate::connected::GroupOrientation;
 use crate::style::{Style, StyleProps};
 use crate::theme::{Theme, resolve_theme};
-use gpui::{
-    AnyElement, App, ClickEvent, ElementId, FocusHandle, InteractiveElement, IntoElement,
-    StatefulInteractiveElement, Styled, Window,
-};
+use gpui::{AnyElement, App, ClickEvent, ElementId, FocusHandle, IntoElement, Window};
 use std::rc::Rc;
 
 use super::core_render::*;

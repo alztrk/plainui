@@ -2,11 +2,10 @@
 
 use crate::theme::Theme;
 use crate::tokens::{ShadowLevel, Weight};
-use gpui::{CursorStyle, Hsla, Overflow, Pixels, Styled, TextAlign, px};
+use gpui::{CursorStyle, Hsla, Overflow, Pixels, TextAlign, px};
 
 use super::color::*;
 use super::length::*;
-use super::props::*;
 
 /// Overflow behaviour for one axis (maps to GPUI `Overflow`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]

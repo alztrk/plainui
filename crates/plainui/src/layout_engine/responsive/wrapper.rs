@@ -4,7 +4,7 @@ use crate::style::Style;
 use crate::theme::{Theme, resolve_theme};
 use gpui::{
     AnyElement, App, Bounds, Element, GlobalElementId, InspectorElementId, IntoElement, LayoutId,
-    ParentElement, Pixels, Refineable, Size, Style as GpuiStyle, Window,
+    Pixels, Refineable, Size, Style as GpuiStyle, Window,
 };
 
 use super::conditions::*;
@@ -214,14 +214,6 @@ impl Element for ResponsiveView {
     }
 }
 
-impl IntoElement for ResponsiveView {
-    type Element = ResponsiveView;
-
-    fn into_element(self) -> ResponsiveView {
-        self
-    }
-}
-
 /// Measuring wrapper published by `Container::query_container`:
 /// records its bounds (bucketed) under its name during prepaint.
 pub struct ContainerMeasure {
@@ -350,13 +342,5 @@ impl Element for ContainerMeasure {
         cx: &mut App,
     ) {
         self.child.borrow_mut().paint(window, cx);
-    }
-}
-
-impl IntoElement for ContainerMeasure {
-    type Element = ContainerMeasure;
-
-    fn into_element(self) -> ContainerMeasure {
-        self
     }
 }

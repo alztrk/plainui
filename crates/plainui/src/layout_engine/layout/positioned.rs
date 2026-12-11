@@ -4,8 +4,7 @@ use crate::style::{Style, StyleDirection, StyleLength};
 use crate::theme::{Theme, resolve_theme};
 use gpui::{
     App, Bounds, DefiniteLength, Display, Element, ElementId, GlobalElementId, InspectorElementId,
-    IntoElement, LayoutId, ParentElement, Pixels, Refineable, Size, Style as GpuiStyle, Styled,
-    Window, px,
+    IntoElement, LayoutId, Pixels, Refineable, Size, Style as GpuiStyle, Window, px,
 };
 
 use super::primitives::*;
@@ -405,14 +404,6 @@ impl Element for Fixed {
     }
 }
 
-impl IntoElement for Fixed {
-    type Element = Fixed;
-
-    fn into_element(self) -> Fixed {
-        self
-    }
-}
-
 /// Scroll-sticky positioning element: in flow normally; when
 /// scrolling would move it past its inset inside the nearest
 /// ancestor `ScrollArea`, it pins to the inset, releasing at its
@@ -721,14 +712,6 @@ impl Element for Sticky {
     }
 }
 
-impl IntoElement for Sticky {
-    type Element = Sticky;
-
-    fn into_element(self) -> Sticky {
-        self
-    }
-}
-
 /// Scroll axis for [`ScrollLinked`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
 pub enum ScrollLinkedAxis {
@@ -944,13 +927,5 @@ impl Element for ScrollLinked {
         if let Some(child) = &mut self.child {
             child.paint(window, cx);
         }
-    }
-}
-
-impl IntoElement for ScrollLinked {
-    type Element = ScrollLinked;
-
-    fn into_element(self) -> ScrollLinked {
-        self
     }
 }

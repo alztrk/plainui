@@ -2,7 +2,7 @@
 
 use crate::colors::Oklch;
 use crate::style::StyleColor;
-use gpui::{Hsla, Pixels, Styled, px};
+use gpui::{Hsla, Pixels, px};
 
 /// Easing curves. All evaluation is allocation-free; cubic-bezier
 /// is solved numerically (bisection on the parametric curve, which

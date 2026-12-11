@@ -696,14 +696,6 @@ struct SliderPaint {
     bounds_sink: Rc<RefCell<Option<Bounds<Pixels>>>>,
 }
 
-impl IntoElement for SliderPaint {
-    type Element = Self;
-
-    fn into_element(self) -> Self {
-        self
-    }
-}
-
 impl GpuiElement for SliderPaint {
     type RequestLayoutState = ();
     type PrepaintState = ();

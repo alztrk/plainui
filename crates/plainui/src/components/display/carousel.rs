@@ -57,6 +57,7 @@ use gpui::{
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// Carousel page-change handler receiving the new page index.
@@ -645,14 +646,6 @@ impl Element for CarouselAutoplayDriver {
     }
 }
 
-impl IntoElement for CarouselAutoplayDriver {
-    type Element = CarouselAutoplayDriver;
-
-    fn into_element(self) -> CarouselAutoplayDriver {
-        self
-    }
-}
-
 impl Carousel {
     /// Controlled carousel showing `page` (clamped to the last
     /// slotted page at render).
@@ -1006,7 +999,7 @@ impl IntoElement for Carousel {
             match self.slide_animation {
                 Some(config) => crate::motion::AnimatedView::new(
                     gpui::ElementId::NamedChild(
-                        Box::new(comp_id.clone()),
+                        Arc::new(comp_id.clone()),
                         current.to_string().into(),
                     ),
                     page,
@@ -1217,7 +1210,7 @@ impl IntoElement for Carousel {
                 let label = if index == current { "●" } else { "○" };
                 let dot = Button::with_id(
                     gpui::ElementId::NamedChild(
-                        Box::new(comp_id.clone()),
+                        Arc::new(comp_id.clone()),
                         index.to_string().into(),
                     ),
                     label,

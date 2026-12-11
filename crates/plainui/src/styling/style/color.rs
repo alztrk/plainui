@@ -3,9 +3,7 @@
 use crate::colors::{ColorFamily, Shade};
 use crate::semantic::SemanticColor;
 use crate::theme::Theme;
-use gpui::{Hsla, Styled};
-
-use super::props::*;
+use gpui::Hsla;
 
 /// A palette colour reference: one of the original PlainUI OKLCH
 /// families at one perceptual shade step. Resolve against the raw

@@ -53,6 +53,7 @@ use gpui::{
     ParentElement, StatefulInteractiveElement, Styled, Window, div, px,
 };
 use std::rc::Rc;
+use std::sync::Arc;
 
 /// Move handler: `(card_id, from_column, to_column, index)`.
 pub type KanbanMoveHandler =
@@ -549,7 +550,7 @@ fn kanban_key_down(
         return;
     };
     let card_id = card.id.clone();
-    let ctrl = event.keystroke.modifiers.control || event.keystroke.modifiers.secondary();
+    let ctrl = event.keystroke.modifiers.control || event.keystroke.modifiers.secondary(cx);
     match event.keystroke.key.as_str() {
         "down" | "up" => {
             let mut behavior = SelectionBehavior::new(column.cards.len()).wrap(false);
@@ -661,8 +662,8 @@ impl IntoElement for Kanban {
         for (column_ix, column) in columns.iter().enumerate() {
             let mut column_el = div()
                 .id(ElementId::NamedChild(
-                    Box::new(ElementId::NamedChild(
-                        Box::new(comp_id.clone()),
+                    Arc::new(ElementId::NamedChild(
+                        Arc::new(comp_id.clone()),
                         "column".into(),
                     )),
                     column_ix.to_string().into(),
@@ -738,8 +739,8 @@ impl IntoElement for Kanban {
                 };
                 let source = DragSource::new(
                     ElementId::NamedChild(
-                        Box::new(ElementId::NamedChild(
-                            Box::new(comp_id.clone()),
+                        Arc::new(ElementId::NamedChild(
+                            Arc::new(comp_id.clone()),
                             "card-source".into(),
                         )),
                         format!("{}:{card_ix}", column.id).into(),
@@ -757,8 +758,8 @@ impl IntoElement for Kanban {
                 let card_wrapped = wrap_accessible(source.into_any_element(), card_info, None);
                 let target = DropTarget::new(
                     ElementId::NamedChild(
-                        Box::new(ElementId::NamedChild(
-                            Box::new(comp_id.clone()),
+                        Arc::new(ElementId::NamedChild(
+                            Arc::new(comp_id.clone()),
                             "card-target".into(),
                         )),
                         format!("{}:{card_ix}", column.id).into(),
@@ -787,8 +788,8 @@ impl IntoElement for Kanban {
             // Tail target: append at the end of this column.
             let tail = DropTarget::new(
                 ElementId::NamedChild(
-                    Box::new(ElementId::NamedChild(
-                        Box::new(comp_id.clone()),
+                    Arc::new(ElementId::NamedChild(
+                        Arc::new(comp_id.clone()),
                         "column-tail".into(),
                     )),
                     column_ix.to_string().into(),

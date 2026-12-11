@@ -5,8 +5,8 @@ use crate::styling::TokenStyleExt;
 use crate::theme::resolve_theme;
 use crate::tokens::LineHeight;
 use gpui::{
-    Context, EntityInputHandler, Focusable, InteractiveElement, IntoElement, MouseButton,
-    ParentElement, Render, StatefulInteractiveElement, Styled, Window, div, point, px,
+    Context, EntityInputHandler, InteractiveElement, IntoElement, MouseButton, ParentElement,
+    Render, StatefulInteractiveElement, Styled, Window, div, point, px,
 };
 
 use super::config::*;

@@ -406,7 +406,7 @@ impl Stepper {
     /// Resolved writing direction for the current steps.
     #[must_use]
     pub fn resolved_direction(&self) -> TextLayoutDirection {
-        let samples: Vec<&str> = self.steps.iter().map(|step| &**step.title).collect();
+        let samples: Vec<&str> = self.steps.iter().map(|step| &*step.title).collect();
         resolve_layout_direction_for_texts(self.direction, &samples)
     }
 

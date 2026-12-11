@@ -33,10 +33,7 @@ use crate::components::display::separator::Orientation;
 use crate::layout_engine::layout::Split;
 use crate::style::{Style, StyleProps};
 use crate::theme::{Theme, resolve_theme};
-use gpui::{
-    AnyElement, ElementId, InteractiveElement, IntoElement, ParentElement,
-    StatefulInteractiveElement, Styled, div,
-};
+use gpui::{AnyElement, ElementId, InteractiveElement, IntoElement, ParentElement, Styled, div};
 use std::rc::Rc;
 
 /// Ratio-change handler receiving the new first-pane ratio

@@ -1,13 +1,9 @@
 //! button_config (split from `button.rs`; see the parent module docs).
 
-use crate::components::tooltip::IntoTooltipSpec;
 use crate::effects::EffectConfig;
 use crate::motion::{AnimationConfig, AnimationTrigger};
 use crate::style::{Style, StyleProps};
-use crate::styling::TokenStyleExt;
-use gpui::{
-    CursorStyle, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement, Styled,
-};
+use gpui::CursorStyle;
 
 use super::core_types::*;
 

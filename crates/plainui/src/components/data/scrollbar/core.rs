@@ -3,10 +3,10 @@
 use crate::semantic::SemanticColor;
 use crate::theme::{Theme, resolve_theme};
 use gpui::{
-    AnyElement, App, AppContext, Bounds, Div, Element as GpuiElement, ElementId, FocusHandle,
+    AnyElement, App, AppContext, Bounds, Element as GpuiElement, ElementId, FocusHandle,
     GlobalElementId, Hsla, InspectorElementId, InteractiveElement, IntoElement, LayoutId,
     MouseButton, MouseDownEvent, ParentElement, Pixels, Point, Render, ScrollHandle, Size,
-    Stateful, StatefulInteractiveElement, Style, Styled, Window, div, point, px, relative, size,
+    StatefulInteractiveElement, Style, Styled, Window, div, point, px, relative, size,
 };
 use std::rc::Rc;
 
@@ -280,14 +280,14 @@ pub(super) fn set_scroll_amounts(
     let new_x = if scroll_x {
         amount_x
             .unwrap_or_else(|| -f32::from(current.x))
-            .clamp(0.0, f32::from(max_offset.width).max(0.0))
+            .clamp(0.0, f32::from(max_offset.x).max(0.0))
     } else {
         -f32::from(current.x)
     };
     let new_y = if scroll_y {
         amount_y
             .unwrap_or_else(|| -f32::from(current.y))
-            .clamp(0.0, f32::from(max_offset.height).max(0.0))
+            .clamp(0.0, f32::from(max_offset.y).max(0.0))
     } else {
         -f32::from(current.y)
     };
@@ -332,8 +332,8 @@ pub(super) fn apply_scroll_key(
         "pageup" if scroll_x => (Some(amount_x - f32::from(bounds.size.width)), None),
         "home" => (scroll_x.then_some(0.0), scroll_y.then_some(0.0)),
         "end" => (
-            scroll_x.then_some(f32::from(max_offset.width)),
-            scroll_y.then_some(f32::from(max_offset.height)),
+            scroll_x.then_some(f32::from(max_offset.x)),
+            scroll_y.then_some(f32::from(max_offset.y)),
         ),
         _ => return false,
     };
@@ -578,14 +578,6 @@ pub(super) struct ScrollbarPaint {
     pub(super) runtime: Rc<std::cell::RefCell<ScrollbarRuntime>>,
 }
 
-impl IntoElement for ScrollbarPaint {
-    type Element = Self;
-
-    fn into_element(self) -> Self {
-        self
-    }
-}
-
 impl GpuiElement for ScrollbarPaint {
     type RequestLayoutState = ();
     type PrepaintState = ();
@@ -642,17 +634,17 @@ impl GpuiElement for ScrollbarPaint {
             runtime.last_offset = offset;
             runtime.last_activity = std::time::Instant::now();
         }
-        let extent_changed = max_offset != runtime.last_max_offset
+        let extent_changed = gpui::Size::from(max_offset) != runtime.last_max_offset
             || bounds.size != runtime.last_painted_bounds.size;
         if extent_changed {
-            runtime.last_max_offset = max_offset;
+            runtime.last_max_offset = max_offset.into();
             runtime.last_painted_bounds = bounds;
         }
         let vertical = self.orientation != ScrollOrientation::Horizontal;
         let max_amount = if vertical {
-            f32::from(max_offset.height)
+            f32::from(max_offset.y)
         } else {
-            f32::from(max_offset.width)
+            f32::from(max_offset.x)
         };
         let visible = runtime.is_visible(self.visibility, max_amount, hovered);
         // Schedule a follow-up frame when (a) the overflow extent
@@ -693,14 +685,14 @@ impl GpuiElement for ScrollbarPaint {
             (
                 f32::from(bounds.size.height),
                 f32::from(viewport.size.height),
-                f32::from(max_offset.height),
+                f32::from(max_offset.y),
                 f32::from(-offset.y),
             )
         } else {
             (
                 f32::from(bounds.size.width),
                 f32::from(viewport.size.width),
-                f32::from(max_offset.width),
+                f32::from(max_offset.x),
                 f32::from(-offset.x),
             )
         };
@@ -824,12 +816,9 @@ impl IntoElement for Scrollbar {
                 let max_offset = handle.max_offset();
                 let viewport = handle.bounds();
                 let (max_amount, viewport_len) = if vertical {
-                    (
-                        f32::from(max_offset.height),
-                        f32::from(viewport.size.height),
-                    )
+                    (f32::from(max_offset.y), f32::from(viewport.size.height))
                 } else {
-                    (f32::from(max_offset.width), f32::from(viewport.size.width))
+                    (f32::from(max_offset.x), f32::from(viewport.size.width))
                 };
                 if max_amount <= 0.0 {
                     return;
@@ -932,8 +921,8 @@ impl IntoElement for Scrollbar {
                 let viewport = dynamic_handle.bounds();
                 let amount_x = -f32::from(offset.x);
                 let amount_y = -f32::from(offset.y);
-                let max_x = f32::from(max_offset.width);
-                let max_y = f32::from(max_offset.height);
+                let max_x = f32::from(max_offset.x);
+                let max_y = f32::from(max_offset.y);
                 info.scroll_offset_x = Some(f64::from(amount_x));
                 info.scroll_offset_y = Some(f64::from(amount_y));
                 info.scroll_viewport_width = Some(f64::from(f32::from(viewport.size.width)));
@@ -1016,7 +1005,7 @@ impl IntoElement for Scrollbar {
                         set_scroll_amounts(
                             handle,
                             orientation,
-                            Some(fraction * f32::from(max_offset.width)),
+                            Some(fraction * f32::from(max_offset.x)),
                             None,
                         );
                     } else {
@@ -1024,7 +1013,7 @@ impl IntoElement for Scrollbar {
                             handle,
                             orientation,
                             None,
-                            Some(fraction * f32::from(max_offset.height)),
+                            Some(fraction * f32::from(max_offset.y)),
                         );
                     }
                     Ok(())
@@ -1034,10 +1023,10 @@ impl IntoElement for Scrollbar {
                     vertical_percent,
                 } => {
                     let amount_x = horizontal_percent.map(|percent| {
-                        ((percent.clamp(0.0, 100.0) / 100.0) as f32) * f32::from(max_offset.width)
+                        ((percent.clamp(0.0, 100.0) / 100.0) as f32) * f32::from(max_offset.x)
                     });
                     let amount_y = vertical_percent.map(|percent| {
-                        ((percent.clamp(0.0, 100.0) / 100.0) as f32) * f32::from(max_offset.height)
+                        ((percent.clamp(0.0, 100.0) / 100.0) as f32) * f32::from(max_offset.y)
                     });
                     if amount_x.is_none() && amount_y.is_none() {
                         return Err(ActionError::InvalidValue);

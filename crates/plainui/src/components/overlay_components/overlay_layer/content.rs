@@ -3,8 +3,8 @@
 use crate::overlay::{OverlayConfig, OverlayFrame, compute_overlay};
 use gpui::{
     AnyElement, App, Bounds, ContentMask, Display, Element, ElementId, GlobalElementId,
-    HitboxBehavior, InspectorElementId, IntoElement, LayoutId, Pixels, Position, Size, Style,
-    Window, point, px, size,
+    HitboxBehavior, InspectorElementId, LayoutId, Pixels, Position, Size, Style, Window, point, px,
+    size,
 };
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -279,13 +279,5 @@ impl Element for OverlayContent {
                 self.content.paint(window, _cx);
             },
         );
-    }
-}
-
-impl IntoElement for OverlayContent {
-    type Element = OverlayContent;
-
-    fn into_element(self) -> OverlayContent {
-        self
     }
 }

@@ -5,7 +5,9 @@
 mod tests {
     use super::super::*;
     use crate::components::Button;
-    use gpui::{Context, IntoElement, Modifiers, ParentElement, TestAppContext, div, point, px};
+    use gpui::{
+        Context, IntoElement, Modifiers, ParentElement, Styled, TestAppContext, div, point, px,
+    };
     use std::cell::Cell;
     use std::rc::Rc;
 

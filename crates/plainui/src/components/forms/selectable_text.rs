@@ -487,7 +487,7 @@ impl SelectableTextState {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.focus_handle.focus(window);
+        self.focus_handle.focus(window, cx);
         self.is_selecting = true;
         if event.click_count >= 2 && self.selection_enabled() {
             let at = self.index_for_mouse_position(self.localize_point(window.mouse_position()));
@@ -549,14 +549,6 @@ impl gpui::Focusable for SelectableTextState {
 
 struct SelectablePaintElement {
     state: gpui::Entity<SelectableTextState>,
-}
-
-impl IntoElement for SelectablePaintElement {
-    type Element = Self;
-
-    fn into_element(self) -> Self {
-        self
-    }
 }
 
 impl gpui::Element for SelectablePaintElement {
@@ -707,9 +699,14 @@ impl gpui::Element for SelectablePaintElement {
             window.paint_quad(quad.clone());
         }
         for line in &prepaint.0 {
-            let _ = line
-                .line
-                .paint(line.bounds.origin, window.line_height(), window, cx);
+            let _ = line.line.paint(
+                line.bounds.origin,
+                window.line_height(),
+                gpui::TextAlign::Left,
+                None,
+                window,
+                cx,
+            );
         }
         self.state.update(cx, |state, _cx| {
             state.last_lines.clone_from(&prepaint.0);
@@ -885,8 +882,8 @@ mod tests {
         let text = root.update(cx, |root, _cx| root.text.clone());
         // Focus so keyboard/action dispatch reaches the selectable view.
         cx.update(|window, cx| {
-            text.update(cx, |state, _cx| {
-                state.focus_handle.focus(window);
+            text.update(cx, |state, cx| {
+                state.focus_handle.focus(window, cx);
             });
         });
         cx.simulate_mouse_down(

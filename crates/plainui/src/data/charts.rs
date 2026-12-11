@@ -1659,7 +1659,7 @@ impl IntoElement for Sparkline {
 
     fn into_element(self) -> AnyElement {
         let theme = resolve_theme(None);
-        let mut color = self
+        let color = self
             .color
             .as_ref()
             .map_or_else(|| theme.colors.primary, |c| c.resolve(&theme));

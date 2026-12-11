@@ -2,7 +2,7 @@
 
 use gpui::{
     AnyElement, App, Bounds, Element, GlobalElementId, InspectorElementId, IntoElement, LayoutId,
-    ParentElement, Pixels, Size, Style as GpuiStyle, Window,
+    Pixels, Size, Style as GpuiStyle, Window,
 };
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -276,13 +276,5 @@ impl Element for Observed {
         cx: &mut App,
     ) {
         self.child.paint(window, cx);
-    }
-}
-
-impl IntoElement for Observed {
-    type Element = Observed;
-
-    fn into_element(self) -> Observed {
-        self
     }
 }

@@ -1,13 +1,9 @@
 //! spec (split from `tooltip.rs`; see the parent module docs).
 
 use crate::overlay::{DEFAULT_OVERLAY_GAP, OverlayConfig, OverlayMode, OverlayPlacement};
-use crate::styling::TokenStyleExt;
 use crate::text_engine::ParagraphDirection;
 use crate::theme::Theme;
-use gpui::{
-    AnyElement, Element, ElementId, FocusHandle, InteractiveElement, IntoElement, ParentElement,
-    Styled, point, px,
-};
+use gpui::{AnyElement, Element, ElementId, FocusHandle, IntoElement, point, px};
 use std::time::Duration;
 
 use super::component::*;

@@ -50,6 +50,7 @@ use gpui::{
 };
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::sync::Arc;
 
 /// Range change handler receiving the new `(low, high)` value.
 pub type RangeSliderHandler = Rc<dyn Fn((f32, f32), &mut Window, &mut App) + 'static>;
@@ -825,14 +826,6 @@ struct RangeSliderPaint {
     bounds_sink: Rc<RefCell<Option<Bounds<Pixels>>>>,
 }
 
-impl IntoElement for RangeSliderPaint {
-    type Element = Self;
-
-    fn into_element(self) -> Self {
-        self
-    }
-}
-
 impl GpuiElement for RangeSliderPaint {
     type RequestLayoutState = ();
     type PrepaintState = ();
@@ -1044,7 +1037,7 @@ impl IntoElement for RangeSlider {
         // handlers stay on the outer element (events bubble).
         let mut inner = div()
             .id(ElementId::NamedChild(
-                Box::new(comp_id.clone()),
+                Arc::new(comp_id.clone()),
                 gpui::SharedString::from("thumb-high"),
             ))
             .relative()

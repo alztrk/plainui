@@ -1,7 +1,6 @@
 //! config (split from `select.rs`; see the parent module docs).
 
 use crate::style::StyleProps;
-use gpui::{StatefulInteractiveElement, Styled};
 
 /// Reusable select configuration (static data only; callbacks and
 /// runtime state stay on the builder). Apply with `.config(..)`:

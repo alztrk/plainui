@@ -2,8 +2,8 @@
 
 use crate::theme::{Theme, resolve_theme};
 use gpui::{
-    AnyElement, Div, Element as GpuiElement, ElementId, InteractiveElement, IntoElement,
-    ParentElement, Pixels, StatefulInteractiveElement, Styled, div, px,
+    AnyElement, Div, ElementId, InteractiveElement, IntoElement, ParentElement, Pixels,
+    StatefulInteractiveElement, Styled, div, px,
 };
 
 use super::area::*;
@@ -113,11 +113,11 @@ impl IntoElement for ScrollArea {
                     info.scroll_viewport_height = Some(f64::from(f32::from(viewport.size.height)));
                     info.scroll_content_width = Some(
                         f64::from(f32::from(viewport.size.width))
-                            + f64::from(f32::from(max_offset.width)),
+                            + f64::from(f32::from(max_offset.x)),
                     );
                     info.scroll_content_height = Some(
                         f64::from(f32::from(viewport.size.height))
-                            + f64::from(f32::from(max_offset.height)),
+                            + f64::from(f32::from(max_offset.y)),
                     );
                 },
             )
@@ -133,13 +133,13 @@ impl IntoElement for ScrollArea {
                     } => {
                         let new_x = match horizontal_percent {
                             Some(percent) => px((-(percent.clamp(0.0, 100.0) / 100.0)
-                                * f64::from(f32::from(max_offset.width)))
+                                * f64::from(f32::from(max_offset.x)))
                                 as f32),
                             None => current.x,
                         };
                         let new_y = match vertical_percent {
                             Some(percent) => px((-(percent.clamp(0.0, 100.0) / 100.0)
-                                * f64::from(f32::from(max_offset.height)))
+                                * f64::from(f32::from(max_offset.y)))
                                 as f32),
                             None => current.y,
                         };
@@ -194,8 +194,8 @@ impl IntoElement for ScrollArea {
                         } else if child_bottom + scroll_padding.bottom > offset_y + view_h {
                             offset_y = child_bottom + scroll_padding.bottom - view_h;
                         }
-                        let new_x = (-offset_x).clamp(-f32::from(max_offset.width), 0.0);
-                        let new_y = (-offset_y).clamp(-f32::from(max_offset.height), 0.0);
+                        let new_x = (-offset_x).clamp(-f32::from(max_offset.x), 0.0);
+                        let new_y = (-offset_y).clamp(-f32::from(max_offset.y), 0.0);
                         apply_scroll_target(
                             window,
                             &scroll_area_id,
@@ -269,15 +269,13 @@ impl IntoElement for ScrollArea {
             let wheel_handle = self.handle.clone();
             let overscroll_x = effective_overscroll_x;
             let overscroll_y = effective_overscroll_y;
-            viewport = viewport.on_scroll_wheel(move |event, window, cx| {
+            viewport = viewport.on_scroll(move |event, window, cx| {
                 let delta = event.delta.pixel_delta(window.line_height());
                 let offset = wheel_handle.offset();
                 let max_offset = wheel_handle.max_offset();
                 let mut stop = false;
                 if overscroll_y != OverscrollBehavior::Auto {
-                    if delta.y < px(0.0)
-                        && -f32::from(offset.y) >= f32::from(max_offset.height) - 0.5
-                    {
+                    if delta.y < px(0.0) && -f32::from(offset.y) >= f32::from(max_offset.y) - 0.5 {
                         stop = true;
                     }
                     if delta.y > px(0.0) && offset.y >= px(0.0) {
@@ -290,9 +288,7 @@ impl IntoElement for ScrollArea {
                     }
                 }
                 if overscroll_x != OverscrollBehavior::Auto {
-                    if delta.x < px(0.0)
-                        && -f32::from(offset.x) >= f32::from(max_offset.width) - 0.5
-                    {
+                    if delta.x < px(0.0) && -f32::from(offset.x) >= f32::from(max_offset.x) - 0.5 {
                         stop = true;
                     }
                     if delta.x > px(0.0) && offset.x >= px(0.0) {
@@ -473,6 +469,7 @@ impl IntoElement for ScrollArea {
 #[allow(clippy::float_cmp)]
 mod tests {
     use super::*;
+    #[test]
     fn thumb_geometry_scales_and_clamps() {
         // No overflow: full-track thumb.
         let (pos, len) = thumb_geometry(100.0, 100.0, 0.0, 0.0, 24.0);

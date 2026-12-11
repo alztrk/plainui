@@ -28,6 +28,7 @@ use gpui::{
 };
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::Arc;
 
 /// Row selection handler receiving the selected row index.
 pub type ListViewSelectHandler = Rc<dyn Fn(usize, &mut Window, &mut App) + 'static>;
@@ -410,8 +411,8 @@ impl IntoElement for ListView {
                 };
                 let mut row_element = div()
                     .id(ElementId::NamedChild(
-                        Box::new(ElementId::NamedChild(
-                            Box::new(body_comp_id.clone()),
+                        Arc::new(ElementId::NamedChild(
+                            Arc::new(body_comp_id.clone()),
                             "row".into(),
                         )),
                         row_ix.to_string().into(),
@@ -480,7 +481,7 @@ impl IntoElement for ListView {
         })
         .h_full();
         if let Some(scroll) = &self.scroll_handle {
-            body = body.track_scroll(scroll.clone());
+            body = body.track_scroll(&scroll);
         }
         let body_wrap = div().flex_1().min_h(px(0.0)).child(body);
 

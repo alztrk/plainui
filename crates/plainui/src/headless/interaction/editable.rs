@@ -1,8 +1,5 @@
 //! editable (split from `interaction.rs`; see the parent module docs).
 
-use gpui::{InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement};
-
-use super::preset::*;
 use super::states::*;
 
 /// Editable behaviour configuration applied onto a

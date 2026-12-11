@@ -1,14 +1,11 @@
 //! state (split from `text_input.rs`; see the parent module docs).
 
 use crate::style::{Style as PlainStyle, StyleProps};
-use crate::styling::TokenStyleExt;
 use crate::theme::Theme;
 use crate::tokens::{TextSize, Weight};
 use gpui::{
-    AnyView, App, Bounds, ClipboardItem, Context, ElementId, Entity, EntityInputHandler,
-    FocusHandle, Focusable, InteractiveElement, IntoElement, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, ParentElement, Pixels, Point, Render, ScrollHandle, StatefulInteractiveElement,
-    Styled, Task, Window,
+    AnyView, App, Bounds, ClipboardItem, Context, ElementId, Entity, FocusHandle, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, Pixels, Point, Render, ScrollHandle, Task, Window,
 };
 use std::ops::Range;
 use std::rc::Rc;
@@ -576,9 +573,9 @@ impl TextInputState {
     }
 
     /// Focus this input.
-    pub fn focus(&self, window: &mut Window, _cx: &mut App) {
+    pub fn focus(&self, window: &mut Window, cx: &mut App) {
         if !self.disabled {
-            self.focus_handle.focus(window);
+            self.focus_handle.focus(window, cx);
         }
     }
 
@@ -755,7 +752,7 @@ impl TextInputState {
                     .timer(Duration::from_millis(530))
                     .await;
                 let Some(entity) = this.upgrade() else { break };
-                let updated = entity.update(cx, |this, cx| {
+                entity.update(cx, |this, cx| {
                     if this.blink_epoch != last_epoch {
                         // Focus/typing/navigation reset the phase: keep
                         // the caret visible for a full interval.
@@ -767,9 +764,6 @@ impl TextInputState {
                         cx.notify();
                     }
                 });
-                if updated.is_err() {
-                    break;
-                }
             }
         }));
     }
@@ -1022,7 +1016,7 @@ impl TextInputState {
         if self.disabled {
             return;
         }
-        self.focus_handle.focus(window);
+        self.focus_handle.focus(window, cx);
         self.is_selecting = true;
         self.reset_blink();
         if event.click_count >= 2 && self.selection_enabled() {

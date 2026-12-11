@@ -1,8 +1,7 @@
 //! handlers (split from `interaction.rs`; see the parent module docs).
 
 use gpui::{
-    App, ClickEvent, InteractiveElement, KeyDownEvent, KeyUpEvent, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, StatefulInteractiveElement, Window,
+    App, ClickEvent, KeyDownEvent, KeyUpEvent, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Window,
 };
 use std::rc::Rc;
 

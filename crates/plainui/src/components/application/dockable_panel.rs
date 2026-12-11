@@ -2078,14 +2078,6 @@ struct DockLayoutBoundsPaint {
     id: String,
 }
 
-impl IntoElement for DockLayoutBoundsPaint {
-    type Element = Self;
-
-    fn into_element(self) -> Self {
-        self
-    }
-}
-
 impl GpuiElement for DockLayoutBoundsPaint {
     type RequestLayoutState = ();
     type PrepaintState = ();

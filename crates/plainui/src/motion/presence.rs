@@ -2,15 +2,12 @@
 
 use gpui::{
     AnyElement, App, Bounds, Display, Element, ElementId, GlobalElementId, InspectorElementId,
-    InteractiveElement, IntoElement, LayoutId, ParentElement, Pixels, Position,
-    StatefulInteractiveElement, Style as GpuiStyle, Styled, Window, point, px,
+    LayoutId, Pixels, Position, Style as GpuiStyle, Window, point, px,
 };
 use std::time::{Duration, Instant};
 
-use super::animated_view::*;
 use super::animation::*;
 use super::driver::*;
-use super::easing::*;
 use super::preference::*;
 
 /// Animation for stagger item `index` of `count` under `stagger`
@@ -325,13 +322,5 @@ impl Element for PresenceView {
                 self.child.paint(window, cx);
             }
         }
-    }
-}
-
-impl IntoElement for PresenceView {
-    type Element = PresenceView;
-
-    fn into_element(self) -> PresenceView {
-        self
     }
 }

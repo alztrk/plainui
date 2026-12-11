@@ -551,12 +551,7 @@ impl Element for AnimatedView {
             window.fx_end_capture(
                 token,
                 dest,
-                gpui::Corners {
-                    top_left: px(0.0),
-                    top_right: px(0.0),
-                    bottom_right: px(0.0),
-                    bottom_left: px(0.0),
-                },
+                gpui::Corners::default(),
                 crate::effects::to_gpui_matrix(matrix),
                 px(0.0),
                 gpui::Window::FX_IDENTITY_COLOR_MATRIX,
@@ -574,14 +569,6 @@ impl Element for AnimatedView {
         } else {
             self.child.paint(window, cx);
         }
-    }
-}
-
-impl IntoElement for AnimatedView {
-    type Element = AnimatedView;
-
-    fn into_element(self) -> AnimatedView {
-        self
     }
 }
 

@@ -10,8 +10,8 @@ use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{DurationToken, IconSize};
 use gpui::{
     Animation, AnimationExt, AnyElement, App, Bounds, Element, ElementId, GlobalElementId, Hsla,
-    InspectorElementId, IntoElement, LayoutId, ParentElement, Path, Pixels, Point, Style, Window,
-    div, point, px,
+    InspectorElementId, IntoElement, LayoutId, ParentElement, Pixels, Point, Style, Window, div,
+    point, px,
 };
 use std::time::Duration;
 
@@ -389,14 +389,6 @@ pub struct SpinnerElement {
     angle: f32,
 }
 
-impl IntoElement for SpinnerElement {
-    type Element = Self;
-
-    fn into_element(self) -> Self {
-        self
-    }
-}
-
 #[allow(clippy::cast_precision_loss)] // spoke index is 0..8, exact in f32
 impl Element for SpinnerElement {
     type RequestLayoutState = ();
@@ -468,12 +460,15 @@ impl Element for SpinnerElement {
                 )
             };
             let inner = radius * 0.45;
-            let mut path = Path::new(point_at(inner, -half));
+            let mut path = gpui::PathBuilder::fill();
+            path.move_to(point_at(inner, -half));
             path.line_to(point_at(radius, -half));
             path.line_to(point_at(radius, half));
             path.line_to(point_at(inner, half));
             path.line_to(point_at(inner, -half));
-            window.paint_path(path, colour);
+            if let Ok(path) = path.build() {
+                window.paint_path(path, colour);
+            }
         }
     }
 }

@@ -1,11 +1,10 @@
 //! driver (split from `mod.rs`; see the parent module docs).
 
 use crate::style::{Style, StyleColor};
-use gpui::{Pixels, Styled, Window};
+use gpui::{Pixels, Window};
 use std::cell::RefCell;
 use std::time::{Duration, Instant};
 
-use super::animated_view::*;
 use super::animation::*;
 use super::easing::*;
 use super::transition::*;

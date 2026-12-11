@@ -683,14 +683,6 @@ pub(super) struct ScopedStyleElement {
     pub(super) focus_handle: Option<FocusHandle>,
 }
 
-impl IntoElement for ScopedStyleElement {
-    type Element = ScopedStyleElement;
-
-    fn into_element(self) -> ScopedStyleElement {
-        self
-    }
-}
-
 impl Element for ScopedStyleElement {
     type RequestLayoutState = ();
     type PrepaintState = ();

@@ -116,6 +116,7 @@ use gpui::{
 };
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::Arc;
 
 /// Sort-change handler receiving the next sort state
 /// (`None` = unsorted; header clicks cycle
@@ -907,8 +908,8 @@ impl IntoElement for DataTable {
             let label = format!("{}{}", column.label, arrow);
             let mut cell = div()
                 .id(ElementId::NamedChild(
-                    Box::new(ElementId::NamedChild(
-                        Box::new(comp_id.clone()),
+                    Arc::new(ElementId::NamedChild(
+                        Arc::new(comp_id.clone()),
                         "header".into(),
                     )),
                     column_ix.to_string().into(),

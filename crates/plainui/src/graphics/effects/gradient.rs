@@ -1,13 +1,10 @@
 //! gradient (split from `effects.rs`; see the parent module docs).
 
-use crate::motion::{Interpolate, sanitize};
+use crate::motion::sanitize;
 use crate::style::StyleColor;
 use crate::theme::Theme;
-use gpui::{
-    Background, Element, Hsla, IntoElement, Refineable, Styled, linear_color_stop, linear_gradient,
-};
+use gpui::{Background, Hsla, linear_color_stop, linear_gradient};
 
-use super::ext::*;
 use super::*;
 
 /// Linear gradient direction (degrees clockwise from top, GPUI's

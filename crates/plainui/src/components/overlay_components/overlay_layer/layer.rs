@@ -596,12 +596,12 @@ impl Element for AnchoredLayer {
                                 );
                                 state.scope_pushed = true;
                                 if !focus_handles.is_empty() {
-                                    crate::focus::focus_index(window, trap.initial_index);
+                                    crate::focus::focus_index(window, cx, trap.initial_index);
                                 }
                             }
                             if matches!(kind, OverlayKind::Menu) {
                                 if let Some(handle) = &menu_focus {
-                                    handle.focus(window);
+                                    handle.focus(window, cx);
                                 }
                             }
                         }
@@ -648,7 +648,7 @@ impl Element for AnchoredLayer {
                                     && crate::config::current().focus.restore_on_close
                                     && let Some(handle) = previous
                                 {
-                                    handle.focus(window);
+                                    handle.focus(window, cx);
                                 }
                             }
                         }
@@ -1058,18 +1058,10 @@ impl Element for AnchoredLayer {
                     return;
                 }
                 if modal && trap.enabled && event.keystroke.key == "tab" {
-                    crate::focus::cycle(window, !event.keystroke.modifiers.shift);
+                    crate::focus::cycle(window, cx, !event.keystroke.modifiers.shift);
                     cx.stop_propagation();
                 }
             });
         }
-    }
-}
-
-impl IntoElement for AnchoredLayer {
-    type Element = AnchoredLayer;
-
-    fn into_element(self) -> AnchoredLayer {
-        self
     }
 }

@@ -11,8 +11,7 @@
 
 use gpui::{
     AnyElement, App, Bounds, Div, Element, ElementId, FocusHandle, GlobalElementId,
-    InspectorElementId, InteractiveElement, IntoElement, LayoutId, ParentElement, Stateful, Style,
-    Window, div,
+    InspectorElementId, InteractiveElement, LayoutId, ParentElement, Stateful, Style, Window, div,
 };
 use std::rc::Rc;
 
@@ -137,14 +136,6 @@ impl Element for FocusWatcher {
     }
 }
 
-impl IntoElement for FocusWatcher {
-    type Element = FocusWatcher;
-
-    fn into_element(self) -> FocusWatcher {
-        self
-    }
-}
-
 #[derive(Default)]
 struct HoverWatcherState {
     hovered: bool,
@@ -259,14 +250,6 @@ impl Element for HoverWatcher {
         cx: &mut App,
     ) {
         self.child.paint(window, cx);
-    }
-}
-
-impl IntoElement for HoverWatcher {
-    type Element = HoverWatcher;
-
-    fn into_element(self) -> HoverWatcher {
-        self
     }
 }
 

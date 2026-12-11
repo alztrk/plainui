@@ -658,7 +658,7 @@ impl std::fmt::Display for PlainTime {
 /// value plus the viewed month and keyboard-focused date (so month
 /// navigation also works without a controlled parent).
 #[derive(Clone, Debug)]
-struct CalShared {
+pub struct CalShared {
     value: Option<PlainDate>,
     month: PlainDate,
     focused: PlainDate,
@@ -757,7 +757,7 @@ impl TimePickerHandle {
 /// Mutable state behind [`DateRangeHandle`]: the completed range,
 /// the pending first click, and the shared calendar navigation.
 #[derive(Clone, Debug)]
-struct RangeShared {
+pub struct RangeShared {
     value: Option<(PlainDate, PlainDate)>,
     pending_start: Option<PlainDate>,
     cal: CalShared,
@@ -819,8 +819,6 @@ enum NavMode {
     PrevOnly,
     /// Only next (second of two side-by-side calendars).
     NextOnly,
-    /// No navigation buttons.
-    None,
 }
 
 /// Owned parameters for one month grid (see `render_calendar`).
@@ -950,7 +948,7 @@ fn render_calendar(core: CalCore) -> Stateful<Div> {
                     })
                     .into_any_element()
             }
-            NavMode::NextOnly | NavMode::None => div().w(cell).h(cell).into_any_element(),
+            NavMode::NextOnly => div().w(cell).h(cell).into_any_element(),
         })
         .child(
             div()
@@ -990,7 +988,7 @@ fn render_calendar(core: CalCore) -> Stateful<Div> {
                     })
                     .into_any_element()
             }
-            NavMode::PrevOnly | NavMode::None => div().w(cell).h(cell).into_any_element(),
+            NavMode::PrevOnly => div().w(cell).h(cell).into_any_element(),
         });
 
     let mut weekday_row = div().flex().flex_row();

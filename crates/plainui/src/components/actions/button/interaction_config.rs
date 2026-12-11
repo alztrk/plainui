@@ -1,6 +1,6 @@
 //! interaction_config (split from `button.rs`; see the parent module docs).
 
-use gpui::{App, ClickEvent, InteractiveElement, StatefulInteractiveElement, Window};
+use gpui::{App, ClickEvent, Window};
 
 use super::button::*;
 use super::icon_button::*;

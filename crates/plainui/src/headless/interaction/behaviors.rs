@@ -1,8 +1,5 @@
 //! behaviors (split from `interaction.rs`; see the parent module docs).
 
-use gpui::{InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement};
-
-use super::preset::*;
 use super::states::*;
 
 /// Immutable toggle behaviour configuration (controlled when

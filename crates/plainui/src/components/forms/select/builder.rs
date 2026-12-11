@@ -3,10 +3,7 @@
 use crate::components::tooltip::{IntoTooltipSpec, TooltipSpec};
 use crate::style::{Style, StyleProps};
 use crate::theme::Theme;
-use gpui::{
-    AnyElement, App, ElementId, FocusHandle, InteractiveElement, IntoElement, ParentElement,
-    StatefulInteractiveElement, Styled, Window,
-};
+use gpui::{AnyElement, App, ElementId, FocusHandle, IntoElement, Window};
 use std::rc::Rc;
 
 use super::config::*;

@@ -3,10 +3,7 @@
 use crate::overlay::{DismissReason, OverlayConfig, OverlayMode, OverlayPlacement};
 use crate::responsive::TextLayoutDirection;
 use crate::theme::Theme;
-use gpui::{
-    AnyElement, App, Bounds, Element, FocusHandle, GlobalElementId, Hsla, IntoElement, Pixels,
-    Point, Window,
-};
+use gpui::{AnyElement, App, Bounds, FocusHandle, GlobalElementId, Hsla, Pixels, Point, Window};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 

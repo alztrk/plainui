@@ -1,7 +1,7 @@
 //! element (split from `mod.rs`; see the parent module docs).
 
 use crate::style::StyleColor;
-use gpui::{AnyElement, IntoElement, Pixels, Styled};
+use gpui::{AnyElement, IntoElement, Pixels};
 
 use super::core::*;
 use super::semantic::*;

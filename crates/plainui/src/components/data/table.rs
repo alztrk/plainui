@@ -51,6 +51,7 @@ use gpui::{
 };
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::Arc;
 
 /// Row selection handler receiving the selected row index.
 pub type TableSelectHandler = Rc<dyn Fn(usize, &mut Window, &mut App) + 'static>;
@@ -655,8 +656,8 @@ impl IntoElement for Table {
             let label = column.label.clone();
             let cell = div()
                 .id(ElementId::NamedChild(
-                    Box::new(ElementId::NamedChild(
-                        Box::new(comp_id.clone()),
+                    Arc::new(ElementId::NamedChild(
+                        Arc::new(comp_id.clone()),
                         "header".into(),
                     )),
                     column_ix.to_string().into(),
@@ -693,8 +694,8 @@ impl IntoElement for Table {
             let is_selected = selected == Some(row_ix);
             let mut row_element = div()
                 .id(ElementId::NamedChild(
-                    Box::new(ElementId::NamedChild(
-                        Box::new(comp_id.clone()),
+                    Arc::new(ElementId::NamedChild(
+                        Arc::new(comp_id.clone()),
                         "row".into(),
                     )),
                     row_ix.to_string().into(),

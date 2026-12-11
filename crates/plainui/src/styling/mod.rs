@@ -179,7 +179,7 @@ mod tests {
             style.border_widths.top,
             Some(AbsoluteLength::Pixels(px(1.0)))
         );
-        let text = style.text.as_ref().expect("text style set");
+        let text = &style.text;
         assert_eq!(text.font_size, Some(AbsoluteLength::Pixels(px(14.0))));
         assert_eq!(text.font_weight, Some(Weight::SemiBold.to_gpui()));
     }

@@ -53,6 +53,7 @@ use gpui::{
 use std::cmp::Ordering;
 use std::path::{Component, Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Selection handler receiving the selected entry index.
@@ -833,8 +834,8 @@ impl IntoElement for FileExplorer {
             let cell_label = format!("{}{}", label, arrow);
             let cell = div()
                 .id(ElementId::NamedChild(
-                    Box::new(ElementId::NamedChild(
-                        Box::new(comp_id.clone()),
+                    Arc::new(ElementId::NamedChild(
+                        Arc::new(comp_id.clone()),
                         "header".into(),
                     )),
                     column_ix.to_string().into(),
@@ -902,8 +903,8 @@ impl IntoElement for FileExplorer {
                 let parent = parent.to_path_buf();
                 let up = div()
                     .id(ElementId::NamedChild(
-                        Box::new(ElementId::NamedChild(
-                            Box::new(comp_id.clone()),
+                        Arc::new(ElementId::NamedChild(
+                            Arc::new(comp_id.clone()),
                             "up".into(),
                         )),
                         "up".into(),
@@ -1028,8 +1029,8 @@ impl IntoElement for FileExplorer {
             let mut row_element = if is_grid {
                 div()
                     .id(ElementId::NamedChild(
-                        Box::new(ElementId::NamedChild(
-                            Box::new(comp_id.clone()),
+                        Arc::new(ElementId::NamedChild(
+                            Arc::new(comp_id.clone()),
                             "row".into(),
                         )),
                         row_ix.to_string().into(),
@@ -1054,8 +1055,8 @@ impl IntoElement for FileExplorer {
             } else {
                 div()
                     .id(ElementId::NamedChild(
-                        Box::new(ElementId::NamedChild(
-                            Box::new(comp_id.clone()),
+                        Arc::new(ElementId::NamedChild(
+                            Arc::new(comp_id.clone()),
                             "row".into(),
                         )),
                         row_ix.to_string().into(),
@@ -1177,8 +1178,8 @@ impl IntoElement for FileExplorer {
                     let is_current = seg_ix == last_ix;
                     let mut segment_el = div()
                         .id(ElementId::NamedChild(
-                            Box::new(ElementId::NamedChild(
-                                Box::new(comp_id.clone()),
+                            Arc::new(ElementId::NamedChild(
+                                Arc::new(comp_id.clone()),
                                 "crumb".into(),
                             )),
                             seg_ix.to_string().into(),

@@ -86,8 +86,7 @@
 //! a cross-layer id scheme for this was explicitly out of scope.
 
 use crate::overlay::OverlayPlacement;
-use crate::styling::TokenStyleExt;
-use gpui::{Element, ElementId, InteractiveElement, IntoElement, ParentElement, Styled};
+use gpui::ElementId;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;

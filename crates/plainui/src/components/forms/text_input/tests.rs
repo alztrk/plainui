@@ -23,8 +23,8 @@ mod tests {
 
     fn focus_input(input: &Entity<TextInputState>, cx: &mut gpui::VisualTestContext) {
         cx.update(|window, cx| {
-            input.update(cx, |state, _cx| {
-                state.focus_handle.focus(window);
+            input.update(cx, |state, cx| {
+                state.focus_handle.focus(window, cx);
             });
         });
     }

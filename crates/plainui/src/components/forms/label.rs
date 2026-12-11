@@ -462,8 +462,8 @@ impl IntoElement for Label {
             let handle = handle.clone();
             row = row.cursor(gpui::CursorStyle::PointingHand).on_mouse_up(
                 gpui::MouseButton::Left,
-                move |_event, window, _cx| {
-                    handle.focus(window);
+                move |_event, window, cx| {
+                    handle.focus(window, cx);
                     crate::focus::track(window, &handle);
                 },
             );

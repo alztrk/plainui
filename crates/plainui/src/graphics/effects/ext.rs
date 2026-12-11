@@ -1,8 +1,7 @@
 //! ext (split from `effects.rs`; see the parent module docs).
 
-use crate::motion::Interpolate;
 use crate::theme::Theme;
-use gpui::{Element, ElementId, IntoElement, Refineable, Styled};
+use gpui::{ElementId, IntoElement};
 
 use super::config::*;
 use super::transform_filter::*;

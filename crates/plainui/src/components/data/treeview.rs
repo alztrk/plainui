@@ -55,7 +55,7 @@ use crate::accessibility::{
 use crate::components::data::datagrid::{DataColumn, GridAlign};
 use crate::interaction::SelectionBehavior;
 use crate::semantic::SemanticColor;
-use crate::semantic_actions::{ActionError, SemanticAction, SemanticActionHandler};
+use crate::semantic_actions::{ActionError, SemanticActionHandler};
 use crate::style::StyleProps;
 use crate::theme::{Theme, resolve_theme};
 use gpui::{
@@ -65,6 +65,7 @@ use gpui::{
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::Arc;
 
 /// Selection handler receiving the selected item id.
 pub type TreeSelectHandler = Rc<dyn Fn(String, &mut Window, &mut App) + 'static>;
@@ -1066,8 +1067,8 @@ impl IntoElement for TreeView {
                 };
                 let mut row_element = div()
                     .id(ElementId::NamedChild(
-                        Box::new(ElementId::NamedChild(
-                            Box::new(body_comp_id.clone()),
+                        Arc::new(ElementId::NamedChild(
+                            Arc::new(body_comp_id.clone()),
                             "row".into(),
                         )),
                         node.id.clone().into(),
@@ -1127,7 +1128,7 @@ impl IntoElement for TreeView {
                             gpui::ClickEvent::Mouse(mouse) => mouse.up.modifiers,
                             _ => gpui::Modifiers::default(),
                         };
-                        if click_handlers.multiple && modifiers.secondary() {
+                        if click_handlers.multiple && modifiers.secondary(cx) {
                             if !node_disabled {
                                 click_handlers.toggle_multi(&node_id, window, cx);
                             }
@@ -1770,8 +1771,8 @@ impl IntoElement for TreeGrid {
             let label = column.label.clone();
             let cell = div()
                 .id(ElementId::NamedChild(
-                    Box::new(ElementId::NamedChild(
-                        Box::new(comp_id.clone()),
+                    Arc::new(ElementId::NamedChild(
+                        Arc::new(comp_id.clone()),
                         "header".into(),
                     )),
                     column_ix.to_string().into(),
@@ -1830,8 +1831,8 @@ impl IntoElement for TreeGrid {
                     || multi_selected.iter().any(|id| id == &node.id);
                 let mut row_element = div()
                     .id(ElementId::NamedChild(
-                        Box::new(ElementId::NamedChild(
-                            Box::new(comp_id.clone()),
+                        Arc::new(ElementId::NamedChild(
+                            Arc::new(comp_id.clone()),
                             "row".into(),
                         )),
                         node.id.clone().into(),
@@ -1953,7 +1954,7 @@ impl IntoElement for TreeGrid {
                             gpui::ClickEvent::Mouse(mouse) => mouse.up.modifiers,
                             _ => gpui::Modifiers::default(),
                         };
-                        if click_handlers.multiple && modifiers.secondary() {
+                        if click_handlers.multiple && modifiers.secondary(cx) {
                             if !node_disabled {
                                 click_handlers.toggle_multi(&node_id, window, cx);
                             }

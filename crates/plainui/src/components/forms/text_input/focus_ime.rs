@@ -1,7 +1,7 @@
 //! focus_ime (split from `text_input.rs`; see the parent module docs).
 
 use gpui::{
-    App, Bounds, Context, EntityInputHandler, FocusHandle, Focusable, Pixels, Point, Styled,
+    App, Bounds, Context, EntityInputHandler, FocusHandle, Focusable, Pixels, Point,
     UTF16Selection, Window, point,
 };
 use std::ops::Range;

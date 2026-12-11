@@ -5,8 +5,7 @@ use crate::connected::GroupOrientation;
 use crate::style::{Style, StyleProps};
 use crate::theme::{Theme, resolve_theme};
 use gpui::{
-    AnyElement, App, ClickEvent, CursorStyle, ElementId, FocusHandle, InteractiveElement,
-    IntoElement, StatefulInteractiveElement, Styled, Window,
+    AnyElement, App, ClickEvent, CursorStyle, ElementId, FocusHandle, IntoElement, Styled, Window,
 };
 use std::rc::Rc;
 

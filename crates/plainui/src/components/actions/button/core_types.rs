@@ -1,15 +1,10 @@
 //! core_types (split from `button.rs`; see the parent module docs).
 
-use crate::components::tooltip::IntoTooltipSpec;
 use crate::connected::GroupOrientation;
 use crate::style::Style;
-use crate::styling::TokenStyleExt;
 use crate::theme::Theme;
 use crate::tokens::{ControlSize, IconSize, Radius, TextSize};
-use gpui::{
-    AnyElement, CursorStyle, ElementId, FocusHandle, Hsla, InteractiveElement, IntoElement,
-    ParentElement, Rgba, StatefulInteractiveElement, Styled,
-};
+use gpui::{AnyElement, CursorStyle, ElementId, FocusHandle, Hsla, Rgba};
 
 use super::*;
 

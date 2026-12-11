@@ -117,7 +117,7 @@ where
         let open = self.open;
         let on_open_change = self.on_open_change.clone();
 
-        let mut trigger = div()
+        let trigger = div()
             .id(self.id.clone())
             .flex()
             .flex_row()

@@ -1009,6 +1009,7 @@ impl Tokens {
             offset: point(px(0.0), px(spec.offset_y)),
             blur_radius: px(spec.blur_radius),
             spread_radius: px(spec.spread_radius),
+            inset: false,
         }]
     }
 

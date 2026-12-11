@@ -38,6 +38,7 @@ use gpui::{
 use std::cell::{Cell, RefCell};
 use std::ops::Range;
 use std::rc::Rc;
+use std::sync::Arc;
 
 /// Deferred `TextInputState` builder application. The inner
 /// entity's consuming builders (`style`, `accessibility`,
@@ -618,7 +619,7 @@ impl PasswordInputState {
     /// `TextInputState`).
     pub fn focus(&self, window: &mut Window, cx: &mut App) {
         let handle = self.input.read(cx).focus_handle(cx);
-        handle.focus(window);
+        handle.focus(window, cx);
     }
 
     /// Whether the inner field currently has keyboard focus.
@@ -718,7 +719,7 @@ impl Render for PasswordInputState {
             let core_for_toggle = core.clone();
             let input = input.clone();
             let id = gpui::ElementId::NamedChild(
-                Box::new(gpui::ElementId::View(entity_id)),
+                Arc::new(gpui::ElementId::View(entity_id)),
                 gpui::SharedString::from("visibility-toggle"),
             );
             let mut button =

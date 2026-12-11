@@ -217,7 +217,7 @@ pub fn dispatch(
     }
     if matches!(action, SemanticAction::Focus) {
         if let Some(handle) = focus_handle {
-            handle.focus(window);
+            handle.focus(window, cx);
             return Ok(());
         }
         return Err(ActionError::Unsupported);
@@ -265,34 +265,33 @@ pub(crate) fn ensure_installed(window: &mut Window) {
 }
 
 fn from_gpui_request(request: &gpui::SemanticActionRequest) -> Option<SemanticAction> {
-    use gpui::SemanticActionKind as K;
     Some(match request.kind {
-        K::Invoke => SemanticAction::Invoke,
-        K::Toggle => SemanticAction::Toggle,
-        K::Select => SemanticAction::Select,
-        K::AddToSelection => SemanticAction::AddToSelection,
-        K::RemoveFromSelection => SemanticAction::RemoveFromSelection,
-        K::SetValue => match &request.text {
+        gpui::SemanticActionKind::Invoke => SemanticAction::Invoke,
+        gpui::SemanticActionKind::Toggle => SemanticAction::Toggle,
+        gpui::SemanticActionKind::Select => SemanticAction::Select,
+        gpui::SemanticActionKind::AddToSelection => SemanticAction::AddToSelection,
+        gpui::SemanticActionKind::RemoveFromSelection => SemanticAction::RemoveFromSelection,
+        gpui::SemanticActionKind::SetValue => match &request.text {
             Some(text) => SemanticAction::SetText(text.clone()),
             None => SemanticAction::SetValue(request.value?),
         },
-        K::Increment => SemanticAction::Increment,
-        K::Decrement => SemanticAction::Decrement,
-        K::Expand => SemanticAction::Expand,
-        K::Collapse => SemanticAction::Collapse,
-        K::Focus => SemanticAction::Focus,
-        K::ScrollTo => SemanticAction::ScrollTo {
+        gpui::SemanticActionKind::Increment => SemanticAction::Increment,
+        gpui::SemanticActionKind::Decrement => SemanticAction::Decrement,
+        gpui::SemanticActionKind::Expand => SemanticAction::Expand,
+        gpui::SemanticActionKind::Collapse => SemanticAction::Collapse,
+        gpui::SemanticActionKind::Focus => SemanticAction::Focus,
+        gpui::SemanticActionKind::ScrollTo => SemanticAction::ScrollTo {
             horizontal_percent: request.value,
             vertical_percent: request.value2,
         },
-        K::ScrollIntoView => SemanticAction::ScrollIntoView {
+        gpui::SemanticActionKind::ScrollIntoView => SemanticAction::ScrollIntoView {
             target_automation_id: request.text.clone(),
         },
-        K::SetTextSelection => SemanticAction::SetTextSelection {
+        gpui::SemanticActionKind::SetTextSelection => SemanticAction::SetTextSelection {
             start: usize::try_from(request.value? as i64).ok()?,
             end: usize::try_from(request.value2? as i64).ok()?,
         },
-        K::Dismiss => SemanticAction::Dismiss,
-        K::Custom => return None,
+        gpui::SemanticActionKind::Dismiss => SemanticAction::Dismiss,
+        gpui::SemanticActionKind::Custom => return None,
     })
 }

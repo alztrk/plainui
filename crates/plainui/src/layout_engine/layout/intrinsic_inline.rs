@@ -4,8 +4,7 @@ use crate::style::{Style, StyleLength};
 use crate::theme::{Theme, resolve_theme};
 use gpui::{
     App, Bounds, DefiniteLength, Display, Element, ElementId, GlobalElementId, InspectorElementId,
-    IntoElement, LayoutId, ParentElement, Pixels, Refineable, Size, Style as GpuiStyle, Styled,
-    Window, px,
+    IntoElement, LayoutId, Pixels, Refineable, Size, Style as GpuiStyle, Window, px,
 };
 use std::rc::Rc;
 
@@ -198,14 +197,6 @@ impl Element for Intrinsic {
         if let Some(child) = &mut self.child {
             child.paint(window, cx);
         }
-    }
-}
-
-impl IntoElement for Intrinsic {
-    type Element = Intrinsic;
-
-    fn into_element(self) -> Intrinsic {
-        self
     }
 }
 
@@ -457,7 +448,7 @@ impl Element for Inline {
         );
         let layout_id = window.request_measured_layout(
             GpuiStyle::default(),
-            move |known_dimensions, available, window, cx| {
+            move |known_dimensions, available, window, _cx| {
                 let to_axis = |space: gpui::AvailableSpace| match space {
                     gpui::AvailableSpace::Definite(px) => f32::from(px),
                     gpui::AvailableSpace::MinContent => f32::INFINITY,
@@ -668,6 +659,8 @@ impl Element for Inline {
                     let _ = shaped.paint(
                         content_origin + *rel,
                         piece.ascent + piece.descent,
+                        gpui::TextAlign::Left,
+                        None,
                         window,
                         cx,
                     );
@@ -686,14 +679,6 @@ impl Element for Inline {
                 }
             }
         }
-    }
-}
-
-impl IntoElement for Inline {
-    type Element = Inline;
-
-    fn into_element(self) -> Inline {
-        self
     }
 }
 

@@ -303,6 +303,7 @@ use gpui::{
 };
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::Arc;
 
 /// Cell text alignment inside a column.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -1718,7 +1719,7 @@ fn grid_edit_commit(
             handler(row_ix, column_ix, new_text, window, cx);
         }
         if restore_focus && let Some(focus) = &focus {
-            window.focus(focus);
+            window.focus(focus, cx);
         }
         crate::motion::request_frame_coalesced(window);
     })
@@ -1733,7 +1734,7 @@ fn grid_edit_cancel(
     focus: Option<FocusHandle>,
     restore_focus: bool,
 ) -> GridEditCancel {
-    Rc::new(move |window, _cx| {
+    Rc::new(move |window, cx| {
         if let Some(gid) = &gid {
             window.with_element_state::<DataGridRuntime, ()>(gid, |state, _window| {
                 let mut state = state.unwrap_or_default();
@@ -1742,7 +1743,7 @@ fn grid_edit_cancel(
             });
         }
         if restore_focus && let Some(focus) = &focus {
-            window.focus(focus);
+            window.focus(focus, cx);
         }
         crate::motion::request_frame_coalesced(window);
     })
@@ -1902,14 +1903,6 @@ impl GpuiElement for DataGridElement {
         if let Some(child) = &mut self.child {
             child.paint(window, cx);
         }
-    }
-}
-
-impl IntoElement for DataGridElement {
-    type Element = DataGridElement;
-
-    fn into_element(self) -> DataGridElement {
-        self
     }
 }
 
@@ -2126,8 +2119,8 @@ impl IntoElement for DataGrid {
                     }
                     let mut cell = div()
                         .id(ElementId::NamedChild(
-                            Box::new(ElementId::NamedChild(
-                                Box::new(comp_id.clone()),
+                            Arc::new(ElementId::NamedChild(
+                                Arc::new(comp_id.clone()),
                                 "header".into(),
                             )),
                             column_ix.to_string().into(),
@@ -2429,8 +2422,8 @@ impl IntoElement for DataGrid {
                                 };
                                 let header_row = div()
                                     .id(ElementId::NamedChild(
-                                        Box::new(ElementId::NamedChild(
-                                            Box::new(body_comp_id.clone()),
+                                        Arc::new(ElementId::NamedChild(
+                                            Arc::new(body_comp_id.clone()),
                                             "group-header".into(),
                                         )),
                                         entry_ix.to_string().into(),
@@ -2475,8 +2468,8 @@ impl IntoElement for DataGrid {
                                 body_selected == Some(row_ix) || body_multi.contains(&row_ix);
                             let mut row_element = div()
                                 .id(ElementId::NamedChild(
-                                    Box::new(ElementId::NamedChild(
-                                        Box::new(body_comp_id.clone()),
+                                    Arc::new(ElementId::NamedChild(
+                                        Arc::new(body_comp_id.clone()),
                                         "row".into(),
                                     )),
                                     row_ix.to_string().into(),
@@ -2669,7 +2662,7 @@ impl IntoElement for DataGrid {
                                     // the callback when set (either
                                     // alone suffices — uncontrolled
                                     // grids need no callback).
-                                    if modifiers.secondary()
+                                    if modifiers.secondary(cx)
                                         && (multi.is_some() || row_handle.is_some())
                                     {
                                         let mut next = current_multi.clone();
@@ -2819,7 +2812,7 @@ impl IntoElement for DataGrid {
                     })
                     .h_full();
                         match scroll {
-                            Some(handle) => body.track_scroll(handle),
+                            Some(handle) => body.track_scroll(&handle),
                             None => body,
                         }
                     };
@@ -2877,7 +2870,7 @@ impl IntoElement for DataGrid {
                                 body_entries_cap.clone(),
                                 frozen_rows_n,
                                 gpui::ElementId::NamedChild(
-                                    Box::new(comp_id.clone()),
+                                    Arc::new(comp_id.clone()),
                                     "body".into(),
                                 ),
                                 shared_scroll.clone(),
@@ -2888,7 +2881,7 @@ impl IntoElement for DataGrid {
                                 true,
                                 true,
                                 gpui::ElementId::NamedChild(
-                                    Box::new(comp_id.clone()),
+                                    Arc::new(comp_id.clone()),
                                     "body-pinned".into(),
                                 ),
                             ),
@@ -2905,7 +2898,7 @@ impl IntoElement for DataGrid {
                                 body_entries_cap.clone(),
                                 frozen_rows_n,
                                 gpui::ElementId::NamedChild(
-                                    Box::new(comp_id.clone()),
+                                    Arc::new(comp_id.clone()),
                                     "body".into(),
                                 ),
                                 shared_scroll.clone(),
@@ -2916,7 +2909,7 @@ impl IntoElement for DataGrid {
                                 false,
                                 false,
                                 gpui::ElementId::NamedChild(
-                                    Box::new(comp_id.clone()),
+                                    Arc::new(comp_id.clone()),
                                     "body-pinned".into(),
                                 ),
                             ),
@@ -2928,7 +2921,7 @@ impl IntoElement for DataGrid {
                                 body_entries_cap.clone(),
                                 frozen_rows_n,
                                 gpui::ElementId::NamedChild(
-                                    Box::new(comp_id.clone()),
+                                    Arc::new(comp_id.clone()),
                                     "body-frozen".into(),
                                 ),
                                 shared_scroll.clone(),
@@ -2939,7 +2932,7 @@ impl IntoElement for DataGrid {
                                 true,
                                 true,
                                 gpui::ElementId::NamedChild(
-                                    Box::new(comp_id.clone()),
+                                    Arc::new(comp_id.clone()),
                                     "body-frozen-pinned".into(),
                                 ),
                             ),
@@ -3185,7 +3178,7 @@ impl IntoElement for DataGrid {
                             }
                         }
                         if event.keystroke.key.as_str() == "space"
-                            && event.keystroke.modifiers.secondary()
+                            && event.keystroke.modifiers.secondary(cx)
                         {
                             if row_count > 0 && (multi.is_some() || key_handle.is_some()) {
                                 let row_ix = current.unwrap_or(0).min(row_count - 1);

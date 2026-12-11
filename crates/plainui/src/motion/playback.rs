@@ -1,14 +1,8 @@
 //! playback (split from `mod.rs`; see the parent module docs).
 
-use gpui::{
-    Element, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement, Styled,
-};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
-
-use super::animated_view::*;
-use super::easing::*;
 
 /// Playback state read back through an [`AnimationHandle`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

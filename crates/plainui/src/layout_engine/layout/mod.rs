@@ -20,8 +20,6 @@
 //! and container-query rules evaluated at layout time (see
 //! [`crate::responsive`]).
 
-use gpui::{Element, InteractiveElement, IntoElement, ParentElement, Refineable, Styled};
-
 mod container;
 mod flex;
 mod grid;

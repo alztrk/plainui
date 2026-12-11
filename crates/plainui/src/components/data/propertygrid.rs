@@ -25,10 +25,11 @@ use crate::semantic::SemanticColor;
 use crate::style::StyleProps;
 use crate::theme::{Theme, resolve_theme};
 use gpui::{
-    AnyElement, App, ElementId, Entity, InteractiveElement, IntoElement, ParentElement,
-    StatefulInteractiveElement, Styled, Window, div, px,
+    AnyElement, App, ElementId, Entity, InteractiveElement, IntoElement, ParentElement, Styled,
+    Window, div, px,
 };
 use std::rc::Rc;
+use std::sync::Arc;
 
 /// Change handler receiving `(row_index, new_value)`.
 pub type PropertyChangeHandler = Rc<dyn Fn(usize, PropertyValue, &mut Window, &mut App) + 'static>;
@@ -482,8 +483,8 @@ impl IntoElement for PropertyGrid {
             .p(tokens.spacing(2.0));
         for (row_ix, row) in self.rows.iter().enumerate() {
             let row_id = ElementId::NamedChild(
-                Box::new(ElementId::NamedChild(
-                    Box::new(comp_id.clone()),
+                Arc::new(ElementId::NamedChild(
+                    Arc::new(comp_id.clone()),
                     "row".into(),
                 )),
                 row_ix.to_string().into(),

@@ -5,8 +5,8 @@ use crate::responsive::ContainerMeasure;
 use crate::style::{Style, StyleDirection};
 use crate::theme::{Theme, resolve_theme};
 use gpui::{
-    App, Element, ElementId, InteractiveElement, IntoElement, ParentElement, Pixels, Refineable,
-    Size, Styled, Window, div,
+    App, ElementId, InteractiveElement, IntoElement, ParentElement, Pixels, Size, Styled, Window,
+    div,
 };
 use std::rc::Rc;
 
@@ -110,7 +110,7 @@ impl Container {
     #[must_use]
     pub fn on_scroll(
         mut self,
-        handler: impl Fn(&gpui::ScrollWheelEvent, &mut Window, &mut App) + 'static,
+        handler: impl Fn(&gpui::ScrollEvent, &mut Window, &mut App) + 'static,
     ) -> Container {
         self.on_scroll = Some(std::rc::Rc::new(handler));
         self
@@ -162,7 +162,7 @@ impl IntoElement for Container {
                     .clone()
                     .unwrap_or_else(|| gpui::ElementId::Name("plainui-container-scroll".into()));
                 <gpui::Div as gpui::InteractiveElement>::id(div(), scroll_id)
-                    .on_scroll_wheel(move |event, window, cx| {
+                    .on_scroll(move |event, window, cx| {
                         handler(event, window, cx);
                     })
                     .child(inner)

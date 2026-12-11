@@ -293,11 +293,6 @@ pub(crate) struct EntityTextSync {
     id_hint: Option<ElementId>,
 }
 
-/// Layout state for [`EntityTextSync`].
-pub(crate) struct EntityTextSyncLayout {
-    child_layout: LayoutId,
-}
-
 impl EntityTextSync {
     /// Wrap `child`, mirroring `input`'s text into `mirror` first.
     #[must_use]
@@ -317,7 +312,7 @@ impl EntityTextSync {
 }
 
 impl Element for EntityTextSync {
-    type RequestLayoutState = EntityTextSyncLayout;
+    type RequestLayoutState = ();
     type PrepaintState = ();
 
     fn id(&self) -> Option<ElementId> {
@@ -334,7 +329,7 @@ impl Element for EntityTextSync {
         _inspector_id: Option<&InspectorElementId>,
         window: &mut Window,
         cx: &mut App,
-    ) -> (LayoutId, EntityTextSyncLayout) {
+    ) -> (LayoutId, ()) {
         *self.mirror.borrow_mut() = self.input.read(cx).value().to_string();
         let child_layout = self.child.request_layout(window, cx);
         let style = gpui::Style {
@@ -343,7 +338,7 @@ impl Element for EntityTextSync {
             ..gpui::Style::default()
         };
         let layout_id = window.request_layout(style, [child_layout], cx);
-        (layout_id, EntityTextSyncLayout { child_layout })
+        (layout_id, ())
     }
 
     fn prepaint(
@@ -351,7 +346,7 @@ impl Element for EntityTextSync {
         _id: Option<&GlobalElementId>,
         _inspector_id: Option<&InspectorElementId>,
         _bounds: Bounds<Pixels>,
-        _request_layout: &mut EntityTextSyncLayout,
+        _request_layout: &mut (),
         window: &mut Window,
         cx: &mut App,
     ) {
@@ -363,20 +358,12 @@ impl Element for EntityTextSync {
         _id: Option<&GlobalElementId>,
         _inspector_id: Option<&InspectorElementId>,
         _bounds: Bounds<Pixels>,
-        _request_layout: &mut EntityTextSyncLayout,
+        _request_layout: &mut (),
         _prepaint: &mut (),
         window: &mut Window,
         cx: &mut App,
     ) {
         self.child.paint(window, cx);
-    }
-}
-
-impl IntoElement for EntityTextSync {
-    type Element = EntityTextSync;
-
-    fn into_element(self) -> EntityTextSync {
-        self
     }
 }
 

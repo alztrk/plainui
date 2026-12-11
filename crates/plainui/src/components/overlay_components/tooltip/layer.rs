@@ -3,7 +3,7 @@
 use crate::overlay::OverlayConfig;
 use gpui::{
     AnyElement, App, Bounds, Display, Element, ElementId, FocusHandle, GlobalElementId,
-    InspectorElementId, IntoElement, LayoutId, Pixels, Position, Style, Styled, Task, Window,
+    InspectorElementId, LayoutId, Pixels, Position, Style, Task, Window,
 };
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -300,13 +300,5 @@ impl Element for TooltipLayer {
         self.trigger.paint(window, cx);
         // The bubble is a deferred child: painted by GPUI after the
         // main tree, outside parent clipping.
-    }
-}
-
-impl IntoElement for TooltipLayer {
-    type Element = TooltipLayer;
-
-    fn into_element(self) -> TooltipLayer {
-        self
     }
 }

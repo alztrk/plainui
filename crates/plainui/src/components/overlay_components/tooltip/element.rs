@@ -6,7 +6,7 @@ use crate::semantic::SemanticColor;
 use crate::styling::TokenStyleExt;
 use crate::theme::resolve_theme;
 use crate::tokens::{LineHeight, Radius, TextSize, Weight};
-use gpui::{AnyElement, Element, InteractiveElement, IntoElement, ParentElement, Styled, div, px};
+use gpui::{AnyElement, InteractiveElement, IntoElement, ParentElement, Styled, div, px};
 use std::time::Duration;
 
 use super::bubble::*;

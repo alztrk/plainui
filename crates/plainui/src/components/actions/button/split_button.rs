@@ -5,10 +5,7 @@ use crate::style::{Style, StyleProps};
 use crate::styling::TokenStyleExt;
 use crate::theme::resolve_theme;
 use crate::tokens::Radius;
-use gpui::{
-    AnyElement, App, ElementId, InteractiveElement, IntoElement, ParentElement,
-    StatefulInteractiveElement, Styled, Window, div, px,
-};
+use gpui::{AnyElement, App, ElementId, IntoElement, ParentElement, Styled, Window, div, px};
 use std::rc::Rc;
 
 use super::button::*;
@@ -530,7 +527,7 @@ impl IntoElement for SplitButton {
             root = root.child(
                 gpui::deferred(
                     gpui::anchored()
-                        .anchor(gpui::Corner::TopLeft)
+                        .anchor(gpui::Anchor::TopLeft)
                         .offset(gpui::point(
                             px(0.0),
                             theme.tokens.control_height(main_size.control_size())

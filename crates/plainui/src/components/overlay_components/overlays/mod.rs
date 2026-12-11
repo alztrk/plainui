@@ -4,9 +4,6 @@
 //! [`super::overlay_layer`] (stack, dismissal, focus trap,
 //! deferred painting) — no per-component overlay engines.
 
-use crate::styling::TokenStyleExt;
-use gpui::{IntoElement, ParentElement, Styled};
-
 mod alert_dialog;
 mod dialog;
 mod drawer;

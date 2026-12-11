@@ -3,7 +3,7 @@
 use crate::overlay::{OverlayConfig, OverlayFrame, compute_overlay};
 use gpui::{
     AnyElement, App, Bounds, ContentMask, Display, Element, ElementId, GlobalElementId,
-    InspectorElementId, IntoElement, LayoutId, Pixels, Position, Style, Styled, Window, point, px,
+    InspectorElementId, LayoutId, Pixels, Position, Style, Window, point, px,
 };
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -132,13 +132,5 @@ impl Element for OverlayBubble {
                 },
             );
         }
-    }
-}
-
-impl IntoElement for OverlayBubble {
-    type Element = OverlayBubble;
-
-    fn into_element(self) -> OverlayBubble {
-        self
     }
 }

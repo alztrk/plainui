@@ -45,3 +45,4 @@ serde = { version = "1", features = ["derive"], optional = true }
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
+gpui_platform = "0.3.0"

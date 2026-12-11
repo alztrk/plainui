@@ -4,13 +4,12 @@ use crate::motion::sanitize;
 use crate::theme::Theme;
 use gpui::{
     AbsoluteLength, AnyElement, App, Bounds, Corners, Display, Element, ElementId, GlobalElementId,
-    InspectorElementId, IntoElement, LayoutId, Pixels, Position, Refineable, Style as GpuiStyle,
-    StyleRefinement, Styled, Window, point, px,
+    InspectorElementId, LayoutId, Pixels, Position, Refineable, Style as GpuiStyle,
+    StyleRefinement, Window, point, px,
 };
 
 use super::capabilities::*;
 use super::config::*;
-use super::ext::*;
 use super::gradient::*;
 use super::transform_filter::*;
 
@@ -248,7 +247,7 @@ impl Element for EffectView {
                     mesh_ref.rasterize_bmp(theme_ref, bw, bh)
                 });
                 if let Some(render_image) = image.use_render_image(window, cx) {
-                    let _ = window.paint_image(bounds, radii, render_image, 0, false);
+                    let _ = window.paint_image(bounds, bounds, radii, render_image, 0, false);
                 }
             }
         } else if let Some(advanced) = &self.config.advanced_gradient {
@@ -320,7 +319,7 @@ impl Element for EffectView {
                         bottom_right: r,
                         bottom_left: r,
                     };
-                    let _ = window.paint_image(bounds, radii, render_image, 0, false);
+                    let _ = window.paint_image(bounds, bounds, radii, render_image, 0, false);
                 }
             }
         }
@@ -494,13 +493,5 @@ impl Element for EffectView {
         } else {
             self.paint_child_with_offset(window, cx);
         }
-    }
-}
-
-impl IntoElement for EffectView {
-    type Element = EffectView;
-
-    fn into_element(self) -> EffectView {
-        self
     }
 }

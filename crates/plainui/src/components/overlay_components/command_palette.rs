@@ -23,8 +23,8 @@ use crate::text_engine::TextEditingEngine;
 use crate::theme::{Theme, resolve_theme};
 use crate::tokens::Radius;
 use gpui::{
-    App, Div, ElementId, FocusHandle, Hsla, InteractiveElement, IntoElement, KeyDownEvent,
-    ParentElement, StatefulInteractiveElement, Styled, Window, div, px,
+    App, ElementId, FocusHandle, InteractiveElement, IntoElement, KeyDownEvent, ParentElement,
+    Styled, Window, div, px,
 };
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;

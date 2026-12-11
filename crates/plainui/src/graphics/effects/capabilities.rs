@@ -2,7 +2,7 @@
 
 use crate::motion::sanitize;
 use crate::style::StyleColor;
-use gpui::{Styled, Window};
+use gpui::Window;
 
 use super::transform_filter::*;
 

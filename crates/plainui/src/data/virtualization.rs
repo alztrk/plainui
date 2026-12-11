@@ -17,6 +17,7 @@ use gpui::{
 use std::cell::{Cell, RefCell};
 use std::ops::Range;
 use std::rc::Rc;
+use std::sync::Arc;
 
 /// Scroll placement for index-targeted scrolling.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -345,12 +346,12 @@ impl IntoElement for VirtualList {
                 .collect::<Vec<_>>()
         });
         if let Some(handle) = &self.scroll_handle {
-            list = list.track_scroll(handle.clone());
+            list = list.track_scroll(&handle);
         }
         let list = list.h_full();
         let element = div()
             .id(ElementId::NamedChild(
-                Box::new(self.id.clone()),
+                Arc::new(self.id.clone()),
                 "virtual-list-root".into(),
             ))
             .flex_1()

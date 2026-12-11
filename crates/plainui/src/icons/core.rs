@@ -1,7 +1,6 @@
 //! core (split from `mod.rs`; see the parent module docs).
 
 use crate::style::StyleColor;
-use gpui::{AssetSource, IntoElement, Styled};
 
 #[cfg(feature = "bootstrap")]
 use super::bootstrap;

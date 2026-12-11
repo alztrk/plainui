@@ -143,16 +143,20 @@ impl ShellConfig {
                 .map(|(w, h)| size(px(w.max(1.0)), px(h.max(1.0)))),
             window_decorations: None,
             tabbing_identifier: None,
+            ..WindowOptions::default()
         }
     }
 }
 
 /// Open a shell window for root view `V` under `config`.
+///
+/// Returns GPUI's window-opening task (0.3.0 made `App::open_window`
+/// asynchronous); resolve it to obtain the [`WindowHandle`].
 pub fn open_shell_window<V>(
     cx: &mut App,
     config: &ShellConfig,
-    build_root: impl FnOnce(&mut Window, &mut App) -> Entity<V>,
-) -> gpui::Result<WindowHandle<V>>
+    build_root: impl FnOnce(&mut Window, &mut App) -> Entity<V> + 'static,
+) -> gpui::Task<gpui::Result<WindowHandle<V>>>
 where
     V: Render + 'static,
 {

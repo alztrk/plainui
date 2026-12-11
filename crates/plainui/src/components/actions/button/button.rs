@@ -5,12 +5,10 @@ use crate::connected::GroupOrientation;
 use crate::effects::{EffectConfig, EffectView};
 use crate::motion::{AnimatedView, AnimationConfig, AnimationTrigger};
 use crate::style::{Style, StyleColor, StyleProps};
-use crate::styling::TokenStyleExt;
 use crate::theme::{Theme, resolve_theme};
 use gpui::{
-    AnyElement, App, ClickEvent, CursorStyle, Div, ElementId, FocusHandle, InteractiveElement,
-    IntoElement, MouseDownEvent, MouseUpEvent, ParentElement, Stateful, StatefulInteractiveElement,
-    Styled, Window,
+    AnyElement, App, ClickEvent, CursorStyle, Div, ElementId, FocusHandle, IntoElement,
+    MouseDownEvent, MouseUpEvent, Stateful, Window,
 };
 use std::rc::Rc;
 

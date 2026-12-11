@@ -1,11 +1,7 @@
 //! animation (split from `mod.rs`; see the parent module docs).
 
-use gpui::{
-    Element, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement, Styled,
-};
 use std::time::Duration;
 
-use super::animated_view::*;
 use super::easing::*;
 use super::transition::*;
 

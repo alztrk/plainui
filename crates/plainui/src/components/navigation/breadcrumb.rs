@@ -358,7 +358,7 @@ impl Breadcrumb {
     /// Resolved writing direction for the current items.
     #[must_use]
     pub fn resolved_direction(&self) -> TextLayoutDirection {
-        let samples: Vec<&str> = self.items.iter().map(|item| &**item.label).collect();
+        let samples: Vec<&str> = self.items.iter().map(|item| &*item.label).collect();
         resolve_layout_direction_for_texts(self.direction, &samples)
     }
 

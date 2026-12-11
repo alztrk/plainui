@@ -9,7 +9,7 @@
 //! [`crate::accessibility`] registration / explicit `track` calls).
 //! All state is keyed by `WindowId` — windows never interfere.
 
-use gpui::{Bounds, FocusHandle, Pixels, Window, WindowId};
+use gpui::{App, Bounds, FocusHandle, Pixels, Window, WindowId};
 use std::cell::RefCell;
 use std::collections::HashMap;
 
@@ -248,7 +248,7 @@ pub fn scope_depth(window: &Window) -> usize {
 /// whether focus moved. Disabled items are skipped by callers
 /// filtering `handles` at scope creation (handles are cloned, so
 /// disabled state is the caller's snapshot — see `ACCESSIBILITY.md`).
-pub fn cycle(window: &mut Window, forward: bool) -> bool {
+pub fn cycle(window: &mut Window, cx: &mut App, forward: bool) -> bool {
     let window_id = window.window_handle().window_id();
     let (handles, _name) = FOCUS_STATE.with(|state| {
         let map = state.borrow();
@@ -279,13 +279,13 @@ pub fn cycle(window: &mut Window, forward: bool) -> bool {
             }
         }
     };
-    handles[next].focus(window);
+    handles[next].focus(window, cx);
     track(window, &handles[next]);
     true
 }
 
 /// Focus the `index`-th handle of the top scope (clamped).
-pub fn focus_index(window: &mut Window, index: usize) -> bool {
+pub fn focus_index(window: &mut Window, cx: &mut App, index: usize) -> bool {
     let window_id = window.window_handle().window_id();
     let handle = FOCUS_STATE.with(|state| {
         let map = state.borrow();
@@ -295,7 +295,7 @@ pub fn focus_index(window: &mut Window, index: usize) -> bool {
     });
     match handle {
         Some(handle) => {
-            handle.focus(window);
+            handle.focus(window, cx);
             track(window, &handle);
             true
         }
@@ -510,6 +510,7 @@ pub fn spatial_next(
 /// filtered to its handles. Returns whether focus moved.
 pub fn spatial_focus(
     window: &mut Window,
+    cx: &mut App,
     direction: Direction,
     wrap: bool,
     candidates: &[(FocusHandle, Bounds<Pixels>, bool)],
@@ -543,7 +544,7 @@ pub fn spatial_focus(
         return false;
     };
     let handle = filtered[index].0.clone();
-    handle.focus(window);
+    handle.focus(window, cx);
     track(window, &handle);
     true
 }
@@ -554,6 +555,7 @@ pub fn spatial_focus(
 /// handling keys before calling this (or not calling it).
 pub fn handle_directional_key(
     window: &mut Window,
+    cx: &mut App,
     key: &str,
     candidates: &[(FocusHandle, Bounds<Pixels>, bool)],
 ) -> bool {
@@ -564,7 +566,7 @@ pub fn handle_directional_key(
     let Some(direction) = Direction::from_key_name(key) else {
         return false;
     };
-    spatial_focus(window, direction, config.wrap_navigation, candidates)
+    spatial_focus(window, cx, direction, config.wrap_navigation, candidates)
 }
 
 /// Shared roving-index math for menus/tabs/radio groups/select:

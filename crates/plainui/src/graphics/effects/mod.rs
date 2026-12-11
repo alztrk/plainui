@@ -24,8 +24,6 @@
 //! (Button) also skip their configured effect wrapper.
 
 use crate::effects::GradientDirection::*;
-use crate::motion::Interpolate;
-use gpui::{Element, IntoElement, Refineable, Styled};
 
 mod capabilities;
 mod config;

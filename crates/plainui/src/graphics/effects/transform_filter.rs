@@ -1,12 +1,10 @@
 //! transform_filter (split from `effects.rs`; see the parent module docs).
 
-use crate::motion::{Interpolate, sanitize};
+use crate::motion::sanitize;
 use crate::style::StyleColor;
 use crate::theme::Theme;
 use crate::tokens::ShadowLevel;
-use gpui::{BoxShadow, Element, IntoElement, Pixels, Point, Refineable, Styled, point, px};
-
-use super::ext::*;
+use gpui::{BoxShadow, Pixels, Point, point, px};
 
 /// One box shadow (static data). `level` (when set) resolves
 /// through the theme's shadow tokens using `color`; explicit
@@ -102,6 +100,7 @@ impl ShadowConfig {
             offset: point(px(sanitize(self.offset_x)), px(sanitize(self.offset_y))),
             blur_radius: px(sanitize(self.blur).max(0.0)),
             spread_radius: px(sanitize(self.spread)),
+            inset: false,
         }]
     }
 }

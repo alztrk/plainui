@@ -4,7 +4,6 @@ use crate::theme::Theme;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use super::merge::*;
 use super::scoped::*;
 use super::types::*;
 

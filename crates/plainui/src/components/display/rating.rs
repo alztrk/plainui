@@ -41,6 +41,7 @@ use gpui::{
 };
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::sync::Arc;
 
 /// Rating change handler receiving the new value.
 pub type RatingHandler = Rc<dyn Fn(f32, &mut Window, &mut App) + 'static>;
@@ -343,14 +344,6 @@ impl Render for RatingDragGhost {
 /// full-size overlay host.
 struct RatingBoundsPaint {
     bounds_sink: Rc<RefCell<Option<Bounds<Pixels>>>>,
-}
-
-impl IntoElement for RatingBoundsPaint {
-    type Element = Self;
-
-    fn into_element(self) -> Self {
-        self
-    }
 }
 
 impl GpuiElement for RatingBoundsPaint {
@@ -748,7 +741,7 @@ impl IntoElement for Rating {
             };
             let star_el = div()
                 .id(gpui::ElementId::NamedChild(
-                    Box::new(comp_id.clone()),
+                    Arc::new(comp_id.clone()),
                     index.to_string().into(),
                 ))
                 .flex()

@@ -201,24 +201,10 @@ impl Element for AccessibleElement {
             ),
         );
         let mut quad = gpui::fill(inflated, gpui::transparent_black());
-        quad.corner_radii = gpui::Corners {
-            top_left: radius,
-            top_right: radius,
-            bottom_right: radius,
-            bottom_left: radius,
-        }
-        .into();
+        quad.corner_radii = gpui::Corners::all(radius);
         quad.border_widths = gpui::Edges::all(width);
         quad.border_color = color;
         window.paint_quad(quad);
-    }
-}
-
-impl IntoElement for AccessibleElement {
-    type Element = AccessibleElement;
-
-    fn into_element(self) -> AccessibleElement {
-        self
     }
 }
 
@@ -280,7 +266,6 @@ pub fn wrap_accessible_dynamic(
 #[cfg(test)]
 mod tests {
     use super::super::SemanticRole;
-    use super::*;
 
     #[test]
     fn role_names_round_trip() {

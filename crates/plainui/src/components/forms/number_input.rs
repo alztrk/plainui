@@ -20,6 +20,7 @@ use gpui::{
 };
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::sync::Arc;
 
 /// Number change handler receiving the committed value.
 pub type NumberHandler = Rc<dyn Fn(f32, &mut Window, &mut App) + 'static>;
@@ -437,7 +438,7 @@ impl Render for NumberInputState {
             let core = core.clone();
             let input = input.clone();
             let id = gpui::ElementId::NamedChild(
-                Box::new(gpui::ElementId::View(entity_id)),
+                Arc::new(gpui::ElementId::View(entity_id)),
                 SharedString::from("increase"),
             );
             crate::components::button::IconButton::new(id, Icon::new(IconKind::ChevronUp))
@@ -450,7 +451,7 @@ impl Render for NumberInputState {
             let core = core.clone();
             let input = input.clone();
             let id = gpui::ElementId::NamedChild(
-                Box::new(gpui::ElementId::View(entity_id)),
+                Arc::new(gpui::ElementId::View(entity_id)),
                 SharedString::from("decrease"),
             );
             crate::components::button::IconButton::new(id, Icon::new(IconKind::ChevronDown))

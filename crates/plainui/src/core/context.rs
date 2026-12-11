@@ -162,14 +162,6 @@ impl<K: ContextKey> GpuiElement for ContextProvider<K> {
     }
 }
 
-impl<K: ContextKey> IntoElement for ContextProvider<K> {
-    type Element = ContextProvider<K>;
-
-    fn into_element(self) -> ContextProvider<K> {
-        self
-    }
-}
-
 /// Runtime context consumer: calls `render` with the nearest
 /// provided value during layout (or renders nothing when no
 /// provider exists).
@@ -246,13 +238,5 @@ impl<K: ContextKey> GpuiElement for ContextConsumer<K> {
         if let Some(child) = &mut self.child {
             child.paint(window, cx);
         }
-    }
-}
-
-impl<K: ContextKey> IntoElement for ContextConsumer<K> {
-    type Element = ContextConsumer<K>;
-
-    fn into_element(self) -> ContextConsumer<K> {
-        self
     }
 }

@@ -11,8 +11,6 @@
 //! event semantically; this config is for cross-cutting wrappers
 //! (overlay triggers, custom composites).
 
-use gpui::{InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement};
-
 mod behaviors;
 mod editable;
 mod handlers;

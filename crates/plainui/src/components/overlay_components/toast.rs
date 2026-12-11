@@ -1006,14 +1006,6 @@ impl Element for ToastHostElement {
     }
 }
 
-impl IntoElement for ToastHostElement {
-    type Element = ToastHostElement;
-
-    fn into_element(self) -> ToastHostElement {
-        self
-    }
-}
-
 impl IntoElement for ToastHost {
     type Element = gpui::AnyElement;
 

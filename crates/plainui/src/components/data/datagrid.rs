@@ -31,10 +31,33 @@
 //!   [`DataGrid::on_cell_edit`]): double-clicking a cell
 //!   swaps it for the owner's editor element (the owner owns
 //!   the `TextInputState` entity store keyed by `(row, col)`;
-//!   the grid never constructs entities). The editor wires
-//!   Enter/blur to the commit closure it is handed and
-//!   Escape to the cancel closure — the grid only renders
-//!   the editor and clears the editing cell on either.
+//!   the grid never constructs entities). By default the
+//!   editor wires Enter/blur to the commit closure it is
+//!   handed and Escape to the cancel closure — the grid
+//!   only renders the editor and clears the editing cell
+//!   on either.
+//! - Grid-level edit keys ([`DataGrid::edit_keys_enabled`] +
+//!   [`DataGrid::on_edit_key`], both off/absent by default):
+//!   opt-in lifecycle handling for owner editors whose keys
+//!   reach the grid's own key handler. The grid cannot read
+//!   an owner entity's text, so when enabled and an editor
+//!   is active, the grid intercepts Enter/Escape, stops
+//!   propagation, and invokes the `on_edit_key` callback
+//!   with ([`GridEditKey`], original row, column, commit
+//!   closure, cancel closure, window, cx); the owner reads
+//!   its entity text there and calls `commit(text)` (Enter)
+//!   or `cancel()` (Escape). Those closures are the same
+//!   ones handed to `edit_renderer`, additionally restoring
+//!   the grid's [`DataGrid::focus_handle`] (when set) after
+//!   commit/cancel. Honest limits: interception only
+//!   happens for keys that reach the grid handler — an
+//!   inline editor is inside the grid subtree and bubbles
+//!   there, but an editor hosted outside it (popover/
+//!   overlay sibling subtree) never reaches the handler,
+//!   and owners must keep wiring the editor's own keys;
+//!   with `edit_keys_enabled(false)` (default) the grid
+//!   interprets neither key while editing, exactly as
+//!   before.
 //! - Column reorder ([`DataGrid::reorderable`] +
 //!   [`DataGrid::on_reorder`]): dragging a header cell
 //!   horizontally (same GPUI drag + pointer-capture
@@ -111,6 +134,33 @@
 //!   [`data_grid_view_entries`] first. Group headers are
 //!   exactly `row_height` tall, preserving the uniform
 //!   item height `uniform_list` requires.
+//!
+//!   **Collapsed groups ([`DataGrid::collapsed_groups`]).**
+//!   Controlled, owner-owned (`Vec<String>` of group keys,
+//!   raw cell text; an empty/missing key is `""`, and
+//!   `"(blank)"` is also accepted for it — see
+//!   [`data_grid_group_is_collapsed`]). A collapsed run
+//!   still renders its header `<key> (<count>)` with the
+//!   **full** run count (hidden rows included) but marked
+//!   `▸ ` prefixed (expanded headers keep the historical
+//!   unprefixed label); its data rows are removed from
+//!   the entries ([`data_grid_view_entries_collapsed`]).
+//!   **Index space changes while any group is collapsed:**
+//!   selection/keyboard/semantic/click indices refer to
+//!   **visible** data rows only (filtered rows minus
+//!   collapsed runs, renumbered `0..visible_len`); the
+//!   visible->original map is [`data_grid_view_map`]
+//!   (`view_map[visible_ix] == original_ix`, the same map
+//!   `cell_renderer`/`edit_renderer`/`on_cell_edit`
+//!   resolve through internally). With an empty collapsed
+//!   list the space is exactly the historical filtered
+//!   space above. There is deliberately no grid-level
+//!   toggle affordance or callback: headers stay inert
+//!   (see above) and the owner drives `collapsed_groups`
+//!   from its own UI. Owners holding selection in original
+//!   indices across a collapse/expand/filter/sort change
+//!   translate with [`data_grid_view_map`] /
+//!   [`data_grid_visible_index_of_row_id`].
 //! - Frozen columns ([`DataGrid::frozen_columns`]):
 //!   opt-in (`0` by default = off). When > 0, the first
 //!   N columns **in display order** (i.e. after any
@@ -138,16 +188,55 @@
 //!   `GridCell` nodes/`grid_column` indices. Clamped to
 //!   the column count; `N == column_count` pins
 //!   everything (the scrolling pane is empty-width).
+//! - Frozen rows ([`DataGrid::frozen_rows`]): opt-in (`0`
+//!   by default = off). When > 0, the first N **data**
+//!   rows stay pinned in a fixed-height strip under the
+//!   header (rendered from the same per-entry factory in
+//!   fixed-height lists without a scroll handle) while
+//!   the body `uniform_list` starts at data index N.
+//!   Unlike collapsed groups this does **not** renumber
+//!   anything: data indices, selection, keyboard
+//!   navigation, and a11y `grid_row` keep counting pinned
+//!   rows exactly as before. Clamped to the visible data
+//!   count. **Grouping interaction (explicit fallback):**
+//!   while [`DataGrid::group_by`] is set, frozen rows are
+//!   disabled (effective `0`) — a pinned prefix would
+//!   otherwise split a group run between the pinned strip
+//!   and the scrolling body and strand its header from
+//!   its rows; the builder value is retained but inert
+//!   until grouping is turned off. External scroll-handle
+//!   indices also shift: with frozen rows on, an owner
+//!   `scroll_to_item(entry_ix)` counts body-list entries
+//!   only (entry 0 = data row N), because the pinned
+//!   strip is outside the tracked list.
+//! - Stable row identity ([`DataGrid::row_ids`]): opt-in
+//!   (`None` by default). A `Vec<String>` parallel to the
+//!   **original** (pre-filter) rows of [`DataGrid::new`];
+//!   a length mismatch is ignored entirely (treated as
+//!   absent). The grid uses a valid id only as the a11y
+//!   `GridRow` node name for its row (cell names and group
+//!   headers are unchanged). Identity across sort/filter/
+//!   collapse changes stays owner-side (selection props
+//!   are owner-owned indices), mapped with the pure
+//!   helpers [`data_grid_index_of_row_id`] (id -> original
+//!   index), [`data_grid_row_id_at`] (original -> id), and
+//!   [`data_grid_visible_index_of_row_id`] (id -> current
+//!   visible index via [`data_grid_view_map`]); there is
+//!   deliberately no `scroll_to_row_id` — builders are
+//!   stateless and the scroll handle is owner-owned, so
+//!   translate id -> visible index -> entry index and
+//!   call `scroll_to_item` owner-side.
 //!
-//! Cell-editing keys stay owner-contract: while an
-//! editor from [`DataGrid::edit_renderer`] is showing,
+//! Cell-editing keys are owner-contract by default:
+//! while an editor from [`DataGrid::edit_renderer`] is
+//! showing and [`DataGrid::edit_keys_enabled`] is off,
 //! the grid deliberately does not interpret Enter or
 //! Escape (its own key handler ignores both and never
 //! stops propagation) — the editor wires Enter/blur to
 //! the commit closure and Escape to the cancel closure
 //! it was handed. Double-clicking row area outside any
 //! cell is therefore a no-op for editing (it may still
-//! select the row). No grid-level edit keys are added.
+//! select the row).
 
 use crate::semantic::SemanticColor;
 use crate::style::StyleProps;
@@ -322,6 +411,32 @@ pub type GridEditCommit = Rc<dyn Fn(String, &mut Window, &mut App) + 'static>;
 /// reporting a value (the editor's Escape contract).
 pub type GridEditCancel = Rc<dyn Fn(&mut Window, &mut App) + 'static>;
 
+/// A key the grid intercepts while an owner editor is active
+/// (see [`DataGrid::on_edit_key`]). Reported to the callback
+/// — the grid never acts on the editor's text itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum GridEditKey {
+    /// Enter: the owner should commit (read its entity
+    /// text and pass it to the commit closure).
+    Enter,
+    /// Escape: the owner should cancel (invoke the cancel
+    /// closure).
+    Escape,
+}
+
+/// Grid-level edit-key handler (see [`DataGrid::on_edit_key`]):
+/// `(key, original row, column, commit, cancel, window, cx)`.
+/// Row/column are **original** (unfiltered) indices, matching
+/// [`DataGrid::edit_renderer`] / [`DataGrid::on_cell_edit`].
+/// The owner reads its current editor text (the grid cannot
+/// reach an owner entity) and invokes `commit(text)` for
+/// [`GridEditKey::Enter`] or `cancel()` for
+/// [`GridEditKey::Escape`].
+pub type GridEditKeyHandler = Rc<
+    dyn Fn(GridEditKey, usize, usize, GridEditCommit, GridEditCancel, &mut Window, &mut App)
+        + 'static,
+>;
+
 /// Column-reorder handler receiving the new column order
 /// as a permutation of the original column indices in
 /// display order (see [`DataGrid::reorderable`]).
@@ -385,6 +500,18 @@ pub enum DataGridViewEntry {
     },
 }
 
+/// Whether the group with raw cell-text `key` (missing/
+/// empty = `""`) is in `collapsed_groups`. `"(blank)"`
+/// also matches the empty key, mirroring the rendered
+/// blank-group label. Pure helper behind
+/// [`DataGrid::collapsed_groups`].
+#[must_use]
+pub fn data_grid_group_is_collapsed(key: &str, collapsed_groups: &[String]) -> bool {
+    collapsed_groups
+        .iter()
+        .any(|collapsed| collapsed == key || (key.is_empty() && collapsed == "(blank)"))
+}
+
 /// Rendered entries for already-filtered `rows` (in
 /// render order) under `group_by`: with `None`, one
 /// [`DataGridViewEntry::Data`] per row; with
@@ -401,6 +528,28 @@ pub fn data_grid_view_entries(
     rows: &[Vec<String>],
     group_by: Option<usize>,
 ) -> Vec<DataGridViewEntry> {
+    data_grid_view_entries_collapsed(rows, group_by, &[])
+}
+
+/// Like [`data_grid_view_entries`], but data rows whose
+/// group key is in `collapsed_groups` (see
+/// [`data_grid_group_is_collapsed`]) are **omitted**;
+/// their group header still renders with the full run
+/// count (hidden rows included). `Data` payloads are
+/// renumbered over **visible** data rows only
+/// (`0..visible_len`, in order), so while any group is
+/// collapsed the data-index space is the visible space
+/// of [`data_grid_view_map`]; with an empty
+/// `collapsed_groups` (or `group_by: None`, where
+/// collapsing is ignored) this is exactly
+/// [`data_grid_view_entries`]. Pure helper behind
+/// [`DataGrid::collapsed_groups`].
+#[must_use]
+pub fn data_grid_view_entries_collapsed(
+    rows: &[Vec<String>],
+    group_by: Option<usize>,
+    collapsed_groups: &[String],
+) -> Vec<DataGridViewEntry> {
     let Some(column) = group_by else {
         return (0..rows.len())
             .map(|data_ix| DataGridViewEntry::Data { data_ix })
@@ -408,7 +557,9 @@ pub fn data_grid_view_entries(
     };
     let mut entries = Vec::with_capacity(rows.len());
     let mut run_key: Option<String> = None;
-    for (data_ix, row) in rows.iter().enumerate() {
+    let mut run_collapsed = false;
+    let mut visible_ix = 0usize;
+    for row in rows {
         let key = row.get(column).cloned().unwrap_or_default();
         match &mut run_key {
             Some(current) if *current == key => {
@@ -421,13 +572,95 @@ pub fn data_grid_view_entries(
                 }
             }
             _ => {
+                run_collapsed = data_grid_group_is_collapsed(&key, collapsed_groups);
                 run_key = Some(key.clone());
                 entries.push(DataGridViewEntry::Group { key, count: 1 });
             }
         }
-        entries.push(DataGridViewEntry::Data { data_ix });
+        if !run_collapsed {
+            entries.push(DataGridViewEntry::Data {
+                data_ix: visible_ix,
+            });
+            visible_ix += 1;
+        }
     }
     entries
+}
+
+/// Visible->original row map for the grid's current
+/// view: `view_map[visible_ix] == original_ix` into
+/// `rows`. Composition of filtering
+/// ([`data_grid_filter_indices`]) and collapsed-group
+/// removal ([`DataGrid::collapsed_groups`], ignored
+/// when `group_by` is `None`): the `visible_ix` space
+/// is the selection/keyboard index space the grid uses
+/// (filtered positions when nothing is collapsed,
+/// visible-only positions renumbered otherwise).
+/// Pure helper; owners use it to translate stored
+/// original indices to/from the grid's index space.
+#[must_use]
+pub fn data_grid_view_map(
+    rows: &[Vec<String>],
+    filter: Option<&str>,
+    group_by: Option<usize>,
+    collapsed_groups: &[String],
+) -> Vec<usize> {
+    let filtered = data_grid_filter_indices(rows, filter);
+    let Some(column) = group_by else {
+        return filtered;
+    };
+    let mut visible = Vec::with_capacity(filtered.len());
+    let mut run_key: Option<String> = None;
+    let mut run_collapsed = false;
+    for original_ix in filtered {
+        let key = rows[original_ix].get(column).cloned().unwrap_or_default();
+        if run_key.as_deref() != Some(key.as_str()) {
+            run_collapsed = data_grid_group_is_collapsed(&key, collapsed_groups);
+            run_key = Some(key);
+        }
+        if !run_collapsed {
+            visible.push(original_ix);
+        }
+    }
+    visible
+}
+
+/// Stable id at `original_ix` in a row-id list parallel
+/// to the original rows (see [`DataGrid::row_ids`]), or
+/// `None` out of range. The returned index space is the
+/// **original** rows slice, never a filtered/visible
+/// position.
+#[must_use]
+pub fn data_grid_row_id_at(row_ids: &[String], original_ix: usize) -> Option<&str> {
+    row_ids.get(original_ix).map(String::as_str)
+}
+
+/// Original index of the first row with id `id` in a
+/// row-id list parallel to the original rows (see
+/// [`DataGrid::row_ids`]), or `None` when absent.
+#[must_use]
+pub fn data_grid_index_of_row_id(row_ids: &[String], id: &str) -> Option<usize> {
+    row_ids.iter().position(|candidate| candidate == id)
+}
+
+/// Current **visible** index (the grid's selection/
+/// keyboard space) of the row with id `id`, resolving
+/// `id` through `row_ids` (original-parallel) and a
+/// `view_map` from [`data_grid_view_map`]. `None` when
+/// the id is unknown or its row is currently filtered
+/// out or inside a collapsed group — the owner-side
+/// selection-preservation primitive across sort/filter/
+/// collapse changes.
+#[must_use]
+pub fn data_grid_visible_index_of_row_id(
+    row_ids: &[String],
+    view_map: &[usize],
+    id: &str,
+) -> Option<usize> {
+    let original_ix = data_grid_index_of_row_id(row_ids, id)?;
+    view_map
+        .iter()
+        .position(|&candidate| candidate == original_ix)
 }
 
 /// Display position a header drag ending `delta_x` px
@@ -502,7 +735,12 @@ pub struct DataGrid {
     on_reorder: Option<GridReorderHandler>,
     filter_text: Option<String>,
     group_by: Option<usize>,
+    collapsed_groups: Vec<String>,
     frozen_columns: usize,
+    frozen_rows: usize,
+    row_ids: Option<Vec<String>>,
+    edit_keys_enabled: bool,
+    on_edit_key: Option<GridEditKeyHandler>,
     render_cell: Option<GridCellRenderer>,
     render_editor: Option<GridCellEditorRenderer>,
     on_cell_edit: Option<GridCellEditHandler>,
@@ -553,7 +791,12 @@ impl DataGrid {
             on_reorder: None,
             filter_text: None,
             group_by: None,
+            collapsed_groups: Vec::new(),
             frozen_columns: 0,
+            frozen_rows: 0,
+            row_ids: None,
+            edit_keys_enabled: false,
+            on_edit_key: None,
             render_cell: None,
             render_editor: None,
             on_cell_edit: None,
@@ -737,19 +980,75 @@ impl DataGrid {
         self
     }
 
+    /// Controlled collapsed group keys (raw cell text in
+    /// the [`Self::group_by`] column; `""` — or its
+    /// rendered alias `"(blank)"` — for blank groups,
+    /// see [`data_grid_group_is_collapsed`]). Empty
+    /// (default) shows every group. Collapsed runs keep
+    /// rendering their header with the full run count,
+    /// `▸ `-prefixed, but their data rows leave the
+    /// view and selection/keyboard indices renumber to
+    /// visible data rows — see the module docs for the
+    /// full index contract and [`data_grid_view_map`].
+    /// Only meaningful with [`Self::group_by`] set;
+    /// owner-owned with no change callback (headers are
+    /// inert; drive this from owner UI).
+    #[must_use]
+    pub fn collapsed_groups(mut self, collapsed: Vec<String>) -> DataGrid {
+        self.collapsed_groups = collapsed;
+        self
+    }
+
     /// Pin the first `count` columns **in display
     /// order** (after any reorder permutation) while
     /// the rest scroll horizontally (header cells pin
     /// identically). `0` (default) = off; clamped to
     /// the column count at render. See the module docs
     /// for the two-pane shared-scroll-handle design and
-    /// the frozen-mode accessibility ownership. (Frozen
-    /// *rows* need no API: the column-header row is
-    /// already a separate element above the body
-    /// viewport in every mode, so it never scrolls.)
+    /// the frozen-mode accessibility ownership. (The
+    /// column-header row itself is always a separate
+    /// element above the body viewport; pinning data
+    /// rows is [`Self::frozen_rows`].)
     #[must_use]
     pub fn frozen_columns(mut self, count: usize) -> DataGrid {
         self.frozen_columns = count;
+        self
+    }
+
+    /// Pin the first `count` **data** rows in a fixed
+    /// strip under the header while the rest scroll
+    /// (the column-header row already never scrolls in
+    /// every mode). `0` (default) = off; clamped to the
+    /// visible data count at render. Data indices are
+    /// **not** renumbered — pinned rows keep counting in
+    /// selection/keyboard/a11y indices. **Disabled while
+    /// [`Self::group_by`] is set** (effective `0`; the
+    /// value is retained but inert) so a group run is
+    /// never split across the pinned strip and the
+    /// scrolling body — see the module docs. Composes
+    /// with [`Self::frozen_columns`] (both strips render
+    /// in every pane). An owner scroll handle counts
+    /// body-list entries only while this is on.
+    #[must_use]
+    pub fn frozen_rows(mut self, count: usize) -> DataGrid {
+        self.frozen_rows = count;
+        self
+    }
+
+    /// Stable per-row ids parallel to the **original**
+    /// rows given to [`DataGrid::new`] (`None` = off,
+    /// the default; a length mismatch against the rows
+    /// slice is ignored entirely at render). A valid id
+    /// is used only as the a11y `GridRow` node name;
+    /// selection/callback signatures are unchanged —
+    /// map ids to/from the grid's visible index space
+    /// owner-side with [`data_grid_index_of_row_id`],
+    /// [`data_grid_row_id_at`], and
+    /// [`data_grid_visible_index_of_row_id`] (see the
+    /// module docs).
+    #[must_use]
+    pub fn row_ids(mut self, ids: Option<Vec<String>>) -> DataGrid {
+        self.row_ids = ids;
         self
     }
 
@@ -804,6 +1103,54 @@ impl DataGrid {
         handler: impl Fn(usize, usize, String, &mut Window, &mut App) + 'static,
     ) -> DataGrid {
         self.on_cell_edit = Some(Rc::new(handler));
+        self
+    }
+
+    /// Enable grid-level Enter/Escape handling while an
+    /// owner editor is active (default `false` = the
+    /// historical owner-contract behaviour, untouched).
+    /// When enabled **and** an [`Self::on_edit_key`]
+    /// handler is set, the grid's key handler intercepts
+    /// Enter/Escape (stopping propagation) only while an
+    /// editor is showing, invoking the handler with
+    /// fresh commit/cancel closures; commit/cancel then
+    /// also restore this grid's [`Self::focus_handle`]
+    /// (when set). Keys that never reach the grid handler
+    /// (e.g. an editor hosted outside the grid subtree in
+    /// a popover/overlay) are unaffected — wire those
+    /// editor-side as before. See the module docs.
+    #[must_use]
+    pub fn edit_keys_enabled(mut self, enabled: bool) -> DataGrid {
+        self.edit_keys_enabled = enabled;
+        self
+    }
+
+    /// Edit-key handler invoked with
+    /// ([`GridEditKey`], original row, column, commit,
+    /// cancel, window, cx) when the grid intercepts
+    /// Enter/Escape while an editor is active (see
+    /// [`Self::edit_keys_enabled`]; setting this handler
+    /// also enables edit keys — a later
+    /// `edit_keys_enabled(false)` disables interception
+    /// again while keeping the handler). The owner reads
+    /// its editor entity's current text here and calls
+    /// `commit(text)` (Enter) or `cancel()` (Escape); the
+    /// grid itself never reads or synthesizes editor text.
+    #[must_use]
+    pub fn on_edit_key(
+        mut self,
+        handler: impl Fn(
+            GridEditKey,
+            usize,
+            usize,
+            GridEditCommit,
+            GridEditCancel,
+            &mut Window,
+            &mut App,
+        ) + 'static,
+    ) -> DataGrid {
+        self.on_edit_key = Some(Rc::new(handler));
+        self.edit_keys_enabled = true;
         self
     }
 
@@ -903,6 +1250,64 @@ struct DataGridRuntime {
     /// frozen mode first renders without an
     /// owner-supplied handle.
     frozen_scroll: Option<UniformListScrollHandle>,
+}
+
+/// Build the [`GridEditCommit`] closure for a cell:
+/// clears the editing cell in element state, fires the
+/// owner's `on_cell_edit` handler (when set), restores
+/// the grid focus handle when `restore_focus` (grid-level
+/// edit-keys lifecycle, see [`DataGrid::on_edit_key`]),
+/// and requests a frame. Shared by the per-cell editor
+/// wiring and the grid key handler so both paths end an
+/// edit identically.
+fn grid_edit_commit(
+    gid: Option<GlobalElementId>,
+    handler: Option<GridCellEditHandler>,
+    focus: Option<FocusHandle>,
+    restore_focus: bool,
+    row_ix: usize,
+    column_ix: usize,
+) -> GridEditCommit {
+    Rc::new(move |new_text: String, window, cx| {
+        if let Some(gid) = &gid {
+            window.with_element_state::<DataGridRuntime, ()>(gid, |state, _window| {
+                let mut state = state.unwrap_or_default();
+                state.editing = None;
+                ((), state)
+            });
+        }
+        if let Some(handler) = &handler {
+            handler(row_ix, column_ix, new_text, window, cx);
+        }
+        if restore_focus && let Some(focus) = &focus {
+            window.focus(focus);
+        }
+        crate::motion::request_frame_coalesced(window);
+    })
+}
+
+/// Build the [`GridEditCancel`] closure for a cell:
+/// clears the editing cell, restores the grid focus
+/// handle when `restore_focus`, and requests a frame.
+/// See [`grid_edit_commit`] for the shared contract.
+fn grid_edit_cancel(
+    gid: Option<GlobalElementId>,
+    focus: Option<FocusHandle>,
+    restore_focus: bool,
+) -> GridEditCancel {
+    Rc::new(move |window, _cx| {
+        if let Some(gid) = &gid {
+            window.with_element_state::<DataGridRuntime, ()>(gid, |state, _window| {
+                let mut state = state.unwrap_or_default();
+                state.editing = None;
+                ((), state)
+            });
+        }
+        if restore_focus && let Some(focus) = &focus {
+            window.focus(focus);
+        }
+        crate::motion::request_frame_coalesced(window);
+    })
 }
 
 /// Effective display order: `runtime` where it is a
@@ -1090,22 +1495,59 @@ impl IntoElement for DataGrid {
         // `DataGridElement::request_layout` (element state
         // has no window at `into_element` time; see there).
         let columns_cap = self.columns.clone();
-        // Filtered view: `view_map` (filtered position ->
+        // Filtered view: `view_map` (visible position ->
         // original row index) + the view rows themselves.
-        // Selection/keyboard/a11y use filtered positions;
-        // renderer/editor/edit callbacks use original rows.
-        let view_map = data_grid_filter_indices(&self.rows, self.filter_text.as_deref());
+        // Selection/keyboard/a11y use visible positions
+        // (filtered positions, renumbered over visible
+        // rows only while groups are collapsed — see
+        // `data_grid_view_map`); renderer/editor/edit
+        // callbacks use original rows through the map.
+        let filtered_map = data_grid_filter_indices(&self.rows, self.filter_text.as_deref());
+        let filtered_rows: Vec<Vec<String>> = filtered_map
+            .iter()
+            .map(|&orig_ix| self.rows[orig_ix].clone())
+            .collect();
+        let collapsed_cap = self.collapsed_groups.clone();
+        let view_map = data_grid_view_map(
+            &self.rows,
+            self.filter_text.as_deref(),
+            self.group_by,
+            &collapsed_cap,
+        );
         let rows_cap: Vec<Vec<String>> = view_map
             .iter()
             .map(|&orig_ix| self.rows[orig_ix].clone())
             .collect();
         let view_map_cap = view_map;
         // Rendered entries over the filtered rows: entry
-        // position -> data position (`Data { data_ix }`)
-        // or group header. Built once here; the body
-        // lists iterate entries, every interaction site
-        // unwraps to `data_ix` (see module index contract).
-        let entries_cap = data_grid_view_entries(&rows_cap, self.group_by);
+        // position -> visible data position (`Data { data_ix }`)
+        // or group header (collapsed runs keep their
+        // header + full count, lose their data rows).
+        // Built once here; the body lists iterate
+        // entries, every interaction site unwraps to
+        // `data_ix` (see module index contract). The
+        // same-minted spaces line up: entries' `data_ix`
+        // counts exactly the rows in `rows_cap`.
+        let entries_cap =
+            data_grid_view_entries_collapsed(&filtered_rows, self.group_by, &collapsed_cap);
+        let group_by_cap = self.group_by;
+        // Frozen-rows split (see `DataGrid::frozen_rows`):
+        // entries are data rows 1:1 only without
+        // grouping, so the split is taken at entry
+        // `frozen_n`; under grouping it is disabled.
+        let frozen_rows_n = if group_by_cap.is_some() {
+            0
+        } else {
+            self.frozen_rows.min(entries_cap.len())
+        };
+        let pinned_entries_cap: Vec<DataGridViewEntry> = entries_cap[..frozen_rows_n].to_vec();
+        let body_entries_cap: Vec<DataGridViewEntry> = entries_cap[frozen_rows_n..].to_vec();
+        // Stable row ids: valid only parallel to the
+        // original rows; a mismatch is ignored entirely.
+        let row_ids_cap = self
+            .row_ids
+            .clone()
+            .filter(|ids| ids.len() == self.rows.len());
         let frozen_columns_cap = self.frozen_columns.min(self.columns.len());
         // The internal shared handle for the frozen
         // two-pane sync (when the owner supplied none)
@@ -1124,6 +1566,8 @@ impl IntoElement for DataGrid {
         let render_cell_cap = self.render_cell.clone();
         let render_editor_cap = self.render_editor.clone();
         let on_cell_edit_cap = self.on_cell_edit.clone();
+        let edit_keys_cap = self.edit_keys_enabled;
+        let on_edit_key_cap = self.on_edit_key.clone();
         let capture_owner = format!("datagrid-column-resize:{comp_id:?}");
         let reorder_capture_owner = format!("datagrid-column-reorder:{comp_id:?}");
         let default_widths: Vec<f32> = self
@@ -1451,16 +1895,28 @@ impl IntoElement for DataGrid {
                 // labels group headers only in the pane
                 // that owns the row (the rest pane gets an
                 // identical-height blank strip).
+                // `entries_segment` is this list's slice
+                // of the full entry list (the pinned
+                // frozen-rows strip or the scrolling
+                // body); `entry_offset` is its global
+                // start, used only to keep element ids
+                // globally unique across segments. Data
+                // payloads inside already carry global
+                // data indices in both segments.
                 let make_body_list = |pane_cols: Vec<(usize, usize)>,
                                       pane_width: f32,
                                       owns_row_a11y: bool,
                                       show_group_label: bool,
+                                      entries_segment: Vec<DataGridViewEntry>,
+                                      entry_offset: usize,
                                       list_id: ElementId,
                                       scroll: Option<UniformListScrollHandle>|
                  -> gpui::UniformList {
                     let rows = rows_cap.clone();
                     let view_map = view_map_cap.clone();
-                    let entries = entries_cap.clone();
+                    let entries = entries_segment;
+                    let collapsed = collapsed_cap.clone();
+                    let row_ids = row_ids_cap.clone();
                     let columns = columns_cap.clone();
                     let body_widths = widths.clone();
                     let body_gid = gid.clone();
@@ -1476,26 +1932,33 @@ impl IntoElement for DataGrid {
                     let body_anchor = selected;
                     let body_selected = selected;
                     let body_row_height = row_height;
+                    let body_focus = focus_handle_cap.clone();
+                    let body_edit_keys = edit_keys_cap;
                     let body = uniform_list(list_id, entries.len(), move |range, window, cx| {
                         let mut out = Vec::with_capacity(range.end.saturating_sub(range.start));
-                        for entry_ix in range {
+                        for local_ix in range {
+                            // Global entry position (element
+                            // ids only); the interaction index
+                            // is the entry's `data_ix` payload.
+                            let entry_ix = entry_offset + local_ix;
                             // Entry index -> interaction index:
-                            // data rows unwrap to their filtered
+                            // data rows unwrap to their visible
                             // `data_ix` (all selection/keyboard/
                             // semantic/click logic below uses only
                             // that); group headers render inert
                             // and `continue` before any of it.
-                            let (row_ix, group_header) = match &entries[entry_ix] {
+                            let (row_ix, group_header) = match &entries[local_ix] {
                                 DataGridViewEntry::Data { data_ix } => (*data_ix, None),
                                 DataGridViewEntry::Group { key, count } => {
                                     (0, Some((key.clone(), *count)))
                                 }
                             };
                             if let Some((key, count)) = group_header {
-                                let label = if key.is_empty() {
-                                    format!("(blank) ({count})")
+                                let display_key = if key.is_empty() { "(blank)" } else { &key };
+                                let label = if data_grid_group_is_collapsed(&key, &collapsed) {
+                                    format!("▸ {display_key} ({count})")
                                 } else {
-                                    format!("{key} ({count})")
+                                    format!("{display_key} ({count})")
                                 };
                                 let header_row = div()
                                     .id(ElementId::NamedChild(
@@ -1603,51 +2066,19 @@ impl IntoElement for DataGrid {
                                                 let mut cell_element = if is_editing
                                                     && let Some(editor) = &body_editor
                                                 {
-                                                    let commit_gid = body_gid.clone();
-                                                    let commit_handler = body_on_cell_edit.clone();
-                                                    let commit: GridEditCommit = Rc::new(
-                                                        move |new_text: String, window, cx| {
-                                                            if let Some(gid) = &commit_gid {
-                                                                window.with_element_state::<
-                                                    DataGridRuntime,
-                                                    (),
-                                                >(gid, |state, _window| {
-                                                    let mut state = state.unwrap_or_default();
-                                                    state.editing = None;
-                                                    ((), state)
-                                                });
-                                                            }
-                                                            if let Some(handler) = &commit_handler {
-                                                                handler(
-                                                                    original_row_ix,
-                                                                    column_ix,
-                                                                    new_text,
-                                                                    window,
-                                                                    cx,
-                                                                );
-                                                            }
-                                                            crate::motion::request_frame_coalesced(
-                                                                window,
-                                                            );
-                                                        },
+                                                    let commit = grid_edit_commit(
+                                                        body_gid.clone(),
+                                                        body_on_cell_edit.clone(),
+                                                        body_focus.clone(),
+                                                        body_edit_keys,
+                                                        original_row_ix,
+                                                        column_ix,
                                                     );
-                                                    let cancel_gid = body_gid.clone();
-                                                    let cancel: GridEditCancel =
-                                                        Rc::new(move |window, _cx| {
-                                                            if let Some(gid) = &cancel_gid {
-                                                                window.with_element_state::<
-                                                    DataGridRuntime,
-                                                    (),
-                                                >(gid, |state, _window| {
-                                                    let mut state = state.unwrap_or_default();
-                                                    state.editing = None;
-                                                    ((), state)
-                                                });
-                                                            }
-                                                            crate::motion::request_frame_coalesced(
-                                                                window,
-                                                            );
-                                                        });
+                                                    let cancel = grid_edit_cancel(
+                                                        body_gid.clone(),
+                                                        body_focus.clone(),
+                                                        body_edit_keys,
+                                                    );
                                                     editor(
                                                         original_row_ix,
                                                         column_ix,
@@ -1797,6 +2228,19 @@ impl IntoElement for DataGrid {
                             row_info.grid_row_span = Some(1);
                             row_info.grid_column_span = Some(1);
                             row_info.selected = Some(is_selected);
+                            // Stable row identity (opt-in): a
+                            // valid `row_ids` entry becomes the
+                            // GridRow node name (visible index ->
+                            // original -> id).
+                            if let Some(ids) = &row_ids {
+                                let original_row_ix =
+                                    view_map.get(row_ix).copied().unwrap_or(row_ix);
+                                if let Some(id) = ids.get(original_row_ix)
+                                    && !id.is_empty()
+                                {
+                                    row_info.name = Some(id.clone().into());
+                                }
+                            }
                             let row_handler: crate::semantic_actions::SemanticActionHandler = {
                                 let handler = body_on_select.clone();
                                 let multi = body_on_multi.clone();
@@ -1871,54 +2315,133 @@ impl IntoElement for DataGrid {
                 let wrap_body = |list: gpui::UniformList| -> gpui::Div {
                     div().flex_1().min_h(px(0.0)).child(list)
                 };
-                let (body_wrap_main, body_wrap_frozen) = if frozen_n == 0 {
-                    (
-                        wrap_body(make_body_list(
-                            all_pane_cols.clone(),
-                            total_width,
-                            true,
-                            true,
-                            gpui::ElementId::NamedChild(Box::new(comp_id.clone()), "body".into()),
-                            shared_scroll.clone(),
-                        )),
-                        None,
-                    )
-                } else {
-                    (
-                        wrap_body(make_body_list(
-                            rest_pane_cols.clone(),
-                            rest_width,
-                            false,
-                            false,
-                            gpui::ElementId::NamedChild(Box::new(comp_id.clone()), "body".into()),
-                            shared_scroll.clone(),
-                        )),
-                        Some(wrap_body(make_body_list(
-                            frozen_pane_cols.clone(),
-                            frozen_width,
-                            true,
-                            true,
-                            gpui::ElementId::NamedChild(
-                                Box::new(comp_id.clone()),
-                                "body-frozen".into(),
-                            ),
-                            shared_scroll.clone(),
-                        ))),
+                // Frozen-rows pinned strip: fixed-height
+                // (exactly `frozen_rows_n` rows tall),
+                // same entry factory, no scroll handle.
+                // Absent when `frozen_rows_n == 0`.
+                let pinned_height = (f32::from(row_height) * frozen_rows_n as f32).max(1.0);
+                let make_pinned = |pane_cols: Vec<(usize, usize)>,
+                                   pane_width: f32,
+                                   owns_row_a11y: bool,
+                                   show_group_label: bool,
+                                   list_id: ElementId|
+                 -> Option<gpui::Div> {
+                    if frozen_rows_n == 0 {
+                        return None;
+                    }
+                    Some(
+                        div()
+                            .flex_none()
+                            .h(px(pinned_height))
+                            .border_b_1()
+                            .border_color(colors.get(SemanticColor::Border))
+                            .child(make_body_list(
+                                pane_cols,
+                                pane_width,
+                                owns_row_a11y,
+                                show_group_label,
+                                pinned_entries_cap.clone(),
+                                0,
+                                list_id,
+                                None,
+                            )),
                     )
                 };
+                let (body_wrap_main, pinned_wrap_main, body_wrap_frozen, pinned_wrap_frozen) =
+                    if frozen_n == 0 {
+                        (
+                            wrap_body(make_body_list(
+                                all_pane_cols.clone(),
+                                total_width,
+                                true,
+                                true,
+                                body_entries_cap.clone(),
+                                frozen_rows_n,
+                                gpui::ElementId::NamedChild(
+                                    Box::new(comp_id.clone()),
+                                    "body".into(),
+                                ),
+                                shared_scroll.clone(),
+                            )),
+                            make_pinned(
+                                all_pane_cols.clone(),
+                                total_width,
+                                true,
+                                true,
+                                gpui::ElementId::NamedChild(
+                                    Box::new(comp_id.clone()),
+                                    "body-pinned".into(),
+                                ),
+                            ),
+                            None,
+                            None,
+                        )
+                    } else {
+                        (
+                            wrap_body(make_body_list(
+                                rest_pane_cols.clone(),
+                                rest_width,
+                                false,
+                                false,
+                                body_entries_cap.clone(),
+                                frozen_rows_n,
+                                gpui::ElementId::NamedChild(
+                                    Box::new(comp_id.clone()),
+                                    "body".into(),
+                                ),
+                                shared_scroll.clone(),
+                            )),
+                            make_pinned(
+                                rest_pane_cols.clone(),
+                                rest_width,
+                                false,
+                                false,
+                                gpui::ElementId::NamedChild(
+                                    Box::new(comp_id.clone()),
+                                    "body-pinned".into(),
+                                ),
+                            ),
+                            Some(wrap_body(make_body_list(
+                                frozen_pane_cols.clone(),
+                                frozen_width,
+                                true,
+                                true,
+                                body_entries_cap.clone(),
+                                frozen_rows_n,
+                                gpui::ElementId::NamedChild(
+                                    Box::new(comp_id.clone()),
+                                    "body-frozen".into(),
+                                ),
+                                shared_scroll.clone(),
+                            ))),
+                            make_pinned(
+                                frozen_pane_cols.clone(),
+                                frozen_width,
+                                true,
+                                true,
+                                gpui::ElementId::NamedChild(
+                                    Box::new(comp_id.clone()),
+                                    "body-frozen-pinned".into(),
+                                ),
+                            ),
+                        )
+                    };
 
                 // Data-row count for keyboard navigation:
                 // filtered positions only — group headers
                 // are not counted, so arrows skip them by
                 // construction (module index contract).
                 let row_count = rows_cap.len();
-                let main_column = div()
+                let mut main_column = div()
                     .flex()
                     .flex_col()
                     .flex_1()
                     .min_h(px(0.0))
-                    .child(header_main)
-                    .child(body_wrap_main);
+                    .child(header_main);
+                if let Some(pinned) = pinned_wrap_main {
+                    main_column = main_column.child(pinned);
+                }
+                let main_column = main_column.child(body_wrap_main);
                 // `column` is the handler host (drag-move /
                 // mouse-up / focus / keys): the horizontal
                 // scroller in the unfrozen layout, the
@@ -1933,13 +2456,17 @@ impl IntoElement for DataGrid {
                         .h_full()
                         .child(div().w(content_width).h_full().child(main_column))
                 } else {
-                    let frozen_column = div()
+                    let mut frozen_column = div()
                         .flex()
                         .flex_col()
                         .flex_none()
                         .w(px(frozen_width.max(1.0)))
                         .h_full()
-                        .child(header_frozen.expect("frozen_n > 0 implies a frozen header"))
+                        .child(header_frozen.expect("frozen_n > 0 implies a frozen header"));
+                    if let Some(pinned) = pinned_wrap_frozen {
+                        frozen_column = frozen_column.child(pinned);
+                    }
+                    let frozen_column = frozen_column
                         .child(body_wrap_frozen.expect("frozen_n > 0 implies a frozen body"));
                     div()
                         .id(comp_id.clone())
@@ -2077,13 +2604,65 @@ impl IntoElement for DataGrid {
                     let ring = colors.focus_ring;
                     column = column.focus(move |style| style.border_color(ring));
                 }
-                if focus_handle_cap.is_some() && (on_select.is_some() || on_multi_select.is_some())
+                if focus_handle_cap.is_some()
+                    && (on_select.is_some()
+                        || on_multi_select.is_some()
+                        || on_edit_key_cap.is_some())
                 {
                     let handler = on_select.clone();
                     let multi = on_multi_select.clone();
                     let current = selected;
                     let current_multi = multi_selected.clone();
+                    let edit_key_handler = on_edit_key_cap.clone();
+                    let edit_key_gid = gid.clone();
+                    let edit_key_focus = focus_handle_cap.clone();
+                    let edit_key_on_edit = on_cell_edit_cap.clone();
                     column = column.on_key_down(move |event: &KeyDownEvent, window, cx| {
+                        // Grid-level edit keys (opt-in, see
+                        // `DataGrid::on_edit_key`): only while
+                        // an owner editor is active. The grid
+                        // cannot read owner entity text, so it
+                        // hands the callback fresh commit/cancel
+                        // closures (with focus restore) and stops
+                        // propagation; the owner reads its entity
+                        // and commits/cancels through them.
+                        if edit_keys_cap && let Some(edit_handler) = &edit_key_handler {
+                            let edit_key = match event.keystroke.key.as_str() {
+                                "enter" => Some(GridEditKey::Enter),
+                                "escape" => Some(GridEditKey::Escape),
+                                _ => None,
+                            };
+                            if let (Some(key), Some(edit_gid)) = (edit_key, &edit_key_gid) {
+                                let editing = window
+                                    .with_element_state::<DataGridRuntime, Option<(usize, usize)>>(
+                                        edit_gid,
+                                        |state, _window| {
+                                            let state = state.unwrap_or_default();
+                                            (state.editing, state)
+                                        },
+                                    );
+                                if let Some((edit_row, edit_col)) = editing {
+                                    let commit = grid_edit_commit(
+                                        Some(edit_gid.clone()),
+                                        edit_key_on_edit.clone(),
+                                        edit_key_focus.clone(),
+                                        true,
+                                        edit_row,
+                                        edit_col,
+                                    );
+                                    let cancel = grid_edit_cancel(
+                                        Some(edit_gid.clone()),
+                                        edit_key_focus.clone(),
+                                        true,
+                                    );
+                                    cx.stop_propagation();
+                                    edit_handler(
+                                        key, edit_row, edit_col, commit, cancel, window, cx,
+                                    );
+                                    return;
+                                }
+                            }
+                        }
                         if event.keystroke.key.as_str() == "space"
                             && event.keystroke.modifiers.secondary()
                         {

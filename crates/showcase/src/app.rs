@@ -156,7 +156,7 @@ impl Page {
         Page::Skeleton,
     ];
 
-    pub const OVERLAY_COMPONENTS: [Page; 3] = [Page::Tooltip, Page::Overlays, Page::Accessibility];
+    pub const OVERLAY_COMPONENTS: [Page; 2] = [Page::Tooltip, Page::Overlays];
 
     pub const DATA: [Page; 6] = [
         Page::ScrollArea,
@@ -353,65 +353,39 @@ impl Page {
             Page::Glass => {
                 "Independent Glass Engine: optical materials (backdrop blur, edge refraction, chromatic aberration, fresnel/specular terms) over a live gradient backdrop, with capability truth and reduced transparency."
             }
-            Page::Button => {
-                "Text button with visual variants, sizes, icons, loading and disabled states."
-            }
-            Page::IconButton => "Square icon-only button.",
-            Page::ButtonGroup => "Joined buttons sharing borders and squared inner corners.",
-            Page::SplitButton => "Primary action with a dropdown menu trigger.",
-            Page::ToggleButton => "Controlled pressed/unpressed toggle button.",
-            Page::Input => {
-                "Single-line text editing: type, select, copy/paste, undo, IME, validation."
-            }
-            Page::Textarea => "Multi-line editing with wrapping and Enter for new lines.",
-            Page::Label => "Form labels, required markers, and selectable text.",
-            Page::Checkbox => "Controlled checkbox with indeterminate state.",
-            Page::Radio => "Radio buttons and a single-choice radio group.",
-            Page::Switch => "On/off switch.",
-            Page::Slider => "Draggable value slider with optional step snapping.",
-            Page::Select => "Controlled dropdown select (mouse and keyboard).",
-            Page::Badge => "Small status pills and dots.",
-            Page::Avatar => "Circular avatars with initials or custom content.",
-            Page::Card => "Surface container with header, body, and footer slots.",
+            Page::Button => "Variants, sizes, icons and states.",
+            Page::IconButton => "Icon-only variants and states.",
+            Page::ButtonGroup => "Joined controls with shared borders.",
+            Page::SplitButton => "Primary action with an optional menu.",
+            Page::ToggleButton => "Selected and unselected button states.",
+            Page::Input => "Single-line editing, slots and validation.",
+            Page::Textarea => "Multi-line text input.",
+            Page::Label => "Form labels and selectable text.",
+            Page::Checkbox => "Checked, indeterminate and disabled states.",
+            Page::Radio => "Single-choice options.",
+            Page::Switch => "On/off control.",
+            Page::Slider => "Continuous, stepped and vertical values.",
+            Page::Select => "Dropdown selection with keyboard support.",
+            Page::Badge => "Status, dot, icon and size variants.",
+            Page::Avatar => "Initials, sizes and custom content.",
+            Page::Card => "Header, body and footer composition.",
             Page::Separator => "Horizontal and vertical dividers.",
-            Page::Progress => "Determinate and indeterminate progress bars.",
+            Page::Progress => "Determinate and indeterminate states.",
             Page::Spinner => "Rotating eight-spoke loading indicator.",
             Page::Skeleton => "Shimmering loading placeholders.",
-            Page::Tabs => "Controlled tab selection with keyboard navigation.",
-            Page::Tooltip => "Hover tooltips above and below a trigger.",
-            Page::ScrollArea => {
-                "Scrollable viewport with classic/overlay scrollbars: auto, always, auto-hide, horizontal and both-axis modes."
-            }
-            Page::Accordion => {
-                "Expandable disclosure sections: single-open accordion and a standalone collapsible on the shared ExpandableBehavior."
-            }
-            Page::ListBox => {
-                "Keyboard-navigable option list: single selection follows focus, multiple selection toggles with Space, typeahead by first letter."
-            }
-            Page::NumberInput => {
-                "Numeric text field with steppers: typed commits are range/step-normalized, invalid text is marked, Up/Down step."
-            }
-            Page::DragDrop => {
-                "Typed drag sources and drop targets on GPUI drag sessions: drag a chip onto Basket (accepts all) or Favorites (C-names only); hover highlights from the shared session signal."
-            }
-            Page::Virtualization => {
-                "10,000-row fixed virtual list, variable-height list, and a sortable/selectable DataGrid — only visible rows are built."
-            }
-            Page::Charts => {
-                "Bar, line, area and pie charts painted on GPUI canvas with nice ticks, legends, and accessible data summaries."
-            }
-            Page::TextContent => {
-                "Rich text spans, inline links, code blocks with copy, and callouts — composed on GPUI's text system and theme tokens."
-            }
-            Page::Canvas => {
-                "Native canvas painting with vector paths: star polygon, Bézier wave with control points, and an arc gauge drawn in local coordinates."
-            }
-            Page::Accessibility => {
-                "Semantic roles, live accessibility tree inspector, accessible names, focus-visible, high contrast, and reduced motion."
-            }
-            Page::Overlays => {
-                "Popover, menus, context menu, dialog, alert dialog, drawer, toast, hover card, nested overlays, and custom shaders."
-            }
+            Page::Tabs => "Tab selection with keyboard navigation.",
+            Page::Tooltip => "Placement, trigger and timing.",
+            Page::ScrollArea => "Classic and overlay scrolling.",
+            Page::Accordion => "Single-open, multi-open and collapsible items.",
+            Page::ListBox => "Single and multiple selection with keyboard support.",
+            Page::NumberInput => "Numeric entry, range limits and steps.",
+            Page::DragDrop => "Drag items into compatible targets.",
+            Page::Virtualization => "Fixed-height and variable-height lists plus DataGrid.",
+            Page::Charts => "Bar, line, area and pie charts.",
+            Page::TextContent => "Rich text, links, code and callouts.",
+            Page::Canvas => "Native drawing with paths and shapes.",
+            Page::Accessibility => "Accessible names, states and tree inspection.",
+            Page::Overlays => "Menus, popovers, dialogs, drawers and toasts.",
         }
     }
 }
@@ -444,7 +418,7 @@ fn showcase_theme(mode: ThemeMode) -> Theme {
                 (SecondaryForeground, 0x26384B),
                 (Accent, 0xDDEBFA),
                 (AccentForeground, 0x173758),
-                (Muted, 0xEDF1F5),
+                (Muted, 0xE4EAF1),
                 (MutedForeground, 0x526274),
                 (Border, 0xD5DEE8),
                 (Input, 0xFFFFFF),
@@ -1102,7 +1076,6 @@ impl Showcase {
         self.theme = theme.clone();
         plainui::theme::set_global_theme(theme.clone());
         self.clicks += 1;
-        self.last_event = format!("Theme: {} ({:?})", theme.name, theme.mode);
         for input in [
             &self.search_input,
             &self.name_input,
@@ -1191,6 +1164,8 @@ impl Showcase {
     pub(crate) fn preview(&self, body: impl IntoElement) -> Div {
         let theme = &self.theme;
         div()
+            .self_start()
+            .max_w(px(900.0))
             .flex()
             .flex_col()
             .gap(theme.tokens.spacing(4.0))
@@ -1203,12 +1178,10 @@ impl Showcase {
     }
 
     pub(crate) fn event_line(&self) -> Div {
+        if self.last_event.is_empty() {
+            return div().hidden();
+        }
         let theme = &self.theme;
-        let text = if self.last_event.is_empty() {
-            "Interact with a component — events are logged here.".to_string()
-        } else {
-            format!("{} ({} clicks so far)", self.last_event, self.clicks)
-        };
         div()
             .typography_token(
                 &theme.tokens,
@@ -1217,7 +1190,7 @@ impl Showcase {
                 LineHeight::Snug,
             )
             .text_theme(theme, SemanticColor::MutedForeground)
-            .child(text)
+            .child(self.last_event.clone())
     }
 
     fn nav_item(&self, cx: &mut Context<Self>, page: Page) -> Stateful<Div> {
@@ -1267,6 +1240,7 @@ impl Showcase {
             .on_click(move |_event: &ClickEvent, _window, app| {
                 let _ = weak.update(app, |this, cx| {
                     this.page = page;
+                    this.last_event.clear();
                     scroll.set_offset(point(px(0.0), px(0.0)));
                     cx.notify();
                 });
@@ -1284,7 +1258,7 @@ impl Showcase {
             ("Navigation", &Page::NAVIGATION[..]),
             ("Display", &Page::DISPLAY[..]),
             ("Data and text", &Page::DATA[..]),
-            ("Overlays and accessibility", &Page::OVERLAY_COMPONENTS[..]),
+            ("Overlays", &Page::OVERLAY_COMPONENTS[..]),
         ] {
             if !pages.iter().any(|page| matches(*page)) {
                 continue;
@@ -1341,13 +1315,13 @@ impl Showcase {
                 div()
                     .flex_1()
                     .min_h_0()
-                    .flex()
-                    .flex_row()
+                    .relative()
                     .child(
                         div()
                             .id("showcase-component-nav-viewport")
-                            .flex_1()
-                            .min_h_0()
+                            .absolute()
+                            .inset_0()
+                            .pr(px(12.0))
                             .overflow_y_scroll()
                             .track_scroll(&self.nav_scroll.clone())
                             .child(
@@ -1358,15 +1332,24 @@ impl Showcase {
                             ),
                     )
                     .child(
-                        div().w(px(10.0)).h_full().child(
-                            Scrollbar::vertical(
-                                "showcase-component-nav-scrollbar",
-                                self.nav_scroll.clone(),
-                            )
-                            .theme(theme.clone())
-                            .visibility(ScrollbarVisibility::Always)
-                            .thickness(px(8.0)),
-                        ),
+                        div()
+                            .absolute()
+                            .top_0()
+                            .right_0()
+                            .bottom_0()
+                            .w(px(12.0))
+                            .bg(theme.colors.get(SemanticColor::Border))
+                            .child(
+                                Scrollbar::vertical(
+                                    "showcase-component-nav-scrollbar",
+                                    self.nav_scroll.clone(),
+                                )
+                                .theme(theme.clone())
+                                .visibility(ScrollbarVisibility::Always)
+                                .thickness(px(10.0))
+                                .track_color(theme.colors.get(SemanticColor::Border))
+                                .thumb_color(theme.colors.get(SemanticColor::Primary)),
+                            ),
                     ),
             )
     }
@@ -1403,20 +1386,6 @@ impl Showcase {
                             )
                             .text_theme(theme, SemanticColor::Foreground)
                             .child("PlainUI"),
-                    )
-                    .child(
-                        div()
-                            .typography_token(
-                                &theme.tokens,
-                                TextSize::Sm,
-                                Weight::Normal,
-                                LineHeight::Snug,
-                            )
-                            .text_theme(theme, SemanticColor::MutedForeground)
-                            .child(format!(
-                                "v{} · Design System Showcase",
-                                env!("CARGO_PKG_VERSION")
-                            )),
                     ),
             )
             .child(
@@ -1562,6 +1531,7 @@ impl Render for Showcase {
             .flex()
             .flex_col()
             .bg(theme.colors.get(SemanticColor::Background))
+            .text_color(theme.colors.get(SemanticColor::Foreground))
             .child(self.header(cx))
             .child(
                 div()
@@ -1580,9 +1550,10 @@ impl Render for Showcase {
                             .child(
                                 div()
                                     .w_full()
-                                    .max_w(px(1120.0))
+                                    .max_w(px(920.0))
                                     .mx_auto()
-                                    .p(theme.tokens.spacing(7.0))
+                                    .px(theme.tokens.spacing(6.0))
+                                    .py(theme.tokens.spacing(6.0))
                                     .flex()
                                     .flex_col()
                                     .gap(theme.tokens.spacing(6.0))

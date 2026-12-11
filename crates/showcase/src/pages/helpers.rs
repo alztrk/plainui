@@ -107,6 +107,6 @@ pub(crate) fn plain_box(theme: &Theme, label: &str) -> Div {
         .w(px(180.0))
         .h(px(64.0))
         .p(theme.tokens.spacing(3.0))
-        .text_color(plainui::gpui::hsla(0.0, 0.0, 1.0, 1.0))
+        .text_theme(theme, SemanticColor::Foreground)
         .child(label.to_string())
 }

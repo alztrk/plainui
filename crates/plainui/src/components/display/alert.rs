@@ -408,8 +408,15 @@ fn wrap_notice(
     )
 }
 
-/// Macro-free shared builder state for Alert/Banner lives in each
-/// struct below; both delegate rendering to `render_notice`.
+/// `Banner` wraps an `Alert` whose private `banner` layout flag is
+/// set (full-width, square corners, actions beside the message);
+/// its builders forward to the inner `Alert`, so state, `config`
+/// application, rendering (`render_notice`), the close-button
+/// focus/semantic wiring, and the motion/effect/a11y wraps exist
+/// exactly once, in the `Alert` path. Only the public builder
+/// signatures returning `Banner` (and the `banner` config source
+/// in `Banner::new`) remain per-type, since the distinct type is
+/// part of the public API.
 
 /// Bordered, rounded inline notice box.
 pub struct Alert {

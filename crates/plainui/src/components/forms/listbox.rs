@@ -25,6 +25,14 @@ use std::rc::Rc;
 /// Change handler receiving the new selected indices.
 pub type ListBoxHandler = Rc<dyn Fn(Vec<usize>, &mut Window, &mut App) + 'static>;
 
+/// Custom item-row content renderer: `(label, index, selected,
+/// active)`. Cx-less because `IntoElement::into_element` has no
+/// `Window`/`App` (unlike `ListView`'s `uniform_list` callback).
+/// Replaces the row's label content; the row chrome, click
+/// handling, keyboard/typeahead and accessibility `Option` node
+/// (name = label) stay.
+pub type ListBoxItemRenderer = Rc<dyn Fn(&str, usize, bool, bool) -> AnyElement + 'static>;
+
 /// Mutable state behind [`ListBoxHandle`] (selected indices +
 /// active row; mutate through the handle in normal use).
 #[derive(Debug, Default)]
@@ -275,6 +283,7 @@ pub struct ListBox {
     effect: Option<crate::effects::EffectConfig>,
     peer_id: Option<String>,
     accessibility: crate::accessibility::AccessibilityInfo,
+    item_renderer: Option<ListBoxItemRenderer>,
 }
 
 impl std::fmt::Debug for ListBox {
@@ -310,6 +319,7 @@ impl ListBox {
             motion: None,
             effect: None,
             peer_id: None,
+            item_renderer: None,
             accessibility: crate::accessibility::AccessibilityInfo::for_role(
                 crate::accessibility::SemanticRole::ListBox,
             ),
@@ -516,6 +526,17 @@ impl ListBox {
         self
     }
 
+    /// Custom item-row content renderer
+    /// (see [`ListBoxItemRenderer`]).
+    #[must_use]
+    pub fn item_renderer(
+        mut self,
+        renderer: impl Fn(&str, usize, bool, bool) -> AnyElement + 'static,
+    ) -> ListBox {
+        self.item_renderer = Some(Rc::new(renderer));
+        self
+    }
+
     /// Automatic peer-state publishing id.
     #[must_use]
     pub fn peer_id(mut self, id: impl Into<String>) -> ListBox {
@@ -682,6 +703,7 @@ impl IntoElement for ListBox {
                 });
             }
         }
+        let item_renderer = self.item_renderer.clone();
         for (index, item) in self.items.into_iter().enumerate() {
             let is_selected = behavior.is_selected(index);
             let is_active = behavior.active_index() == Some(index);
@@ -713,8 +735,16 @@ impl IntoElement for ListBox {
                 } else {
                     CursorStyle::PointingHand
                 })
-                .text_color(foreground)
-                .child(item.label.clone());
+                .text_color(foreground);
+            row = match &item_renderer {
+                Some(renderer) => row.child(div().flex_1().child(renderer(
+                    &item.label,
+                    index,
+                    is_selected,
+                    is_active,
+                ))),
+                None => row.child(item.label.clone()),
+            };
             if let Some(bg) = background {
                 row = row.bg(bg);
             }

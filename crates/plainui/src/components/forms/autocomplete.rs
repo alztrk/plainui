@@ -50,6 +50,12 @@ pub type AutocompleteOpenHandler = Rc<dyn Fn(bool, &mut Window, &mut App) + 'sta
 /// Highlight-change handler receiving the new index *within the
 /// currently visible (filtered, truncated) list*.
 pub type AutocompleteHighlightHandler = Rc<dyn Fn(usize, &mut Window, &mut App) + 'static>;
+/// Custom suggestion-row content renderer: `(suggestion,
+/// visible_index, highlighted)`. Cx-less because the panel builder
+/// only receives a `LayerContext`. Replaces the row's text content;
+/// the row chrome, click handling and accessibility `Option` node
+/// (name = suggestion string) stay.
+pub type AutocompleteSuggestionRenderer = Rc<dyn Fn(&str, usize, bool) -> AnyElement + 'static>;
 
 /// Shared uncontrolled text state for [`Autocomplete::uncontrolled`]:
 /// mirrors the last picked suggestion (the entity's text remains
@@ -93,6 +99,12 @@ pub struct AutocompleteConfig {
     pub empty_text: Option<&'static str>,
     /// Base + conditional styles.
     pub styles: StyleProps,
+    /// Motion applied to the whole component (config-level).
+    pub motion: Option<crate::motion::AnimationConfig>,
+    /// Trigger for `motion`.
+    pub motion_trigger: crate::motion::AnimationTrigger,
+    /// Surface effect applied to the whole component.
+    pub effect: Option<Box<crate::effects::EffectConfig>>,
     /// Accessibility defaults.
     pub accessibility: crate::accessibility::AccessibilityConfig,
 }
@@ -107,6 +119,9 @@ impl AutocompleteConfig {
             empty_text: None,
             styles: StyleProps::new(),
             accessibility: crate::accessibility::AccessibilityConfig::new(),
+            motion: None,
+            motion_trigger: crate::motion::AnimationTrigger::Mount,
+            effect: None,
         }
     }
 
@@ -130,6 +145,68 @@ impl AutocompleteConfig {
         self.empty_text = Some(value);
         self
     }
+
+    /// Motion with explicit trigger.
+    #[must_use]
+    pub const fn motion(
+        mut self,
+        config: crate::motion::AnimationConfig,
+        trigger: crate::motion::AnimationTrigger,
+    ) -> AutocompleteConfig {
+        self.motion = Some(config);
+        self.motion_trigger = trigger;
+        self
+    }
+
+    /// Enter (mount) motion.
+    #[must_use]
+    pub const fn enter_animation(
+        mut self,
+        config: crate::motion::AnimationConfig,
+    ) -> AutocompleteConfig {
+        self.motion = Some(config);
+        self.motion_trigger = crate::motion::AnimationTrigger::Mount;
+        self
+    }
+
+    /// Hover-scrubbed motion.
+    #[must_use]
+    pub const fn hover_animation(
+        mut self,
+        config: crate::motion::AnimationConfig,
+    ) -> AutocompleteConfig {
+        self.motion = Some(config);
+        self.motion_trigger = crate::motion::AnimationTrigger::Hover;
+        self
+    }
+
+    /// Surface effect.
+    #[must_use]
+    pub fn effect(mut self, effect: crate::effects::EffectConfig) -> AutocompleteConfig {
+        self.effect = Some(Box::new(effect));
+        self
+    }
+
+    /// Named animation from the active config (`[animations.<name>]`,
+    /// resolved at call time; unknown names leave motion unset).
+    #[must_use]
+    pub fn animation_preset(mut self, name: &str) -> AutocompleteConfig {
+        if let Some(animation) = crate::config::current().animation_named(name) {
+            self.motion = Some(animation);
+            self.motion_trigger = crate::motion::AnimationTrigger::Mount;
+        }
+        self
+    }
+
+    /// Named effect from the active config (`[effects.<name>]`,
+    /// resolved at call time; unknown names leave effect unset).
+    #[must_use]
+    pub fn effect_preset(mut self, name: &str) -> AutocompleteConfig {
+        if let Some(effect) = crate::config::current().effect_named(name) {
+            self.effect = Some(Box::new(effect));
+        }
+        self
+    }
 }
 
 impl crate::accessibility::ComponentAccessibilityConfig for AutocompleteConfig {
@@ -146,6 +223,13 @@ impl crate::config::ComponentConfigMerge for AutocompleteConfig {
             empty_text: other.empty_text.or(self.empty_text),
             styles: self.styles.merge(other.styles),
             accessibility: self.accessibility.merged(other.accessibility),
+            motion: other.motion.or(self.motion),
+            motion_trigger: if other.motion.is_some() {
+                other.motion_trigger
+            } else {
+                self.motion_trigger
+            },
+            effect: other.effect.or(self.effect),
         }
     }
 }
@@ -188,6 +272,14 @@ pub struct Autocomplete {
     accessibility: AccessibilityInfo,
     overlay: crate::overlay::OverlayConfig,
     dismiss: crate::overlay::DismissConfig,
+    motion: Option<(
+        crate::motion::AnimationConfig,
+        crate::motion::AnimationTrigger,
+    )>,
+    effect: Option<crate::effects::EffectConfig>,
+    leading_slot: Option<AnyElement>,
+    trailing_slot: Option<AnyElement>,
+    item_renderer: Option<AutocompleteSuggestionRenderer>,
 }
 
 impl std::fmt::Debug for Autocomplete {
@@ -225,6 +317,11 @@ impl Autocomplete {
                 .preferred(crate::overlay::OverlayPlacement::BottomStart)
                 .gap_px(4.0),
             dismiss: crate::overlay::DismissConfig::new(),
+            motion: None,
+            effect: None,
+            leading_slot: None,
+            trailing_slot: None,
+            item_renderer: None,
         })
         .config((*crate::config::current().autocomplete).clone())
     }
@@ -258,6 +355,37 @@ impl Autocomplete {
         }
         self.styles = self.styles.merge(config.styles);
         self.accessibility.merge_config(&config.accessibility);
+        if let Some(motion) = config.motion {
+            self.motion = Some((motion, config.motion_trigger));
+        }
+        if let Some(effect) = config.effect {
+            self.effect = Some(*effect);
+        }
+        self
+    }
+
+    /// Leading slot element (before the text entity in the trigger row).
+    #[must_use]
+    pub fn leading(mut self, element: impl IntoElement) -> Autocomplete {
+        self.leading_slot = Some(element.into_any_element());
+        self
+    }
+
+    /// Trailing slot element (after the text entity, before the chevron).
+    #[must_use]
+    pub fn trailing(mut self, element: impl IntoElement) -> Autocomplete {
+        self.trailing_slot = Some(element.into_any_element());
+        self
+    }
+
+    /// Custom suggestion-row content renderer
+    /// (see [`AutocompleteSuggestionRenderer`]).
+    #[must_use]
+    pub fn item_renderer(
+        mut self,
+        renderer: impl Fn(&str, usize, bool) -> AnyElement + 'static,
+    ) -> Autocomplete {
+        self.item_renderer = Some(Rc::new(renderer));
         self
     }
 
@@ -456,6 +584,17 @@ impl IntoElement for Autocomplete {
         let mirror: Rc<RefCell<String>> = Rc::new(RefCell::new(String::new()));
         let open = self.open;
         let disabled = self.disabled;
+        let comp_id = self.id.clone();
+        let motion_cfg = self.motion;
+        let effect_cfg = self.effect;
+        let leading_el = self
+            .leading_slot
+            .take()
+            .map(|slot| div().flex().items_center().child(slot).into_any_element());
+        let trailing_el = self
+            .trailing_slot
+            .take()
+            .map(|slot| div().flex().items_center().child(slot).into_any_element());
 
         // --- Trigger row: text entity + chevron toggle. ---
         let suggestions_snapshot = self.suggestions.clone();
@@ -536,7 +675,9 @@ impl IntoElement for Autocomplete {
                     _ => {}
                 }
             })
-            .child(div().flex_1().child(input.clone()));
+            .children(leading_el.into_iter())
+            .child(div().flex_1().child(input.clone()))
+            .children(trailing_el.into_iter());
         let on_open_toggle = self.on_open_change.clone();
         let chevron_open = open;
         trigger_row = trigger_row.child(
@@ -578,6 +719,7 @@ impl IntoElement for Autocomplete {
         let select_id = self.id.clone();
         let empty_text = self.empty_text.clone();
         let on_select_row = self.on_select.clone();
+        let item_renderer = self.item_renderer.clone();
         let input_row = input.clone();
         let mirror_row = mirror.clone();
         let builder: crate::components::overlay_layer::OverlayContentBuilder = Rc::new(
@@ -633,8 +775,17 @@ impl IntoElement for Autocomplete {
                         .rounded_token(tokens, Radius::Sm)
                         .typography_token(tokens, TextSize::Base, Weight::Normal, LineHeight::Snug)
                         .text_theme(theme, SemanticColor::SurfaceElevatedForeground)
-                        .cursor(CursorStyle::PointingHand)
-                        .child(div().child(gpui::SharedString::from(suggestion.clone())));
+                        .cursor(CursorStyle::PointingHand);
+                    row = match &item_renderer {
+                        Some(renderer) => row.child(div().flex_1().child(renderer(
+                            suggestion,
+                            index,
+                            is_highlighted,
+                        ))),
+                        None => {
+                            row.child(div().child(gpui::SharedString::from(suggestion.clone())))
+                        }
+                    };
                     if is_highlighted {
                         row = row.bg(colors.get(SemanticColor::Muted));
                     }
@@ -730,7 +881,11 @@ impl IntoElement for Autocomplete {
         .id_hint(Some(self.id.clone()))
         .theme(comp_theme.clone())
         .stack_name("autocomplete")
-        .exit_duration(std::time::Duration::from_millis(100));
+        .exit_duration(
+            motion_cfg
+                .and_then(|(config, _trigger)| config.total_duration())
+                .unwrap_or(std::time::Duration::from_millis(100)),
+        );
         let synced = EntityTextSync::new(
             layer.into_any_element(),
             input,
@@ -753,7 +908,13 @@ impl IntoElement for Autocomplete {
             })
         };
         crate::accessibility::wrap_accessible_with_actions(
-            synced,
+            crate::motion::wrap_config_motion_effect(
+                synced,
+                Some(&comp_id),
+                motion_cfg,
+                effect_cfg,
+                comp_theme,
+            ),
             a11y_info,
             None,
             semantic_handler,

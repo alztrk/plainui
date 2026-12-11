@@ -60,6 +60,8 @@ pub struct Select<V> {
     pub(super) styles: StyleProps,
     pub(super) leading_slot: Option<AnyElement>,
     pub(super) trailing_slot: Option<AnyElement>,
+    pub(super) trigger_renderer: Option<super::SelectTriggerRenderer>,
+    pub(super) item_renderer: Option<super::SelectOptionRenderer<V>>,
     pub(super) on_focus: Option<crate::components::focus_watcher::FocusHandler>,
     pub(super) on_blur: Option<crate::components::focus_watcher::FocusHandler>,
     pub(super) on_mouse_enter: Option<crate::components::focus_watcher::FocusHandler>,
@@ -117,6 +119,8 @@ impl<V> Select<V> {
             ),
             leading_slot: None,
             trailing_slot: None,
+            trigger_renderer: None,
+            item_renderer: None,
             on_focus: None,
             on_blur: None,
             on_mouse_enter: None,
@@ -358,6 +362,33 @@ impl<V> Select<V> {
     #[must_use]
     pub fn trailing(mut self, element: impl IntoElement) -> Select<V> {
         self.trailing_slot = Some(element.into_any_element());
+        self
+    }
+
+    /// Custom trigger-content renderer (see [`super::SelectTriggerRenderer`]).
+    /// When set, it replaces the leading/label/trailing/chevron
+    /// content inside the trigger chrome (focus, keyboard and panel
+    /// anchoring are preserved); `.leading(..)`/`.trailing(..)` are
+    /// then ignored.
+    #[must_use]
+    pub fn trigger_renderer(
+        mut self,
+        renderer: impl Fn(&str, bool, bool) -> AnyElement + 'static,
+    ) -> Select<V> {
+        self.trigger_renderer = Some(Rc::new(renderer));
+        self
+    }
+
+    /// Custom option-row content renderer
+    /// (see [`super::SelectOptionRenderer`]). Replaces each row's
+    /// label+checkmark; the accessibility `Option` node still carries
+    /// the option label as its name.
+    #[must_use]
+    pub fn item_renderer(
+        mut self,
+        renderer: impl Fn(&V, &str, usize, bool, bool) -> AnyElement + 'static,
+    ) -> Select<V> {
+        self.item_renderer = Some(Rc::new(renderer));
         self
     }
 

@@ -31,6 +31,21 @@ pub type MultiSelectChangeHandler<V> = Rc<dyn Fn(Vec<V>, &mut Window, &mut App) 
 pub type MultiSelectOpenHandler = Rc<dyn Fn(bool, &mut Window, &mut App) + 'static>;
 /// Highlight-change handler receiving the new highlight index.
 pub type MultiSelectHighlightHandler = Rc<dyn Fn(usize, &mut Window, &mut App) + 'static>;
+/// Custom trigger-content renderer: `(selected_labels_in_option_order,
+/// open, disabled)`. Cx-less because `IntoElement::into_element`
+/// has no `Window`/`App`. Replaces the chip area *inside* the
+/// trigger chrome (focus, keyboard, panel anchoring and the
+/// leading/trailing slots stay); chip remove affordances are then
+/// lost unless the renderer provides its own.
+pub type MultiSelectTriggerRenderer =
+    Rc<dyn Fn(&[gpui::SharedString], bool, bool) -> AnyElement + 'static>;
+/// Custom option-row content renderer: `(value, label, index,
+/// selected, highlighted)`. Cx-less because the panel builder only
+/// receives a `LayerContext`. Replaces the row label+checkmark;
+/// row chrome, click handling and the accessibility `Option` node
+/// (name = label) stay.
+pub type MultiSelectOptionRenderer<V> =
+    Rc<dyn Fn(&V, &str, usize, bool, bool) -> AnyElement + 'static>;
 
 /// Toggle `value` in a copy of `current`, re-ordered by `options`.
 fn toggled<V: PartialEq + Clone>(
@@ -90,6 +105,12 @@ pub struct MultiSelectConfig {
     pub disabled: Option<bool>,
     /// Base + conditional styles.
     pub styles: StyleProps,
+    /// Motion applied to the whole component (config-level).
+    pub motion: Option<crate::motion::AnimationConfig>,
+    /// Trigger for `motion`.
+    pub motion_trigger: crate::motion::AnimationTrigger,
+    /// Surface effect applied to the whole component.
+    pub effect: Option<Box<crate::effects::EffectConfig>>,
     /// Accessibility defaults.
     pub accessibility: crate::accessibility::AccessibilityConfig,
 }
@@ -103,6 +124,9 @@ impl MultiSelectConfig {
             disabled: None,
             styles: StyleProps::new(),
             accessibility: crate::accessibility::AccessibilityConfig::new(),
+            motion: None,
+            motion_trigger: crate::motion::AnimationTrigger::Mount,
+            effect: None,
         }
     }
 
@@ -117,6 +141,68 @@ impl MultiSelectConfig {
     #[must_use]
     pub const fn disabled(mut self, value: bool) -> MultiSelectConfig {
         self.disabled = Some(value);
+        self
+    }
+
+    /// Motion with explicit trigger.
+    #[must_use]
+    pub const fn motion(
+        mut self,
+        config: crate::motion::AnimationConfig,
+        trigger: crate::motion::AnimationTrigger,
+    ) -> MultiSelectConfig {
+        self.motion = Some(config);
+        self.motion_trigger = trigger;
+        self
+    }
+
+    /// Enter (mount) motion.
+    #[must_use]
+    pub const fn enter_animation(
+        mut self,
+        config: crate::motion::AnimationConfig,
+    ) -> MultiSelectConfig {
+        self.motion = Some(config);
+        self.motion_trigger = crate::motion::AnimationTrigger::Mount;
+        self
+    }
+
+    /// Hover-scrubbed motion.
+    #[must_use]
+    pub const fn hover_animation(
+        mut self,
+        config: crate::motion::AnimationConfig,
+    ) -> MultiSelectConfig {
+        self.motion = Some(config);
+        self.motion_trigger = crate::motion::AnimationTrigger::Hover;
+        self
+    }
+
+    /// Surface effect.
+    #[must_use]
+    pub fn effect(mut self, effect: crate::effects::EffectConfig) -> MultiSelectConfig {
+        self.effect = Some(Box::new(effect));
+        self
+    }
+
+    /// Named animation from the active config (`[animations.<name>]`,
+    /// resolved at call time; unknown names leave motion unset).
+    #[must_use]
+    pub fn animation_preset(mut self, name: &str) -> MultiSelectConfig {
+        if let Some(animation) = crate::config::current().animation_named(name) {
+            self.motion = Some(animation);
+            self.motion_trigger = crate::motion::AnimationTrigger::Mount;
+        }
+        self
+    }
+
+    /// Named effect from the active config (`[effects.<name>]`,
+    /// resolved at call time; unknown names leave effect unset).
+    #[must_use]
+    pub fn effect_preset(mut self, name: &str) -> MultiSelectConfig {
+        if let Some(effect) = crate::config::current().effect_named(name) {
+            self.effect = Some(Box::new(effect));
+        }
         self
     }
 }
@@ -134,6 +220,13 @@ impl crate::config::ComponentConfigMerge for MultiSelectConfig {
             disabled: other.disabled.or(self.disabled),
             styles: self.styles.merge(other.styles),
             accessibility: self.accessibility.merged(other.accessibility),
+            motion: other.motion.or(self.motion),
+            motion_trigger: if other.motion.is_some() {
+                other.motion_trigger
+            } else {
+                self.motion_trigger
+            },
+            effect: other.effect.or(self.effect),
         }
     }
 }
@@ -158,6 +251,15 @@ pub struct MultiSelect<V> {
     accessibility: AccessibilityInfo,
     overlay: crate::overlay::OverlayConfig,
     dismiss: crate::overlay::DismissConfig,
+    motion: Option<(
+        crate::motion::AnimationConfig,
+        crate::motion::AnimationTrigger,
+    )>,
+    effect: Option<crate::effects::EffectConfig>,
+    leading_slot: Option<AnyElement>,
+    trailing_slot: Option<AnyElement>,
+    trigger_renderer: Option<MultiSelectTriggerRenderer>,
+    item_renderer: Option<MultiSelectOptionRenderer<V>>,
 }
 
 impl<V> std::fmt::Debug for MultiSelect<V>
@@ -199,6 +301,12 @@ impl<V> MultiSelect<V> {
                 .preferred(crate::overlay::OverlayPlacement::BottomStart)
                 .gap_px(4.0),
             dismiss: crate::overlay::DismissConfig::new(),
+            motion: None,
+            effect: None,
+            leading_slot: None,
+            trailing_slot: None,
+            trigger_renderer: None,
+            item_renderer: None,
         })
         .config((*crate::config::current().multi_select).clone())
     }
@@ -229,6 +337,49 @@ impl<V> MultiSelect<V> {
         }
         self.styles = self.styles.merge(config.styles);
         self.accessibility.merge_config(&config.accessibility);
+        if let Some(motion) = config.motion {
+            self.motion = Some((motion, config.motion_trigger));
+        }
+        if let Some(effect) = config.effect {
+            self.effect = Some(*effect);
+        }
+        self
+    }
+
+    /// Leading slot element (before the chip area in the trigger).
+    #[must_use]
+    pub fn leading(mut self, element: impl IntoElement) -> MultiSelect<V> {
+        self.leading_slot = Some(element.into_any_element());
+        self
+    }
+
+    /// Trailing slot element (after the chip area, before the chevron).
+    #[must_use]
+    pub fn trailing(mut self, element: impl IntoElement) -> MultiSelect<V> {
+        self.trailing_slot = Some(element.into_any_element());
+        self
+    }
+
+    /// Custom trigger-content renderer
+    /// (see [`MultiSelectTriggerRenderer`]). Replaces the chip area
+    /// inside the trigger chrome; leading/trailing slots still apply.
+    #[must_use]
+    pub fn trigger_renderer(
+        mut self,
+        renderer: impl Fn(&[gpui::SharedString], bool, bool) -> AnyElement + 'static,
+    ) -> MultiSelect<V> {
+        self.trigger_renderer = Some(Rc::new(renderer));
+        self
+    }
+
+    /// Custom option-row content renderer
+    /// (see [`MultiSelectOptionRenderer`]).
+    #[must_use]
+    pub fn item_renderer(
+        mut self,
+        renderer: impl Fn(&V, &str, usize, bool, bool) -> AnyElement + 'static,
+    ) -> MultiSelect<V> {
+        self.item_renderer = Some(Rc::new(renderer));
         self
     }
 
@@ -431,6 +582,17 @@ where
         a11y_info.expanded = Some(self.open);
         a11y_info.disabled = self.disabled;
         let a11y_focus = self.focus_handle.clone();
+        let comp_id = self.id.clone();
+        let motion_cfg = self.motion;
+        let effect_cfg = self.effect;
+        let leading_el = self
+            .leading_slot
+            .take()
+            .map(|slot| div().flex().items_center().child(slot).into_any_element());
+        let trailing_el = self
+            .trailing_slot
+            .take()
+            .map(|slot| div().flex().items_center().child(slot).into_any_element());
         let comp_theme = self.theme.clone();
         let theme = resolve_theme(self.theme.clone());
         let tokens = &theme.tokens;
@@ -466,61 +628,79 @@ where
         };
 
         // --- Trigger: chips (or placeholder) + chevron. ---
+        let selected_labels: Vec<gpui::SharedString> = ordered_values
+            .iter()
+            .filter_map(|value| {
+                self.options
+                    .iter()
+                    .find(|(option, _label)| option == value)
+                    .map(|(_option, label)| label.clone())
+            })
+            .collect();
+        let custom_trigger = self
+            .trigger_renderer
+            .as_ref()
+            .map(|renderer| renderer(&selected_labels, open, disabled));
+        let has_custom_trigger = custom_trigger.is_some();
         let mut chip_row = div()
             .flex()
             .flex_row()
             .flex_wrap()
             .items_center()
             .gap(tokens.spacing(1.5));
-        if ordered_values.is_empty() {
+        if let Some(custom) = custom_trigger {
+            chip_row = chip_row.child(custom);
+        } else if ordered_values.is_empty() {
             chip_row = chip_row.child(
                 div()
                     .text_color(colors.get(SemanticColor::MutedForeground))
                     .child(self.placeholder.clone()),
             );
         }
-        for (chip_index, value) in ordered_values.iter().enumerate() {
-            let label = self
-                .options
-                .iter()
-                .find(|(option, _label)| option == value)
-                .map(|(_option, label)| label.clone())
-                .unwrap_or_else(|| gpui::SharedString::from(""));
-            let mut chip = div()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap(tokens.spacing(1.0))
-                .px(tokens.spacing(2.0))
-                .py(tokens.spacing(0.5))
-                .rounded_token(tokens, Radius::Sm)
-                .bg(colors.get(SemanticColor::Muted))
-                .typography_token(tokens, TextSize::Sm, Weight::Normal, LineHeight::Snug)
-                .text_theme(&theme, SemanticColor::SurfaceForeground)
-                .child(div().child(label));
-            if !disabled {
-                let remove_value = value.clone();
-                let handler = self.on_change.clone();
-                let current = values_now.clone();
-                let options_snapshot = self.options.clone();
-                chip = chip.child(
-                    div()
-                        .id((self.id.clone(), format!("chip-{chip_index}")))
-                        .cursor(CursorStyle::PointingHand)
-                        .child("×")
-                        .on_click(move |_event, window, cx| {
-                            cx.stop_propagation();
-                            if let Some(handler) = &handler {
-                                handler(
-                                    toggled(&options_snapshot, &current, &remove_value),
-                                    window,
-                                    cx,
-                                );
-                            }
-                        }),
-                );
+        if !has_custom_trigger {
+            for (chip_index, value) in ordered_values.iter().enumerate() {
+                let label = self
+                    .options
+                    .iter()
+                    .find(|(option, _label)| option == value)
+                    .map(|(_option, label)| label.clone())
+                    .unwrap_or_else(|| gpui::SharedString::from(""));
+                let mut chip = div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(tokens.spacing(1.0))
+                    .px(tokens.spacing(2.0))
+                    .py(tokens.spacing(0.5))
+                    .rounded_token(tokens, Radius::Sm)
+                    .bg(colors.get(SemanticColor::Muted))
+                    .typography_token(tokens, TextSize::Sm, Weight::Normal, LineHeight::Snug)
+                    .text_theme(&theme, SemanticColor::SurfaceForeground)
+                    .child(div().child(label));
+                if !disabled {
+                    let remove_value = value.clone();
+                    let handler = self.on_change.clone();
+                    let current = values_now.clone();
+                    let options_snapshot = self.options.clone();
+                    chip = chip.child(
+                        div()
+                            .id((self.id.clone(), format!("chip-{chip_index}")))
+                            .cursor(CursorStyle::PointingHand)
+                            .child("×")
+                            .on_click(move |_event, window, cx| {
+                                cx.stop_propagation();
+                                if let Some(handler) = &handler {
+                                    handler(
+                                        toggled(&options_snapshot, &current, &remove_value),
+                                        window,
+                                        cx,
+                                    );
+                                }
+                            }),
+                    );
+                }
+                chip_row = chip_row.child(chip);
             }
-            chip_row = chip_row.child(chip);
         }
 
         let mut trigger = div()
@@ -542,7 +722,9 @@ where
             } else {
                 CursorStyle::PointingHand
             })
+            .children(leading_el.into_iter())
             .child(chip_row)
+            .children(trailing_el.into_iter())
             .child(
                 div()
                     .typography_token(tokens, TextSize::Sm, Weight::Normal, LineHeight::Snug)
@@ -645,6 +827,7 @@ where
         let highlight_now = hi_idx;
         let select_id = self.id.clone();
         let on_change_row = self.on_change.clone();
+        let item_renderer = self.item_renderer.clone();
         let builder: crate::components::overlay_layer::OverlayContentBuilder = Rc::new(
             move |ctx: &crate::components::overlay_layer::LayerContext| {
                 let theme = &ctx.theme;
@@ -693,9 +876,19 @@ where
                             CursorStyle::OperationNotAllowed
                         } else {
                             CursorStyle::PointingHand
-                        })
-                        .child(div().child(label.clone()))
-                        .child(div().child(if is_selected { "✓" } else { "" }));
+                        });
+                    row = match &item_renderer {
+                        Some(renderer) => row.child(div().flex_1().child(renderer(
+                            value,
+                            label,
+                            index,
+                            is_selected,
+                            is_highlighted,
+                        ))),
+                        None => row
+                            .child(div().child(label.clone()))
+                            .child(div().child(if is_selected { "✓" } else { "" })),
+                    };
                     if is_highlighted {
                         row = row.bg(colors.get(SemanticColor::Muted));
                     }
@@ -788,7 +981,11 @@ where
         .id_hint(Some(self.id.clone()))
         .theme(comp_theme.clone())
         .stack_name("multi-select")
-        .exit_duration(std::time::Duration::from_millis(100));
+        .exit_duration(
+            motion_cfg
+                .and_then(|(config, _trigger)| config.total_duration())
+                .unwrap_or(std::time::Duration::from_millis(100)),
+        );
         let semantic_handler: crate::semantic_actions::SemanticActionHandler = {
             let handler = self.on_open_change.clone();
             let trigger_behavior =
@@ -804,7 +1001,13 @@ where
             })
         };
         crate::accessibility::wrap_accessible_with_actions(
-            layer.into_any_element(),
+            crate::motion::wrap_config_motion_effect(
+                layer.into_any_element(),
+                Some(&comp_id),
+                motion_cfg,
+                effect_cfg,
+                comp_theme,
+            ),
             a11y_info,
             a11y_focus,
             semantic_handler,

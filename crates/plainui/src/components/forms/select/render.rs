@@ -60,6 +60,10 @@ where
         if self.value.is_some() {
             a11y_info.value_text = Some(selected_label.clone().into());
         }
+        let custom_trigger = self
+            .trigger_renderer
+            .as_ref()
+            .map(|renderer| renderer(&selected_label, self.open, self.disabled));
         let sel_idx = self
             .options
             .iter()
@@ -131,30 +135,34 @@ where
                 CursorStyle::OperationNotAllowed
             } else {
                 CursorStyle::PointingHand
-            })
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap(tokens.spacing(2.0))
-                    .children(leading_el.into_iter())
-                    .child(div().child(selected_label)),
-            )
-            .children(trailing_el.into_iter())
-            .child(
-                div()
-                    .typography_token(tokens, TextSize::Sm, Weight::Normal, LineHeight::Snug)
-                    .child(if open {
-                        crate::icons::Icon::semantic(crate::icons::SemanticIcon::ChevronUp)
-                            .size(16.0)
-                            .into_any_element()
-                    } else {
-                        crate::icons::Icon::semantic(crate::icons::SemanticIcon::ChevronDown)
-                            .size(16.0)
-                            .into_any_element()
-                    }),
-            );
+            });
+        let mut trigger = match custom_trigger {
+            Some(custom) => trigger.child(div().flex().flex_row().flex_1().child(custom)),
+            None => trigger
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(tokens.spacing(2.0))
+                        .children(leading_el.into_iter())
+                        .child(div().child(selected_label)),
+                )
+                .children(trailing_el.into_iter())
+                .child(
+                    div()
+                        .typography_token(tokens, TextSize::Sm, Weight::Normal, LineHeight::Snug)
+                        .child(if open {
+                            crate::icons::Icon::semantic(crate::icons::SemanticIcon::ChevronUp)
+                                .size(16.0)
+                                .into_any_element()
+                        } else {
+                            crate::icons::Icon::semantic(crate::icons::SemanticIcon::ChevronDown)
+                                .size(16.0)
+                                .into_any_element()
+                        }),
+                ),
+        };
 
         if !self.disabled {
             if let Some(handle) = &self.focus_handle {
@@ -308,6 +316,7 @@ where
         let highlight_now = hi_idx;
         let select_id = self.id.clone();
         let on_change_row = self.on_change.clone();
+        let item_renderer = self.item_renderer.clone();
         let selection_rows = selection.clone();
         let row_peer = self.peer_id.clone();
         let builder: crate::components::overlay_layer::OverlayContentBuilder = std::rc::Rc::new(
@@ -358,9 +367,19 @@ where
                             CursorStyle::OperationNotAllowed
                         } else {
                             CursorStyle::PointingHand
-                        })
-                        .child(div().child(label.clone()))
-                        .child(div().child(if is_selected { "✓" } else { "" }));
+                        });
+                    row = match &item_renderer {
+                        Some(renderer) => row.child(div().flex_1().child(renderer(
+                            value,
+                            label,
+                            index,
+                            is_selected,
+                            is_highlighted,
+                        ))),
+                        None => row
+                            .child(div().child(label.clone()))
+                            .child(div().child(if is_selected { "✓" } else { "" })),
+                    };
                     if is_highlighted {
                         row = row.bg(colors.get(SemanticColor::Muted));
                     }

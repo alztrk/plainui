@@ -58,6 +58,22 @@ pub type ComboboxOpenHandler = Rc<dyn Fn(bool, &mut Window, &mut App) + 'static>
 /// Highlight-change handler receiving the new index *within the
 /// currently filtered list*.
 pub type ComboboxHighlightHandler = Rc<dyn Fn(usize, &mut Window, &mut App) + 'static>;
+/// Custom trigger-content renderer: `(input_entity, open, disabled)`.
+/// Cx-less because `IntoElement::into_element` has no
+/// `Window`/`App`. Replaces the input+chevron content *inside* the
+/// trigger row (key capture and styles stay); the renderer **must**
+/// render the handed entity or editing stops working, and should
+/// provide its own toggle affordance if wanted (typing still opens).
+pub type ComboboxTriggerRenderer =
+    Rc<dyn Fn(&Entity<TextInputState>, bool, bool) -> AnyElement + 'static>;
+/// Custom option-row content renderer: `(value, label, index,
+/// selected, highlighted)` where `index` is into `options`.
+/// Cx-less because the panel builder only receives a
+/// `LayerContext`. Replaces the row label+checkmark; the row
+/// chrome, click handling and accessibility `Option` node
+/// (name = label) stay.
+pub type ComboboxOptionRenderer<V> =
+    Rc<dyn Fn(&V, &str, usize, bool, bool) -> AnyElement + 'static>;
 
 /// Shared uncontrolled value state for [`Combobox::uncontrolled`]
 /// (mirrors `SelectHandle`).
@@ -101,6 +117,12 @@ pub struct ComboboxConfig {
     pub empty_text: Option<&'static str>,
     /// Base + conditional styles.
     pub styles: StyleProps,
+    /// Motion applied to the whole component (config-level).
+    pub motion: Option<crate::motion::AnimationConfig>,
+    /// Trigger for `motion`.
+    pub motion_trigger: crate::motion::AnimationTrigger,
+    /// Surface effect applied to the whole component.
+    pub effect: Option<Box<crate::effects::EffectConfig>>,
     /// Accessibility defaults.
     pub accessibility: crate::accessibility::AccessibilityConfig,
 }
@@ -115,6 +137,9 @@ impl ComboboxConfig {
             empty_text: None,
             styles: StyleProps::new(),
             accessibility: crate::accessibility::AccessibilityConfig::new(),
+            motion: None,
+            motion_trigger: crate::motion::AnimationTrigger::Mount,
+            effect: None,
         }
     }
 
@@ -138,6 +163,68 @@ impl ComboboxConfig {
         self.empty_text = Some(value);
         self
     }
+
+    /// Motion with explicit trigger.
+    #[must_use]
+    pub const fn motion(
+        mut self,
+        config: crate::motion::AnimationConfig,
+        trigger: crate::motion::AnimationTrigger,
+    ) -> ComboboxConfig {
+        self.motion = Some(config);
+        self.motion_trigger = trigger;
+        self
+    }
+
+    /// Enter (mount) motion.
+    #[must_use]
+    pub const fn enter_animation(
+        mut self,
+        config: crate::motion::AnimationConfig,
+    ) -> ComboboxConfig {
+        self.motion = Some(config);
+        self.motion_trigger = crate::motion::AnimationTrigger::Mount;
+        self
+    }
+
+    /// Hover-scrubbed motion.
+    #[must_use]
+    pub const fn hover_animation(
+        mut self,
+        config: crate::motion::AnimationConfig,
+    ) -> ComboboxConfig {
+        self.motion = Some(config);
+        self.motion_trigger = crate::motion::AnimationTrigger::Hover;
+        self
+    }
+
+    /// Surface effect.
+    #[must_use]
+    pub fn effect(mut self, effect: crate::effects::EffectConfig) -> ComboboxConfig {
+        self.effect = Some(Box::new(effect));
+        self
+    }
+
+    /// Named animation from the active config (`[animations.<name>]`,
+    /// resolved at call time; unknown names leave motion unset).
+    #[must_use]
+    pub fn animation_preset(mut self, name: &str) -> ComboboxConfig {
+        if let Some(animation) = crate::config::current().animation_named(name) {
+            self.motion = Some(animation);
+            self.motion_trigger = crate::motion::AnimationTrigger::Mount;
+        }
+        self
+    }
+
+    /// Named effect from the active config (`[effects.<name>]`,
+    /// resolved at call time; unknown names leave effect unset).
+    #[must_use]
+    pub fn effect_preset(mut self, name: &str) -> ComboboxConfig {
+        if let Some(effect) = crate::config::current().effect_named(name) {
+            self.effect = Some(Box::new(effect));
+        }
+        self
+    }
 }
 
 impl crate::accessibility::ComponentAccessibilityConfig for ComboboxConfig {
@@ -154,6 +241,13 @@ impl crate::config::ComponentConfigMerge for ComboboxConfig {
             empty_text: other.empty_text.or(self.empty_text),
             styles: self.styles.merge(other.styles),
             accessibility: self.accessibility.merged(other.accessibility),
+            motion: other.motion.or(self.motion),
+            motion_trigger: if other.motion.is_some() {
+                other.motion_trigger
+            } else {
+                self.motion_trigger
+            },
+            effect: other.effect.or(self.effect),
         }
     }
 }
@@ -308,6 +402,15 @@ pub struct Combobox<V> {
     accessibility: AccessibilityInfo,
     overlay: crate::overlay::OverlayConfig,
     dismiss: crate::overlay::DismissConfig,
+    motion: Option<(
+        crate::motion::AnimationConfig,
+        crate::motion::AnimationTrigger,
+    )>,
+    effect: Option<crate::effects::EffectConfig>,
+    leading_slot: Option<AnyElement>,
+    trailing_slot: Option<AnyElement>,
+    trigger_renderer: Option<ComboboxTriggerRenderer>,
+    item_renderer: Option<ComboboxOptionRenderer<V>>,
 }
 
 impl<V> std::fmt::Debug for Combobox<V>
@@ -358,6 +461,12 @@ impl<V> Combobox<V> {
                 .preferred(crate::overlay::OverlayPlacement::BottomStart)
                 .gap_px(4.0),
             dismiss: crate::overlay::DismissConfig::new(),
+            motion: None,
+            effect: None,
+            leading_slot: None,
+            trailing_slot: None,
+            trigger_renderer: None,
+            item_renderer: None,
         })
         .config((*crate::config::current().combobox).clone())
     }
@@ -398,6 +507,50 @@ impl<V> Combobox<V> {
         }
         self.styles = self.styles.merge(config.styles);
         self.accessibility.merge_config(&config.accessibility);
+        if let Some(motion) = config.motion {
+            self.motion = Some((motion, config.motion_trigger));
+        }
+        if let Some(effect) = config.effect {
+            self.effect = Some(*effect);
+        }
+        self
+    }
+
+    /// Leading slot element (before the text entity in the trigger row).
+    #[must_use]
+    pub fn leading(mut self, element: impl IntoElement) -> Combobox<V> {
+        self.leading_slot = Some(element.into_any_element());
+        self
+    }
+
+    /// Trailing slot element (after the text entity, before the chevron).
+    #[must_use]
+    pub fn trailing(mut self, element: impl IntoElement) -> Combobox<V> {
+        self.trailing_slot = Some(element.into_any_element());
+        self
+    }
+
+    /// Custom trigger-content renderer
+    /// (see [`ComboboxTriggerRenderer`]). When set, it replaces the
+    /// input+chevron content inside the trigger row and the
+    /// leading/trailing slots are ignored; render the handed entity.
+    #[must_use]
+    pub fn trigger_renderer(
+        mut self,
+        renderer: impl Fn(&Entity<TextInputState>, bool, bool) -> AnyElement + 'static,
+    ) -> Combobox<V> {
+        self.trigger_renderer = Some(Rc::new(renderer));
+        self
+    }
+
+    /// Custom option-row content renderer
+    /// (see [`ComboboxOptionRenderer`]).
+    #[must_use]
+    pub fn item_renderer(
+        mut self,
+        renderer: impl Fn(&V, &str, usize, bool, bool) -> AnyElement + 'static,
+    ) -> Combobox<V> {
+        self.item_renderer = Some(Rc::new(renderer));
         self
     }
 
@@ -630,6 +783,16 @@ where
         let mirror: Rc<RefCell<String>> = Rc::new(RefCell::new(String::new()));
         let open = self.open;
         let disabled = self.disabled;
+        let motion_cfg = self.motion;
+        let effect_cfg = self.effect;
+        let leading_el = self
+            .leading_slot
+            .take()
+            .map(|slot| div().flex().items_center().child(slot).into_any_element());
+        let trailing_el = self
+            .trailing_slot
+            .take()
+            .map(|slot| div().flex().items_center().child(slot).into_any_element());
 
         // --- Trigger row: text entity + chevron toggle. ---
         let options_snapshot: Vec<(V, gpui::SharedString)> = self.options.clone();
@@ -743,41 +906,56 @@ where
                     }
                     _ => {}
                 }
-            })
-            .child(div().flex_1().child(input.clone()));
+            });
         let on_open_toggle = self.on_open_change.clone();
         let chevron_open = open;
-        trigger_row = trigger_row.child(
-            div()
-                .id((self.id.clone(), "toggle"))
-                .cursor(if disabled {
-                    CursorStyle::OperationNotAllowed
-                } else {
-                    CursorStyle::PointingHand
-                })
+        trigger_row = match &self.trigger_renderer {
+            Some(renderer) => trigger_row.child(renderer(&input, open, disabled)),
+            None => trigger_row
+                .children(leading_el.into_iter())
+                .child(div().flex_1().child(input.clone()))
+                .children(trailing_el.into_iter())
                 .child(
                     div()
-                        .typography_token(tokens, TextSize::Sm, Weight::Normal, LineHeight::Snug)
-                        .text_color(colors.get(SemanticColor::MutedForeground))
-                        .child(if chevron_open {
-                            crate::icons::Icon::semantic(crate::icons::SemanticIcon::ChevronUp)
-                                .size(16.0)
-                                .into_any_element()
+                        .id((self.id.clone(), "toggle"))
+                        .cursor(if disabled {
+                            CursorStyle::OperationNotAllowed
                         } else {
-                            crate::icons::Icon::semantic(crate::icons::SemanticIcon::ChevronDown)
-                                .size(16.0)
-                                .into_any_element()
+                            CursorStyle::PointingHand
+                        })
+                        .child(
+                            div()
+                                .typography_token(
+                                    tokens,
+                                    TextSize::Sm,
+                                    Weight::Normal,
+                                    LineHeight::Snug,
+                                )
+                                .text_color(colors.get(SemanticColor::MutedForeground))
+                                .child(if chevron_open {
+                                    crate::icons::Icon::semantic(
+                                        crate::icons::SemanticIcon::ChevronUp,
+                                    )
+                                    .size(16.0)
+                                    .into_any_element()
+                                } else {
+                                    crate::icons::Icon::semantic(
+                                        crate::icons::SemanticIcon::ChevronDown,
+                                    )
+                                    .size(16.0)
+                                    .into_any_element()
+                                }),
+                        )
+                        .on_click(move |_event, window, cx| {
+                            if disabled {
+                                return;
+                            }
+                            if let Some(handler) = &on_open_toggle {
+                                handler(!chevron_open, window, cx);
+                            }
                         }),
-                )
-                .on_click(move |_event, window, cx| {
-                    if disabled {
-                        return;
-                    }
-                    if let Some(handler) = &on_open_toggle {
-                        handler(!chevron_open, window, cx);
-                    }
-                }),
-        );
+                ),
+        };
         let trigger = self.styles.apply_all(trigger_row, &theme, disabled);
 
         // --- Panel (builder is cx-less: reads the mirror cell). ---
@@ -788,6 +966,7 @@ where
         let select_id = self.id.clone();
         let empty_text = self.empty_text.clone();
         let on_change_row = self.on_change.clone();
+        let item_renderer = self.item_renderer.clone();
         let input_row = input.clone();
         let mirror_row = mirror.clone();
         let builder: crate::components::overlay_layer::OverlayContentBuilder = Rc::new(
@@ -857,9 +1036,19 @@ where
                                 SemanticColor::SurfaceElevatedForeground
                             },
                         )
-                        .cursor(CursorStyle::PointingHand)
-                        .child(div().child(label.clone()))
-                        .child(div().child(if is_selected { "✓" } else { "" }));
+                        .cursor(CursorStyle::PointingHand);
+                    row = match &item_renderer {
+                        Some(renderer) => row.child(div().flex_1().child(renderer(
+                            value,
+                            label,
+                            index,
+                            is_selected,
+                            is_highlighted,
+                        ))),
+                        None => row
+                            .child(div().child(label.clone()))
+                            .child(div().child(if is_selected { "✓" } else { "" })),
+                    };
                     if is_highlighted {
                         row = row.bg(colors.get(SemanticColor::Muted));
                     }
@@ -958,7 +1147,11 @@ where
         .id_hint(Some(self.id.clone()))
         .theme(comp_theme.clone())
         .stack_name("combobox")
-        .exit_duration(std::time::Duration::from_millis(100));
+        .exit_duration(
+            motion_cfg
+                .and_then(|(config, _trigger)| config.total_duration())
+                .unwrap_or(std::time::Duration::from_millis(100)),
+        );
         let synced = EntityTextSync::new(
             layer.into_any_element(),
             input,
@@ -981,7 +1174,13 @@ where
             })
         };
         crate::accessibility::wrap_accessible_with_actions(
-            synced,
+            crate::motion::wrap_config_motion_effect(
+                synced,
+                Some(&comp_id),
+                motion_cfg,
+                effect_cfg,
+                comp_theme,
+            ),
             a11y_info,
             None,
             semantic_handler,

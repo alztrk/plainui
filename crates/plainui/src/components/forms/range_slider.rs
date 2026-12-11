@@ -15,24 +15,29 @@
 //! with `.focus_handle(..)`, Left/Right adjust the active thumb
 //! (clicked/dragged last, or `.active_thumb(..)`), Shift+arrows
 //! adjust the other thumb, Home/End move the addressed thumb to
-//! its reachable bounds. Semantic Increment/Decrement/SetValue
-//! act on the low thumb (the slider role reports the full
-//! range boundaries with both values in its value text).
+//! its reachable bounds; with per-thumb focus handles
+//! (`.low_focus_handle(..)`/`.high_focus_handle(..)`) arrows
+//! address whichever thumb currently holds focus instead.
 //!
-//! Semantic thumb semantics (deliberately narrower than the
-//! keyboard ones): `active_thumb`/pointer-grabbed thumb only
-//! steers *keyboard* arrows; automation writes always address
-//! the low thumb, because the single UIA RangeValue pattern this
-//! node exposes carries `value_now = low` (min/max are the range
-//! bounds, and the high thumb is only visible in `value_text` as
-//! `"{low} to {high}"`). `SetText` (UIA Value pattern, also
-//! exposed via that `value_text`) accepts one finite number and
-//! sets the low thumb to it; the `"{low} to {high}"` echo form is
-//! *not* parsed and yields `InvalidValue`, as do non-finite
-//! payloads. Finite values clamp/step-snap via the shared
-//! `RangeBehavior` and then against the high thumb, so
-//! `low <= high` always holds after a semantic write; writes go
-//! through the same `commit_pair` path as pointer/keyboard.
+//! Accessibility topology: a root `Group` node (carrying the
+//! component name/description from `.accessible_label(..)` /
+//! `.accessible_description(..)`/`.accessibility(..)`) containing
+//! exactly two `Slider` nodes, one per thumb, named "Low" and
+//! "High" by default (`.low_accessible_label(..)` /
+//! `.high_accessible_label(..)` override). Each thumb node is a
+//! single-valued slider: its UIA RangeValue pattern reports the
+//! thumb's *reachable* bounds (low: `[min, high]`; high:
+//! `[low, max]`), `value_now` = the thumb value, and
+//! `value_text` = that same value as a number string, so the
+//! Value pattern exposed alongside RangeValue round-trips.
+//! Semantic Increment/Decrement/SetValue/SetText(numeric, via
+//! the shared `as_numeric_action` from `Slider`) address their
+//! own thumb: finite writes clamp/step-snap via the shared
+//! `RangeBehavior` and then against the other thumb (the
+//! `commit_pair` ordering rule, so `low <= high` always holds);
+//! non-finite or unparseable numeric payloads are
+//! `InvalidValue`. All writes go through the same `commit_pair`
+//! path as pointer/keyboard.
 
 use crate::semantic::SemanticColor;
 use crate::style::{Style as PlainStyle, StyleProps};
@@ -207,6 +212,10 @@ pub struct RangeSlider {
     disabled: bool,
     read_only: bool,
     focus_handle: Option<FocusHandle>,
+    low_focus_handle: Option<FocusHandle>,
+    high_focus_handle: Option<FocusHandle>,
+    low_accessible_label: Option<gpui::SharedString>,
+    high_accessible_label: Option<gpui::SharedString>,
     cursor: Option<gpui::CursorStyle>,
     on_change: Option<RangeSliderHandler>,
     handle: Option<RangeSliderHandle>,
@@ -256,6 +265,10 @@ impl RangeSlider {
             disabled: false,
             read_only: false,
             focus_handle: None,
+            low_focus_handle: None,
+            high_focus_handle: None,
+            low_accessible_label: None,
+            high_accessible_label: None,
             cursor: None,
             on_change: None,
             handle: None,
@@ -348,6 +361,26 @@ impl RangeSlider {
         self
     }
 
+    /// Per-thumb focus handle for the low thumb's slider node:
+    /// enables keyboard adjustment of the low thumb while it is
+    /// focused (and makes that node the tab stop owner's target
+    /// for semantic `Focus`). Falls back to `.focus_handle(..)`
+    /// when unset.
+    #[must_use]
+    pub fn low_focus_handle(mut self, handle: FocusHandle) -> RangeSlider {
+        self.low_focus_handle = Some(handle);
+        self
+    }
+
+    /// Per-thumb focus handle for the high thumb's slider node:
+    /// enables keyboard adjustment of the high thumb while it is
+    /// focused. Falls back to `.focus_handle(..)` when unset.
+    #[must_use]
+    pub fn high_focus_handle(mut self, handle: FocusHandle) -> RangeSlider {
+        self.high_focus_handle = Some(handle);
+        self
+    }
+
     /// Cursor override.
     #[must_use]
     pub fn cursor(mut self, cursor: gpui::CursorStyle) -> RangeSlider {
@@ -411,9 +444,27 @@ impl RangeSlider {
     }
 
     /// Accessible name (independent of visible text and tooltip).
+    /// Names the root container node; the per-thumb slider nodes
+    /// keep their own names (see `.low_accessible_label(..)`).
     #[must_use]
     pub fn accessible_label(mut self, label: impl Into<gpui::SharedString>) -> RangeSlider {
         self.accessibility.name = Some(label.into());
+        self
+    }
+
+    /// Accessible name of the low thumb's slider node
+    /// (default "Low").
+    #[must_use]
+    pub fn low_accessible_label(mut self, label: impl Into<gpui::SharedString>) -> RangeSlider {
+        self.low_accessible_label = Some(label.into());
+        self
+    }
+
+    /// Accessible name of the high thumb's slider node
+    /// (default "High").
+    #[must_use]
+    pub fn high_accessible_label(mut self, label: impl Into<gpui::SharedString>) -> RangeSlider {
+        self.high_accessible_label = Some(label.into());
         self
     }
 
@@ -536,11 +587,73 @@ impl RangeSlider {
     }
 }
 
-/// Normalize a semantic write payload to the numeric action the
-/// shared `RangeBehavior` consumes: `SetText` (UIA Value pattern)
-/// is parsed as one finite number, non-finite `SetValue` payloads
-/// are rejected. Finite out-of-range values pass through and are
-/// clamped/stepped by the behaviour.
+/// Per-thumb semantic-action handler: SetValue/SetText(numeric)
+/// and Increment/Decrement address thumb `thumb` (0 = low,
+/// 1 = high) only, clamped against the other thumb via
+/// `move_thumb` (the `commit_pair` ordering rule).
+#[allow(clippy::too_many_arguments)]
+fn thumb_semantic_handler(
+    thumb: usize,
+    handler: Option<RangeSliderHandler>,
+    handle: Option<RangeSliderHandle>,
+    min: f32,
+    max: f32,
+    step: Option<f32>,
+    disabled: bool,
+    read_only: bool,
+    current: (f32, f32),
+) -> crate::semantic_actions::SemanticActionHandler {
+    Rc::new(move |action, _bounds, window, cx| {
+        if handler.is_none() && handle.is_none() {
+            return Err(crate::semantic_actions::ActionError::Unsupported);
+        }
+        let action = crate::components::forms::slider::as_numeric_action(action)?;
+        let thumb_value = [current.0, current.1][thumb];
+        let mut behavior = crate::interaction::RangeBehavior::new(min, max, thumb_value)
+            .disabled(disabled)
+            .read_only(read_only);
+        if let Some(step) = step {
+            behavior = behavior.with_step(step);
+        }
+        let next_value = behavior.handle_action(action)?;
+        let next = move_thumb(min, max, step, current, thumb, next_value);
+        commit_pair(&handle, &handler, current, next, window, cx);
+        Ok(())
+    })
+}
+
+/// Accessibility info for one thumb's slider node, built locally
+/// from the component base info (no shared `AccessibilityInfo`
+/// extension): reachable bounds, own name (override or the
+/// "Low"/"High" default), own value in `value_now`/`value_text`
+/// so both UIA patterns round-trip this thumb only.
+fn thumb_accessibility_info(
+    base: &crate::accessibility::AccessibilityInfo,
+    thumb: RangeThumb,
+    min: f32,
+    max: f32,
+    pair: (f32, f32),
+    name_override: &Option<gpui::SharedString>,
+) -> crate::accessibility::AccessibilityInfo {
+    let mut info = base.clone();
+    info.role = crate::accessibility::SemanticRole::Slider;
+    info.name = Some(name_override.clone().unwrap_or_else(|| match thumb {
+        RangeThumb::Low => "Low".into(),
+        RangeThumb::High => "High".into(),
+    }));
+    let (value_min, value_max, value_now) = match thumb {
+        RangeThumb::Low => (min, pair.1, pair.0),
+        RangeThumb::High => (pair.0, max, pair.1),
+    };
+    info.value_min = Some(f64::from(value_min));
+    info.value_max = Some(f64::from(value_max));
+    info.value_now = Some(f64::from(value_now));
+    info.value_text = Some(format!("{value_now}").into());
+    info.text_value = None;
+    info.selection_start = None;
+    info.selection_end = None;
+    info
+}
 
 /// Snap one value through the shared range behaviour.
 fn snap_one(min: f32, max: f32, step: Option<f32>, value: f32) -> f32 {
@@ -605,6 +718,71 @@ fn commit_pair(
         handler(next, window, cx);
     }
     true
+}
+
+/// Keyboard handler for one focus layer of the track (`layer`
+/// 0 = the outer/low div, 1 = the inner/high div). Routing:
+/// when explicit per-thumb handles are in play (distinct low +
+/// high handles, or a high handle alone), the thumb whose handle
+/// is focused receives the key and the other layer ignores it
+/// (keys bubble from the inner layer to the outer, so exactly
+/// one layer acts); otherwise the legacy rule applies — arrows
+/// address the active thumb, Shift+arrows the other thumb.
+#[allow(clippy::too_many_arguments)]
+fn range_key_handler(
+    layer: usize,
+    key_handle: Option<RangeSliderHandle>,
+    handler: Option<RangeSliderHandler>,
+    key_active: Rc<Cell<usize>>,
+    low_focus: Option<FocusHandle>,
+    high_focus: Option<FocusHandle>,
+    min: f32,
+    max: f32,
+    step: Option<f32>,
+    disabled: bool,
+    read_only: bool,
+    current: (f32, f32),
+) -> impl Fn(&KeyDownEvent, &mut Window, &mut App) + 'static {
+    move |event: &KeyDownEvent, window, cx| {
+        let explicit = match (&low_focus, &high_focus) {
+            (Some(low), Some(high)) => low != high,
+            (None, Some(_)) => true,
+            _ => false,
+        };
+        let thumb = if explicit {
+            match (&low_focus, &high_focus) {
+                (_, Some(high)) if high.is_focused(window) => 1,
+                (Some(_), _) => 0,
+                _ => 1,
+            }
+        } else if event.keystroke.modifiers.shift {
+            1 - key_active.get()
+        } else {
+            key_active.get()
+        };
+        if explicit && thumb != layer {
+            return;
+        }
+        let current_thumb_value = [current.0, current.1][thumb];
+        let mut behavior = crate::interaction::RangeBehavior::new(min, max, current_thumb_value)
+            .disabled(disabled)
+            .read_only(read_only);
+        if let Some(step) = step {
+            behavior = behavior.with_step(step);
+        }
+        let next_value = match event.keystroke.key.as_str() {
+            "left" | "down" => behavior.decrement(),
+            "right" | "up" => behavior.increment(),
+            "home" => behavior.home(),
+            "end" => behavior.end(),
+            _ => None,
+        };
+        if let Some(next_value) = next_value {
+            key_active.set(thumb);
+            let next = move_thumb(min, max, step, current, thumb, next_value);
+            commit_pair(&key_handle, &handler, current, next, window, cx);
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -779,41 +957,74 @@ impl IntoElement for RangeSlider {
                 0.0
             }
         };
-        let mut a11y_info = self.accessibility.clone();
-        a11y_info.value_min = Some(f64::from(self.min));
-        a11y_info.value_max = Some(f64::from(self.max));
-        a11y_info.value_now = Some(f64::from(lo));
-        a11y_info.value_text = Some(format!("{lo} to {hi}").into());
-        a11y_info.disabled = self.disabled;
-        a11y_info.read_only = self.read_only;
-        let semantic_handler: crate::semantic_actions::SemanticActionHandler = {
-            let handler = self.on_change.clone();
-            let semantic_handle = self.handle.clone();
-            let min = self.min;
-            let max = self.max;
-            let step = self.step;
-            let disabled = self.disabled;
-            let read_only = self.read_only;
-            let current = effective;
-            Rc::new(move |action, _bounds, window, cx| {
-                if handler.is_none() && semantic_handle.is_none() {
-                    return Err(crate::semantic_actions::ActionError::Unsupported);
-                }
-                let action = crate::components::forms::slider::as_numeric_action(action)?;
-                // Semantic actions address the low thumb.
-                let mut behavior = crate::interaction::RangeBehavior::new(min, max, current.0)
-                    .disabled(disabled)
-                    .read_only(read_only);
-                if let Some(step) = step {
-                    behavior = behavior.with_step(step);
-                }
-                let next_lo = behavior.handle_action(action)?;
-                let next = (next_lo.min(current.1), current.1);
-                commit_pair(&semantic_handle, &handler, current, next, window, cx);
-                Ok(())
-            })
-        };
-        let a11y_focus = self.focus_handle.clone();
+        // Root container node: component name/description and
+        // shared states, but no value of its own (the two thumb
+        // slider nodes below carry the values).
+        let mut root_info = self.accessibility.clone();
+        root_info.role = crate::accessibility::SemanticRole::Group;
+        root_info.value_min = None;
+        root_info.value_max = None;
+        root_info.value_now = None;
+        root_info.value_text = None;
+        root_info.text_value = None;
+        root_info.selection_start = None;
+        root_info.selection_end = None;
+        root_info.disabled = self.disabled;
+        root_info.read_only = self.read_only;
+        let mut low_info = thumb_accessibility_info(
+            &self.accessibility,
+            RangeThumb::Low,
+            self.min,
+            self.max,
+            effective,
+            &self.low_accessible_label,
+        );
+        low_info.disabled = self.disabled;
+        low_info.read_only = self.read_only;
+        let mut high_info = thumb_accessibility_info(
+            &self.accessibility,
+            RangeThumb::High,
+            self.min,
+            self.max,
+            effective,
+            &self.high_accessible_label,
+        );
+        high_info.disabled = self.disabled;
+        high_info.read_only = self.read_only;
+        let low_semantic_handler = thumb_semantic_handler(
+            0,
+            self.on_change.clone(),
+            self.handle.clone(),
+            self.min,
+            self.max,
+            self.step,
+            self.disabled,
+            self.read_only,
+            effective,
+        );
+        let high_semantic_handler = thumb_semantic_handler(
+            1,
+            self.on_change.clone(),
+            self.handle.clone(),
+            self.min,
+            self.max,
+            self.step,
+            self.disabled,
+            self.read_only,
+            effective,
+        );
+        // Effective per-thumb focus handles: explicit per-thumb
+        // builders win; the legacy single handle backs both
+        // thumbs when no per-thumb handle is given for a thumb.
+        let low_focus = self
+            .low_focus_handle
+            .clone()
+            .or_else(|| self.focus_handle.clone());
+        let high_focus = self
+            .high_focus_handle
+            .clone()
+            .or_else(|| self.focus_handle.clone());
+        let high_layer_tracked = high_focus.is_some() && high_focus != low_focus;
         let theme = resolve_theme(self.theme.clone());
         let bounds_sink: Rc<RefCell<Option<Bounds<Pixels>>>> = Rc::new(RefCell::new(None));
         let hit_height = theme.tokens.control_height(crate::tokens::ControlSize::Sm);
@@ -825,6 +1036,42 @@ impl IntoElement for RangeSlider {
             bounds_sink: bounds_sink.clone(),
         };
         let active: Rc<Cell<usize>> = Rc::new(Cell::new(self.active_thumb.index()));
+        // Inner (high-thumb) focus layer: a full-size div inside
+        // the outer (low-thumb) track div so each per-thumb focus
+        // handle has its own tracked focusable element (GPUI
+        // tracks one handle per div). Paint/pointer behaviour is
+        // unchanged: paint fills the inner layer and pointer
+        // handlers stay on the outer element (events bubble).
+        let mut inner = div()
+            .id(ElementId::NamedChild(
+                Box::new(comp_id.clone()),
+                gpui::SharedString::from("thumb-high"),
+            ))
+            .relative()
+            .w_full()
+            .h_full()
+            .child(paint);
+        if high_layer_tracked && let Some(handle) = high_focus.clone() {
+            inner = inner.track_focus(&handle).tab_stop(true);
+            let ring = theme.colors.focus_ring;
+            inner = inner.focus(move |style| style.border_color(ring));
+            if !self.disabled {
+                inner = inner.on_key_down(range_key_handler(
+                    1,
+                    self.handle.clone(),
+                    self.on_change.clone(),
+                    active.clone(),
+                    low_focus.clone(),
+                    high_focus.clone(),
+                    self.min,
+                    self.max,
+                    self.step,
+                    self.disabled,
+                    self.read_only,
+                    effective,
+                ));
+            }
+        }
         let mut element = div()
             .id(self.id.clone())
             .relative()
@@ -835,48 +1082,26 @@ impl IntoElement for RangeSlider {
                 _ if self.disabled => gpui::CursorStyle::OperationNotAllowed,
                 _ => gpui::CursorStyle::PointingHand,
             })
-            .child(paint);
-        if let Some(handle) = &self.focus_handle {
+            .child(inner);
+        if let Some(handle) = &low_focus {
             element = element.track_focus(handle).tab_stop(true);
             let ring = theme.colors.focus_ring;
             element = element.focus(move |style| style.border_color(ring));
             if !self.disabled {
-                let key_handle = self.handle.clone();
-                let handler = self.on_change.clone();
-                let key_active = active.clone();
-                let min = self.min;
-                let max = self.max;
-                let step = self.step;
-                let disabled = self.disabled;
-                let read_only = self.read_only;
-                let current = effective;
-                element = element.on_key_down(move |event: &KeyDownEvent, window, cx| {
-                    let thumb = if event.keystroke.modifiers.shift {
-                        1 - key_active.get()
-                    } else {
-                        key_active.get()
-                    };
-                    let current_thumb_value = [current.0, current.1][thumb];
-                    let mut behavior =
-                        crate::interaction::RangeBehavior::new(min, max, current_thumb_value)
-                            .disabled(disabled)
-                            .read_only(read_only);
-                    if let Some(step) = step {
-                        behavior = behavior.with_step(step);
-                    }
-                    let next_value = match event.keystroke.key.as_str() {
-                        "left" | "down" => behavior.decrement(),
-                        "right" | "up" => behavior.increment(),
-                        "home" => behavior.home(),
-                        "end" => behavior.end(),
-                        _ => None,
-                    };
-                    if let Some(next_value) = next_value {
-                        key_active.set(thumb);
-                        let next = move_thumb(min, max, step, current, thumb, next_value);
-                        commit_pair(&key_handle, &handler, current, next, window, cx);
-                    }
-                });
+                element = element.on_key_down(range_key_handler(
+                    0,
+                    self.handle.clone(),
+                    self.on_change.clone(),
+                    active.clone(),
+                    low_focus.clone(),
+                    high_focus.clone(),
+                    self.min,
+                    self.max,
+                    self.step,
+                    self.disabled,
+                    self.read_only,
+                    effective,
+                ));
             }
         }
         if !self.disabled && !self.read_only && (self.on_change.is_some() || self.handle.is_some())
@@ -964,7 +1189,8 @@ impl IntoElement for RangeSlider {
                 }
             });
         }
-        if let Some(handle) = &self.focus_handle
+        let focus_watch_handle = low_focus.clone().or(high_focus.clone());
+        if let Some(handle) = &focus_watch_handle
             && (self.on_focus.is_some() || self.on_blur.is_some())
         {
             element = crate::components::focus_watcher::wrap_focus(
@@ -975,18 +1201,32 @@ impl IntoElement for RangeSlider {
                 self.on_blur.clone(),
             );
         }
-        crate::accessibility::wrap_accessible_with_actions(
-            crate::motion::wrap_config_motion_effect(
-                element.into_any_element(),
-                Some(&comp_id),
-                motion_cfg,
-                effect_cfg,
-                comp_theme,
-            ),
-            a11y_info,
-            a11y_focus,
-            semantic_handler,
-        )
+        // Exactly three accessibility nodes: the root Group
+        // container plus one Slider node per thumb (nested
+        // wrappers around the same track element, so each thumb
+        // node reports the full track bounds; in the UIA
+        // snapshot the high node parents under the low node via
+        // longest-path-prefix — both are inside the root).
+        let element = crate::motion::wrap_config_motion_effect(
+            element.into_any_element(),
+            Some(&comp_id),
+            motion_cfg,
+            effect_cfg,
+            comp_theme,
+        );
+        let element = crate::accessibility::wrap_accessible_with_actions(
+            element,
+            high_info,
+            high_focus.clone(),
+            high_semantic_handler,
+        );
+        let element = crate::accessibility::wrap_accessible_with_actions(
+            element,
+            low_info,
+            low_focus.clone(),
+            low_semantic_handler,
+        );
+        crate::accessibility::wrap_accessible(element, root_info, None)
     }
 }
 

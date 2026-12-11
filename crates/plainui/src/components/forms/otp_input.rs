@@ -18,11 +18,23 @@
 //! (including multi-digit sequences) are inserted as well.
 //! Clicking a box focuses the root and moves the caret there.
 //! The root exposes the existing `TextInput` accessibility
-//! role with a "`{entered} of {length} digits entered`"
-//! value text; individual boxes are presentational. The actual
-//! digit string is additionally exposed as `text_value` (UIA
-//! Text pattern), with no selection range (there is no selection
-//! model; the uncontrolled caret is internal state).
+//! role; individual boxes are presentational. Following the
+//! `TextInput` convention for non-password fields, both the
+//! UIA Value pattern (`value_text`) and the Text pattern
+//! (`text_value`) carry the raw digit string verbatim, so a
+//! Value-pattern read/write round-trips exactly (a client
+//! writing the read value back gets the same digits). The
+//! "`{entered} of {length} digits entered`" count prose lives
+//! in the accessible description instead (appended after any
+//! user-supplied description). The caret is exposed as a
+//! collapsed selection range (`selection_start` =
+//! `selection_end` = caret byte offset; digits are ASCII, so
+//! byte offset == char index): UIA Text reports it via
+//! `GetSelection`/`SupportedTextSelection`. There is still no
+//! selection model — automation `SetTextSelection` remains
+//! `Unsupported` (no way to set a non-collapsed selection).
+//! OTP digits are not masked (visible in the boxes), so no
+//! password treatment applies.
 //!
 //! Automation writes: `SetText(String)` (UIA Value pattern —
 //! `SetValue` on an Edit control arrives as text) and
@@ -500,8 +512,22 @@ impl IntoElement for OTPInput {
         let active_index = caret.min(length - 1);
 
         let mut a11y_info = self.accessibility.clone();
-        a11y_info.value_text = Some(format!("{digit_count} of {length} digits entered").into());
+        // Value pattern carries the digits verbatim (same
+        // convention as TextInput): reading it back and writing
+        // it unchanged is a no-op round-trip, unlike prose
+        // counts which digit-filter into garbage. The count
+        // prose moves to the description.
+        a11y_info.value_text = Some(digits.clone().into());
         a11y_info.text_value = Some(digits.clone().into());
+        // Collapsed caret selection (ASCII digits: byte offset
+        // == caret char index, clamped to the digit count).
+        a11y_info.selection_start = Some(caret);
+        a11y_info.selection_end = Some(caret);
+        let count_text = format!("{digit_count} of {length} digits entered");
+        a11y_info.description = Some(match a11y_info.description.take() {
+            Some(description) => format!("{description} {count_text}").into(),
+            None => count_text.into(),
+        });
         a11y_info.disabled = self.disabled;
         let a11y_focus = self.focus_handle.clone();
         let comp_id = self.id.clone();

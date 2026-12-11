@@ -58,12 +58,19 @@ DataGrid::new("people", columns, rows)
   col, window, cx)` replaces any cell. Missing cells render empty.
 - Selection: mouse click, keyboard (↑/↓/Home/End with a focus
   handle, selection follows focus), or semantic `Select` per row.
+- Keyboard sort cursor: with a focus handle and a sort sink
+  (`on_sort`/`on_multi_sort`/uncontrolled handle), Left/Right
+  move a sort cursor over the sortable columns in display
+  order (wrapping) and Enter/Space sorts by the focused column
+  with header-click semantics; the focused header shows an
+  inset focus ring.
 - Accessibility: `Grid` container, `GridRow` per row
   (selected state, `grid_row` index), `GridCell` per cell
   (`grid_row`/`grid_column`; header row is -1). UIA control
-  types map Grid→50029, row/cell→50028 (DataItem); the full UIA
-  Grid *pattern* (row/column counts) remains foundation-only in
-  the vendored provider — indices and names are published today.
+  types map Grid→50029, row/cell→50028 (DataItem); the vendored
+  provider implements the full UIA Grid *pattern* —
+  `IGridProvider` (row/column counts) and `IGridItemProvider`
+  (row/column/span per cell).
 - Horizontal overflow scrolls (`overflow_x_scroll` wrapper);
   column widths are fixed px summing to the content width.
 - `sort_rows(rows, column, direction)` is the default stable

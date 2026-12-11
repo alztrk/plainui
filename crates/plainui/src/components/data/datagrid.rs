@@ -27,6 +27,17 @@
 //!   the full secondary list; the primary key keeps flowing
 //!   through `on_sort` unchanged. [`sort_rows_multi`] applies
 //!   a full ordered key list owner-side.
+//! - Keyboard sort cursor: when the grid is a tab stop and
+//!   has a sort sink (`on_sort`, `on_multi_sort`, or the
+//!   uncontrolled handle), Left/Right move a sort cursor
+//!   over the sortable columns in display order (wrapping
+//!   at both ends) and Enter/Space sorts by the focused
+//!   column with header-click semantics (uncontrolled
+//!   handle write + `on_sort`). The cursor lives in the
+//!   same element state and the focused header shows an
+//!   inset focus ring; it starts unset, the first
+//!   Left/Right lands on the first sortable column, and a
+//!   bare Enter/Space falls back to that column too.
 //! - Cell editing ([`DataGrid::edit_renderer`] +
 //!   [`DataGrid::on_cell_edit`]): double-clicking a cell
 //!   swaps it for the owner's editor element (the owner owns
@@ -1682,6 +1693,13 @@ struct DataGridRuntime {
     suppress_sort_click: bool,
     /// Cell currently in edit mode, if any.
     editing: Option<(usize, usize)>,
+    /// Keyboard sort cursor: the original column index the
+    /// sort cursor sits on (Left/Right move it over the
+    /// sortable columns in display order, Enter/Space
+    /// sorts by it — see the module docs). `None` until
+    /// the first Left/Right press; the focused header
+    /// cell shows an inset ring.
+    sort_focus: Option<usize>,
     /// Internal shared vertical scroll handle for the
     /// frozen two-pane body, created on first frozen
     /// render and persisted here (not per rebuild) so
@@ -2080,6 +2098,20 @@ impl IntoElement for DataGrid {
                     scroll_handle_cap.clone()
                 };
 
+                // Keyboard sort cursor (see the module
+                // docs): read once per build so the header
+                // cells can ring the focused column and the
+                // key handler can move/sort from it.
+                let sort_focus_now: Option<usize> = gid.as_ref().and_then(|gid| {
+                    window.with_element_state::<DataGridRuntime, Option<usize>>(
+                        gid,
+                        |state, _window| {
+                            let state = state.unwrap_or_default();
+                            (state.sort_focus, state)
+                        },
+                    )
+                });
+
                 // Header cells (header row is index -1 in
                 // the a11y tree), built per cell so frozen
                 // mode can split the header across panes.
@@ -2303,10 +2335,26 @@ impl IntoElement for DataGrid {
                             });
                         }
                     }
+                    // Sort-focus ring: the keyboard sort
+                    // cursor (Left/Right + Enter/Space)
+                    // marks its column. Inset box-shadow
+                    // ring: visible without shifting the
+                    // header layout.
+                    if column.sortable && sort_focus_now == Some(column_ix) {
+                        let ring = colors.focus_ring;
+                        cell = cell.shadow(vec![
+                            gpui::BoxShadow::new(px(0.0), px(0.0), ring)
+                                .spread_radius(px(1.5))
+                                .inset(),
+                        ]);
+                    }
                     let mut cell_info = crate::accessibility::AccessibilityInfo::for_role(
                         crate::accessibility::SemanticRole::GridCell,
                     );
                     cell_info.name = Some(label.into());
+                    if column.sortable && sort_focus_now == Some(column_ix) {
+                        cell_info.description = Some("Sort focus: press Enter to sort".into());
+                    }
                     cell_info.grid_row = Some(-1);
                     cell_info.grid_column = Some(display_ix as i32);
                     cell_info.grid_row_span = Some(1);
@@ -3116,11 +3164,17 @@ impl IntoElement for DataGrid {
                     let ring = colors.focus_ring;
                     column = column.focus(move |style| style.border_color(ring));
                 }
+                // Keyboard sort sink: the same condition
+                // the header click-sort attaches under
+                // (owner `on_sort`, `on_multi_sort`, or
+                // the uncontrolled handle).
+                let sort_sink =
+                    on_sort.is_some() || on_multi_sort_cap.is_some() || handle_cap.is_some();
                 if focus_handle_cap.is_some()
                     && (on_select.is_some()
                         || on_multi_select.is_some()
                         || on_edit_key_cap.is_some()
-                        || handle_cap.is_some())
+                        || sort_sink)
                 {
                     let handler = on_select.clone();
                     let multi = on_multi_select.clone();
@@ -3131,6 +3185,12 @@ impl IntoElement for DataGrid {
                     let edit_key_gid = gid.clone();
                     let edit_key_focus = focus_handle_cap.clone();
                     let edit_key_on_edit = on_cell_edit_cap.clone();
+                    let sort_handler = on_sort.clone();
+                    let sort_state = sort;
+                    let sort_focus = sort_focus_now;
+                    let sort_focus_gid = gid.clone();
+                    let sort_order = order.clone();
+                    let sort_columns = columns_cap.clone();
                     column = column.on_key_down(move |event: &KeyDownEvent, window, cx| {
                         // Grid-level edit keys (opt-in, see
                         // `DataGrid::on_edit_key`): only while
@@ -3197,6 +3257,83 @@ impl IntoElement for DataGrid {
                                 }
                             }
                             return;
+                        }
+                        // Keyboard sort cursor: Left/Right
+                        // move it over the sortable columns
+                        // in display order (wrapping at both
+                        // ends); Enter/Space sorts by the
+                        // focused column with header-click
+                        // semantics (uncontrolled handle
+                        // write + owner `on_sort`). The
+                        // cursor lives in element state and
+                        // the focused header shows an inset
+                        // ring (see `make_header_cell`).
+                        if sort_sink {
+                            let key = event.keystroke.key.as_str();
+                            if matches!(key, "left" | "right" | "enter" | "space") {
+                                let sortable: Vec<usize> = sort_order
+                                    .iter()
+                                    .copied()
+                                    .filter(|&col| {
+                                        sort_columns.get(col).is_some_and(|column| column.sortable)
+                                    })
+                                    .collect();
+                                if !sortable.is_empty() {
+                                    if key == "left" || key == "right" {
+                                        let delta = if key == "left" { -1isize } else { 1isize };
+                                        let next_focus = match sort_focus {
+                                            Some(current) => sortable
+                                                .iter()
+                                                .position(|&col| col == current)
+                                                .map(|pos| {
+                                                    let len = sortable.len() as isize;
+                                                    let next =
+                                                        (pos as isize + delta).rem_euclid(len);
+                                                    sortable[next as usize]
+                                                })
+                                                .unwrap_or(sortable[0]),
+                                            None => sortable[0],
+                                        };
+                                        if let Some(gid) = &sort_focus_gid {
+                                            window.with_element_state::<DataGridRuntime, ()>(
+                                                gid,
+                                                |state, _window| {
+                                                    let mut state = state.unwrap_or_default();
+                                                    state.sort_focus = Some(next_focus);
+                                                    ((), state)
+                                                },
+                                            );
+                                        }
+                                        crate::motion::request_frame_coalesced(window);
+                                        return;
+                                    }
+                                    // Enter / Space: sort by
+                                    // the cursor (falling
+                                    // back to the first
+                                    // sortable column), with
+                                    // header-click
+                                    // semantics.
+                                    let column_ix = sort_focus
+                                        .filter(|col| sortable.contains(col))
+                                        .unwrap_or(sortable[0]);
+                                    let next_direction = match sort_state {
+                                        Some(state) if state.column == Some(column_ix) => {
+                                            state.direction.toggled()
+                                        }
+                                        _ => SortDirection::Ascending,
+                                    };
+                                    if let Some(handle) = &key_handle {
+                                        handle.set_sort(Some(SortState {
+                                            column: Some(column_ix),
+                                            direction: next_direction,
+                                        }));
+                                    }
+                                    if let Some(handler) = &sort_handler {
+                                        handler(column_ix, next_direction, window, cx);
+                                    }
+                                    return;
+                                }
+                            }
                         }
                         let next = match event.keystroke.key.as_str() {
                             "down" => Some(current.unwrap_or(0).saturating_add(1)),

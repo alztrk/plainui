@@ -266,13 +266,15 @@ tests, benchmarks or the showcase); **planned** = not started.
     scroll helpers. See `VIRTUALIZATION.md`.
 15. **Advanced Data Components — ✅ implementation-complete
     (compile-verified).** `DataGrid`: sortable headers (owner
-    sort state + `sort_rows` helper), custom cell renderer,
+    sort state + `sort_rows` helper, plus a keyboard sort
+    cursor: Left/Right + Enter/Space), custom cell renderer,
     single-row selection via mouse/keyboard/semantic Select,
     virtualized uniform rows, and Grid/GridRow/GridCell
     accessibility roles (new `SemanticRole` variants with UIA
     control-type mapping 50029/50028; grid indices emitted on
-    every node — full UIA Grid *pattern* stays foundation-only
-    in the vendored provider, documented). See
+    every node — the vendored provider implements the full
+    UIA Grid *pattern*: `IGridProvider` row/column counts and
+    `IGridItemProvider` row/column/span topology). See
     `VIRTUALIZATION.md`.
 16. **Chart & Visualization Engine — ✅ implementation-complete
     (compile-verified).** `charts` module: bar/line/area/pie

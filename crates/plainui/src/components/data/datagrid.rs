@@ -193,21 +193,27 @@
 //!   rows stay pinned in a fixed-height strip under the
 //!   header (rendered from the same per-entry factory in
 //!   fixed-height lists without a scroll handle) while
-//!   the body `uniform_list` starts at data index N.
+//!   the body `uniform_list` starts after them.
 //!   Unlike collapsed groups this does **not** renumber
 //!   anything: data indices, selection, keyboard
 //!   navigation, and a11y `grid_row` keep counting pinned
 //!   rows exactly as before. Clamped to the visible data
-//!   count. **Grouping interaction (explicit fallback):**
-//!   while [`DataGrid::group_by`] is set, frozen rows are
-//!   disabled (effective `0`) — a pinned prefix would
-//!   otherwise split a group run between the pinned strip
-//!   and the scrolling body and strand its header from
-//!   its rows; the builder value is retained but inert
-//!   until grouping is turned off. External scroll-handle
-//!   indices also shift: with frozen rows on, an owner
-//!   `scroll_to_item(entry_ix)` counts body-list entries
-//!   only (entry 0 = data row N), because the pinned
+//!   count. **Grouping interaction:** frozen rows compose
+//!   with [`DataGrid::group_by`] at the *entry* level
+//!   ([`data_grid_split_frozen_entries`]): the pinned
+//!   segment is the entry prefix covering the first N
+//!   visible data rows, including any group header that
+//!   starts inside that prefix. A group run straddling
+//!   the split keeps its header in the pinned segment
+//!   only — the body's continuation rows render without
+//!   repeating the header (the header's count still
+//!   reports the full run). A collapsed header with no
+//!   visible rows in the prefix likewise stays with
+//!   whichever segment its position falls in. External
+//!   scroll-handle indices also shift: with frozen rows
+//!   on, an owner `scroll_to_item(entry_ix)` counts
+//!   body-list entries only (entry 0 = the first body
+//!   entry after the pinned prefix), because the pinned
 //!   strip is outside the tracked list.
 //! - Stable row identity ([`DataGrid::row_ids`]): opt-in
 //!   (`None` by default). A `Vec<String>` parallel to the
@@ -226,6 +232,54 @@
 //!   stateless and the scroll handle is owner-owned, so
 //!   translate id -> visible index -> entry index and
 //!   call `scroll_to_item` owner-side.
+//!
+//! - Uncontrolled mode ([`DataGrid::uncontrolled`] +
+//!   [`DataGridHandle`]): the handle owns the stateful
+//!   selection/sort trio — `selected`, `multi_selected`,
+//!   and `sort` — in the same visible/filtered index
+//!   space as the controlled props. When a handle is
+//!   present it **wins over** the [`DataGrid::selected`] /
+//!   [`DataGrid::multi_selected`] / [`DataGrid::sort`]
+//!   props entirely (even an unset/`None` handle value
+//!   wins over a set prop; the props are ignored in
+//!   handle mode). Interactions (row/corner clicks,
+//!   keyboard, semantic actions, sortable-header clicks)
+//!   write through the handle **and** still fire the
+//!   `on_select` / `on_multi_select` / `on_sort`
+//!   callbacks when set, so owners can observe or veto
+//!   by re-driving the handle. Multi-sort secondary keys
+//!   are deliberately not handle state (they stay
+//!   controlled via [`DataGrid::multi_sort`]). Helpers
+//!   [`DataGridHandle::selected_row_id`] /
+//!   [`DataGridHandle::select_row_id`] bridge the
+//!   handle's visible indices and stable row ids (see
+//!   [`DataGrid::row_ids`]); they take a `view_map` from
+//!   [`data_grid_view_map`] because a visible index
+//!   cannot be resolved to an original row/id without
+//!   the current filter/collapse view. The editing cell
+//!   is not handle state either: runtime edit state
+//!   stores the **original** row index (the `row_ids`
+//!   index space), which is exactly what
+//!   `edit_renderer` / `on_cell_edit` / `on_edit_key`
+//!   report, so id-aware editing maps through that
+//!   original index owner-side.
+//! - Configuration ([`DataGridConfig`]): reusable typed
+//!   defaults (styles, motion + trigger, boxed effect,
+//!   accessibility, custom variant, plus the scalar
+//!   builder-backed preferences `row_height`,
+//!   `frozen_columns`, `frozen_rows`, `group_by`).
+//!   Precedence: built-in defaults -> the global
+//!   `crate::config::current().data_grid` (applied in
+//!   [`DataGrid::new`]) -> explicit `.config(..)` ->
+//!   instance builders chained afterwards (later wins).
+//!   `group_by` in the config is `Option<usize>` with
+//!   *set-wins* semantics: `Some(column)` applies
+//!   grouping by that column and `None` leaves the
+//!   current value untouched (a config therefore cannot
+//!   clear grouping — clear it explicitly with the
+//!   instance builder `.group_by(None)` after applying
+//!   the config). Constructor arguments (`columns`,
+//!   `rows`) are never touched by config.
 //!
 //! Cell-editing keys are owner-contract by default:
 //! while an editor from [`DataGrid::edit_renderer`] is
@@ -247,6 +301,7 @@ use gpui::{
     KeyDownEvent, LayoutId, MouseButton, MouseDownEvent, MouseUpEvent, ParentElement, Render,
     StatefulInteractiveElement, Styled, UniformListScrollHandle, Window, div, px, uniform_list,
 };
+use std::cell::RefCell;
 use std::rc::Rc;
 
 /// Cell text alignment inside a column.
@@ -442,6 +497,267 @@ pub type GridEditKeyHandler = Rc<
 /// display order (see [`DataGrid::reorderable`]).
 pub type GridReorderHandler = Rc<dyn Fn(Vec<usize>, &mut Window, &mut App) + 'static>;
 
+/// Shared uncontrolled state for [`DataGrid::uncontrolled`]:
+/// clone the handle into the grid each render; interactions
+/// mutate it (and still fire the `on_select` /
+/// `on_multi_select` / `on_sort` callbacks when set — the
+/// same contract as `TabsHandle` / `CarouselHandle`).
+///
+/// The handle owns the stateful trio — `selected`,
+/// `multi_selected`, `sort` — in the grid's current
+/// **visible** index space (filtered positions, renumbered
+/// over visible rows only while groups are collapsed; see
+/// the module docs). When present it wins over the
+/// controlled props entirely (see [`DataGrid::uncontrolled`]).
+///
+/// ```rust
+/// use plainui::prelude::*;
+/// let handle = DataGridHandle::new();
+/// handle.set_selected(Some(2));
+/// assert_eq!(handle.selected(), Some(2));
+/// ```
+#[derive(Clone, Debug, Default)]
+pub struct DataGridHandle(Rc<RefCell<DataGridHandleState>>);
+
+/// Mutable payload behind [`DataGridHandle`].
+#[derive(Clone, Debug, Default)]
+struct DataGridHandleState {
+    selected: Option<usize>,
+    multi_selected: Vec<usize>,
+    sort: Option<SortState>,
+}
+
+impl DataGridHandle {
+    /// New empty handle (nothing selected, no sort).
+    #[must_use]
+    pub fn new() -> DataGridHandle {
+        DataGridHandle::default()
+    }
+
+    /// Current primary selected row (current visible index).
+    #[must_use]
+    pub fn selected(&self) -> Option<usize> {
+        self.0.borrow().selected
+    }
+
+    /// Set the primary selected row (current visible index).
+    pub fn set_selected(&self, selected: Option<usize>) {
+        self.0.borrow_mut().selected = selected;
+    }
+
+    /// Current multi-selected rows (sorted, deduplicated).
+    #[must_use]
+    pub fn multi_selected(&self) -> Vec<usize> {
+        self.0.borrow().multi_selected.clone()
+    }
+
+    /// Set multi-selected rows (stored sorted/deduplicated,
+    /// matching the order `on_multi_select` reports).
+    pub fn set_multi_selected(&self, selected: Vec<usize>) {
+        let mut selected = selected;
+        selected.sort_unstable();
+        selected.dedup();
+        self.0.borrow_mut().multi_selected = selected;
+    }
+
+    /// Current active sort state, if any.
+    #[must_use]
+    pub fn sort(&self) -> Option<SortState> {
+        self.0.borrow().sort
+    }
+
+    /// Set the active sort state.
+    pub fn set_sort(&self, sort: Option<SortState>) {
+        self.0.borrow_mut().sort = sort;
+    }
+
+    /// Stable id of the currently selected row: resolves the
+    /// handle's visible selection through `view_map`
+    /// ([`data_grid_view_map`]: visible index -> original
+    /// index) into the original-parallel `row_ids` list
+    /// (see [`DataGrid::row_ids`]). `None` when nothing is
+    /// selected, the selection is outside the current view,
+    /// or `row_ids` has no entry for that row. A `view_map`
+    /// is required because a visible index cannot be
+    /// resolved against the pre-filter rows without the
+    /// current filter/collapse view.
+    #[must_use]
+    pub fn selected_row_id(&self, row_ids: &[String], view_map: &[usize]) -> Option<String> {
+        let visible_ix = self.selected()?;
+        let original_ix = *view_map.get(visible_ix)?;
+        row_ids.get(original_ix).cloned()
+    }
+
+    /// Select the row with stable id `id` (primary selection
+    /// only; `multi_selected` is left untouched), resolving
+    /// through `row_ids` (original-parallel) and `view_map`
+    /// ([`data_grid_view_map`]) via
+    /// [`data_grid_visible_index_of_row_id`]. Returns `true`
+    /// when the id was found **and is currently visible**;
+    /// `false` (selection unchanged) when the id is unknown
+    /// or its row is filtered out / inside a collapsed
+    /// group.
+    pub fn select_row_id(&self, row_ids: &[String], view_map: &[usize], id: &str) -> bool {
+        match data_grid_visible_index_of_row_id(row_ids, view_map, id) {
+            Some(visible_ix) => {
+                self.set_selected(Some(visible_ix));
+                true
+            }
+            None => false,
+        }
+    }
+}
+
+/// Reusable data-grid configuration (static data only;
+/// callbacks, rows/columns, and runtime state stay on the
+/// builder). Apply with `.config(..)`: only set fields are
+/// applied, later builders override the config. `[components.
+/// data_grid]` in the global config uses this type.
+///
+/// `group_by` semantics: `Some(column)` is *set-wins* — it
+/// applies grouping by `column`; `None` leaves the current
+/// value untouched. A config therefore cannot clear
+/// grouping once set; clear explicitly with the instance
+/// builder `.group_by(None)` after `.config(..)`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DataGridConfig {
+    /// Uniform row height in logical px.
+    pub row_height: Option<f32>,
+    /// Pinned display columns (see [`DataGrid::frozen_columns`]).
+    pub frozen_columns: Option<usize>,
+    /// Pinned data rows (see [`DataGrid::frozen_rows`]).
+    pub frozen_rows: Option<usize>,
+    /// Grouping column, set-wins (see type docs).
+    pub group_by: Option<usize>,
+    /// Base + conditional styles.
+    pub styles: StyleProps,
+    /// Motion applied to the whole component (config-level).
+    pub motion: Option<crate::motion::AnimationConfig>,
+    /// Trigger for `motion`.
+    pub motion_trigger: crate::motion::AnimationTrigger,
+    /// Surface effect applied to the whole component.
+    pub effect: Option<Box<crate::effects::EffectConfig>>,
+    /// Accessibility defaults.
+    pub accessibility: crate::accessibility::AccessibilityConfig,
+    /// Custom visual variant style (merged under explicit styles).
+    pub custom_variant: Option<crate::style::Style>,
+}
+
+impl DataGridConfig {
+    /// Empty configuration (no fields set).
+    pub const fn new() -> DataGridConfig {
+        DataGridConfig {
+            row_height: None,
+            frozen_columns: None,
+            frozen_rows: None,
+            group_by: None,
+            styles: StyleProps::new(),
+            motion: None,
+            motion_trigger: crate::motion::AnimationTrigger::Mount,
+            effect: None,
+            accessibility: crate::accessibility::AccessibilityConfig::new(),
+            custom_variant: None,
+        }
+    }
+
+    /// Set uniform row height in logical px (sanitized when applied).
+    #[must_use]
+    pub const fn row_height(mut self, height: f32) -> DataGridConfig {
+        self.row_height = Some(height);
+        self
+    }
+
+    /// Pin the first `count` display columns.
+    #[must_use]
+    pub const fn frozen_columns(mut self, count: usize) -> DataGridConfig {
+        self.frozen_columns = Some(count);
+        self
+    }
+
+    /// Pin the first `count` data rows.
+    #[must_use]
+    pub const fn frozen_rows(mut self, count: usize) -> DataGridConfig {
+        self.frozen_rows = Some(count);
+        self
+    }
+
+    /// Group by `column` (set-wins; see type docs).
+    #[must_use]
+    pub const fn group_by(mut self, column: usize) -> DataGridConfig {
+        self.group_by = Some(column);
+        self
+    }
+
+    /// Custom visual variant style (merged under `.style(..)` overrides).
+    #[must_use]
+    pub const fn custom_variant(mut self, style: crate::style::Style) -> DataGridConfig {
+        self.custom_variant = Some(style);
+        self
+    }
+
+    /// Motion with explicit trigger.
+    #[must_use]
+    pub const fn motion(
+        mut self,
+        config: crate::motion::AnimationConfig,
+        trigger: crate::motion::AnimationTrigger,
+    ) -> DataGridConfig {
+        self.motion = Some(config);
+        self.motion_trigger = trigger;
+        self
+    }
+
+    /// Enter (mount) motion.
+    #[must_use]
+    pub const fn enter_animation(
+        mut self,
+        config: crate::motion::AnimationConfig,
+    ) -> DataGridConfig {
+        self.motion = Some(config);
+        self.motion_trigger = crate::motion::AnimationTrigger::Mount;
+        self
+    }
+
+    /// Hover-scrubbed motion.
+    #[must_use]
+    pub const fn hover_animation(
+        mut self,
+        config: crate::motion::AnimationConfig,
+    ) -> DataGridConfig {
+        self.motion = Some(config);
+        self.motion_trigger = crate::motion::AnimationTrigger::Hover;
+        self
+    }
+
+    /// Surface effect.
+    #[must_use]
+    pub fn effect(mut self, effect: crate::effects::EffectConfig) -> DataGridConfig {
+        self.effect = Some(Box::new(effect));
+        self
+    }
+
+    /// Named animation from the active config (`[animations.<name>]`,
+    /// resolved at call time; unknown names leave motion unset).
+    #[must_use]
+    pub fn animation_preset(mut self, name: &str) -> DataGridConfig {
+        if let Some(animation) = crate::config::current().animation_named(name) {
+            self.motion = Some(animation);
+            self.motion_trigger = crate::motion::AnimationTrigger::Mount;
+        }
+        self
+    }
+
+    /// Named effect from the active config (`[effects.<name>]`,
+    /// resolved at call time; unknown names leave effect unset).
+    #[must_use]
+    pub fn effect_preset(mut self, name: &str) -> DataGridConfig {
+        if let Some(effect) = crate::config::current().effect_named(name) {
+            self.effect = Some(Box::new(effect));
+        }
+        self
+    }
+}
+
 /// Whether `row` matches an already-lowercased,
 /// already-trimmed filter needle (case-insensitive
 /// substring in any cell). An empty needle matches
@@ -585,6 +901,43 @@ pub fn data_grid_view_entries_collapsed(
         }
     }
     entries
+}
+
+/// Split rendered `entries` into the pinned prefix and
+/// the scrolling body for [`DataGrid::frozen_rows`]:
+/// the pinned segment is the entry prefix covering the
+/// first `frozen_rows` **data** entries (group headers
+/// interleaved by [`data_grid_view_entries_collapsed`]
+/// do not count toward `frozen_rows`, but a header that
+/// starts inside the prefix is included in it). A group
+/// run straddling the split keeps its header in the
+/// pinned segment; the body's continuation rows follow
+/// without repeating it. `frozen_rows == 0` pins nothing;
+/// a count at/above the visible data count pins every
+/// entry up to and including the last data row. Pure
+/// helper behind [`DataGrid::frozen_rows`]; owners may
+/// use it to translate entry indices between the pinned
+/// strip and the tracked body list.
+#[must_use]
+pub fn data_grid_split_frozen_entries(
+    entries: &[DataGridViewEntry],
+    frozen_rows: usize,
+) -> (Vec<DataGridViewEntry>, Vec<DataGridViewEntry>) {
+    if frozen_rows == 0 {
+        return (Vec::new(), entries.to_vec());
+    }
+    let mut data_seen = 0usize;
+    let mut split = entries.len();
+    for (ix, entry) in entries.iter().enumerate() {
+        if let DataGridViewEntry::Data { .. } = entry {
+            data_seen += 1;
+            if data_seen >= frozen_rows {
+                split = ix + 1;
+                break;
+            }
+        }
+    }
+    (entries[..split].to_vec(), entries[split..].to_vec())
 }
 
 /// Visible->original row map for the grid's current
@@ -745,6 +1098,7 @@ pub struct DataGrid {
     render_editor: Option<GridCellEditorRenderer>,
     on_cell_edit: Option<GridCellEditHandler>,
     focus_handle: Option<FocusHandle>,
+    handle: Option<DataGridHandle>,
     theme: Option<Theme>,
     styles: StyleProps,
     motion: Option<(
@@ -760,19 +1114,27 @@ impl std::fmt::Debug for DataGrid {
         f.debug_struct("DataGrid")
             .field("columns", &self.columns.len())
             .field("rows", &self.rows.len())
+            .field("uncontrolled", &self.handle.is_some())
             .finish_non_exhaustive()
     }
 }
 
 impl DataGrid {
     /// New grid over `columns`/`rows` (string cells, row-major).
+    /// Applies the global `[components.data_grid]` defaults
+    /// (`crate::config::current().data_grid`) via `.config(..)`:
+    /// styles/accessibility/custom variant/motion/effect and the
+    /// scalar preferences (`row_height`, `frozen_columns`,
+    /// `frozen_rows`, `group_by`) seed from the global config;
+    /// instance builders chained afterwards override them. The
+    /// `columns`/`rows` constructor arguments are never touched.
     #[must_use]
     pub fn new(
         id: impl Into<ElementId>,
         columns: Vec<DataColumn>,
         rows: Vec<Vec<String>>,
     ) -> DataGrid {
-        DataGrid {
+        let grid = DataGrid {
             id: id.into(),
             columns,
             rows,
@@ -801,6 +1163,7 @@ impl DataGrid {
             render_editor: None,
             on_cell_edit: None,
             focus_handle: None,
+            handle: None,
             theme: None,
             styles: StyleProps::default(),
             motion: None,
@@ -808,6 +1171,31 @@ impl DataGrid {
             accessibility: crate::accessibility::AccessibilityInfo::for_role(
                 crate::accessibility::SemanticRole::Grid,
             ),
+        };
+        grid.config((*crate::config::current().data_grid).clone())
+    }
+
+    /// Uncontrolled grid backed by a shared [`DataGridHandle`]:
+    /// the handle's `selected` / `multi_selected` / `sort` are
+    /// read each render and **win over** the controlled
+    /// [`Self::selected`] / [`Self::multi_selected`] /
+    /// [`Self::sort`] props (those props are ignored entirely
+    /// in handle mode, including when the handle value is
+    /// unset). Clicks, keyboard navigation, semantic actions,
+    /// and sortable-header clicks write through the handle and
+    /// still fire `on_select` / `on_multi_select` / `on_sort`
+    /// when set. Global `[components.data_grid]` defaults are
+    /// applied exactly as in [`Self::new`].
+    #[must_use]
+    pub fn uncontrolled(
+        id: impl Into<ElementId>,
+        handle: DataGridHandle,
+        columns: Vec<DataColumn>,
+        rows: Vec<Vec<String>>,
+    ) -> DataGrid {
+        DataGrid {
+            handle: Some(handle),
+            ..DataGrid::new(id, columns, rows)
         }
     }
 
@@ -827,6 +1215,8 @@ impl DataGrid {
 
     /// Controlled selected row (a filtered position while
     /// [`Self::filter_text`] is active; see the module docs).
+    /// Ignored entirely in uncontrolled handle mode
+    /// ([`Self::uncontrolled`]: the handle wins).
     #[must_use]
     pub fn selected(mut self, selected: Option<usize>) -> DataGrid {
         self.selected = selected;
@@ -845,6 +1235,8 @@ impl DataGrid {
 
     /// Controlled multi-selected rows (union with `selected` for
     /// rendering; Ctrl/Cmd+click toggles, Shift+click ranges).
+    /// Ignored entirely in uncontrolled handle mode
+    /// ([`Self::uncontrolled`]: the handle wins).
     #[must_use]
     pub fn multi_selected(mut self, selected: Vec<usize>) -> DataGrid {
         self.multi_selected = selected;
@@ -863,6 +1255,8 @@ impl DataGrid {
     }
 
     /// Active sort state (echoed into header arrows).
+    /// Ignored entirely in uncontrolled handle mode
+    /// ([`Self::uncontrolled`]: the handle wins).
     #[must_use]
     pub fn sort(mut self, sort: Option<SortState>) -> DataGrid {
         self.sort = sort;
@@ -1021,13 +1415,15 @@ impl DataGrid {
     /// every mode). `0` (default) = off; clamped to the
     /// visible data count at render. Data indices are
     /// **not** renumbered — pinned rows keep counting in
-    /// selection/keyboard/a11y indices. **Disabled while
-    /// [`Self::group_by`] is set** (effective `0`; the
-    /// value is retained but inert) so a group run is
-    /// never split across the pinned strip and the
-    /// scrolling body — see the module docs. Composes
-    /// with [`Self::frozen_columns`] (both strips render
-    /// in every pane). An owner scroll handle counts
+    /// selection/keyboard/a11y indices. Composes with
+    /// [`Self::group_by`] at the entry level
+    /// ([`data_grid_split_frozen_entries`]): a group
+    /// header starting inside the pinned prefix renders
+    /// in the pinned strip, and a run straddling the
+    /// split continues in the body without repeating its
+    /// header — see the module docs. Composes with
+    /// [`Self::frozen_columns`] (both strips render in
+    /// every pane). An owner scroll handle counts
     /// body-list entries only while this is on.
     #[must_use]
     pub fn frozen_rows(mut self, count: usize) -> DataGrid {
@@ -1214,6 +1610,48 @@ impl DataGrid {
     #[must_use]
     pub fn accessible_label(mut self, label: impl Into<gpui::SharedString>) -> DataGrid {
         self.accessibility.name = Some(label.into());
+        self
+    }
+
+    /// Custom visual variant style (merged under `.style(..)` overrides).
+    #[must_use]
+    pub fn custom_variant(mut self, style: crate::style::Style) -> DataGrid {
+        self.styles.style = style.merge(self.styles.style);
+        self
+    }
+
+    /// Apply a reusable [`DataGridConfig`]: only set fields are
+    /// applied; later builders override the config. Precedence
+    /// overall: built-in defaults -> global config (applied in
+    /// [`Self::new`]) -> explicit `.config(..)` -> instance
+    /// builders. `group_by` is set-wins (`Some` applies,
+    /// `None` leaves the current value — clear grouping with
+    /// `.group_by(None)` afterwards if needed).
+    #[must_use]
+    pub fn config(mut self, config: DataGridConfig) -> DataGrid {
+        if let Some(height) = config.row_height {
+            self.row_height = crate::motion::sanitize(height).max(1.0);
+        }
+        if let Some(count) = config.frozen_columns {
+            self.frozen_columns = count;
+        }
+        if let Some(count) = config.frozen_rows {
+            self.frozen_rows = count;
+        }
+        if let Some(column) = config.group_by {
+            self.group_by = Some(column);
+        }
+        self.styles = self.styles.merge(config.styles);
+        self.accessibility.merge_config(&config.accessibility);
+        if let Some(custom) = config.custom_variant {
+            self.styles.style = custom.merge(self.styles.style);
+        }
+        if let Some(motion) = config.motion {
+            self.motion = Some((motion, config.motion_trigger));
+        }
+        if let Some(effect) = config.effect {
+            self.effect = Some(*effect);
+        }
         self
     }
 }
@@ -1485,11 +1923,26 @@ impl IntoElement for DataGrid {
         let comp_id = self.id.clone();
         let comp_id_outer = comp_id.clone();
         let row_height = px(self.row_height.max(1.0));
-        let selected = self.selected;
-        let sort = self.sort;
+        // Uncontrolled handle mode: the handle's trio wins
+        // over the controlled props entirely (even an unset
+        // handle value); every site below reads these
+        // effective values and writes back through the
+        // handle (while still firing callbacks).
+        let handle_cap = self.handle.clone();
+        let selected = match &handle_cap {
+            Some(handle) => handle.selected(),
+            None => self.selected,
+        };
+        let sort = match &handle_cap {
+            Some(handle) => handle.sort(),
+            None => self.sort,
+        };
         let on_select = self.on_select.clone();
         let on_sort = self.on_sort.clone();
-        let multi_selected = self.multi_selected.clone();
+        let multi_selected = match &handle_cap {
+            Some(handle) => handle.multi_selected(),
+            None => self.multi_selected.clone(),
+        };
         let on_multi_select = self.on_multi_select.clone();
         // Captures for the rebuild closure run by
         // `DataGridElement::request_layout` (element state
@@ -1530,18 +1983,17 @@ impl IntoElement for DataGrid {
         // counts exactly the rows in `rows_cap`.
         let entries_cap =
             data_grid_view_entries_collapsed(&filtered_rows, self.group_by, &collapsed_cap);
-        let group_by_cap = self.group_by;
         // Frozen-rows split (see `DataGrid::frozen_rows`):
-        // entries are data rows 1:1 only without
-        // grouping, so the split is taken at entry
-        // `frozen_n`; under grouping it is disabled.
-        let frozen_rows_n = if group_by_cap.is_some() {
-            0
-        } else {
-            self.frozen_rows.min(entries_cap.len())
-        };
-        let pinned_entries_cap: Vec<DataGridViewEntry> = entries_cap[..frozen_rows_n].to_vec();
-        let body_entries_cap: Vec<DataGridViewEntry> = entries_cap[frozen_rows_n..].to_vec();
+        // entry-level split over the first `frozen_rows`
+        // DATA entries (group headers inside the prefix
+        // ride along; without grouping entries are data
+        // rows 1:1, exactly the historical split).
+        // `frozen_rows_n` is the pinned *entry* count:
+        // it sizes the pinned strip height and is the
+        // body lists' global entry offset.
+        let (pinned_entries_cap, body_entries_cap) =
+            data_grid_split_frozen_entries(&entries_cap, self.frozen_rows);
+        let frozen_rows_n = pinned_entries_cap.len();
         // Stable row ids: valid only parallel to the
         // original rows; a mismatch is ignored entirely.
         let row_ids_cap = self
@@ -1690,7 +2142,9 @@ impl IntoElement for DataGrid {
                         .cursor(
                             if reorderable_cap
                                 || (column.sortable
-                                    && (on_sort.is_some() || on_multi_sort_cap.is_some()))
+                                    && (on_sort.is_some()
+                                        || on_multi_sort_cap.is_some()
+                                        || handle_cap.is_some()))
                             {
                                 CursorStyle::PointingHand
                             } else {
@@ -1790,7 +2244,8 @@ impl IntoElement for DataGrid {
                         cell = cell.child(handle);
                     }
                     if column.sortable {
-                        if on_sort.is_some() || on_multi_sort_cap.is_some() {
+                        if on_sort.is_some() || on_multi_sort_cap.is_some() || handle_cap.is_some()
+                        {
                             let handler = on_sort.clone();
                             let multi_handler = on_multi_sort_cap.clone();
                             let current_keys = multi_sort_keys_cap.clone();
@@ -1802,6 +2257,7 @@ impl IntoElement for DataGrid {
                                 _ => SortDirection::Ascending,
                             };
                             let sort_gid = gid.clone();
+                            let sort_handle = handle_cap.clone();
                             cell = cell.on_click(move |event, window, cx| {
                                 // A completed reorder drag suppresses
                                 // the click its mouse-up synthesized.
@@ -1838,6 +2294,15 @@ impl IntoElement for DataGrid {
                                     }
                                     multi(next, window, cx);
                                     return;
+                                }
+                                // Uncontrolled: write the sort
+                                // through the handle, then still
+                                // fire the callback when set.
+                                if let Some(handle) = &sort_handle {
+                                    handle.set_sort(Some(SortState {
+                                        column: Some(column_ix),
+                                        direction: next_direction,
+                                    }));
                                 }
                                 if let Some(handler) = &handler {
                                     handler(column_ix, next_direction, window, cx);
@@ -1903,38 +2368,40 @@ impl IntoElement for DataGrid {
                 // globally unique across segments. Data
                 // payloads inside already carry global
                 // data indices in both segments.
-                let make_body_list = |pane_cols: Vec<(usize, usize)>,
-                                      pane_width: f32,
-                                      owns_row_a11y: bool,
-                                      show_group_label: bool,
-                                      entries_segment: Vec<DataGridViewEntry>,
-                                      entry_offset: usize,
-                                      list_id: ElementId,
-                                      scroll: Option<UniformListScrollHandle>|
-                 -> gpui::UniformList {
-                    let rows = rows_cap.clone();
-                    let view_map = view_map_cap.clone();
-                    let entries = entries_segment;
-                    let collapsed = collapsed_cap.clone();
-                    let row_ids = row_ids_cap.clone();
-                    let columns = columns_cap.clone();
-                    let body_widths = widths.clone();
-                    let body_gid = gid.clone();
-                    let body_editor = render_editor_cap.clone();
-                    let body_on_cell_edit = on_cell_edit_cap.clone();
-                    let render_cell = render_cell_cap.clone();
-                    let body_comp_id = comp_id.clone();
-                    let body_colors = colors.clone();
-                    let body_tokens = tokens.clone();
-                    let body_on_select = on_select.clone();
-                    let body_multi = multi_selected.clone();
-                    let body_on_multi = on_multi_select.clone();
-                    let body_anchor = selected;
-                    let body_selected = selected;
-                    let body_row_height = row_height;
-                    let body_focus = focus_handle_cap.clone();
-                    let body_edit_keys = edit_keys_cap;
-                    let body = uniform_list(list_id, entries.len(), move |range, window, cx| {
+                let make_body_list =
+                    |pane_cols: Vec<(usize, usize)>,
+                     pane_width: f32,
+                     owns_row_a11y: bool,
+                     show_group_label: bool,
+                     entries_segment: Vec<DataGridViewEntry>,
+                     entry_offset: usize,
+                     list_id: ElementId,
+                     scroll: Option<UniformListScrollHandle>|
+                     -> gpui::UniformList {
+                        let rows = rows_cap.clone();
+                        let view_map = view_map_cap.clone();
+                        let entries = entries_segment;
+                        let collapsed = collapsed_cap.clone();
+                        let row_ids = row_ids_cap.clone();
+                        let columns = columns_cap.clone();
+                        let body_widths = widths.clone();
+                        let body_gid = gid.clone();
+                        let body_editor = render_editor_cap.clone();
+                        let body_on_cell_edit = on_cell_edit_cap.clone();
+                        let render_cell = render_cell_cap.clone();
+                        let body_comp_id = comp_id.clone();
+                        let body_colors = colors.clone();
+                        let body_tokens = tokens.clone();
+                        let body_on_select = on_select.clone();
+                        let body_multi = multi_selected.clone();
+                        let body_on_multi = on_multi_select.clone();
+                        let body_handle = handle_cap.clone();
+                        let body_anchor = selected;
+                        let body_selected = selected;
+                        let body_row_height = row_height;
+                        let body_focus = focus_handle_cap.clone();
+                        let body_edit_keys = edit_keys_cap;
+                        let body = uniform_list(list_id, entries.len(), move |range, window, cx| {
                         let mut out = Vec::with_capacity(range.end.saturating_sub(range.start));
                         for local_ix in range {
                             // Global entry position (element
@@ -2018,7 +2485,7 @@ impl IntoElement for DataGrid {
                                 .flex_row()
                                 .items_center()
                                 .h(body_row_height)
-                                .cursor(if body_on_select.is_some() {
+                                .cursor(if body_on_select.is_some() || body_handle.is_some() {
                                     CursorStyle::PointingHand
                                 } else {
                                     CursorStyle::Arrow
@@ -2181,40 +2648,67 @@ impl IntoElement for DataGrid {
                             if is_selected {
                                 row_element = row_element.bg(body_colors.primary);
                             }
-                            if body_on_select.is_some() || body_on_multi.is_some() {
+                            if body_on_select.is_some()
+                                || body_on_multi.is_some()
+                                || body_handle.is_some()
+                            {
                                 let single = body_on_select.clone();
                                 let multi = body_on_multi.clone();
                                 let current_multi = body_multi.clone();
+                                let row_handle = body_handle.clone();
                                 let anchor = body_anchor;
                                 row_element = row_element.on_click(move |event, window, cx| {
                                     let modifiers = match event {
                                         gpui::ClickEvent::Mouse(mouse) => mouse.up.modifiers,
                                         _ => gpui::Modifiers::default(),
                                     };
-                                    if let Some(multi) = &multi {
-                                        if modifiers.secondary() {
-                                            let mut next = current_multi.clone();
-                                            if let Some(pos) =
-                                                next.iter().position(|&r| r == row_ix)
-                                            {
-                                                next.remove(pos);
-                                            } else {
-                                                next.push(row_ix);
-                                            }
-                                            next.sort_unstable();
+                                    // Ctrl/Cmd+click toggle and
+                                    // Shift+click range update the
+                                    // multi-selection: write through
+                                    // the handle when present, fire
+                                    // the callback when set (either
+                                    // alone suffices — uncontrolled
+                                    // grids need no callback).
+                                    if modifiers.secondary()
+                                        && (multi.is_some() || row_handle.is_some())
+                                    {
+                                        let mut next = current_multi.clone();
+                                        if let Some(pos) =
+                                            next.iter().position(|&r| r == row_ix)
+                                        {
+                                            next.remove(pos);
+                                        } else {
+                                            next.push(row_ix);
+                                        }
+                                        next.sort_unstable();
+                                        if let Some(handle) = &row_handle {
+                                            handle.set_multi_selected(next.clone());
+                                        }
+                                        if let Some(multi) = &multi {
                                             multi(next, window, cx);
-                                            return;
                                         }
-                                        if modifiers.shift {
-                                            let anchor_row = anchor.unwrap_or(row_ix);
-                                            let (lo, hi) = if anchor_row <= row_ix {
-                                                (anchor_row, row_ix)
-                                            } else {
-                                                (row_ix, anchor_row)
-                                            };
-                                            multi((lo..=hi).collect(), window, cx);
-                                            return;
+                                        return;
+                                    }
+                                    if modifiers.shift
+                                        && (multi.is_some() || row_handle.is_some())
+                                    {
+                                        let anchor_row = anchor.unwrap_or(row_ix);
+                                        let (lo, hi) = if anchor_row <= row_ix {
+                                            (anchor_row, row_ix)
+                                        } else {
+                                            (row_ix, anchor_row)
+                                        };
+                                        let next: Vec<usize> = (lo..=hi).collect();
+                                        if let Some(handle) = &row_handle {
+                                            handle.set_multi_selected(next.clone());
                                         }
+                                        if let Some(multi) = &multi {
+                                            multi(next, window, cx);
+                                        }
+                                        return;
+                                    }
+                                    if let Some(handle) = &row_handle {
+                                        handle.set_selected(Some(row_ix));
                                     }
                                     if let Some(handler) = &single {
                                         handler(row_ix, window, cx);
@@ -2245,36 +2739,60 @@ impl IntoElement for DataGrid {
                                 let handler = body_on_select.clone();
                                 let multi = body_on_multi.clone();
                                 let current_multi = body_multi.clone();
+                                let row_handle = body_handle.clone();
                                 Rc::new(move |action, _bounds, window, cx| {
                                     use crate::semantic_actions::SemanticAction;
+                                    // Handle write-through comes
+                                    // first; the callback fires too
+                                    // when set. Either alone is
+                                    // enough to support the action.
                                     match action {
-                            SemanticAction::Select | SemanticAction::Invoke => match &handler {
-                                Some(handler) => {
+                            SemanticAction::Select | SemanticAction::Invoke => {
+                                let mut handled = false;
+                                if let Some(handle) = &row_handle {
+                                    handle.set_selected(Some(row_ix));
+                                    handled = true;
+                                }
+                                if let Some(handler) = &handler {
                                     handler(row_ix, window, cx);
-                                    Ok(())
+                                    handled = true;
                                 }
-                                None => Err(crate::semantic_actions::ActionError::Unsupported),
+                                if handled {
+                                    Ok(())
+                                } else {
+                                    Err(crate::semantic_actions::ActionError::Unsupported)
+                                }
                             },
-                            SemanticAction::AddToSelection => match &multi {
-                                Some(multi) => {
-                                    let mut next = current_multi.clone();
-                                    if !next.contains(&row_ix) {
-                                        next.push(row_ix);
-                                        next.sort_unstable();
-                                    }
-                                    multi(next, window, cx);
-                                    Ok(())
+                            SemanticAction::AddToSelection => {
+                                if multi.is_none() && row_handle.is_none() {
+                                    return Err(crate::semantic_actions::ActionError::Unsupported);
                                 }
-                                None => Err(crate::semantic_actions::ActionError::Unsupported),
+                                let mut next = current_multi.clone();
+                                if !next.contains(&row_ix) {
+                                    next.push(row_ix);
+                                    next.sort_unstable();
+                                }
+                                if let Some(handle) = &row_handle {
+                                    handle.set_multi_selected(next.clone());
+                                }
+                                if let Some(multi) = &multi {
+                                    multi(next, window, cx);
+                                }
+                                Ok(())
                             },
-                            SemanticAction::RemoveFromSelection => match &multi {
-                                Some(multi) => {
-                                    let mut next = current_multi.clone();
-                                    next.retain(|&r| r != row_ix);
-                                    multi(next, window, cx);
-                                    Ok(())
+                            SemanticAction::RemoveFromSelection => {
+                                if multi.is_none() && row_handle.is_none() {
+                                    return Err(crate::semantic_actions::ActionError::Unsupported);
                                 }
-                                None => Err(crate::semantic_actions::ActionError::Unsupported),
+                                let mut next = current_multi.clone();
+                                next.retain(|&r| r != row_ix);
+                                if let Some(handle) = &row_handle {
+                                    handle.set_multi_selected(next.clone());
+                                }
+                                if let Some(multi) = &multi {
+                                    multi(next, window, cx);
+                                }
+                                Ok(())
                             },
                             _ => Err(crate::semantic_actions::ActionError::Unsupported),
                         }
@@ -2300,11 +2818,11 @@ impl IntoElement for DataGrid {
                         out
                     })
                     .h_full();
-                    match scroll {
-                        Some(handle) => body.track_scroll(handle),
-                        None => body,
-                    }
-                };
+                        match scroll {
+                            Some(handle) => body.track_scroll(handle),
+                            None => body,
+                        }
+                    };
 
                 // `shared_scroll` (computed above) is passed
                 // to every pane list: in frozen mode both
@@ -2316,9 +2834,10 @@ impl IntoElement for DataGrid {
                     div().flex_1().min_h(px(0.0)).child(list)
                 };
                 // Frozen-rows pinned strip: fixed-height
-                // (exactly `frozen_rows_n` rows tall),
-                // same entry factory, no scroll handle.
-                // Absent when `frozen_rows_n == 0`.
+                // (exactly `frozen_rows_n` entries tall —
+                // pinned entries include any group headers
+                // in the prefix), same entry factory, no
+                // scroll handle. Absent when `== 0`.
                 let pinned_height = (f32::from(row_height) * frozen_rows_n as f32).max(1.0);
                 let make_pinned = |pane_cols: Vec<(usize, usize)>,
                                    pane_width: f32,
@@ -2607,10 +3126,12 @@ impl IntoElement for DataGrid {
                 if focus_handle_cap.is_some()
                     && (on_select.is_some()
                         || on_multi_select.is_some()
-                        || on_edit_key_cap.is_some())
+                        || on_edit_key_cap.is_some()
+                        || handle_cap.is_some())
                 {
                     let handler = on_select.clone();
                     let multi = on_multi_select.clone();
+                    let key_handle = handle_cap.clone();
                     let current = selected;
                     let current_multi = multi_selected.clone();
                     let edit_key_handler = on_edit_key_cap.clone();
@@ -2666,22 +3187,24 @@ impl IntoElement for DataGrid {
                         if event.keystroke.key.as_str() == "space"
                             && event.keystroke.modifiers.secondary()
                         {
-                            if let Some(multi) = &multi {
-                                if row_count > 0 {
-                                    let row_ix = current.unwrap_or(0).min(row_count - 1);
-                                    let mut next = current_multi.clone();
-                                    if let Some(pos) = next.iter().position(|&r| r == row_ix) {
-                                        next.remove(pos);
-                                    } else {
-                                        next.push(row_ix);
-                                    }
-                                    next.sort_unstable();
+                            if row_count > 0 && (multi.is_some() || key_handle.is_some()) {
+                                let row_ix = current.unwrap_or(0).min(row_count - 1);
+                                let mut next = current_multi.clone();
+                                if let Some(pos) = next.iter().position(|&r| r == row_ix) {
+                                    next.remove(pos);
+                                } else {
+                                    next.push(row_ix);
+                                }
+                                next.sort_unstable();
+                                if let Some(handle) = &key_handle {
+                                    handle.set_multi_selected(next.clone());
+                                }
+                                if let Some(multi) = &multi {
                                     multi(next, window, cx);
                                 }
                             }
                             return;
                         }
-                        let Some(handler) = &handler else { return };
                         let next = match event.keystroke.key.as_str() {
                             "down" => Some(current.unwrap_or(0).saturating_add(1)),
                             "up" => Some(current.unwrap_or(0).saturating_sub(1)),
@@ -2693,7 +3216,13 @@ impl IntoElement for DataGrid {
                         };
                         if let Some(next) = next {
                             if row_count > 0 {
-                                handler(next.min(row_count - 1), window, cx);
+                                let next = next.min(row_count - 1);
+                                if let Some(handle) = &key_handle {
+                                    handle.set_selected(Some(next));
+                                }
+                                if let Some(handler) = &handler {
+                                    handler(next, window, cx);
+                                }
                             }
                         }
                     });
@@ -2722,5 +3251,35 @@ impl IntoElement for DataGrid {
             self.accessibility.clone(),
             self.focus_handle.clone(),
         )
+    }
+}
+
+impl crate::accessibility::ComponentAccessibilityConfig for DataGridConfig {
+    fn accessibility_field(&mut self) -> &mut crate::accessibility::AccessibilityConfig {
+        &mut self.accessibility
+    }
+}
+
+impl crate::config::ComponentConfigMerge for DataGridConfig {
+    fn merged(self, other: DataGridConfig) -> DataGridConfig {
+        DataGridConfig {
+            row_height: other.row_height.or(self.row_height),
+            frozen_columns: other.frozen_columns.or(self.frozen_columns),
+            frozen_rows: other.frozen_rows.or(self.frozen_rows),
+            // Set-wins: `other`'s grouping column replaces
+            // `self`'s; `None` keeps `self`'s (a config
+            // cannot clear grouping — see type docs).
+            group_by: other.group_by.or(self.group_by),
+            styles: self.styles.merge(other.styles),
+            accessibility: self.accessibility.merged(other.accessibility),
+            custom_variant: other.custom_variant.or(self.custom_variant),
+            motion: other.motion.or(self.motion),
+            motion_trigger: if other.motion.is_some() {
+                other.motion_trigger
+            } else {
+                self.motion_trigger
+            },
+            effect: other.effect.or(self.effect),
+        }
     }
 }

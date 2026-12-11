@@ -1502,6 +1502,8 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
             want_u64(&mut values, "components.data_grid.frozen_rows")?.map(|v| v as usize);
         config.data_grid.group_by =
             want_u64(&mut values, "components.data_grid.group_by")?.map(|v| v as usize);
+        config.split_button.disabled = want_bool(&mut values, "components.split_button.disabled")?;
+        config.button_group.disabled = want_bool(&mut values, "components.button_group.disabled")?;
         // Direction defaults for navigation components
         // ([components.<x>] direction = "ltr"|"rtl"|"auto").
         fn paragraph_direction_from(
@@ -1743,6 +1745,50 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
         if let Some(v) = want_bool(&mut values, "components.dialog.dismiss_on_outside_click")? {
             config.dialog.dismiss.on_outside_click = v;
         }
+        // Overlay writing-direction defaults
+        // ([components.<overlay>] direction = "ltr"|"rtl"|"auto";
+        // Start/End placements mirror under RTL).
+        fn overlay_direction(
+            raw: &str,
+            key: &str,
+        ) -> Result<crate::text_engine::ParagraphDirection> {
+            use crate::text_engine::ParagraphDirection;
+            Ok(match raw.trim().to_lowercase().as_str() {
+                "ltr" => ParagraphDirection::Ltr,
+                "rtl" => ParagraphDirection::Rtl,
+                "auto" => ParagraphDirection::Auto,
+                other => {
+                    return Err(validation(format!(
+                        "{key}: unknown direction {other:?} (expected ltr, rtl, or auto)"
+                    )));
+                }
+            })
+        }
+        if let Some(raw) = want_str(&mut values, "components.dialog.direction")? {
+            config.dialog.direction = overlay_direction(&raw, "components.dialog.direction")?;
+        }
+        if let Some(raw) = want_str(&mut values, "components.drawer.direction")? {
+            config.drawer.direction = overlay_direction(&raw, "components.drawer.direction")?;
+        }
+        if let Some(raw) = want_str(&mut values, "components.sheet.direction")? {
+            config.sheet.drawer.direction = overlay_direction(&raw, "components.sheet.direction")?;
+        }
+        if let Some(raw) = want_str(&mut values, "components.popover.direction")? {
+            config.popover.direction = overlay_direction(&raw, "components.popover.direction")?;
+        }
+        if let Some(raw) = want_str(&mut values, "components.hover_card.direction")? {
+            config.hover_card.direction =
+                overlay_direction(&raw, "components.hover_card.direction")?;
+        }
+        if let Some(raw) = want_str(&mut values, "components.dropdown_menu.direction")? {
+            config.menu.direction = overlay_direction(&raw, "components.dropdown_menu.direction")?;
+        }
+        if let Some(raw) = want_str(&mut values, "components.command_palette.direction")? {
+            config.command_palette.direction = Some(overlay_direction(
+                &raw,
+                "components.command_palette.direction",
+            )?);
+        }
 
         if let Some(raw) = want_str(&mut values, "components.drawer.side")? {
             config.drawer.side =
@@ -1940,6 +1986,8 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
             "multi_select",
             "autocomplete",
             "data_grid",
+            "split_button",
+            "button_group",
         ] {
             if let Some(raw) = want_str(&mut values, &format!("components.{name}.motion"))? {
                 component_motion_refs.push((name.to_string(), raw));
@@ -1998,6 +2046,8 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
                     | "file_explorer"
                     | "kanban"
                     | "data_grid"
+                    | "split_button"
+                    | "button_group"
             ) {
                 if let Some(raw) = want_str(&mut values, &format!("components.{name}.variant"))? {
                     component_variant_refs.push((name.to_string(), raw));

@@ -440,6 +440,10 @@ pub struct PlainUIConfig {
     pub kanban: Box<crate::components::data::kanban::KanbanConfig>,
     /// Data-grid defaults ([components.data_grid]).
     pub data_grid: Box<crate::components::data::datagrid::DataGridConfig>,
+    /// Split-button defaults ([components.split_button]).
+    pub split_button: Box<crate::components::button::SplitButtonConfig>,
+    /// Button-group defaults ([components.button_group]).
+    pub button_group: Box<crate::components::button::ButtonGroupConfig>,
     /// Named typography presets.
     pub typographies: Vec<(String, TypographyPreset)>,
     /// Named shadow presets.

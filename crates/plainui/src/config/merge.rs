@@ -392,6 +392,14 @@ impl PlainUIConfig {
         *self.kanban = merge_component_config(std::mem::take(&mut *self.kanban), *overrides.kanban);
         *self.data_grid =
             merge_component_config(std::mem::take(&mut *self.data_grid), *overrides.data_grid);
+        *self.split_button = merge_component_config(
+            std::mem::take(&mut *self.split_button),
+            *overrides.split_button,
+        );
+        *self.button_group = merge_component_config(
+            std::mem::take(&mut *self.button_group),
+            *overrides.button_group,
+        );
         self
     }
 }

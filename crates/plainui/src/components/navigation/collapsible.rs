@@ -11,7 +11,9 @@
 //! contract rather than a second implementation.
 
 use crate::icons::{Icon, IconKind};
+use crate::responsive::{TextLayoutDirection, resolve_layout_direction};
 use crate::style::{Style, StyleProps};
+use crate::text_engine::ParagraphDirection;
 use crate::theme::{Theme, resolve_theme};
 use gpui::{AnyElement, App, ElementId, IntoElement, ParentElement, Styled, Window, div};
 use std::cell::{Cell, RefCell};
@@ -60,6 +62,8 @@ pub struct CollapsibleConfig {
     pub accessibility: crate::accessibility::AccessibilityConfig,
     /// Custom visual variant style (merged under explicit styles).
     pub custom_variant: Option<Style>,
+    /// Requested writing direction (`None` keeps the builder's).
+    pub direction: Option<ParagraphDirection>,
 }
 
 impl CollapsibleConfig {
@@ -74,7 +78,15 @@ impl CollapsibleConfig {
             motion: None,
             motion_trigger: crate::motion::AnimationTrigger::Mount,
             effect: None,
+            direction: None,
         }
+    }
+
+    /// Set requested writing direction.
+    #[must_use]
+    pub const fn direction(mut self, value: ParagraphDirection) -> CollapsibleConfig {
+        self.direction = Some(value);
+        self
     }
 
     /// Set disabled.
@@ -172,6 +184,7 @@ impl crate::config::ComponentConfigMerge for CollapsibleConfig {
                 self.motion_trigger
             },
             effect: other.effect.or(self.effect),
+            direction: other.direction.or(self.direction),
         }
     }
 }
@@ -193,6 +206,7 @@ pub struct Collapsible {
     )>,
     effect: Option<crate::effects::EffectConfig>,
     accessibility: crate::accessibility::AccessibilityInfo,
+    direction: ParagraphDirection,
 }
 
 impl std::fmt::Debug for Collapsible {
@@ -224,6 +238,7 @@ impl Collapsible {
             accessibility: crate::accessibility::AccessibilityInfo::for_role(
                 crate::accessibility::SemanticRole::Group,
             ),
+            direction: ParagraphDirection::Auto,
         };
         let defaults = crate::config::current().collapsible.clone();
         if let Some(v) = defaults.disabled {
@@ -235,7 +250,10 @@ impl Collapsible {
         if let Some(effect) = defaults.effect {
             collapsible.effect = Some(*effect);
         }
-        collapsible
+        // Auto-apply global/scoped styles/accessibility/custom
+        // variant (precedence: built-in → global/scoped → explicit
+        // .config(..) → instance builders).
+        collapsible.config((*crate::config::current().collapsible).clone())
     }
 
     /// Uncontrolled collapsible backed by a shared handle.
@@ -263,6 +281,22 @@ impl Collapsible {
     pub fn child(mut self, content: impl IntoElement) -> Collapsible {
         self.content = Some(content.into_any_element());
         self
+    }
+
+    /// Requested writing direction. Under resolved RTL the closed
+    /// chevron points the other way and the content indent flips
+    /// to the right side; open-state chevron and semantics are
+    /// unchanged.
+    #[must_use]
+    pub fn direction(mut self, direction: ParagraphDirection) -> Collapsible {
+        self.direction = direction;
+        self
+    }
+
+    /// Resolved writing direction for the current label.
+    #[must_use]
+    pub fn resolved_direction(&self) -> TextLayoutDirection {
+        resolve_layout_direction(self.direction, Some(&self.label))
     }
 
     /// Disabled state (header inert, content forced closed
@@ -315,6 +349,9 @@ impl Collapsible {
         }
         if let Some(effect) = config.effect {
             self.effect = Some(*effect);
+        }
+        if let Some(direction) = config.direction {
+            self.direction = direction;
         }
         self
     }
@@ -429,6 +466,7 @@ impl IntoElement for Collapsible {
                 },
             )
         };
+        let rtl = self.resolved_direction().is_rtl();
         let header = {
             let apply_click = apply;
             let mut button = crate::components::button::Button::with_id(
@@ -439,6 +477,8 @@ impl IntoElement for Collapsible {
             .disabled(self.disabled)
             .icon(Icon::new(if open {
                 IconKind::ChevronDown
+            } else if rtl {
+                IconKind::ChevronLeft
             } else {
                 IconKind::ChevronRight
             }))
@@ -458,7 +498,13 @@ impl IntoElement for Collapsible {
             .child(header);
         if open {
             if let Some(content) = self.content {
-                column = column.child(div().pl(theme.tokens.spacing(4.0)).child(content));
+                let indent = theme.tokens.spacing(4.0);
+                let indented = if rtl {
+                    div().pr(indent).child(content)
+                } else {
+                    div().pl(indent).child(content)
+                };
+                column = column.child(indented);
             }
         }
         let element = self
@@ -588,6 +634,8 @@ pub struct AccordionConfig {
     pub accessibility: crate::accessibility::AccessibilityConfig,
     /// Custom visual variant style (merged under explicit styles).
     pub custom_variant: Option<Style>,
+    /// Requested writing direction forwarded to items.
+    pub direction: Option<ParagraphDirection>,
 }
 
 impl AccordionConfig {
@@ -596,6 +644,7 @@ impl AccordionConfig {
     pub const fn new() -> AccordionConfig {
         AccordionConfig {
             disabled: None,
+            direction: None,
             mode: None,
             styles: StyleProps::new(),
             accessibility: crate::accessibility::AccessibilityConfig::new(),
@@ -608,6 +657,13 @@ impl AccordionConfig {
 
     /// Set disabled.
     #[must_use]
+    /// Set requested writing direction.
+    #[must_use]
+    pub const fn direction(mut self, value: ParagraphDirection) -> AccordionConfig {
+        self.direction = Some(value);
+        self
+    }
+
     pub const fn disabled(mut self, value: bool) -> AccordionConfig {
         self.disabled = Some(value);
         self
@@ -709,6 +765,7 @@ impl crate::config::ComponentConfigMerge for AccordionConfig {
                 self.motion_trigger
             },
             effect: other.effect.or(self.effect),
+            direction: other.direction.or(self.direction),
         }
     }
 }
@@ -733,6 +790,7 @@ pub struct Accordion {
     )>,
     effect: Option<crate::effects::EffectConfig>,
     accessibility: crate::accessibility::AccessibilityInfo,
+    direction: ParagraphDirection,
 }
 
 impl std::fmt::Debug for Accordion {
@@ -764,6 +822,7 @@ impl Accordion {
             accessibility: crate::accessibility::AccessibilityInfo::for_role(
                 crate::accessibility::SemanticRole::Group,
             ),
+            direction: ParagraphDirection::Auto,
         };
         let defaults = crate::config::current().accordion.clone();
         if let Some(v) = defaults.disabled {
@@ -881,6 +940,16 @@ impl Accordion {
         if let Some(effect) = config.effect {
             self.effect = Some(*effect);
         }
+        if let Some(direction) = config.direction {
+            self.direction = direction;
+        }
+        self
+    }
+
+    /// Requested writing direction (forwarded to every item).
+    #[must_use]
+    pub fn direction(mut self, direction: ParagraphDirection) -> Accordion {
+        self.direction = direction;
         self
     }
 
@@ -963,6 +1032,7 @@ impl IntoElement for Accordion {
             let item_handle = handle.clone();
             let item_on_change = on_change.clone();
             let collapsible = Collapsible::new(item_id, item_label)
+                .direction(self.direction)
                 .open(open)
                 .disabled(item_disabled)
                 .child(item_content)

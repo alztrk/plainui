@@ -254,13 +254,15 @@ impl IntoTooltipSpec for gpui::SharedString {
 
 impl IntoTooltipSpec for &TooltipConfig {
     fn into_tooltip_spec(self) -> TooltipSpec {
-        TooltipSpec::from_text((*self).text.into(), self.to_overlay_config())
+        // `from_static` preserves `direction` (round-6 RTL wiring);
+        // `from_text` would reset it to `Auto`.
+        TooltipSpec::from_static(*self)
     }
 }
 
 impl IntoTooltipSpec for TooltipConfig {
     fn into_tooltip_spec(self) -> TooltipSpec {
-        TooltipSpec::from_text(self.text.into(), self.to_overlay_config())
+        TooltipSpec::from_static(self)
     }
 }
 

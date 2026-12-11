@@ -111,6 +111,11 @@ impl Tooltip {
     }
 
     /// Custom element content instead of text (advanced escape hatch).
+    ///
+    /// Accessibility: content already accessibility-wrapped at its
+    /// root keeps its own node/name; other content gets an unnamed
+    /// role-only `SemanticRole::Tooltip` node (no plain text can be
+    /// derived from an opaque element). See the module docs.
     #[must_use]
     pub fn content(mut self, content: impl IntoElement) -> Tooltip {
         self.content = TooltipContent::Element(content.into_any_element());

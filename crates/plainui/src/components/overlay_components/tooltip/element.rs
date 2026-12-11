@@ -1,5 +1,6 @@
 //! element (split from `tooltip.rs`; see the parent module docs).
 
+use crate::accessibility::{AccessibilityInfo, SemanticRole};
 use crate::overlay::OverlayMode;
 use crate::semantic::SemanticColor;
 use crate::styling::TokenStyleExt;
@@ -59,24 +60,68 @@ impl IntoElement for Tooltip {
         }
         let shared = shared_for(&self.id);
 
-        let bubble: AnyElement = match self.content {
-            TooltipContent::Text(text) => div()
-                .debug_selector(|| "plainui-tooltip-bubble".to_string())
-                .flex()
-                .max_w(tokens.spacing(64.0))
-                .px(tokens.spacing(2.0))
-                .py(tokens.spacing(1.0))
-                .rounded_token(tokens, Radius::Sm)
-                .bg(theme.colors.get(SemanticColor::Foreground))
-                .text_color(theme.colors.get(SemanticColor::Background))
-                .shadow_theme(&theme, crate::tokens::ShadowLevel::Md)
-                .typography_token(tokens, TextSize::Sm, Weight::Normal, LineHeight::Snug)
-                .child(text)
-                .into_any_element(),
-            TooltipContent::Element(content) => div()
-                .debug_selector(|| "plainui-tooltip-bubble".to_string())
-                .child(content)
-                .into_any_element(),
+        // Accessibility (see module docs): text bubbles get a
+        // `SemanticRole::Tooltip` node named with the tooltip text.
+        // Element content that is already accessibility-wrapped at
+        // its root (e.g. `RichText`, or an explicit
+        // `wrap_accessible`) keeps its own node — wrapping again
+        // would double-register — while other element content gets
+        // a role-only Tooltip node with no name (`hidden = false`):
+        // `AnyElement` carries no readable plain text and there is
+        // no plain-text extraction helper for rich/element content,
+        // so no name can be derived here.
+        let (bubble, accessible_name, content_already_accessible): (
+            AnyElement,
+            Option<gpui::SharedString>,
+            bool,
+        ) = match self.content {
+            TooltipContent::Text(text) => {
+                let name = (!text.as_str().is_empty()).then(|| text.clone());
+                (
+                    div()
+                        .debug_selector(|| "plainui-tooltip-bubble".to_string())
+                        .flex()
+                        .max_w(tokens.spacing(64.0))
+                        .px(tokens.spacing(2.0))
+                        .py(tokens.spacing(1.0))
+                        .rounded_token(tokens, Radius::Sm)
+                        .bg(theme.colors.get(SemanticColor::Foreground))
+                        .text_color(theme.colors.get(SemanticColor::Background))
+                        .shadow_theme(&theme, crate::tokens::ShadowLevel::Md)
+                        .typography_token(tokens, TextSize::Sm, Weight::Normal, LineHeight::Snug)
+                        .child(text)
+                        .into_any_element(),
+                    name,
+                    false,
+                )
+            }
+            TooltipContent::Element(mut content) => {
+                // Root-level detection only: an accessible node
+                // nested inside a plain container cannot be seen
+                // through `AnyElement`, so such content gets the
+                // Tooltip node as a parent of its own node.
+                let already = content
+                    .downcast_mut::<crate::accessibility::AccessibleElement>()
+                    .is_some();
+                (
+                    div()
+                        .debug_selector(|| "plainui-tooltip-bubble".to_string())
+                        .child(content)
+                        .into_any_element(),
+                    None,
+                    already,
+                )
+            }
+        };
+        let bubble = if content_already_accessible {
+            bubble
+        } else {
+            let info = AccessibilityInfo::for_role(SemanticRole::Tooltip);
+            let info = match accessible_name {
+                Some(name) => info.name(name),
+                None => info,
+            };
+            crate::accessibility::wrap_accessible(bubble, info, None)
         };
         let bubble = gpui::deferred(OverlayBubble {
             content: bubble,

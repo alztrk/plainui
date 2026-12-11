@@ -52,6 +52,38 @@
 //! deactivates, is removed, or its state changes. Keyboard focus
 //! (via the trigger's `FocusHandle`, where the component exposes
 //! one) shows the tooltip exactly like hover.
+//!
+//! # Accessibility
+//!
+//! The bubble content is wrapped in exactly one accessibility node
+//! with role `SemanticRole::Tooltip` (UIA ToolTip control type
+//! 50022) via the shared `wrap_accessible` helper, so screen
+//! readers can announce it while the bubble is shown; when the
+//! bubble is not laid out/painted no node is registered.
+//!
+//! - **Text tooltips** (plain text, [`TooltipConfig`], static
+//!   configs): the node's name is the tooltip text (empty text
+//!   yields an unnamed node rather than an empty name).
+//! - **Element content** ([`Tooltip::content`]): if the content
+//!   root is already accessibility-wrapped (detected via
+//!   `AnyElement::downcast_mut` at the root only), its existing
+//!   node — with its own role/name — is kept and no second node is
+//!   added. Otherwise the bubble gets a role-only Tooltip node
+//!   with no name (`hidden = false`). There is no plain-text
+//!   extraction for arbitrary element/rich content (no such helper
+//!   exists in the text engine, and `AnyElement` is opaque), so a
+//!   name cannot be derived for this case; wrap the content
+//!   yourself (e.g. with `wrap_accessible` or a self-describing
+//!   element such as `RichText`) to provide one. An accessible
+//!   node nested inside a plain container is not root-detectable
+//!   and remains a child of the Tooltip node.
+//!
+//! No trigger `described_by` association is set: accessibility
+//! nodes have no self-id field to reference (nodes are keyed by
+//! their GPUI element path), the tooltip's own `ElementId` is a
+//! layer-internal state key rather than an accessibility identity,
+//! and the trigger's info is built outside this module. Inventing
+//! a cross-layer id scheme for this was explicitly out of scope.
 
 use crate::overlay::OverlayPlacement;
 use crate::styling::TokenStyleExt;

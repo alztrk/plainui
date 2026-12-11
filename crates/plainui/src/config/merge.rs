@@ -400,6 +400,10 @@ impl PlainUIConfig {
             std::mem::take(&mut *self.button_group),
             *overrides.button_group,
         );
+        *self.selectable_text = merge_component_config(
+            std::mem::take(&mut *self.selectable_text),
+            *overrides.selectable_text,
+        );
         self
     }
 }

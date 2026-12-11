@@ -444,6 +444,8 @@ pub struct PlainUIConfig {
     pub split_button: Box<crate::components::button::SplitButtonConfig>,
     /// Button-group defaults ([components.button_group]).
     pub button_group: Box<crate::components::button::ButtonGroupConfig>,
+    /// Selectable-text defaults ([components.selectable_text]).
+    pub selectable_text: Box<crate::components::forms::selectable_text::SelectableTextConfig>,
     /// Named typography presets.
     pub typographies: Vec<(String, TypographyPreset)>,
     /// Named shadow presets.

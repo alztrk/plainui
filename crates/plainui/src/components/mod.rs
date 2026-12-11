@@ -171,7 +171,7 @@ pub use forms::password_input::{PasswordInputConfig, PasswordInputState};
 pub use forms::radio::{RadioButton, RadioConfig, RadioGroup, RadioGroupHandle};
 pub use forms::range_slider::{RangeSlider, RangeSliderConfig};
 pub use forms::select::{Select, SelectConfig, SelectHandle};
-pub use forms::selectable_text::SelectableTextState;
+pub use forms::selectable_text::{SelectableTextConfig, SelectableTextState};
 pub use forms::slider::{Slider, SliderConfig, SliderDragPolicy, SliderHandle};
 pub use forms::switch::{Switch, SwitchConfig, SwitchHandle};
 pub use forms::text_input::{

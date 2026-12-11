@@ -1494,6 +1494,51 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
             }
         }
         config.kanban.column_width = want_positive(&mut values, "components.kanban.column_width")?;
+        config.breadcrumb.max_visible =
+            want_u64(&mut values, "components.breadcrumb.max_visible")?.map(|v| v as usize);
+        if let Some(raw) = want_str(&mut values, "components.selectable_text.font_size")? {
+            config.selectable_text.font_size = Some(match raw.trim().to_lowercase().as_str() {
+                "xs" => TextSize::Xs,
+                "sm" => TextSize::Sm,
+                "base" => TextSize::Base,
+                "md" => TextSize::Md,
+                "lg" => TextSize::Lg,
+                "xl" => TextSize::Xl,
+                other => {
+                    return Err(validation(format!(
+                        "components.selectable_text.font_size: unknown size {other:?}"
+                    )));
+                }
+            });
+        }
+        if let Some(raw) = want_str(&mut values, "components.selectable_text.font_weight")? {
+            config.selectable_text.font_weight = Some(match raw.trim().to_lowercase().as_str() {
+                "300" | "light" => Weight::Light,
+                "400" | "normal" => Weight::Normal,
+                "500" | "medium" => Weight::Medium,
+                "600" | "semibold" | "semi-bold" => Weight::SemiBold,
+                "700" | "bold" => Weight::Bold,
+                other => {
+                    return Err(validation(format!(
+                        "components.selectable_text.font_weight: unknown weight {other:?}"
+                    )));
+                }
+            });
+        }
+        if let Some(raw) = want_str(&mut values, "components.selectable_text.line_height")? {
+            config.selectable_text.line_height = Some(match raw.trim().to_lowercase().as_str() {
+                "tight" => crate::tokens::LineHeight::Tight,
+                "snug" => crate::tokens::LineHeight::Snug,
+                "normal" => crate::tokens::LineHeight::Normal,
+                "relaxed" => crate::tokens::LineHeight::Relaxed,
+                "loose" => crate::tokens::LineHeight::Loose,
+                other => {
+                    return Err(validation(format!(
+                        "components.selectable_text.line_height: unknown value {other:?}"
+                    )));
+                }
+            });
+        }
         config.data_grid.row_height =
             want_positive(&mut values, "components.data_grid.row_height")?;
         config.data_grid.frozen_columns =
@@ -2058,6 +2103,7 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
         // no motion/effect fields, so only the accessible
         // label/description keys are consumed for them here.
         for name in [
+            "selectable_text",
             "sidebar",
             "toolbar",
             "status_bar",

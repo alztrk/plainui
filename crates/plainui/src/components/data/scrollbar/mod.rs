@@ -10,6 +10,14 @@
 //!     .max_height(plainui::gpui::px(240.0))
 //!     .child(div().h(px(600.0)).child("Tall content"));
 //! ```
+//!
+//! Keyboard scrolling is opt-in: `ScrollArea::focus_handle(..)`
+//! (explicit handle) or `.tab_focus(true)` (GPUI-derived internal
+//! handle) makes the viewport a tab stop (arrows/Page/Home/End
+//! per orientation). A standalone [`Scrollbar`] likewise accepts
+//! `.focus_handle(..)` / `.tab_focus(true)` and always registers
+//! a `Scrollbar`-role accessibility node with `ScrollTo` /
+//! `SetValue` / `Increment` / `Decrement` semantic actions.
 
 mod area;
 mod area_render;

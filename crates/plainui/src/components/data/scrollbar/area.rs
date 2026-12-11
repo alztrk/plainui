@@ -193,6 +193,7 @@ pub struct ScrollArea {
     pub(super) overscroll_x: OverscrollBehavior,
     pub(super) overscroll_y: OverscrollBehavior,
     pub(super) focus_handle: Option<gpui::FocusHandle>,
+    pub(super) tab_focus: bool,
     pub(super) accessibility: crate::accessibility::AccessibilityInfo,
 }
 
@@ -225,6 +226,7 @@ impl ScrollArea {
             overscroll_x: OverscrollBehavior::Auto,
             overscroll_y: OverscrollBehavior::Auto,
             focus_handle: None,
+            tab_focus: false,
             accessibility: crate::accessibility::AccessibilityInfo::for_role(
                 crate::accessibility::SemanticRole::Group,
             ),
@@ -244,6 +246,20 @@ impl ScrollArea {
     #[must_use]
     pub fn focus_handle(mut self, handle: gpui::FocusHandle) -> ScrollArea {
         self.focus_handle = Some(handle);
+        self
+    }
+
+    /// Opt-in tab focus without a caller-supplied handle: the
+    /// viewport becomes a tab stop via an internal handle GPUI
+    /// derives/persists from the viewport element id
+    /// (`.focusable()`), with the same arrow/Page/Home/End
+    /// keyboard scrolling as [`ScrollArea::focus_handle`].
+    /// An explicit `.focus_handle(..)` (if also set) wins and
+    /// additionally enables semantic `Focus` dispatch. Default
+    /// `false`: no tab stop, exactly as before.
+    #[must_use]
+    pub fn tab_focus(mut self, focus: bool) -> ScrollArea {
+        self.tab_focus = focus;
         self
     }
 
@@ -412,6 +428,9 @@ impl ScrollArea {
         }
         if let Some(smooth_scroll) = config.smooth_scroll {
             self.behavior.smooth = smooth_scroll;
+        }
+        if let Some(tab_focus) = config.tab_focus {
+            self.tab_focus = tab_focus;
         }
         self
     }

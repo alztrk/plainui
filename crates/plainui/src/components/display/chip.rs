@@ -1,14 +1,14 @@
 //! Chip: a small pill with label, optional icon, optional remove
 //! button and a selected state.
 
-use crate::components::button::{Button, ButtonSize, ButtonVariant};
 use crate::semantic::SemanticColor;
 use crate::style::{Style, StyleProps};
 use crate::styling::TokenStyleExt;
 use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{LineHeight, Radius, TextSize, Weight};
 use gpui::{
-    AnyElement, App, ClickEvent, ElementId, IntoElement, ParentElement, Styled, Window, div,
+    AnyElement, App, ClickEvent, ElementId, FocusHandle, InteractiveElement, IntoElement,
+    ParentElement, StatefulInteractiveElement, Styled, Window, div,
 };
 use std::rc::Rc;
 
@@ -151,6 +151,8 @@ pub struct Chip {
     selected: bool,
     removable: bool,
     on_remove: Option<ChipRemoveHandler>,
+    remove_focus_handle: Option<FocusHandle>,
+    remove_accessible_label: Option<gpui::SharedString>,
     styles: StyleProps,
     identity: Option<ElementId>,
     motion: Option<(
@@ -182,6 +184,8 @@ impl Chip {
             selected: false,
             removable: false,
             on_remove: None,
+            remove_focus_handle: None,
+            remove_accessible_label: None,
             styles: StyleProps::default(),
             identity: None,
             motion: None,
@@ -354,8 +358,30 @@ impl Chip {
         self
     }
 
+    /// Explicit focus handle for the remove (×) control. When set,
+    /// the control tracks this handle (tab stop, programmatic and
+    /// semantic `Focus`); when unset, GPUI derives an internal
+    /// handle from the element id (`.focusable()`), which is still
+    /// tabbable and Enter/Space-activatable. Ignored without an
+    /// `.on_remove(..)` handler (the glyph then renders inert).
+    #[must_use]
+    pub fn remove_focus_handle(mut self, handle: FocusHandle) -> Chip {
+        self.remove_focus_handle = Some(handle);
+        self
+    }
+
+    /// Accessible name for the remove (×) control
+    /// (default: `"Remove <label>"`).
+    #[must_use]
+    pub fn remove_accessible_label(mut self, label: impl Into<gpui::SharedString>) -> Chip {
+        self.remove_accessible_label = Some(label.into());
+        self
+    }
+
     /// Remove-button click handler (implies `.removable(true)`).
-    /// Removal itself is the caller's job.
+    /// Removal itself is the caller's job. Fired by mouse click,
+    /// Enter/Space while the remove control is focused, and the
+    /// semantic `Invoke` action — all through the same path.
     #[must_use]
     pub fn on_remove(
         mut self,
@@ -367,11 +393,106 @@ impl Chip {
     }
 }
 
+/// The remove (×) control. With an `on_remove` handler it is a
+/// real button: a stateful div (id derived from the chip
+/// identity, or from the label like `Button::new`) that is a
+/// tab stop, activates on Enter/Space via GPUI's focused-click
+/// handling (the same `on_click` the mouse uses), shows the
+/// theme focus ring while focused, and registers a `Button`
+/// accessibility node whose semantic `Invoke` runs the same
+/// handler with a keyboard click event (the `Button` pattern).
+/// Without a handler it renders as the same inert glyph.
+fn render_chip_remove(
+    on_remove: Option<ChipRemoveHandler>,
+    focus_handle: Option<FocusHandle>,
+    label: &gpui::SharedString,
+    accessible_label: Option<gpui::SharedString>,
+    identity: &Option<ElementId>,
+    theme: &Theme,
+) -> AnyElement {
+    let tokens = &theme.tokens;
+    let base_id: ElementId = match identity {
+        Some(id) => id.clone(),
+        None => ElementId::from(label.clone()),
+    };
+    let remove_id: ElementId = (base_id, "remove").into();
+    let glyph = div()
+        .flex()
+        .items_center()
+        .justify_center()
+        .size(tokens.spacing(5.0))
+        .rounded_token(tokens, Radius::Full)
+        .child("✕");
+    let Some(handler) = on_remove.clone() else {
+        return glyph.into_any_element();
+    };
+    let ring = theme.colors.focus_ring;
+    let hover_bg = theme
+        .colors
+        .hover_over(theme.colors.get(SemanticColor::Muted));
+    let mut remove = glyph
+        .id(remove_id)
+        .cursor(gpui::CursorStyle::PointingHand)
+        .border_1()
+        .border_color(gpui::transparent_black())
+        .hover(move |style| style.bg(hover_bg));
+    if let Some(handle) = &focus_handle {
+        remove = remove.track_focus(handle).tab_stop(true);
+    } else {
+        // GPUI derives/persists an internal focus handle in the
+        // element state for `.focusable()` stateful divs, keyed
+        // by this element id — no caller handle required.
+        remove = remove.focusable().tab_stop(true);
+    }
+    remove = remove
+        .focus(move |style| style.border_color(ring))
+        .on_click(move |event: &ClickEvent, window, cx| {
+            handler(event, window, cx);
+        });
+    let name =
+        accessible_label.unwrap_or_else(|| gpui::SharedString::from(format!("Remove {}", label)));
+    let mut info = crate::accessibility::AccessibilityInfo::for_role(
+        crate::accessibility::SemanticRole::Button,
+    );
+    info.name = Some(name);
+    let semantic_handler = on_remove.clone();
+    crate::accessibility::wrap_accessible_with_actions(
+        remove.into_any_element(),
+        info,
+        focus_handle,
+        std::rc::Rc::new(move |action, bounds, window, cx| {
+            use crate::semantic_actions::{ActionError, SemanticAction};
+            match action {
+                SemanticAction::Invoke => match &semantic_handler {
+                    Some(handler) => {
+                        handler(
+                            &ClickEvent::Keyboard(gpui::KeyboardClickEvent {
+                                button: gpui::KeyboardButton::Enter,
+                                bounds,
+                            }),
+                            window,
+                            cx,
+                        );
+                        Ok(())
+                    }
+                    None => Err(ActionError::Unsupported),
+                },
+                _ => Err(ActionError::Unsupported),
+            }
+        }),
+    )
+}
+
 impl IntoElement for Chip {
     type Element = AnyElement;
 
     fn into_element(self) -> AnyElement {
         let comp_id = self.identity.clone();
+        // Captured before fields are moved out below.
+        let remove_handler = self.on_remove.clone();
+        let remove_focus_handle = self.remove_focus_handle.clone();
+        let remove_accessible_label = self.remove_accessible_label.clone();
+        let chip_label = self.label.clone();
         let mut a11y_info = self.accessibility.clone();
         if a11y_info.name.is_none() {
             a11y_info.name = Some(self.label.clone());
@@ -430,16 +551,14 @@ impl IntoElement for Chip {
         }
         row = row.child(div().child(self.label.clone()));
         if self.removable {
-            let handler = self.on_remove.clone();
-            let mut remove = Button::new("✕")
-                .variant(ButtonVariant::Ghost)
-                .size(ButtonSize::Sm);
-            if let Some(handler) = handler {
-                remove = remove.on_click(move |event, window, cx| {
-                    handler(event, window, cx);
-                });
-            }
-            row = row.child(remove);
+            row = row.child(render_chip_remove(
+                remove_handler,
+                remove_focus_handle,
+                &chip_label,
+                remove_accessible_label,
+                &comp_id,
+                &theme,
+            ));
         }
         crate::accessibility::wrap_accessible(
             crate::motion::wrap_config_motion_effect(

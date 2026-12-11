@@ -21,6 +21,7 @@ impl IntoElement for ScrollArea {
         let scroll_info = self.accessibility.clone();
         let dynamic_handle = self.handle.clone();
         let semantic_handle = self.handle.clone();
+        let semantic_focus_handle = self.focus_handle.clone();
         // Config defaults fill in behaviour the builder left unset.
         let mut effective_behavior = self.behavior;
         {
@@ -96,7 +97,12 @@ impl IntoElement for ScrollArea {
             crate::accessibility::AccessibleElement::with_dynamic(
                 root.into_any_element(),
                 scroll_info.clone(),
-                None,
+                // Explicit handle only: enables semantic `Focus`
+                // dispatch + focus-visible tracking when the
+                // caller supplied one (the `.tab_focus(..)` auto
+                // handle lives in GPUI element state and cannot be
+                // handed out here).
+                semantic_focus_handle.clone(),
                 move |info, _window, _cx| {
                     let offset = dynamic_handle.offset();
                     let max_offset = dynamic_handle.max_offset();
@@ -238,49 +244,23 @@ impl IntoElement for ScrollArea {
             ScrollOrientation::Vertical => viewport,
         };
         viewport = viewport.track_scroll(&self.handle).child(content);
-        if let Some(focus_handle) = &self.focus_handle {
+        if self.focus_handle.is_some() || self.tab_focus {
             let key_handle = self.handle.clone();
             let key_orientation = self.orientation;
+            viewport = if let Some(focus_handle) = &self.focus_handle {
+                viewport.track_focus(focus_handle)
+            } else {
+                // `.tab_focus(true)`: GPUI derives/persists an
+                // internal focus handle in the element state for
+                // this stateful viewport id — no caller handle
+                // required (keyboard works; semantic `Focus`
+                // needs the explicit-handle path above).
+                viewport.focusable()
+            };
             viewport = viewport
-                .track_focus(focus_handle)
                 .tab_stop(true)
                 .on_key_down(move |event, _window, _cx| {
-                    let offset = key_handle.offset();
-                    let max_offset = key_handle.max_offset();
-                    let bounds = key_handle.bounds();
-                    let line = 40.0_f32;
-                    let (dx, dy) = match event.keystroke.key.as_str() {
-                        "down" => (0.0, -line),
-                        "up" => (0.0, line),
-                        "right" => (-line, 0.0),
-                        "left" => (line, 0.0),
-                        "pagedown" => (0.0, -f32::from(bounds.size.height)),
-                        "pageup" => (0.0, f32::from(bounds.size.height)),
-                        "home" => (0.0, f32::from(-offset.y) /* to 0 below */),
-                        "end" => (0.0, -f32::from(max_offset.height) - f32::from(offset.y)),
-                        _ => (0.0, 0.0),
-                    };
-                    let scroll_x = matches!(
-                        key_orientation,
-                        ScrollOrientation::Horizontal | ScrollOrientation::Both
-                    );
-                    let scroll_y = matches!(
-                        key_orientation,
-                        ScrollOrientation::Vertical | ScrollOrientation::Both
-                    );
-                    let new_x = if scroll_x {
-                        (f32::from(offset.x) + dx).clamp(-f32::from(max_offset.width), 0.0)
-                    } else {
-                        f32::from(offset.x)
-                    };
-                    let new_y = if scroll_y {
-                        (f32::from(offset.y) + dy).clamp(-f32::from(max_offset.height), 0.0)
-                    } else {
-                        f32::from(offset.y)
-                    };
-                    if new_x != f32::from(offset.x) || new_y != f32::from(offset.y) {
-                        key_handle.set_offset(gpui::point(px(new_x), px(new_y)));
-                    }
+                    apply_scroll_key(&key_handle, key_orientation, &event.keystroke.key);
                 });
         }
         if effective_overscroll_x != OverscrollBehavior::Auto

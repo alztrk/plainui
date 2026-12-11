@@ -14,8 +14,8 @@ use crate::styling::TokenStyleExt;
 use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{LineHeight, Radius, TextSize, Weight};
 use gpui::{
-    AnyElement, App, ClickEvent, ElementId, InteractiveElement, IntoElement, ParentElement, Styled,
-    Window, div,
+    AnyElement, App, ClickEvent, ElementId, FocusHandle, InteractiveElement, IntoElement,
+    ParentElement, StatefulInteractiveElement, Styled, Window, div,
 };
 use std::rc::Rc;
 
@@ -187,10 +187,99 @@ struct NoticeParts {
     hide_icon: bool,
     closable: bool,
     on_close: Option<NoticeHandler>,
+    close_focus_handle: Option<FocusHandle>,
+    close_accessible_label: Option<gpui::SharedString>,
+    identity: Option<ElementId>,
     banner: bool,
 }
 
+/// The close (×) control. Exactly as before, it is only an
+/// activation when both `closable` (checked by the caller) and an
+/// `on_close` handler are present; without a handler it renders
+/// as the same inert glyph div. With a handler it becomes a real
+/// button (the `Button` pattern): a stateful div whose id derives
+/// from the notice identity, tabbable via an explicit handle or
+/// GPUI's internal `.focusable()` handle, activated by mouse
+/// click or Enter/Space while focused — both through the single
+/// `on_click` wiring — with the theme focus ring while focused,
+/// plus a `Button` accessibility node whose semantic `Invoke` /
+/// `Dismiss` actions run the same `on_close` path with a
+/// keyboard click event.
+fn render_close_button(
+    on_close: Option<NoticeHandler>,
+    focus_handle: Option<FocusHandle>,
+    accessible_label: Option<gpui::SharedString>,
+    identity: Option<ElementId>,
+    theme: &Theme,
+) -> AnyElement {
+    let tokens = &theme.tokens;
+    let glyph = div()
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .size(tokens.spacing(6.0))
+        .rounded_token(tokens, Radius::Sm)
+        .text_color(theme.colors.get(SemanticColor::MutedForeground))
+        .child(Icon::new(IconKind::X).size_px(tokens.icon_size(crate::tokens::IconSize::Sm)));
+    let Some(handler) = on_close.clone() else {
+        return glyph.into_any_element();
+    };
+    let base_id: ElementId = identity.unwrap_or_else(|| ElementId::from("plainui-alert-close"));
+    let close_id: ElementId = (base_id, "close").into();
+    let ring = theme.colors.focus_ring;
+    let mut close_el = glyph
+        .id(close_id)
+        .cursor(gpui::CursorStyle::PointingHand)
+        .border_1()
+        .border_color(gpui::transparent_black())
+        .focus(move |style| style.border_color(ring));
+    if let Some(handle) = &focus_handle {
+        close_el = close_el.track_focus(handle).tab_stop(true);
+    } else {
+        // GPUI persists an internal focus handle in the element
+        // state for `.focusable()` stateful divs (keyed by id).
+        close_el = close_el.focusable().tab_stop(true);
+    }
+    let semantic_handler = handler.clone();
+    close_el = close_el.on_click(move |event: &ClickEvent, window, cx| {
+        handler(event, window, cx);
+    });
+    let mut info = crate::accessibility::AccessibilityInfo::for_role(
+        crate::accessibility::SemanticRole::Button,
+    );
+    info.name = Some(accessible_label.unwrap_or_else(|| gpui::SharedString::from("Close")));
+    crate::accessibility::wrap_accessible_with_actions(
+        close_el.into_any_element(),
+        info,
+        focus_handle,
+        std::rc::Rc::new(move |action, bounds, window, cx| {
+            use crate::semantic_actions::{ActionError, SemanticAction};
+            match action {
+                SemanticAction::Invoke | SemanticAction::Dismiss => {
+                    semantic_handler(
+                        &ClickEvent::Keyboard(gpui::KeyboardClickEvent {
+                            button: gpui::KeyboardButton::Enter,
+                            bounds,
+                        }),
+                        window,
+                        cx,
+                    );
+                    Ok(())
+                }
+                _ => Err(ActionError::Unsupported),
+            }
+        }),
+    )
+}
+
 fn render_notice(mut parts: NoticeParts, theme: &Theme) -> gpui::Div {
+    // Captured before `parts` fields are moved out below.
+    let close_handler = parts.on_close.clone();
+    let close_focus_handle = parts.close_focus_handle.clone();
+    let close_accessible_label = parts.close_accessible_label.clone();
+    let close_identity = parts.identity.clone();
+    let closable = parts.closable;
     let tokens = &theme.tokens;
     let accent = parts.variant.color(theme);
     let mut bg = accent;
@@ -277,36 +366,14 @@ fn render_notice(mut parts: NoticeParts, theme: &Theme) -> gpui::Div {
         outer = outer.child(row);
     }
 
-    if parts.closable {
-        let handler = parts.on_close.clone();
-        let mut close = div()
-            .flex_none()
-            .flex()
-            .items_center()
-            .justify_center()
-            .size(tokens.spacing(6.0))
-            .rounded_token(tokens, Radius::Sm)
-            .text_color(theme.colors.get(SemanticColor::MutedForeground))
-            .child(Icon::new(IconKind::X).size_px(tokens.icon_size(crate::tokens::IconSize::Sm)));
-        if let Some(handler) = handler {
-            close = close.on_mouse_up(
-                gpui::MouseButton::Left,
-                move |event: &gpui::MouseUpEvent, window, cx| {
-                    let click = gpui::ClickEvent::Mouse(gpui::MouseClickEvent {
-                        down: gpui::MouseDownEvent {
-                            position: event.position,
-                            modifiers: event.modifiers,
-                            button: event.button,
-                            click_count: event.click_count,
-                            first_mouse: false,
-                        },
-                        up: event.clone(),
-                    });
-                    handler(&click, window, cx);
-                },
-            );
-        }
-        outer = outer.child(close);
+    if closable {
+        outer = outer.child(render_close_button(
+            close_handler,
+            close_focus_handle,
+            close_accessible_label,
+            close_identity,
+            theme,
+        ));
     }
     outer
 }
@@ -356,6 +423,8 @@ pub struct Alert {
     hide_icon: bool,
     closable: bool,
     on_close: Option<NoticeHandler>,
+    close_focus_handle: Option<FocusHandle>,
+    close_accessible_label: Option<gpui::SharedString>,
     styles: StyleProps,
     identity: Option<ElementId>,
     motion: Option<(
@@ -390,6 +459,8 @@ impl Alert {
             hide_icon: false,
             closable: false,
             on_close: None,
+            close_focus_handle: None,
+            close_accessible_label: None,
             styles: StyleProps::default(),
             identity: None,
             motion: None,
@@ -597,9 +668,30 @@ impl Alert {
         self
     }
 
+    /// Explicit focus handle for the close (×) control. When set,
+    /// the control tracks this handle (tab stop, programmatic and
+    /// semantic `Focus`); when unset, GPUI derives an internal
+    /// handle from the element id (`.focusable()`), which is still
+    /// tabbable and Enter/Space-activatable. Only matters with an
+    /// `.on_close(..)` handler (otherwise the glyph is inert).
+    #[must_use]
+    pub fn close_focus_handle(mut self, handle: FocusHandle) -> Alert {
+        self.close_focus_handle = Some(handle);
+        self
+    }
+
+    /// Accessible name for the close (×) control (default: `"Close"`).
+    #[must_use]
+    pub fn close_accessible_label(mut self, label: impl Into<gpui::SharedString>) -> Alert {
+        self.close_accessible_label = Some(label.into());
+        self
+    }
+
     /// Close-button click handler (implies `.closable(true)`).
     /// Dismissal itself is the caller's job: flip your own state in
-    /// the handler and stop rendering the alert.
+    /// the handler and stop rendering the alert. Fired by mouse
+    /// click, Enter/Space while the close control is focused, and
+    /// the semantic `Invoke`/`Dismiss` actions — one shared path.
     #[must_use]
     pub fn on_close(
         mut self,
@@ -633,6 +725,9 @@ impl IntoElement for Alert {
                 hide_icon: self.hide_icon,
                 closable: self.closable,
                 on_close: self.on_close,
+                close_focus_handle: self.close_focus_handle,
+                close_accessible_label: self.close_accessible_label,
+                identity: comp_id.clone(),
                 banner: false,
             },
             &theme,
@@ -665,6 +760,8 @@ pub struct Banner {
     hide_icon: bool,
     closable: bool,
     on_close: Option<NoticeHandler>,
+    close_focus_handle: Option<FocusHandle>,
+    close_accessible_label: Option<gpui::SharedString>,
     styles: StyleProps,
     identity: Option<ElementId>,
     motion: Option<(
@@ -699,6 +796,8 @@ impl Banner {
             hide_icon: false,
             closable: false,
             on_close: None,
+            close_focus_handle: None,
+            close_accessible_label: None,
             styles: StyleProps::default(),
             identity: None,
             motion: None,
@@ -906,8 +1005,29 @@ impl Banner {
         self
     }
 
+    /// Explicit focus handle for the close (×) control. When set,
+    /// the control tracks this handle (tab stop, programmatic and
+    /// semantic `Focus`); when unset, GPUI derives an internal
+    /// handle from the element id (`.focusable()`), which is still
+    /// tabbable and Enter/Space-activatable. Only matters with an
+    /// `.on_close(..)` handler (otherwise the glyph is inert).
+    #[must_use]
+    pub fn close_focus_handle(mut self, handle: FocusHandle) -> Banner {
+        self.close_focus_handle = Some(handle);
+        self
+    }
+
+    /// Accessible name for the close (×) control (default: `"Close"`).
+    #[must_use]
+    pub fn close_accessible_label(mut self, label: impl Into<gpui::SharedString>) -> Banner {
+        self.close_accessible_label = Some(label.into());
+        self
+    }
+
     /// Close-button click handler (implies `.closable(true)`).
-    /// Dismissal itself is the caller's job.
+    /// Dismissal itself is the caller's job. Fired by mouse click,
+    /// Enter/Space while the close control is focused, and the
+    /// semantic `Invoke`/`Dismiss` actions — one shared path.
     #[must_use]
     pub fn on_close(
         mut self,
@@ -941,6 +1061,9 @@ impl IntoElement for Banner {
                 hide_icon: self.hide_icon,
                 closable: self.closable,
                 on_close: self.on_close,
+                close_focus_handle: self.close_focus_handle,
+                close_accessible_label: self.close_accessible_label,
+                identity: comp_id.clone(),
                 banner: true,
             },
             &theme,

@@ -3,10 +3,10 @@
 use crate::semantic::SemanticColor;
 use crate::theme::{Theme, resolve_theme};
 use gpui::{
-    App, AppContext, Bounds, Div, Element as GpuiElement, ElementId, GlobalElementId, Hsla,
-    InspectorElementId, InteractiveElement, IntoElement, LayoutId, MouseButton, MouseDownEvent,
-    ParentElement, Pixels, Point, Render, ScrollHandle, Size, Stateful, StatefulInteractiveElement,
-    Style, Styled, Window, div, point, px, relative, size,
+    AnyElement, App, AppContext, Bounds, Div, Element as GpuiElement, ElementId, FocusHandle,
+    GlobalElementId, Hsla, InspectorElementId, InteractiveElement, IntoElement, LayoutId,
+    MouseButton, MouseDownEvent, ParentElement, Pixels, Point, Render, ScrollHandle, Size,
+    Stateful, StatefulInteractiveElement, Style, Styled, Window, div, point, px, relative, size,
 };
 use std::rc::Rc;
 
@@ -222,6 +222,10 @@ pub struct ScrollbarConfig {
     pub snap: Option<ScrollSnapConfig>,
     /// Smooth programmatic scrolling (ScrollArea only).
     pub smooth_scroll: Option<bool>,
+    /// Make the standalone scrollbar keyboard-focusable without a
+    /// caller-supplied handle (an internal handle is derived from
+    /// the element id; see [`Scrollbar::tab_focus`]).
+    pub tab_focus: Option<bool>,
 }
 
 pub(super) fn thumb_geometry(
@@ -247,6 +251,95 @@ pub(super) fn thumb_geometry(
     (pos, thumb_len)
 }
 
+/// Line step (logical px) for arrow-key / semantic increment
+/// scrolling of a standalone scrollbar or focused `ScrollArea`.
+pub(super) const SCROLL_LINE_STEP: f32 = 40.0;
+
+/// Set absolute scroll amounts (≥ 0) on the scrolling axes of
+/// `orientation` (`None` keeps the current axis), clamped to the
+/// handle's maxima. Returns whether the offset changed. This is
+/// the single offset path shared by keyboard handling and the
+/// semantic actions (`ScrollTo`/`SetValue`/`Increment`/
+/// `Decrement`) of standalone scrollbars and scroll areas.
+pub(super) fn set_scroll_amounts(
+    handle: &ScrollHandle,
+    orientation: ScrollOrientation,
+    amount_x: Option<f32>,
+    amount_y: Option<f32>,
+) -> bool {
+    let max_offset = handle.max_offset();
+    let current = handle.offset();
+    let scroll_x = matches!(
+        orientation,
+        ScrollOrientation::Horizontal | ScrollOrientation::Both
+    );
+    let scroll_y = matches!(
+        orientation,
+        ScrollOrientation::Vertical | ScrollOrientation::Both
+    );
+    let new_x = if scroll_x {
+        amount_x
+            .unwrap_or_else(|| -f32::from(current.x))
+            .clamp(0.0, f32::from(max_offset.width).max(0.0))
+    } else {
+        -f32::from(current.x)
+    };
+    let new_y = if scroll_y {
+        amount_y
+            .unwrap_or_else(|| -f32::from(current.y))
+            .clamp(0.0, f32::from(max_offset.height).max(0.0))
+    } else {
+        -f32::from(current.y)
+    };
+    if new_x == -f32::from(current.x) && new_y == -f32::from(current.y) {
+        return false;
+    }
+    handle.set_offset(point(px(-new_x), px(-new_y)));
+    true
+}
+
+/// Apply a navigation key to a scroll handle per orientation:
+/// arrows step by line on their axis, PageUp/PageDown step by the
+/// viewport length of the primary axis (vertical unless the bar
+/// is horizontal-only), Home/End jump to the start/end of every
+/// scrolling axis. Returns whether the offset changed.
+pub(super) fn apply_scroll_key(
+    handle: &ScrollHandle,
+    orientation: ScrollOrientation,
+    key: &str,
+) -> bool {
+    let offset = handle.offset();
+    let max_offset = handle.max_offset();
+    let bounds = handle.bounds();
+    let amount_x = -f32::from(offset.x);
+    let amount_y = -f32::from(offset.y);
+    let scroll_x = matches!(
+        orientation,
+        ScrollOrientation::Horizontal | ScrollOrientation::Both
+    );
+    let scroll_y = matches!(
+        orientation,
+        ScrollOrientation::Vertical | ScrollOrientation::Both
+    );
+    let (new_x, new_y) = match key {
+        "down" if scroll_y => (None, Some(amount_y + SCROLL_LINE_STEP)),
+        "up" if scroll_y => (None, Some(amount_y - SCROLL_LINE_STEP)),
+        "right" if scroll_x => (Some(amount_x + SCROLL_LINE_STEP), None),
+        "left" if scroll_x => (Some(amount_x - SCROLL_LINE_STEP), None),
+        "pagedown" if scroll_y => (None, Some(amount_y + f32::from(bounds.size.height))),
+        "pageup" if scroll_y => (None, Some(amount_y - f32::from(bounds.size.height))),
+        "pagedown" if scroll_x => (Some(amount_x + f32::from(bounds.size.width)), None),
+        "pageup" if scroll_x => (Some(amount_x - f32::from(bounds.size.width)), None),
+        "home" => (scroll_x.then_some(0.0), scroll_y.then_some(0.0)),
+        "end" => (
+            scroll_x.then_some(f32::from(max_offset.width)),
+            scroll_y.then_some(f32::from(max_offset.height)),
+        ),
+        _ => return false,
+    };
+    set_scroll_amounts(handle, orientation, new_x, new_y)
+}
+
 /// A draggable scrollbar bound to a [`ScrollHandle`].
 pub struct Scrollbar {
     pub(super) id: ElementId,
@@ -258,6 +351,9 @@ pub struct Scrollbar {
     pub(super) thumb_color: Option<Hsla>,
     pub(super) min_thumb: Pixels,
     pub(super) visibility: ScrollbarVisibility,
+    pub(super) focus_handle: Option<FocusHandle>,
+    pub(super) tab_focus: bool,
+    pub(super) accessibility: crate::accessibility::AccessibilityInfo,
 }
 
 impl std::fmt::Debug for Scrollbar {
@@ -282,6 +378,11 @@ impl Scrollbar {
             thumb_color: None,
             min_thumb: px(24.0),
             visibility: ScrollbarVisibility::Always,
+            focus_handle: None,
+            tab_focus: false,
+            accessibility: crate::accessibility::AccessibilityInfo::for_role(
+                crate::accessibility::SemanticRole::Scrollbar,
+            ),
         }
     }
 
@@ -298,6 +399,11 @@ impl Scrollbar {
             thumb_color: None,
             min_thumb: px(24.0),
             visibility: ScrollbarVisibility::Always,
+            focus_handle: None,
+            tab_focus: false,
+            accessibility: crate::accessibility::AccessibilityInfo::for_role(
+                crate::accessibility::SemanticRole::Scrollbar,
+            ),
         }
     }
 
@@ -351,6 +457,50 @@ impl Scrollbar {
         self
     }
 
+    /// Focus handle: makes the standalone scrollbar a tab stop
+    /// whose arrow/Page/Home/End keys scroll the bound handle
+    /// (per orientation), and enables the semantic `Focus`
+    /// action. Without a handle, opt in with [`Scrollbar::tab_focus`]
+    /// instead (internal id-derived handle; keyboard works, but
+    /// semantic `Focus`/focus-visible need an explicit handle).
+    #[must_use]
+    pub fn focus_handle(mut self, handle: FocusHandle) -> Scrollbar {
+        self.focus_handle = Some(handle);
+        self
+    }
+
+    /// Opt-in tab focus without a caller-supplied handle: GPUI
+    /// derives and persists an internal focus handle from this
+    /// scrollbar's element id (`.focusable()`), so the bar joins
+    /// the tab order and arrow/Page/Home/End keys scroll the
+    /// bound handle. Default `false` (mouse/drag only, exactly as
+    /// before — internal `ScrollArea` bars never opt in).
+    #[must_use]
+    pub fn tab_focus(mut self, focus: bool) -> Scrollbar {
+        self.tab_focus = focus;
+        self
+    }
+
+    /// Accessibility semantics. The standalone scrollbar registers
+    /// a `Scrollbar`-role node (the existing
+    /// [`SemanticRole::Scrollbar`](crate::accessibility::SemanticRole::Scrollbar),
+    /// UIA ScrollBar) with live scroll amounts/range value, and a
+    /// semantic handler for `ScrollTo`, `SetValue` (percent),
+    /// `Increment` and `Decrement` (line step on the primary axis).
+    #[must_use]
+    pub fn accessibility(mut self, config: crate::accessibility::AccessibilityConfig) -> Scrollbar {
+        self.accessibility.merge_config(&config);
+        self
+    }
+
+    /// Accessible name (default: `"Vertical scrollbar"` /
+    /// `"Horizontal scrollbar"` by orientation).
+    #[must_use]
+    pub fn accessible_label(mut self, label: impl Into<gpui::SharedString>) -> Scrollbar {
+        self.accessibility.name = Some(label.into());
+        self
+    }
+
     /// Apply a reusable [`ScrollbarConfig`] (set fields win).
     #[must_use]
     pub fn config(mut self, config: ScrollbarConfig) -> Scrollbar {
@@ -362,6 +512,9 @@ impl Scrollbar {
         }
         if let Some(min_thumb) = config.min_thumb {
             self.min_thumb = min_thumb.max(px(8.0));
+        }
+        if let Some(tab_focus) = config.tab_focus {
+            self.tab_focus = tab_focus;
         }
         self
     }
@@ -600,10 +753,10 @@ impl GpuiElement for ScrollbarPaint {
 }
 
 impl IntoElement for Scrollbar {
-    type Element = Stateful<Div>;
+    type Element = AnyElement;
 
     #[allow(clippy::too_many_lines)] // paint + pointer/drag wiring in one pass
-    fn into_element(self) -> Stateful<Div> {
+    fn into_element(self) -> AnyElement {
         let theme = resolve_theme(self.theme.clone());
         let thickness = self.thickness.unwrap_or_else(|| {
             crate::config::current()
@@ -621,6 +774,34 @@ impl IntoElement for Scrollbar {
         } else {
             element.w_full().h(thickness)
         };
+        // Keyboard focus (opt-in): an explicit handle wins; with
+        // `.tab_focus(true)` GPUI derives/persists an internal
+        // handle from this element's id. Keys drive the same
+        // offset path as the drag (`set_scroll_amounts` via
+        // `apply_scroll_key`), per orientation.
+        let keyboard_focus = self.focus_handle.is_some() || self.tab_focus;
+        let mut a11y_info = self.accessibility.clone();
+        if a11y_info.name.is_none() && a11y_info.should_register() {
+            a11y_info.name = Some(gpui::SharedString::from(match self.orientation {
+                ScrollOrientation::Horizontal => "Horizontal scrollbar",
+                ScrollOrientation::Vertical | ScrollOrientation::Both => "Vertical scrollbar",
+            }));
+        }
+        let a11y_focus_handle = self.focus_handle.clone();
+        let semantic_scroll_handle = self.handle.clone();
+        let semantic_orientation = self.orientation;
+        if keyboard_focus {
+            if let Some(focus_handle) = &self.focus_handle {
+                element = element.track_focus(focus_handle).tab_stop(true);
+            } else {
+                element = element.focusable().tab_stop(true);
+            }
+            let key_handle = self.handle.clone();
+            let key_orientation = self.orientation;
+            element = element.on_key_down(move |event, _window, _cx| {
+                apply_scroll_key(&key_handle, key_orientation, &event.keystroke.key);
+            });
+        }
         let bounds_sink: Rc<std::cell::RefCell<Option<Bounds<Pixels>>>> =
             Rc::new(std::cell::RefCell::new(None));
         element = element.child(ScrollbarPaint {
@@ -729,6 +910,144 @@ impl IntoElement for Scrollbar {
                     crate::pointer_capture::release(window, &capture_owner);
                 }
             });
-        element
+        let element: AnyElement = element.into_any_element();
+        // Accessibility: `Scrollbar`-role node with live scroll
+        // amounts + range value (percent of the primary axis),
+        // and a semantic handler (`ScrollTo`, `SetValue` percent,
+        // `Increment`/`Decrement` line step) driving the same
+        // offset path as drag/keyboard. Skipped entirely for
+        // hidden/decorative info, like `wrap_accessible`.
+        if !a11y_info.should_register() && a11y_info.focus_visible_style.is_none() {
+            return element;
+        }
+        let dynamic_handle = semantic_scroll_handle.clone();
+        let dynamic_orientation = semantic_orientation;
+        crate::accessibility::AccessibleElement::with_dynamic(
+            element,
+            a11y_info,
+            a11y_focus_handle,
+            move |info, _window, _cx| {
+                let offset = dynamic_handle.offset();
+                let max_offset = dynamic_handle.max_offset();
+                let viewport = dynamic_handle.bounds();
+                let amount_x = -f32::from(offset.x);
+                let amount_y = -f32::from(offset.y);
+                let max_x = f32::from(max_offset.width);
+                let max_y = f32::from(max_offset.height);
+                info.scroll_offset_x = Some(f64::from(amount_x));
+                info.scroll_offset_y = Some(f64::from(amount_y));
+                info.scroll_viewport_width = Some(f64::from(f32::from(viewport.size.width)));
+                info.scroll_viewport_height = Some(f64::from(f32::from(viewport.size.height)));
+                info.scroll_content_width =
+                    Some(f64::from(f32::from(viewport.size.width)) + f64::from(max_x));
+                info.scroll_content_height =
+                    Some(f64::from(f32::from(viewport.size.height)) + f64::from(max_y));
+                // Range value: percent along the primary axis
+                // (vertical unless horizontal-only; `Both` uses
+                // the vertical axis, matching `apply_scroll_key`).
+                let (amount, max) = if dynamic_orientation == ScrollOrientation::Horizontal {
+                    (amount_x, max_x)
+                } else {
+                    (amount_y, max_y)
+                };
+                info.value_min = Some(0.0);
+                info.value_max = Some(100.0);
+                info.value_now = Some(if max > 0.0 {
+                    f64::from((amount / max).clamp(0.0, 1.0) * 100.0)
+                } else {
+                    0.0
+                });
+            },
+        )
+        .semantic_action(move |action, _bounds, _window, _cx| {
+            use crate::semantic_actions::{ActionError, SemanticAction};
+            let handle = &semantic_scroll_handle;
+            let orientation = semantic_orientation;
+            let offset = handle.offset();
+            let max_offset = handle.max_offset();
+            let primary_horizontal = orientation == ScrollOrientation::Horizontal;
+            match action {
+                SemanticAction::Increment => {
+                    let amount_x = -f32::from(offset.x);
+                    let amount_y = -f32::from(offset.y);
+                    if primary_horizontal {
+                        set_scroll_amounts(
+                            handle,
+                            orientation,
+                            Some(amount_x + SCROLL_LINE_STEP),
+                            None,
+                        );
+                    } else {
+                        set_scroll_amounts(
+                            handle,
+                            orientation,
+                            None,
+                            Some(amount_y + SCROLL_LINE_STEP),
+                        );
+                    }
+                    Ok(())
+                }
+                SemanticAction::Decrement => {
+                    let amount_x = -f32::from(offset.x);
+                    let amount_y = -f32::from(offset.y);
+                    if primary_horizontal {
+                        set_scroll_amounts(
+                            handle,
+                            orientation,
+                            Some(amount_x - SCROLL_LINE_STEP),
+                            None,
+                        );
+                    } else {
+                        set_scroll_amounts(
+                            handle,
+                            orientation,
+                            None,
+                            Some(amount_y - SCROLL_LINE_STEP),
+                        );
+                    }
+                    Ok(())
+                }
+                SemanticAction::SetValue(percent) => {
+                    if !percent.is_finite() {
+                        return Err(ActionError::InvalidValue);
+                    }
+                    let fraction = (percent.clamp(0.0, 100.0) / 100.0) as f32;
+                    if primary_horizontal {
+                        set_scroll_amounts(
+                            handle,
+                            orientation,
+                            Some(fraction * f32::from(max_offset.width)),
+                            None,
+                        );
+                    } else {
+                        set_scroll_amounts(
+                            handle,
+                            orientation,
+                            None,
+                            Some(fraction * f32::from(max_offset.height)),
+                        );
+                    }
+                    Ok(())
+                }
+                SemanticAction::ScrollTo {
+                    horizontal_percent,
+                    vertical_percent,
+                } => {
+                    let amount_x = horizontal_percent.map(|percent| {
+                        ((percent.clamp(0.0, 100.0) / 100.0) as f32) * f32::from(max_offset.width)
+                    });
+                    let amount_y = vertical_percent.map(|percent| {
+                        ((percent.clamp(0.0, 100.0) / 100.0) as f32) * f32::from(max_offset.height)
+                    });
+                    if amount_x.is_none() && amount_y.is_none() {
+                        return Err(ActionError::InvalidValue);
+                    }
+                    set_scroll_amounts(handle, orientation, amount_x, amount_y);
+                    Ok(())
+                }
+                _ => Err(ActionError::Unsupported),
+            }
+        })
+        .into_any_element()
     }
 }

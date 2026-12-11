@@ -70,6 +70,17 @@ pub type FileNavigateHandler = Rc<dyn Fn(PathBuf, &mut Window, &mut App) + 'stat
 pub type FileSortHandler =
     Rc<dyn Fn(FileSortField, FileSortDirection, &mut Window, &mut App) + 'static>;
 
+/// Custom renderer for an entry's row/tile content:
+/// `(entry, view_mode, theme)`. Replaces only the inner
+/// content; the component still emits the row/tile frame,
+/// selection background, click/double-click handlers, and the
+/// single GridRow accessible node per entry. The theme is
+/// passed instead of the `Window`/`App` pair ListView/DataGrid
+/// pass: FileExplorer renders eagerly in `into_element`
+/// (outside any `uniform_list` closure), mirroring
+/// `Table::cell_renderer`.
+pub type FileEntryRenderer = Rc<dyn Fn(&FileEntry, FileViewMode, &Theme) -> AnyElement + 'static>;
+
 /// Sortable field (header columns Name | Size | Modified).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum FileSortField {
@@ -450,6 +461,8 @@ pub struct FileExplorer {
     on_sort: Option<FileSortHandler>,
     view_mode: FileViewMode,
     breadcrumbs: bool,
+    entry_renderer: Option<FileEntryRenderer>,
+    toolbar_slot: Option<AnyElement>,
     row_height: f32,
     focus_handle: Option<FocusHandle>,
     theme: Option<Theme>,
@@ -491,6 +504,8 @@ impl FileExplorer {
             on_sort: None,
             view_mode: FileViewMode::List,
             breadcrumbs: true,
+            entry_renderer: None,
+            toolbar_slot: None,
             row_height: 36.0,
             focus_handle: None,
             theme: None,
@@ -729,6 +744,37 @@ impl FileExplorer {
         self.accessibility.name = Some(label.into());
         self
     }
+
+    /// Custom renderer for each entry's row/tile content
+    /// `(entry, view_mode, theme)`; defaults to the built-in
+    /// icon/name/size/modified rows (list) or icon tiles
+    /// (grid). Navigation, sorting, selection, and open
+    /// behavior are unchanged: the component still emits the
+    /// row/tile frame, selection background, click handlers,
+    /// and the single GridRow accessible node per entry, so
+    /// the renderer must not add its own accessible row
+    /// wrapper. In list mode the renderer owns the column
+    /// layout (use [`format_file_size`] / [`format_file_time`]
+    /// for the meta text); in grid mode it fills the tile.
+    #[must_use]
+    pub fn entry_renderer(
+        mut self,
+        renderer: impl Fn(&FileEntry, FileViewMode, &Theme) -> AnyElement + 'static,
+    ) -> FileExplorer {
+        self.entry_renderer = Some(Rc::new(renderer));
+        self
+    }
+
+    /// Toolbar slot rendered as a row above the breadcrumbs /
+    /// header chrome (the only above-listing chrome rows that
+    /// exist). The slot element owns its own content and
+    /// accessibility; no footer slot exists because the
+    /// explorer has no footer chrome row.
+    #[must_use]
+    pub fn toolbar_slot(mut self, element: impl IntoElement) -> FileExplorer {
+        self.toolbar_slot = Some(element.into_any_element());
+        self
+    }
 }
 
 /// Column widths: name flexes, size/modified fixed.
@@ -741,7 +787,9 @@ const TILE_HEIGHT: f32 = 96.0;
 impl IntoElement for FileExplorer {
     type Element = AnyElement;
 
-    fn into_element(self) -> AnyElement {
+    fn into_element(mut self) -> AnyElement {
+        let toolbar_slot = self.toolbar_slot.take();
+        let entry_renderer = self.entry_renderer.clone();
         let theme = resolve_theme(self.theme.clone());
         let tokens = theme.tokens.clone();
         let colors = theme.colors.clone();
@@ -920,6 +968,60 @@ impl IntoElement for FileExplorer {
                 .modified
                 .map(format_file_time)
                 .unwrap_or_else(|| "—".to_string());
+            // Inner content only: the frame below still owns
+            // the row/tile id, cursor, selection background,
+            // click handlers, and the GridRow accessible node.
+            let entry_content: AnyElement = match &entry_renderer {
+                Some(renderer) => renderer(entry, self.view_mode, &theme),
+                None => {
+                    if is_grid {
+                        div()
+                            .flex()
+                            .flex_col()
+                            .items_center()
+                            .gap(tokens.spacing(1.0))
+                            .child(div().child(if entry.is_dir { "📁" } else { "📄" }))
+                            .child(div().overflow_hidden().child(entry.name.clone()))
+                            .into_any_element()
+                    } else {
+                        div()
+                            .flex()
+                            .flex_row()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .items_center()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w(px(0.0))
+                                    .flex()
+                                    .items_center()
+                                    .px(tokens.spacing(2.0))
+                                    .child(name_text.clone()),
+                            )
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .w(px(SIZE_WIDTH))
+                                    .flex()
+                                    .justify_end()
+                                    .items_center()
+                                    .px(tokens.spacing(2.0))
+                                    .child(size_text.clone()),
+                            )
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .w(px(MODIFIED_WIDTH))
+                                    .flex()
+                                    .items_center()
+                                    .px(tokens.spacing(2.0))
+                                    .child(modified_text.clone()),
+                            )
+                            .into_any_element()
+                    }
+                }
+            };
             let mut row_element = if is_grid {
                 div()
                     .id(ElementId::NamedChild(
@@ -945,8 +1047,7 @@ impl IntoElement for FileExplorer {
                     } else {
                         colors.get(SemanticColor::Foreground)
                     })
-                    .child(div().child(if entry.is_dir { "📁" } else { "📄" }))
-                    .child(div().overflow_hidden().child(entry.name.clone()))
+                    .child(entry_content)
             } else {
                 div()
                     .id(ElementId::NamedChild(
@@ -966,34 +1067,7 @@ impl IntoElement for FileExplorer {
                     } else {
                         colors.get(SemanticColor::Foreground)
                     })
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w(px(0.0))
-                            .flex()
-                            .items_center()
-                            .px(tokens.spacing(2.0))
-                            .child(name_text.clone()),
-                    )
-                    .child(
-                        div()
-                            .flex_none()
-                            .w(px(SIZE_WIDTH))
-                            .flex()
-                            .justify_end()
-                            .items_center()
-                            .px(tokens.spacing(2.0))
-                            .child(size_text),
-                    )
-                    .child(
-                        div()
-                            .flex_none()
-                            .w(px(MODIFIED_WIDTH))
-                            .flex()
-                            .items_center()
-                            .px(tokens.spacing(2.0))
-                            .child(modified_text),
-                    )
+                    .child(entry_content)
             };
 
             if is_selected {
@@ -1144,6 +1218,9 @@ impl IntoElement for FileExplorer {
             .flex_col()
             .flex_1()
             .min_h(px(0.0));
+        if let Some(toolbar) = toolbar_slot {
+            column = column.child(toolbar);
+        }
         if let Some(crumbs) = breadcrumbs_row {
             column = column.child(crumbs);
         }

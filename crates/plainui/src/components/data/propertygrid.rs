@@ -33,6 +33,24 @@ use std::rc::Rc;
 /// Change handler receiving `(row_index, new_value)`.
 pub type PropertyChangeHandler = Rc<dyn Fn(usize, PropertyValue, &mut Window, &mut App) + 'static>;
 
+/// Custom renderer for a row's value cell:
+/// `(row_index, value, read_only, disabled, theme)`.
+/// Replaces the composed editor (Switch / Slider / supplied
+/// text-input entity / static text) inside the value cell;
+/// the component still emits the single GridCell accessible
+/// node for the cell. The theme is passed instead of the
+/// `Window`/`App` pair ListView/DataGrid pass: PropertyGrid
+/// renders eagerly in `into_element` (outside any
+/// `uniform_list` closure), mirroring `Table::cell_renderer`.
+pub type PropertyValueRenderer =
+    Rc<dyn Fn(usize, &PropertyValue, bool, bool, &Theme) -> AnyElement + 'static>;
+
+/// Custom renderer for a row's label cell content:
+/// `(row_index, label, theme)`. Replaces only the label text
+/// inside the label cell frame; the component still emits the
+/// single GridCell accessible node for the cell.
+pub type PropertyLabelRenderer = Rc<dyn Fn(usize, &str, &Theme) -> AnyElement + 'static>;
+
 /// Editable value carried by a [`PropertyRow`].
 #[derive(Clone, Debug, PartialEq)]
 pub enum PropertyValue {
@@ -246,6 +264,8 @@ pub struct PropertyGrid {
     id: ElementId,
     rows: Vec<PropertyRow>,
     on_change: Option<PropertyChangeHandler>,
+    value_renderer: Option<PropertyValueRenderer>,
+    label_renderer: Option<PropertyLabelRenderer>,
     text_editors: Vec<Option<Entity<TextInputState>>>,
     label_width: f32,
     theme: Option<Theme>,
@@ -274,6 +294,8 @@ impl PropertyGrid {
             id: id.into(),
             rows,
             on_change: None,
+            value_renderer: None,
+            label_renderer: None,
             text_editors: Vec::new(),
             label_width: 160.0,
             theme: None,
@@ -398,6 +420,42 @@ impl PropertyGrid {
         self.accessibility.name = Some(label.into());
         self
     }
+
+    /// Custom renderer for each row's value cell
+    /// `(row_index, value, read_only, disabled, theme)`;
+    /// defaults to
+    /// the composed editors (Switch for `Bool`, Slider for
+    /// `Number`, supplied text-input entity or static text
+    /// for `Text`). When set, it replaces the editor for
+    /// every row: the built-in editors are not rendered and
+    /// the component does not fire `on_change` for custom
+    /// values — the renderer owns editing and must honor
+    /// `read_only`/`disabled` itself. The single GridCell
+    /// accessible node for the value cell is still emitted by
+    /// the component, so the renderer must not add its own
+    /// accessible cell wrapper.
+    #[must_use]
+    pub fn value_renderer(
+        mut self,
+        renderer: impl Fn(usize, &PropertyValue, bool, bool, &Theme) -> AnyElement + 'static,
+    ) -> PropertyGrid {
+        self.value_renderer = Some(Rc::new(renderer));
+        self
+    }
+
+    /// Custom renderer for each row's label content
+    /// `(row_index, label, theme)`; defaults to plain text labels
+    /// inside the muted, fixed-width label cell frame. The
+    /// single GridCell accessible node for the label cell is
+    /// still emitted by the component.
+    #[must_use]
+    pub fn label_renderer(
+        mut self,
+        renderer: impl Fn(usize, &str, &Theme) -> AnyElement + 'static,
+    ) -> PropertyGrid {
+        self.label_renderer = Some(Rc::new(renderer));
+        self
+    }
 }
 
 impl IntoElement for PropertyGrid {
@@ -409,6 +467,8 @@ impl IntoElement for PropertyGrid {
         let colors = theme.colors.clone();
         let comp_id = self.id.clone();
         let on_change = self.on_change.clone();
+        let value_renderer = self.value_renderer.clone();
+        let label_renderer = self.label_renderer.clone();
         let label_width = px(self.label_width.max(1.0));
 
         let mut body = div()
@@ -432,93 +492,102 @@ impl IntoElement for PropertyGrid {
             label_info.grid_column = Some(0);
             label_info.grid_row_span = Some(1);
             label_info.grid_column_span = Some(1);
+            let label_content: AnyElement = match &label_renderer {
+                Some(renderer) => renderer(row_ix, &row.label, &theme),
+                None => div().child(row.label.clone()).into_any_element(),
+            };
             let label_cell = wrap_accessible(
                 div()
                     .flex_none()
                     .w(label_width)
                     .items_center()
                     .text_color(colors.get(SemanticColor::MutedForeground))
-                    .child(row.label.clone())
+                    .child(label_content)
                     .into_any_element(),
                 label_info,
                 None,
             );
 
-            // Value editor cell, composed per value type.
-            let editor: AnyElement = match &row.value {
-                PropertyValue::Bool(checked) => {
-                    let mut switch = Switch::new(row_id.clone(), *checked)
-                        .disabled(row.disabled)
-                        .read_only(row.read_only);
-                    if let Some(theme) = &self.theme {
-                        switch = switch.theme(theme.clone());
+            // Value editor cell, composed per value type. A
+            // custom value_renderer replaces the composed
+            // editor entirely (see `value_renderer` docs).
+            let editor: AnyElement = match &value_renderer {
+                Some(renderer) => renderer(row_ix, &row.value, row.read_only, row.disabled, &theme),
+                None => match &row.value {
+                    PropertyValue::Bool(checked) => {
+                        let mut switch = Switch::new(row_id.clone(), *checked)
+                            .disabled(row.disabled)
+                            .read_only(row.read_only);
+                        if let Some(theme) = &self.theme {
+                            switch = switch.theme(theme.clone());
+                        }
+                        if let Some(handler) = &on_change {
+                            let handler = handler.clone();
+                            switch = switch.on_change(move |next, window, cx| {
+                                handler(row_ix, PropertyValue::Bool(next), window, cx);
+                            });
+                        }
+                        switch.into_any_element()
                     }
-                    if let Some(handler) = &on_change {
-                        let handler = handler.clone();
-                        switch = switch.on_change(move |next, window, cx| {
-                            handler(row_ix, PropertyValue::Bool(next), window, cx);
-                        });
-                    }
-                    switch.into_any_element()
-                }
-                PropertyValue::Number {
-                    value,
-                    min,
-                    max,
-                    step,
-                } => {
-                    // Slider has no read-only mode; read-only
-                    // number rows render disabled (documented).
-                    let mut slider = Slider::new(row_id.clone(), *min, *max, *value)
-                        .disabled(row.disabled || row.read_only);
-                    if let Some(step) = step {
-                        slider = slider.step(*step);
-                    }
-                    if let Some(theme) = &self.theme {
-                        slider = slider.theme(theme.clone());
-                    }
-                    if let Some(handler) = &on_change {
-                        let handler = handler.clone();
-                        let (min, max, step) = (*min, *max, *step);
-                        slider = slider.on_change(move |next, window, cx| {
-                            handler(
-                                row_ix,
-                                PropertyValue::Number {
-                                    value: next,
-                                    min,
-                                    max,
-                                    step,
-                                },
-                                window,
-                                cx,
-                            );
-                        });
-                    }
-                    div()
-                        .flex_1()
-                        .min_w(px(0.0))
-                        .child(slider)
-                        .into_any_element()
-                }
-                PropertyValue::Text(text) => {
-                    match self
-                        .text_editors
-                        .get(row_ix)
-                        .and_then(|editor| editor.clone())
-                    {
-                        Some(editor) => div()
+                    PropertyValue::Number {
+                        value,
+                        min,
+                        max,
+                        step,
+                    } => {
+                        // Slider has no read-only mode; read-only
+                        // number rows render disabled (documented).
+                        let mut slider = Slider::new(row_id.clone(), *min, *max, *value)
+                            .disabled(row.disabled || row.read_only);
+                        if let Some(step) = step {
+                            slider = slider.step(*step);
+                        }
+                        if let Some(theme) = &self.theme {
+                            slider = slider.theme(theme.clone());
+                        }
+                        if let Some(handler) = &on_change {
+                            let handler = handler.clone();
+                            let (min, max, step) = (*min, *max, *step);
+                            slider = slider.on_change(move |next, window, cx| {
+                                handler(
+                                    row_ix,
+                                    PropertyValue::Number {
+                                        value: next,
+                                        min,
+                                        max,
+                                        step,
+                                    },
+                                    window,
+                                    cx,
+                                );
+                            });
+                        }
+                        div()
                             .flex_1()
                             .min_w(px(0.0))
-                            .child(editor)
-                            .into_any_element(),
-                        None => div()
-                            .flex_1()
-                            .min_w(px(0.0))
-                            .text_color(colors.get(SemanticColor::Foreground))
-                            .child(text.clone())
-                            .into_any_element(),
+                            .child(slider)
+                            .into_any_element()
                     }
-                }
+                    PropertyValue::Text(text) => {
+                        match self
+                            .text_editors
+                            .get(row_ix)
+                            .and_then(|editor| editor.clone())
+                        {
+                            Some(editor) => div()
+                                .flex_1()
+                                .min_w(px(0.0))
+                                .child(editor)
+                                .into_any_element(),
+                            None => div()
+                                .flex_1()
+                                .min_w(px(0.0))
+                                .text_color(colors.get(SemanticColor::Foreground))
+                                .child(text.clone())
+                                .into_any_element(),
+                        }
+                    }
+                },
             };
             let mut value_info = AccessibilityInfo::for_role(SemanticRole::GridCell);
             value_info.name = Some(row.label.clone().into());

@@ -64,6 +64,23 @@ pub type TreeMultiSelectHandler = Rc<dyn Fn(Vec<String>, &mut Window, &mut App) 
 /// Expand/collapse handler receiving `(id, next_expanded)`.
 pub type TreeToggleExpandHandler = Rc<dyn Fn(String, bool, &mut Window, &mut App) + 'static>;
 
+/// Custom renderer for a row's label content:
+/// `(id, label, depth, expanded, selected, window, cx)`.
+/// Replaces only the label element; the component still emits
+/// the indent guides + chevron, the selection background, and
+/// the single accessible row node per row.
+pub type TreeItemRenderer =
+    Rc<dyn Fn(&str, &str, usize, bool, bool, &mut Window, &mut App) -> AnyElement + 'static>;
+
+/// Custom TreeGrid value-cell renderer (columns 1..):
+/// `(text, row, column, window, cx)`, mirroring DataGrid's
+/// cell-renderer argument order. `row` is the flattened row
+/// index; `column` is the actual column index (1-based here —
+/// column 0 is the tree column, rendered via
+/// [`TreeGrid::item_renderer`]).
+pub type TreeGridCellRenderer =
+    Rc<dyn Fn(&str, usize, usize, &mut Window, &mut App) -> AnyElement + 'static>;
+
 /// One hierarchical tree item.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TreeItem {
@@ -538,6 +555,7 @@ pub struct TreeView {
     expanded_ids: Option<Vec<String>>,
     on_toggle_expand: Option<TreeToggleExpandHandler>,
     handle: Option<TreeViewHandle>,
+    item_renderer: Option<TreeItemRenderer>,
     indent_px: f32,
     row_height: f32,
     focus_handle: Option<FocusHandle>,
@@ -575,6 +593,7 @@ impl TreeView {
             expanded_ids: None,
             on_toggle_expand: None,
             handle: None,
+            item_renderer: None,
             indent_px: 16.0,
             row_height: 32.0,
             focus_handle: None,
@@ -663,6 +682,21 @@ impl TreeView {
     #[must_use]
     pub fn handle(mut self, handle: TreeViewHandle) -> TreeView {
         self.handle = Some(handle);
+        self
+    }
+
+    /// Custom renderer for each row's label content
+    /// `(id, label, depth, expanded, selected, window, cx)`;
+    /// defaults to plain text labels. The component still emits
+    /// the indent guides + chevron, the selection background,
+    /// and the single TreeItem accessible node per row, so the
+    /// renderer must not add its own accessible row wrapper.
+    #[must_use]
+    pub fn item_renderer(
+        mut self,
+        renderer: impl Fn(&str, &str, usize, bool, bool, &mut Window, &mut App) -> AnyElement + 'static,
+    ) -> TreeView {
+        self.item_renderer = Some(Rc::new(renderer));
         self
     }
 
@@ -794,14 +828,31 @@ impl IntoElement for TreeView {
         let body_comp_id = comp_id.clone();
         let body_selected = selected_id.clone();
         let body_multi = multi_selected.clone();
+        let body_item_renderer = self.item_renderer.clone();
         let body_id = (comp_id.clone(), "body");
-        let body = uniform_list(body_id, body_rows.len(), move |range, _window, _cx| {
+        let body = uniform_list(body_id, body_rows.len(), move |range, window, cx| {
             let handlers = &body_handlers;
             let mut out = Vec::with_capacity(range.end.saturating_sub(range.start));
             for row_ix in range {
                 let node = &body_rows[row_ix];
                 let is_selected = body_selected.as_deref() == Some(node.id.as_str())
                     || body_multi.iter().any(|id| id == &node.id);
+                let label_content: AnyElement = match &body_item_renderer {
+                    Some(renderer) => renderer(
+                        &node.id,
+                        &node.label,
+                        node.depth,
+                        node.expanded,
+                        is_selected,
+                        window,
+                        cx,
+                    ),
+                    None => div()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .child(node.label.clone())
+                        .into_any_element(),
+                };
                 let mut row_element = div()
                     .id(ElementId::NamedChild(
                         Box::new(ElementId::NamedChild(
@@ -832,7 +883,7 @@ impl IntoElement for TreeView {
                         indent_px,
                         body_colors.get(SemanticColor::Divider),
                     ))
-                    .child(div().flex_1().min_w(px(0.0)).child(node.label.clone()));
+                    .child(label_content);
                 if is_selected {
                     row_element = row_element.bg(body_colors.primary);
                 }
@@ -1136,6 +1187,8 @@ pub struct TreeGrid {
     expanded_ids: Option<Vec<String>>,
     on_toggle_expand: Option<TreeToggleExpandHandler>,
     handle: Option<TreeViewHandle>,
+    item_renderer: Option<TreeItemRenderer>,
+    cell_renderer: Option<TreeGridCellRenderer>,
     indent_px: f32,
     row_height: f32,
     focus_handle: Option<FocusHandle>,
@@ -1181,6 +1234,8 @@ impl TreeGrid {
             expanded_ids: None,
             on_toggle_expand: None,
             handle: None,
+            item_renderer: None,
+            cell_renderer: None,
             indent_px: 16.0,
             row_height: 36.0,
             focus_handle: None,
@@ -1268,6 +1323,39 @@ impl TreeGrid {
     #[must_use]
     pub fn handle(mut self, handle: TreeViewHandle) -> TreeGrid {
         self.handle = Some(handle);
+        self
+    }
+
+    /// Custom renderer for the tree column's label content
+    /// `(id, label, depth, expanded, selected, window, cx)`;
+    /// defaults to plain text labels. The component still emits
+    /// the indent guides + chevron inside the fixed-width tree
+    /// cell, the selection background, and the single GridCell
+    /// accessible node per cell, so the renderer must not add
+    /// its own accessible cell wrapper.
+    #[must_use]
+    pub fn item_renderer(
+        mut self,
+        renderer: impl Fn(&str, &str, usize, bool, bool, &mut Window, &mut App) -> AnyElement + 'static,
+    ) -> TreeGrid {
+        self.item_renderer = Some(Rc::new(renderer));
+        self
+    }
+
+    /// Custom renderer for value cells (columns 1..)
+    /// `(text, row, column, window, cx)`; defaults to plain
+    /// text cells, mirroring DataGrid's `cell_renderer`. The
+    /// renderer output sits inside the component's
+    /// fixed-width, aligned cell frame; the single GridCell
+    /// accessible node per cell is still emitted by the
+    /// component. Column 0 (the tree column) is not passed to
+    /// this renderer — use [`TreeGrid::item_renderer`] there.
+    #[must_use]
+    pub fn cell_renderer(
+        mut self,
+        renderer: impl Fn(&str, usize, usize, &mut Window, &mut App) -> AnyElement + 'static,
+    ) -> TreeGrid {
+        self.cell_renderer = Some(Rc::new(renderer));
         self
     }
 
@@ -1455,8 +1543,10 @@ impl IntoElement for TreeGrid {
         let body_selected = selected_id.clone();
         let body_multi = multi_selected.clone();
         let body_columns = columns.clone();
+        let body_item_renderer = self.item_renderer.clone();
+        let body_cell_renderer = self.cell_renderer.clone();
         let body_id = (comp_id.clone(), "body");
-        let body = uniform_list(body_id, body_rows.len(), move |range, _window, _cx| {
+        let body = uniform_list(body_id, body_rows.len(), move |range, window, cx| {
             let handlers = &body_handlers;
             let colors = &body_colors;
             let tokens = &body_tokens;
@@ -1500,6 +1590,18 @@ impl IntoElement for TreeGrid {
                     row_element = row_element.bg(colors.primary);
                 }
                 // Tree cell (column 0) or the whole row when no columns.
+                let label_content: AnyElement = match &body_item_renderer {
+                    Some(renderer) => renderer(
+                        &node.id,
+                        &node.label,
+                        node.depth,
+                        node.expanded,
+                        is_selected,
+                        window,
+                        cx,
+                    ),
+                    None => div().child(node.label.clone()).into_any_element(),
+                };
                 let tree_cell_width = columns.first().map(|column| column.width);
                 let mut tree_cell = div()
                     .flex()
@@ -1512,7 +1614,7 @@ impl IntoElement for TreeGrid {
                         indent_px,
                         colors.get(SemanticColor::Divider),
                     ))
-                    .child(div().child(node.label.clone()));
+                    .child(label_content);
                 if let Some(width) = tree_cell_width {
                     tree_cell = tree_cell.w(px(width.max(1.0))).overflow_hidden();
                 }
@@ -1529,13 +1631,17 @@ impl IntoElement for TreeGrid {
                 ));
                 for (column_ix, column) in columns.iter().skip(1).enumerate() {
                     let text = node.values.get(column_ix).cloned().unwrap_or_default();
+                    let cell_content: AnyElement = match &body_cell_renderer {
+                        Some(renderer) => renderer(&text, row_ix, column_ix + 1, window, cx),
+                        None => div().child(text.clone()).into_any_element(),
+                    };
                     let cell_div = div()
                         .flex()
                         .flex_none()
                         .w(px(column.width.max(1.0)))
                         .items_center()
                         .px(tokens.spacing(2.0))
-                        .child(text.clone());
+                        .child(cell_content);
                     let cell_div = grid_cell_align(cell_div, column.align);
                     let mut cell_info = AccessibilityInfo::for_role(SemanticRole::GridCell);
                     cell_info.name = Some(text.into());

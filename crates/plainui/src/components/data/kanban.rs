@@ -61,6 +61,25 @@ pub type KanbanMoveHandler =
 /// Focus-change handler receiving the newly focused card id.
 pub type KanbanFocusCardHandler = Rc<dyn Fn(String, &mut Window, &mut App) + 'static>;
 
+/// Custom renderer for a card's surface: `(card, theme)`.
+/// Replaces only the default card surface (background,
+/// padding, title/description layout, focused-card ring);
+/// the component still emits the DragSource (drag starts from
+/// the returned element, as with the default surface), the
+/// "insert before me" DropTarget, and the single ListItem
+/// accessible node per card. The theme is passed instead of
+/// the `Window`/`App` pair ListView/DataGrid pass: Kanban
+/// renders eagerly in `into_element` (outside any
+/// `uniform_list` closure), mirroring `Table::cell_renderer`.
+pub type KanbanCardRenderer = Rc<dyn Fn(&KanbanCard, &Theme) -> AnyElement + 'static>;
+
+/// Custom renderer for a column header's content:
+/// `(column, theme)`. Replaces only the title/count row
+/// inside the header; the component still emits the single
+/// Group accessible node naming the column. The card count is
+/// `column.cards.len()`.
+pub type KanbanColumnHeaderRenderer = Rc<dyn Fn(&KanbanColumn, &Theme) -> AnyElement + 'static>;
+
 /// One kanban card (drag payload is its `id`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KanbanCard {
@@ -236,6 +255,9 @@ pub struct Kanban {
     on_focus_card: Option<KanbanFocusCardHandler>,
     focus_handle: Option<FocusHandle>,
     session: Option<DragSession<String>>,
+    card_renderer: Option<KanbanCardRenderer>,
+    column_header_renderer: Option<KanbanColumnHeaderRenderer>,
+    header_slot: Option<AnyElement>,
     column_width: f32,
     theme: Option<Theme>,
     styles: StyleProps,
@@ -271,6 +293,9 @@ impl Kanban {
             on_focus_card: None,
             focus_handle: None,
             session: None,
+            card_renderer: None,
+            column_header_renderer: None,
+            header_slot: None,
             column_width: 280.0,
             theme: None,
             styles: StyleProps::default(),
@@ -410,6 +435,49 @@ impl Kanban {
     #[must_use]
     pub fn accessible_label(mut self, label: impl Into<gpui::SharedString>) -> Kanban {
         self.accessibility.name = Some(label.into());
+        self
+    }
+
+    /// Custom renderer for each card's surface
+    /// `(card, theme)`; defaults to the built-in
+    /// title/description card. Drag
+    /// semantics are retained: the returned element becomes
+    /// the DragSource child (drag starts from it, as today),
+    /// still wrapped in its DropTarget and the single ListItem
+    /// accessible node — the renderer must not add its own
+    /// accessible wrapper. The default surface's focused-card
+    /// ring is part of the replaced surface (not applied to
+    /// custom cards).
+    #[must_use]
+    pub fn card_renderer(
+        mut self,
+        renderer: impl Fn(&KanbanCard, &Theme) -> AnyElement + 'static,
+    ) -> Kanban {
+        self.card_renderer = Some(Rc::new(renderer));
+        self
+    }
+
+    /// Custom renderer for each column header's content
+    /// `(column, theme)`; defaults to the title + card-count
+    /// row. The
+    /// single Group accessible node naming the column is
+    /// still emitted by the component.
+    #[must_use]
+    pub fn column_header_renderer(
+        mut self,
+        renderer: impl Fn(&KanbanColumn, &Theme) -> AnyElement + 'static,
+    ) -> Kanban {
+        self.column_header_renderer = Some(Rc::new(renderer));
+        self
+    }
+
+    /// Board header slot rendered above the scrolling column
+    /// row (the outer container is a vertical column whose
+    /// only other child is the board). The slot element owns
+    /// its own content and accessibility.
+    #[must_use]
+    pub fn header_slot(mut self, element: impl IntoElement) -> Kanban {
+        self.header_slot = Some(element.into_any_element());
         self
     }
 }
@@ -555,7 +623,10 @@ fn kanban_key_down(
 impl IntoElement for Kanban {
     type Element = AnyElement;
 
-    fn into_element(self) -> AnyElement {
+    fn into_element(mut self) -> AnyElement {
+        let header_slot = self.header_slot.take();
+        let card_renderer = self.card_renderer.clone();
+        let column_header_renderer = self.column_header_renderer.clone();
         let theme = resolve_theme(self.theme.clone());
         let tokens = theme.tokens.clone();
         let colors = theme.colors.clone();
@@ -607,8 +678,9 @@ impl IntoElement for Kanban {
             let mut header_info = AccessibilityInfo::for_role(SemanticRole::Group);
             header_info.name = Some(column.title.clone().into());
             let count = column.cards.len();
-            let header = wrap_accessible(
-                div()
+            let header_content: AnyElement = match &column_header_renderer {
+                Some(renderer) => renderer(column, &theme),
+                None => div()
                     .flex()
                     .flex_row()
                     .items_center()
@@ -621,9 +693,8 @@ impl IntoElement for Kanban {
                             .child(count.to_string()),
                     )
                     .into_any_element(),
-                header_info,
-                None,
-            );
+            };
+            let header = wrap_accessible(header_content, header_info, None);
             column_el = column_el.child(header);
 
             // Cards: each is a DragSource wrapped in its own
@@ -631,28 +702,37 @@ impl IntoElement for Kanban {
             for (card_ix, card) in column.cards.iter().enumerate() {
                 let is_focused =
                     has_focus_handle && effective_focus.as_deref() == Some(card.id.as_str());
-                let card_el = div()
-                    .flex()
-                    .flex_col()
-                    .gap(tokens.spacing(1.0))
-                    .p(tokens.spacing(2.0))
-                    .rounded_md()
-                    .bg(colors.get(SemanticColor::SurfaceElevated))
-                    .text_color(colors.get(SemanticColor::Foreground))
-                    .child(card.title.clone());
-                let card_el = if is_focused {
-                    card_el.border_1().border_color(colors.focus_ring)
-                } else {
-                    card_el
-                };
-                let card_el = if card.description.is_empty() {
-                    card_el
-                } else {
-                    card_el.child(
-                        div()
-                            .text_color(colors.get(SemanticColor::MutedForeground))
-                            .child(card.description.clone()),
-                    )
+                // Card surface only: the DragSource (below),
+                // its DropTarget, and the ListItem accessible
+                // node are still emitted by the component.
+                let card_el: AnyElement = match &card_renderer {
+                    Some(renderer) => renderer(card, &theme),
+                    None => {
+                        let card_el = div()
+                            .flex()
+                            .flex_col()
+                            .gap(tokens.spacing(1.0))
+                            .p(tokens.spacing(2.0))
+                            .rounded_md()
+                            .bg(colors.get(SemanticColor::SurfaceElevated))
+                            .text_color(colors.get(SemanticColor::Foreground))
+                            .child(card.title.clone());
+                        let card_el = if is_focused {
+                            card_el.border_1().border_color(colors.focus_ring)
+                        } else {
+                            card_el
+                        };
+                        let card_el = if card.description.is_empty() {
+                            card_el
+                        } else {
+                            card_el.child(
+                                div()
+                                    .text_color(colors.get(SemanticColor::MutedForeground))
+                                    .child(card.description.clone()),
+                            )
+                        };
+                        card_el.into_any_element()
+                    }
                 };
                 let source = DragSource::new(
                     ElementId::NamedChild(
@@ -746,8 +826,11 @@ impl IntoElement for Kanban {
             .flex()
             .flex_col()
             .flex_1()
-            .min_w(px(0.0))
-            .child(board);
+            .min_w(px(0.0));
+        if let Some(header_slot) = header_slot {
+            outer = outer.child(header_slot);
+        }
+        outer = outer.child(board);
         if let Some(focus) = &self.focus_handle {
             outer = outer.track_focus(focus).tab_stop(true);
             let ring = colors.focus_ring;

@@ -19,8 +19,9 @@ pub mod toolbar;
 
 pub use dockable_panel::{
     DOCK_ZONE_FRACTION, DockDropHandler, DockDropTarget, DockDropTargets, DockDropZone,
-    DockFloatHandler, DockLayout, DockPreview, DockZone, DockablePanel, DockablePanelConfig,
-    DockablePanelHandle, dock_drop_zone_at, dock_preview_rect, dock_zone_at, new_dock_drop_targets,
+    DockFloatHandler, DockLayout, DockLayoutHandle, DockLayoutModel, DockPreview, DockZone,
+    DockablePanel, DockablePanelConfig, DockablePanelHandle, dock_drop_zone_at,
+    dock_handle_drop_zone_at, dock_preview_rect, dock_zone_at, new_dock_drop_targets,
     upsert_dock_drop_target,
 };
 pub use layout_persistence::{

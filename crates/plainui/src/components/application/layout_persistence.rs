@@ -27,7 +27,12 @@
 //! skipped on save; malformed entries are skipped on load
 //! (the caller's fallback for that panel is kept). The
 //! singular [`load_layout_dock`] / [`save_layout_dock`] and
-//! [`LayoutDockPersistence`] formats are unchanged.
+//! [`LayoutDockPersistence`] formats are unchanged. The
+//! shared-state [`DockLayoutHandle`](super::dockable_panel::DockLayoutHandle)
+//! (in `dockable_panel`) snapshots/restores exactly this
+//! multi-panel shape (`snapshot()` / `restore()`, plus
+//! `persist(..)` / `persist_bound(..)` / `restore_bound(..)`
+//! conveniences over these helpers).
 //!
 //! Two usage shapes:
 //!

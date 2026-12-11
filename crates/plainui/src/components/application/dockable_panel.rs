@@ -42,7 +42,15 @@
 //! area the panel must stay inside): with bounds + `.float_size`
 //! the panel is kept fully inside; with bounds alone only its
 //! top-left corner is clamped inside; without bounds positions
-//! are unclamped (non-finite components sanitize to 0). Place
+//! are unclamped (non-finite components sanitize to 0). The
+//! fully-inside size is measured > none too: a float drag's
+//! `DragMoveEvent.bounds` (vendor `gpui` `elements/div.rs`:
+//! bounds of the element receiving `on_drag_move` — here the
+//! floating root itself) supplies the panel size when
+//! `.float_size` is unset (precedence for every explicit
+//! override: explicit > measured > none; `.float_bounds`
+//! itself has no measured source — it is a parent-area size,
+//! not this panel's). Place
 //! the panel inside a sized, relative container div.
 //! `.persist_dock(..)` / `.persist_dock_bound(..)` save dock
 //! side + floating flag + float position (see
@@ -109,14 +117,21 @@
 //!   owners may also push specific entries (a fixed zone
 //!   area with `zone: Left`, …) via
 //!   [`upsert_dock_drop_target`]. Resolution is
-//!   first-match-wins in registration order — register
-//!   specific areas before general ones. Bounds are
-//!   **caller-supplied in window coordinates**: the build
-//!   pass has no layout results, so the library cannot
-//!   discover a zone's on-screen rect itself (same honest
-//!   limitation as `.float_bounds(..)`). Keeping a
-//!   registered bounds in sync with the real layout (window
-//!   resize, zone-size changes) is the caller's job.
+//!   innermost-wins: among registered areas containing the
+//!   point, the smallest-area entry wins (ties keep the
+//!   earliest registration), so nested layouts resolve to
+//!   the inner one. Bounds precedence is
+//!   **explicit > measured > none**: `.drop_target(bounds)`
+//!   (explicit, caller-supplied window coordinates) still
+//!   wins when set; otherwise a `DockLayout` with
+//!   `.dock_drop_targets(..)` (or `.handle(..)`) auto-
+//!   measures its laid-out bounds every paint via an
+//!   invisible full-size paint element (the
+//!   `RatingBoundsPaint`/`SliderPaint` bounds-sink pattern)
+//!   and upserts that single entry in place — no caller
+//!   sync after resizes. Measured bounds exist only after
+//!   the first paint, so a drop before any frame resolves
+//!   against nothing (honest `None`).
 //! * A floating `DockablePanel` with `.dock_drop_targets(..)`
 //!   resolves the drop at its existing float-drag mouse-up
 //!   (the pointer position of that event): on a hit it
@@ -133,14 +148,40 @@
 //!   Non-floating panels never resolve drops: they are
 //!   docked by being placed in a `DockLayout` zone.
 //!
+//! [`DockLayoutHandle`] is the optional shared state owner:
+//! `DockLayout::handle(..)` registers the layout's (explicit
+//! or measured) bounds into it, and
+//! `DockablePanel::dock_handle(..)` makes the panel read its
+//! dock side / floating flag / float position from the model
+//! at build when an entry exists (**model wins over props**;
+//! a panel with no entry yet is seeded from its props), and
+//! update the model at float-drag end (docked on a drop hit,
+//! floating on a miss — a drop also resolves against the
+//! handle's registered layout bounds when no
+//! [`DockDropTargets`] registry is set, smallest area wins).
+//! Ownership = state, placement = composition: elements
+//! cannot teleport in GPUI's builder model, so after a drop
+//! the *owner* still rebuilds with the panel placed in the
+//! target `DockLayout` zone; the model then agrees with the
+//! chrome (title-strip side) the panel renders. A panel's
+//! model key is its [`ElementId`] `Display` form (the plain
+//! name for `DockablePanel::new("tools")`). Persist the model
+//! via [`DockLayoutHandle::persist`] /
+//! [`DockLayoutHandle::persist_bound`] (backed by
+//! [`super::layout_persistence::save_layout_docks`]) and
+//! reload with [`DockLayoutHandle::restore`] /
+//! [`DockLayoutHandle::restore_bound`].
+//!
 //! Layout serialization for many panels at once lives in
 //! [`super::layout_persistence`] (`save_layout_docks` /
 //! `load_layout_docks` / `LayoutDocksPersistence`); the
 //! singular `.persist_dock(..)` behaviour above is
 //! unchanged.
 
-use super::layout_persistence::{DockLayoutState, LayoutDockPersistence};
-use crate::app::persistence::PersistStore;
+use super::layout_persistence::{
+    DockLayoutState, LayoutDockPersistence, LayoutDocksPersistence, save_layout_docks,
+};
+use crate::app::persistence::{PersistStore, PersistenceError};
 use crate::components::actions::button::IconButton;
 use crate::components::overlay_layer::EdgeSide;
 use crate::icons::Icon;
@@ -150,9 +191,10 @@ use crate::styling::TokenStyleExt;
 use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{ControlSize, LineHeight, Radius, TextSize, Weight};
 use gpui::{
-    AnyElement, App, AppContext, Bounds, CursorStyle, DragMoveEvent, ElementId, Hsla,
-    InteractiveElement, IntoElement, MouseButton, MouseDownEvent, MouseUpEvent, ParentElement,
-    Pixels, Point, Render, StatefulInteractiveElement, Styled, Window, div, px,
+    AnyElement, App, AppContext, Bounds, CursorStyle, DragMoveEvent, Element as GpuiElement,
+    ElementId, GlobalElementId, Hsla, InspectorElementId, InteractiveElement, IntoElement,
+    LayoutId, MouseButton, MouseDownEvent, MouseUpEvent, ParentElement, Pixels, Point, Render,
+    StatefulInteractiveElement, Styled, Window, div, px, relative,
 };
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -333,7 +375,8 @@ pub struct DockDropTarget {
     /// Registration id (upsert/replace key; also reported to
     /// owners debugging registrations).
     pub id: String,
-    /// Area bounds in window coordinates (caller-owned; see
+    /// Area bounds in window coordinates (explicit/caller-
+    /// supplied, or measured by `DockLayout` paint; see
     /// module docs for the coordinate-space contract).
     pub bounds: Bounds<Pixels>,
     /// Zone this area targets (`Center` = subdivide).
@@ -365,8 +408,9 @@ pub fn new_dock_drop_targets() -> DockDropTargets {
 }
 
 /// Insert `target`, replacing any existing entry with the
-/// same id in place (registration order — the resolution
-/// priority — is preserved across re-renders).
+/// same id in place (one bounded entry per id; registration
+/// order is preserved across re-renders and breaks
+/// smallest-area ties in [`dock_drop_zone_at`]).
 pub fn upsert_dock_drop_target(targets: &DockDropTargets, target: DockDropTarget) {
     let mut entries = targets.borrow_mut();
     if let Some(existing) = entries.iter_mut().find(|entry| entry.id == target.id) {
@@ -376,29 +420,45 @@ pub fn upsert_dock_drop_target(targets: &DockDropTargets, target: DockDropTarget
     }
 }
 
+fn bounds_area(bounds: Bounds<Pixels>) -> f64 {
+    f64::from(f32::from(bounds.size.width)) * f64::from(f32::from(bounds.size.height))
+}
+
 /// Resolve a drop `point` against a [`DockDropTargets`]
-/// registry: the first registered area containing the point
-/// wins (registration order is priority — register specific
-/// areas before general ones). Fixed-zone entries report
-/// their zone with the whole area as preview; a `Center`
-/// entry subdivides via [`dock_zone_at`]. Returns `None`
-/// when no area contains the point.
+/// registry: **innermost-wins** — among registered areas
+/// containing the point, the smallest-area entry wins
+/// (ties keep the earliest registration), so a nested
+/// `DockLayout` entry beats its parent's. Fixed-zone
+/// entries report their zone with the whole area as
+/// preview; a `Center` entry subdivides via
+/// [`dock_zone_at`]. Returns `None` when no area contains
+/// the point.
 #[must_use]
 pub fn dock_drop_zone_at(
     targets: &DockDropTargets,
     point: Point<Pixels>,
 ) -> Option<(DockZone, Bounds<Pixels>)> {
     let entries = targets.borrow();
+    let mut best: Option<(f64, DockZone, Bounds<Pixels>)> = None;
     for entry in entries.iter() {
-        if entry.zone == DockZone::Center {
-            if let Some(hit) = dock_zone_at(entry.bounds, point) {
-                return Some(hit);
-            }
+        let hit = if entry.zone == DockZone::Center {
+            dock_zone_at(entry.bounds, point)
         } else if entry.bounds.contains(&point) {
-            return Some((entry.zone, entry.bounds));
+            Some((entry.zone, entry.bounds))
+        } else {
+            None
+        };
+        if let Some((zone, preview)) = hit {
+            let area = bounds_area(entry.bounds);
+            if best
+                .as_ref()
+                .is_none_or(|(best_area, _, _)| area < *best_area)
+            {
+                best = Some((area, zone, preview));
+            }
         }
     }
-    None
+    best.map(|(_, zone, preview)| (zone, preview))
 }
 
 /// Shared uncontrolled float position for floating panels
@@ -426,6 +486,232 @@ impl DockablePanelHandle {
             self.0.set(position);
         }
     }
+}
+
+/// Shared dock-layout model behind [`DockLayoutHandle`]:
+/// per-panel [`DockLayoutState`]s (insertion order, one entry
+/// per panel id), measured/explicit `DockLayout` bounds (one
+/// entry per layout id), and the latest measured floating-
+/// panel bounds from drag events (one entry per panel id).
+/// All collections are bounded by the number of distinct ids
+/// ever registered and upserted in place.
+#[derive(Clone, Debug, Default)]
+pub struct DockLayoutModel {
+    panels: Vec<(String, DockLayoutState)>,
+    layout_bounds: Vec<(String, Bounds<Pixels>)>,
+    panel_bounds: Vec<(String, Bounds<Pixels>)>,
+}
+
+fn upsert_entry<T: Clone>(entries: &mut Vec<(String, T)>, id: &str, value: T) {
+    if let Some(existing) = entries.iter_mut().find(|(entry_id, _)| entry_id == id) {
+        existing.1 = value;
+    } else {
+        entries.push((id.to_string(), value));
+    }
+}
+
+/// Shared, cloneable owner of dock state (see module docs):
+/// one handle handed to a `DockLayout` and its
+/// `DockablePanel`s so drops/drags update one model instead
+/// of round-tripping through owner rebuilds. Cheap `Rc`
+/// clone, like the other handles in this module.
+#[derive(Clone, Debug)]
+pub struct DockLayoutHandle(pub Rc<RefCell<DockLayoutModel>>);
+
+impl DockLayoutHandle {
+    /// New empty handle.
+    #[must_use]
+    pub fn new() -> DockLayoutHandle {
+        DockLayoutHandle(Rc::new(RefCell::new(DockLayoutModel::default())))
+    }
+
+    /// Current model state for `panel_id`, when registered.
+    #[must_use]
+    pub fn panel_state(&self, panel_id: &str) -> Option<DockLayoutState> {
+        self.0
+            .borrow()
+            .panels
+            .iter()
+            .find(|(id, _)| id == panel_id)
+            .map(|(_, state)| *state)
+    }
+
+    /// Model state for `panel_id` when present (**model wins
+    /// over props**), otherwise `fallback`.
+    #[must_use]
+    pub fn state_for(&self, panel_id: &str, fallback: DockLayoutState) -> DockLayoutState {
+        self.panel_state(panel_id).unwrap_or(fallback)
+    }
+
+    /// Register/replace one panel's state (in place; insertion
+    /// order preserved).
+    pub fn set_panel(&self, panel_id: impl Into<String>, state: DockLayoutState) {
+        let panel_id = panel_id.into();
+        upsert_entry(&mut self.0.borrow_mut().panels, &panel_id, state);
+    }
+
+    /// Zone `panel_id` currently occupies in the model:
+    /// `Center` for a non-floating undocked panel, the edge
+    /// zone for a docked one, `None` while floating or when
+    /// the panel is unregistered.
+    #[must_use]
+    pub fn panel_zone(&self, panel_id: &str) -> Option<DockZone> {
+        self.panel_state(panel_id).and_then(|state| {
+            if state.floating {
+                None
+            } else {
+                Some(
+                    state
+                        .dock
+                        .map_or(DockZone::Center, DockZone::from_edge_side),
+                )
+            }
+        })
+    }
+
+    /// Panel ids the model currently places in `zone`
+    /// (insertion order; floating panels are in no zone).
+    #[must_use]
+    pub fn panels_in_zone(&self, zone: DockZone) -> Vec<String> {
+        self.0
+            .borrow()
+            .panels
+            .iter()
+            .filter(|(_, state)| {
+                !state.floating
+                    && state
+                        .dock
+                        .map_or(DockZone::Center, DockZone::from_edge_side)
+                        == zone
+            })
+            .map(|(id, _)| id.clone())
+            .collect()
+    }
+
+    /// All registered panel states, in registration order —
+    /// the persistence snapshot shape.
+    #[must_use]
+    pub fn snapshot(&self) -> Vec<(String, DockLayoutState)> {
+        self.0.borrow().panels.clone()
+    }
+
+    /// Replace the model panels with `entries` (later
+    /// duplicates of an id win in place, keeping first
+    /// position). Layout/panel bounds are retained.
+    pub fn restore(&self, entries: &[(String, DockLayoutState)]) {
+        let mut model = self.0.borrow_mut();
+        model.panels.clear();
+        for (panel_id, state) in entries {
+            upsert_entry(&mut model.panels, panel_id, *state);
+        }
+    }
+
+    /// Persist the current snapshot under `key` via
+    /// [`save_layout_docks`] (see `layout_persistence` for
+    /// the format and its panel-id restrictions).
+    pub fn persist(
+        &self,
+        store: Rc<dyn PersistStore>,
+        key: impl Into<String>,
+    ) -> Result<(), PersistenceError> {
+        save_layout_docks(&*store, &key.into(), &self.snapshot())
+    }
+
+    /// [`Self::persist`] through a retained
+    /// [`LayoutDocksPersistence`] binding (dedupes repeat
+    /// writes; intended for discrete commits, e.g. a dock
+    /// drop — never per drag-move).
+    pub fn persist_bound(&self, binding: &LayoutDocksPersistence) -> Result<(), PersistenceError> {
+        binding.save(self.snapshot())
+    }
+
+    /// Restore from a retained binding: resolves the binding
+    /// against the current snapshot as fallback (cached
+    /// binding state wins wholesale after its first load),
+    /// then applies it via [`Self::restore`]. Returns the
+    /// applied entries.
+    pub fn restore_bound(
+        &self,
+        binding: &LayoutDocksPersistence,
+    ) -> Vec<(String, DockLayoutState)> {
+        let entries = binding.load_or(&self.snapshot());
+        self.restore(&entries);
+        entries
+    }
+
+    /// Register/replace a layout's bounds (explicit, or
+    /// measured at paint by `DockLayout::handle(..)`).
+    pub fn register_layout_bounds(&self, layout_id: impl Into<String>, bounds: Bounds<Pixels>) {
+        let layout_id = layout_id.into();
+        upsert_entry(&mut self.0.borrow_mut().layout_bounds, &layout_id, bounds);
+    }
+
+    /// Registered bounds for `layout_id`, when any.
+    #[must_use]
+    pub fn layout_bounds(&self, layout_id: &str) -> Option<Bounds<Pixels>> {
+        self.0
+            .borrow()
+            .layout_bounds
+            .iter()
+            .find(|(id, _)| id == layout_id)
+            .map(|(_, bounds)| *bounds)
+    }
+
+    /// All registered layout bounds, in registration order.
+    #[must_use]
+    pub fn layout_bounds_snapshot(&self) -> Vec<(String, Bounds<Pixels>)> {
+        self.0.borrow().layout_bounds.clone()
+    }
+
+    /// Record a panel's latest measured bounds (from its
+    /// float-drag `DragMoveEvent.bounds`).
+    pub fn register_panel_bounds(&self, panel_id: &str, bounds: Bounds<Pixels>) {
+        upsert_entry(&mut self.0.borrow_mut().panel_bounds, panel_id, bounds);
+    }
+
+    /// Latest measured bounds for `panel_id`, when recorded.
+    #[must_use]
+    pub fn panel_bounds(&self, panel_id: &str) -> Option<Bounds<Pixels>> {
+        self.0
+            .borrow()
+            .panel_bounds
+            .iter()
+            .find(|(id, _)| id == panel_id)
+            .map(|(_, bounds)| *bounds)
+    }
+}
+
+impl Default for DockLayoutHandle {
+    fn default() -> DockLayoutHandle {
+        DockLayoutHandle::new()
+    }
+}
+
+/// Resolve a drop `point` against a handle's registered
+/// layout bounds (each subdivided like a `Center`
+/// [`DockDropTarget`]): innermost (smallest area) wins,
+/// ties keep registration order — the handle counterpart
+/// of [`dock_drop_zone_at`], for layouts/panels wired with
+/// `.handle(..)`/`dock_handle(..)` and no shared registry.
+#[must_use]
+pub fn dock_handle_drop_zone_at(
+    handle: &DockLayoutHandle,
+    point: Point<Pixels>,
+) -> Option<(DockZone, Bounds<Pixels>)> {
+    let entries = handle.0.borrow().layout_bounds.clone();
+    let mut best: Option<(f64, DockZone, Bounds<Pixels>)> = None;
+    for (_, bounds) in entries {
+        if let Some((zone, preview)) = dock_zone_at(bounds, point) {
+            let area = bounds_area(bounds);
+            if best
+                .as_ref()
+                .is_none_or(|(best_area, _, _)| area < *best_area)
+            {
+                best = Some((area, zone, preview));
+            }
+        }
+    }
+    best.map(|(_, zone, preview)| (zone, preview))
 }
 
 fn sanitize_position(position: (f32, f32)) -> (f32, f32) {
@@ -480,10 +766,20 @@ fn finish_float_drag(
     position: Point<Pixels>,
     window: &mut Window,
     cx: &mut App,
+    handle: &Option<DockLayoutHandle>,
+    panel_id: &str,
 ) {
+    // Registry first (explicit + measured entries), then the
+    // handle's registered layout bounds (explicit > measured
+    // already held inside each `DockLayout` registration).
     let hit = targets
         .as_ref()
-        .and_then(|targets| dock_drop_zone_at(targets, position));
+        .and_then(|targets| dock_drop_zone_at(targets, position))
+        .or_else(|| {
+            handle
+                .as_ref()
+                .and_then(|handle| dock_handle_drop_zone_at(handle, position))
+        });
     match hit {
         Some((zone, _preview)) => {
             if let Some(persist) = persist {
@@ -492,6 +788,16 @@ fn finish_float_drag(
                     floating: false,
                     float_position: latest,
                 });
+            }
+            if let Some(handle) = handle {
+                handle.set_panel(
+                    panel_id,
+                    DockLayoutState {
+                        dock: zone.edge_side(),
+                        floating: false,
+                        float_position: latest,
+                    },
+                );
             }
             if let Some(handler) = handler {
                 handler(zone, window, cx);
@@ -504,6 +810,16 @@ fn finish_float_drag(
                     floating: true,
                     float_position: latest,
                 });
+            }
+            if let Some(handle) = handle {
+                handle.set_panel(
+                    panel_id,
+                    DockLayoutState {
+                        dock,
+                        floating: true,
+                        float_position: latest,
+                    },
+                );
             }
         }
     }
@@ -663,6 +979,7 @@ pub struct DockablePanel {
     float_bounds: Option<(f32, f32)>,
     float_size: Option<(f32, f32)>,
     float_handle: Option<DockablePanelHandle>,
+    dock_handle: Option<DockLayoutHandle>,
     dock_persist: Option<LayoutDockPersistence>,
     dock_drop_targets: Option<DockDropTargets>,
     on_dock_drop: Option<DockDropHandler>,
@@ -708,6 +1025,7 @@ impl DockablePanel {
             float_bounds: None,
             float_size: None,
             float_handle: None,
+            dock_handle: None,
             dock_persist: None,
             dock_drop_targets: None,
             on_dock_drop: None,
@@ -909,6 +1227,25 @@ impl DockablePanel {
         self
     }
 
+    /// Shared dock-state owner (see [`DockLayoutHandle`] and
+    /// the module docs): at build, a model entry for this
+    /// panel (keyed by its id's `Display` form) wins over
+    /// `.dock(..)` / `.floating(..)` / `.float_position(..)`
+    /// (a [`DockablePanelHandle`] is synced to the model
+    /// position); with no entry the panel seeds the model
+    /// from its props. At float-drag end the model is updated
+    /// (docked on a drop hit — resolved against
+    /// [`Self::dock_drop_targets`] first, then the handle's
+    /// registered layout bounds — floating on a miss), and
+    /// during drag moves it tracks the position and the
+    /// measured panel bounds. Placement stays composition:
+    /// rebuild the panel inside the target zone after a drop.
+    #[must_use]
+    pub fn dock_handle(mut self, handle: DockLayoutHandle) -> DockablePanel {
+        self.dock_handle = Some(handle);
+        self
+    }
+
     /// Persist dock side + floating flag + float position in
     /// `store` under `key`.
     ///
@@ -997,8 +1334,9 @@ impl DockablePanel {
 
     /// Dock-drop handler receiving the [`DockZone`] a
     /// floating drag ended over (resolved against
-    /// [`Self::dock_drop_targets`] at the float-drag
-    /// mouse-up pointer position). Fires once per drag, only
+    /// [`Self::dock_drop_targets`], then the
+    /// [`Self::dock_handle`] layout bounds when set, at the
+    /// float-drag mouse-up pointer position). Fires once per drag, only
     /// on a hit. The panel is stateless: rebuild with
     /// `.floating(false)` + `.dock(zone.edge_side())` (for
     /// edge zones) to actually dock — with `.persist_dock*`
@@ -1100,6 +1438,35 @@ impl IntoElement for DockablePanel {
         let comp_theme = self.theme.clone();
         let comp_id = self.id.clone();
         let icon_px = tokens.control_height(ControlSize::Sm);
+        let panel_key = format!("{}", self.id);
+
+        // DockLayoutHandle model wins over props at build
+        // (see `dock_handle(..)`); an unregistered panel
+        // seeds the model from its current props.
+        if let Some(handle) = &self.dock_handle {
+            let prop_position = self
+                .float_handle
+                .as_ref()
+                .map_or(self.float_position, DockablePanelHandle::get);
+            match handle.panel_state(&panel_key) {
+                Some(state) => {
+                    self.dock = state.dock;
+                    self.floating = state.floating;
+                    self.float_position = sanitize_position(state.float_position);
+                    if let Some(float_handle) = &self.float_handle {
+                        float_handle.set(self.float_position);
+                    }
+                }
+                None => handle.set_panel(
+                    panel_key.clone(),
+                    DockLayoutState {
+                        dock: self.dock,
+                        floating: self.floating,
+                        float_position: prop_position,
+                    },
+                ),
+            }
+        }
 
         let floating = self.floating;
         let raw_dock = self.dock;
@@ -1232,6 +1599,8 @@ impl IntoElement for DockablePanel {
             let up_dock = raw_dock;
             let up_targets = self.dock_drop_targets.clone();
             let up_drop_handler = self.on_dock_drop.clone();
+            let up_handle = self.dock_handle.clone();
+            let up_panel_key = panel_key.clone();
             div()
                 .id((comp_id.clone(), "title-bar"))
                 .on_mouse_down(
@@ -1266,6 +1635,8 @@ impl IntoElement for DockablePanel {
                                 event.position,
                                 window,
                                 cx,
+                                &up_handle,
+                                &up_panel_key,
                             );
                         }
                     },
@@ -1392,12 +1763,16 @@ impl IntoElement for DockablePanel {
             let move_handler = self.on_float_change.clone();
             let move_bounds = self.float_bounds;
             let move_size = self.float_size;
+            let move_dock_handle = self.dock_handle.clone();
+            let move_panel_key = panel_key.clone();
             let up_mouse = float_mouse_start.clone();
             let up_latest = latest_float_pos.clone();
             let up_persist = self.dock_persist.clone();
             let up_dock = raw_dock;
             let up_targets = self.dock_drop_targets.clone();
             let up_drop_handler = self.on_dock_drop.clone();
+            let up_handle = self.dock_handle.clone();
+            let up_panel_key = panel_key.clone();
             let up_owner = format!("dockable-panel-float:{comp_id:?}");
             root = root
                 .on_drag_move::<DockFloatDrag>({
@@ -1408,7 +1783,24 @@ impl IntoElement for DockablePanel {
                                 start_pos.0 + f32::from(event.event.position.x) - start_x,
                                 start_pos.1 + f32::from(event.event.position.y) - start_y,
                             );
-                            let clamped = clamp_float_position(candidate, move_bounds, move_size);
+                            // Measured > none for the panel
+                            // size: `DragMoveEvent.bounds` is
+                            // this floating root's own laid-out
+                            // bounds (vendor div.rs); an
+                            // explicit `.float_size` still wins.
+                            let measured_size = {
+                                let (w, h) = (
+                                    f32::from(event.bounds.size.width),
+                                    f32::from(event.bounds.size.height),
+                                );
+                                (w.is_finite() && w >= 0.0 && h.is_finite() && h >= 0.0)
+                                    .then_some((w, h))
+                            };
+                            let clamped = clamp_float_position(
+                                candidate,
+                                move_bounds,
+                                move_size.or(measured_size),
+                            );
                             move_latest.set(clamped);
                             if let Some(handle) = &move_handle {
                                 handle.set(clamped);
@@ -1421,6 +1813,17 @@ impl IntoElement for DockablePanel {
                                     floating: true,
                                     float_position: clamped,
                                 });
+                            }
+                            if let Some(handle) = &move_dock_handle {
+                                handle.register_panel_bounds(&move_panel_key, event.bounds);
+                                handle.set_panel(
+                                    &move_panel_key,
+                                    DockLayoutState {
+                                        dock: move_dock,
+                                        floating: true,
+                                        float_position: clamped,
+                                    },
+                                );
                             }
                             if let Some(handler) = &move_handler {
                                 handler(clamped, window, cx);
@@ -1446,6 +1849,8 @@ impl IntoElement for DockablePanel {
                                 event.position,
                                 window,
                                 cx,
+                                &up_handle,
+                                &up_panel_key,
                             );
                         }
                     },
@@ -1659,6 +2064,90 @@ impl IntoElement for DockDropZone {
     }
 }
 
+/// Invisible paint element recording its laid-out bounds on
+/// every paint (the `RatingBoundsPaint`/`SliderPaint`
+/// bounds-sink pattern): upserts them — in place, one entry
+/// per layout id — into the shared drop registry and/or the
+/// [`DockLayoutHandle`]. Draws nothing; hosted in an absolute
+/// full-size overlay (first child, so content paints above
+/// it). Explicit `.drop_target(..)` bounds disable it
+/// (explicit > measured).
+struct DockLayoutBoundsPaint {
+    targets: Option<DockDropTargets>,
+    handle: Option<DockLayoutHandle>,
+    id: String,
+}
+
+impl IntoElement for DockLayoutBoundsPaint {
+    type Element = Self;
+
+    fn into_element(self) -> Self {
+        self
+    }
+}
+
+impl GpuiElement for DockLayoutBoundsPaint {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        let mut style = gpui::Style::default();
+        style.size.width = relative(1.0).into();
+        style.size.height = relative(1.0).into();
+        (window.request_layout(style, [], cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        _bounds: Bounds<Pixels>,
+        _request_layout: &mut (),
+        _window: &mut Window,
+        _cx: &mut App,
+    ) {
+    }
+
+    fn paint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _request_layout: &mut (),
+        _prepaint: &mut (),
+        _window: &mut Window,
+        _cx: &mut App,
+    ) {
+        let (w, h) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
+        if !w.is_finite() || !h.is_finite() || w <= 0.0 || h <= 0.0 {
+            return;
+        }
+        if let Some(targets) = &self.targets {
+            upsert_dock_drop_target(
+                targets,
+                DockDropTarget::new(self.id.clone(), bounds, DockZone::Center),
+            );
+        }
+        if let Some(handle) = &self.handle {
+            handle.register_layout_bounds(self.id.clone(), bounds);
+        }
+    }
+}
+
 /// Zone composition for dock areas: top/bottom rows spanning
 /// the width, and a middle row of left / center / right.
 /// Pure div composition — by default zone sizing stays
@@ -1689,6 +2178,7 @@ pub struct DockLayout {
     drop_targets: Option<DockDropTargets>,
     drop_bounds: Option<Bounds<Pixels>>,
     drop_id: Option<String>,
+    handle: Option<DockLayoutHandle>,
 }
 
 fn sanitize_zone_size(value: f32) -> Option<f32> {
@@ -1752,6 +2242,7 @@ impl DockLayout {
             drop_targets: None,
             drop_bounds: None,
             drop_id: None,
+            handle: None,
         }
     }
 
@@ -1835,8 +2326,9 @@ impl DockLayout {
     }
 
     /// Shared dock drop registry this layout registers into
-    /// (see module docs). Pair with [`Self::drop_target`];
-    /// either alone does nothing.
+    /// (see module docs). Alone it enables auto-measured
+    /// bounds; pair with [`Self::drop_target`] for an
+    /// explicit override (explicit > measured).
     #[must_use]
     pub fn dock_drop_targets(mut self, targets: DockDropTargets) -> DockLayout {
         self.drop_targets = Some(targets);
@@ -1844,15 +2336,36 @@ impl DockLayout {
     }
 
     /// This layout's drop-target bounds (window coordinates,
-    /// captured by the owner — the build pass cannot know
-    /// them). Registered at render under
+    /// captured by the owner): an explicit override that
+    /// **wins over measured bounds** (explicit > measured >
+    /// none). Registered at render under
     /// [`Self::drop_target_id`] (default: this layout's id)
     /// with `zone: Center` (subdivided by [`dock_zone_at`]
-    /// at drop time). Keep the bounds in sync after resizes.
+    /// at drop time), and into [`Self::handle`] when set.
+    /// Omit it (with `.dock_drop_targets(..)` or `.handle(..)`
+    /// set) to auto-measure instead — see module docs.
     #[must_use]
     pub fn drop_target(mut self, bounds: Bounds<Pixels>) -> DockLayout {
         self.drop_bounds = Some(bounds);
         self
+    }
+
+    /// Shared dock-state owner (see [`DockLayoutHandle`]):
+    /// this layout registers its bounds into the handle —
+    /// explicit bounds at build, otherwise measured bounds
+    /// at paint (auto-measurement needs no
+    /// [`Self::dock_drop_targets`] pairing). Nested layouts
+    /// with distinct ids register independently.
+    #[must_use]
+    pub fn handle(mut self, handle: DockLayoutHandle) -> DockLayout {
+        self.handle = Some(handle);
+        self
+    }
+
+    fn registry_id(&self) -> String {
+        self.drop_id
+            .clone()
+            .unwrap_or_else(|| format!("{:?}", self.id))
     }
 
     /// Registration id for [`Self::drop_target`] (default:
@@ -1868,23 +2381,29 @@ impl IntoElement for DockLayout {
     type Element = AnyElement;
 
     fn into_element(mut self) -> AnyElement {
-        // Register this layout as a dock drop target (upsert
-        // by id, in place): refreshes the caller-supplied
-        // bounds on every rebuild without changing the
-        // resolution priority. Zone is `Center` — the area
-        // subdivides into edge/center zones at drop time.
-        if let (Some(targets), Some(bounds)) = (&self.drop_targets, &self.drop_bounds) {
-            upsert_dock_drop_target(
-                targets,
-                DockDropTarget::new(
-                    self.drop_id
-                        .clone()
-                        .unwrap_or_else(|| format!("{:?}", self.id)),
-                    *bounds,
-                    DockZone::Center,
-                ),
-            );
+        // Bounds precedence: explicit > measured > none.
+        // Explicit bounds register at build (upsert by id, in
+        // place; zone `Center` — subdivided at drop time) and
+        // disable measurement. Without them, a registry-only
+        // or handle-only layout auto-measures at paint (see
+        // `DockLayoutBoundsPaint`): one bounded entry per
+        // layout id, replaced in place each frame.
+        let registry_id = self.registry_id();
+        let explicit = self.drop_bounds;
+        if let Some(bounds) = explicit {
+            if let Some(targets) = &self.drop_targets {
+                upsert_dock_drop_target(
+                    targets,
+                    DockDropTarget::new(registry_id.clone(), bounds, DockZone::Center),
+                );
+            }
+            if let Some(handle) = &self.handle {
+                handle.register_layout_bounds(registry_id.clone(), bounds);
+            }
         }
+        let measure = explicit.is_none() && (self.drop_targets.is_some() || self.handle.is_some());
+        let measure_targets = self.drop_targets.clone();
+        let measure_handle = self.handle.clone();
         let mut middle = div().flex().flex_row().flex_1().min_h(px(0.0));
         if let Some(left) = self.left.take() {
             middle = middle.child(wrap_fixed_width(left, self.left_width));
@@ -1904,6 +2423,21 @@ impl IntoElement for DockLayout {
             .size_full()
             .min_w(px(0.0))
             .min_h(px(0.0));
+        if measure {
+            // The overlay anchors to this root; zones'
+            // absolutely-positioned descendants (e.g. floating
+            // panels) already expect a positioned ancestor, and
+            // a nearer relative container inside a zone is
+            // unaffected.
+            root = root.relative();
+            root = root.child(div().absolute().left_0().top_0().w_full().h_full().child(
+                DockLayoutBoundsPaint {
+                    targets: measure_targets,
+                    handle: measure_handle,
+                    id: registry_id,
+                },
+            ));
+        }
         if let Some(top) = self.top.take() {
             root = root.child(wrap_fixed_height(top, self.top_height));
         }

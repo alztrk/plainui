@@ -14,6 +14,15 @@
 //! and the panel edge is dragged, per the shared layer's drag
 //! handling.
 //!
+//! Motion: `SheetConfig` carries no motion field of its own —
+//! enter animation lives in `DrawerConfig::motion` (set via
+//! [`SheetConfig::motion`]/[`Sheet::motion`] or a full
+//! `.config(..)`) and is applied by Drawer's content wrap
+//! (`wrap_content` → `wrap_config_motion_effect`), which is
+//! where the panel surface is built. Sheet therefore has no
+//! wrap call site of its own; wrapping again here would
+//! double-apply the animation.
+//!
 //! Drag-handle caveat: `Drawer` has no dedicated top-chrome slot,
 //! so the handle pill is composed at the top of the *body* slot
 //! (below any header/close-button row). It is purely visual — the
@@ -21,7 +30,7 @@
 //! whole panel, not by the pill.
 
 use crate::accessibility::{AccessibilityConfig, AccessibilityInfo, SemanticRole};
-use crate::components::overlay_components::overlays::drawer::{Drawer, DrawerConfig};
+use crate::components::overlay_components::overlays::drawer::{Drawer, DrawerConfig, DrawerHandle};
 use crate::components::overlay_layer::{DragSpec, EdgeSide};
 use crate::overlay::DismissReason;
 use crate::semantic::SemanticColor;
@@ -39,6 +48,10 @@ pub const DEFAULT_SHEET_SNAP_POINTS: &[f32] = &[240.0, 360.0, 480.0];
 /// Sheet change handler (open-state notification, same shape as
 /// `Drawer::on_open_change`).
 pub type SheetOpenChangeHandler = Rc<dyn Fn(bool, DismissReason, &mut Window, &mut App) + 'static>;
+
+/// Shared uncontrolled open state for [`Sheet::uncontrolled`]
+/// (same handle type as `Drawer` — Sheet composes Drawer).
+pub type SheetHandle = DrawerHandle;
 
 /// Reusable sheet configuration: a [`DrawerConfig`] preset plus the
 /// sheet-specific drag-handle switch. Apply with `.config(..)`
@@ -115,6 +128,25 @@ impl SheetConfig {
         self
     }
 
+    /// Enter animation (stored on the underlying drawer config;
+    /// applied by Drawer's content wrap — see module docs).
+    #[must_use]
+    pub const fn motion(mut self, motion: crate::motion::AnimationConfig) -> SheetConfig {
+        self.drawer.motion = Some(motion);
+        self
+    }
+
+    /// Requested writing direction (stored on the underlying
+    /// drawer config as `drawer.direction`).
+    #[must_use]
+    pub const fn direction(
+        mut self,
+        direction: crate::text_engine::ParagraphDirection,
+    ) -> SheetConfig {
+        self.drawer.direction = direction;
+        self
+    }
+
     /// Show the drag-handle pill.
     #[must_use]
     pub const fn show_drag_handle(mut self, value: bool) -> SheetConfig {
@@ -139,6 +171,7 @@ pub struct Sheet {
     footer: Option<AnyElement>,
     close_button: bool,
     config: SheetConfig,
+    handle: Option<SheetHandle>,
     open: Option<bool>,
     on_open_change: Option<SheetOpenChangeHandler>,
     identity: Option<ElementId>,
@@ -169,6 +202,7 @@ impl Sheet {
             footer: None,
             close_button: true,
             config: SheetConfig::new(),
+            handle: None,
             open: None,
             on_open_change: None,
             identity: None,
@@ -178,6 +212,37 @@ impl Sheet {
             accessibility: AccessibilityInfo::for_role(SemanticRole::Dialog),
         };
         sheet.config((*crate::config::current().sheet).clone())
+    }
+
+    /// Uncontrolled sheet backed by a shared handle: the handle
+    /// value wins over any `.open(..)` prop, layer-driven
+    /// changes are written back to it, and `on_open_change`
+    /// (when set) still fires.
+    #[must_use]
+    pub fn uncontrolled(handle: SheetHandle) -> Sheet {
+        Sheet {
+            handle: Some(handle),
+            ..Sheet::new()
+        }
+    }
+
+    /// Enter animation. Stored on the underlying
+    /// [`DrawerConfig`] and applied by Drawer's content wrap
+    /// (`wrap_content` → `wrap_config_motion_effect` in
+    /// `drawer.rs`); Sheet deliberately does not wrap again —
+    /// that would double-apply the motion.
+    #[must_use]
+    pub fn motion(mut self, motion: crate::motion::AnimationConfig) -> Sheet {
+        self.config = self.config.motion(motion);
+        self
+    }
+
+    /// Requested writing direction (stored as
+    /// `SheetConfig.drawer.direction`, forwarded by Drawer).
+    #[must_use]
+    pub fn direction(mut self, direction: crate::text_engine::ParagraphDirection) -> Sheet {
+        self.config = self.config.direction(direction);
+        self
     }
 
     /// Header slot content (rendered in the drawer's header row,
@@ -409,6 +474,9 @@ impl IntoElement for Sheet {
         }
         if let Some(footer) = self.footer {
             drawer = drawer.footer(footer);
+        }
+        if let Some(handle) = &self.handle {
+            drawer.handle = Some(handle.clone());
         }
         if let Some(open) = self.open {
             drawer = drawer.open(open);

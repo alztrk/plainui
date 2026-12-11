@@ -14,10 +14,12 @@ mod helpers;
 mod hover_card;
 mod popover;
 mod sheet;
-pub use alert_dialog::AlertDialog;
-pub use dialog::{Dialog, DialogConfig};
-pub use drawer::{Drawer, DrawerConfig};
-pub use helpers::PopoverConfig;
-pub use hover_card::{HoverCard, HoverCardConfig};
-pub use popover::Popover;
-pub use sheet::{DEFAULT_SHEET_SNAP_POINTS, Sheet, SheetConfig, SheetOpenChangeHandler};
+pub use alert_dialog::{AlertDialog, AlertDialogHandle};
+pub use dialog::{Dialog, DialogConfig, DialogHandle};
+pub use drawer::{Drawer, DrawerConfig, DrawerHandle};
+pub use helpers::{OverlayOpenHandle, PopoverConfig};
+pub use hover_card::{HoverCard, HoverCardConfig, HoverCardHandle};
+pub use popover::{Popover, PopoverHandle};
+pub use sheet::{
+    DEFAULT_SHEET_SNAP_POINTS, Sheet, SheetConfig, SheetHandle, SheetOpenChangeHandler,
+};

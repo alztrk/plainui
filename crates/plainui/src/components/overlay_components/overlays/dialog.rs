@@ -18,6 +18,9 @@ use std::time::Duration;
 
 use super::helpers::*;
 
+/// Shared uncontrolled open state for [`Dialog::uncontrolled`].
+pub type DialogHandle = OverlayOpenHandle;
+
 /// Reusable dialog configuration (const-friendly).
 #[derive(Clone, Debug, PartialEq)]
 pub struct DialogConfig {
@@ -41,6 +44,8 @@ pub struct DialogConfig {
     pub max_width: Option<f32>,
     /// Maximum height in logical px.
     pub max_height: Option<f32>,
+    /// Requested writing direction (`Auto` = no mirroring).
+    pub direction: crate::text_engine::ParagraphDirection,
 }
 
 impl Default for DialogConfig {
@@ -64,7 +69,18 @@ impl DialogConfig {
             effect: None,
             max_width: None,
             max_height: None,
+            direction: crate::text_engine::ParagraphDirection::Auto,
         }
+    }
+
+    /// Requested writing direction.
+    #[must_use]
+    pub const fn direction(
+        mut self,
+        direction: crate::text_engine::ParagraphDirection,
+    ) -> DialogConfig {
+        self.direction = direction;
+        self
     }
 
     /// Modal switch.
@@ -151,6 +167,7 @@ impl DialogConfig {
             effect: other.effect.or(self.effect),
             max_width: other.max_width.or(self.max_width),
             max_height: other.max_height.or(self.max_height),
+            direction: other.direction,
         }
     }
 }
@@ -168,6 +185,7 @@ pub struct Dialog {
     pub(super) close_button: bool,
     pub(super) trigger: Slot,
     pub(super) config: DialogConfig,
+    pub(super) handle: Option<DialogHandle>,
     pub(super) open: Option<bool>,
     pub(super) on_open_change: Option<OpenChangeHandler>,
     pub(super) identity: Option<ElementId>,
@@ -192,6 +210,7 @@ impl Dialog {
             close_button: true,
             trigger: Slot::Empty,
             config: DialogConfig::new(),
+            handle: None,
             open: None,
             on_open_change: None,
             identity: None,
@@ -210,6 +229,27 @@ impl Dialog {
             }
         }
         dialog
+    }
+
+    /// Uncontrolled dialog backed by a shared handle: the
+    /// handle value wins over any `.open(..)` prop, layer-driven
+    /// changes are written back to it, and `on_open_change`
+    /// (when set) still fires.
+    #[must_use]
+    pub fn uncontrolled(handle: DialogHandle) -> Dialog {
+        Dialog {
+            handle: Some(handle),
+            ..Dialog::new()
+        }
+    }
+
+    /// Requested writing direction (`Auto` = unchanged; the
+    /// centred layer mirrors nothing for physical placements,
+    /// but the direction is forwarded to the shared layer).
+    #[must_use]
+    pub const fn direction(mut self, direction: crate::text_engine::ParagraphDirection) -> Dialog {
+        self.config.direction = direction;
+        self
     }
 
     /// Optional trigger element (click toggles when uncontrolled).
@@ -521,6 +561,10 @@ impl IntoElement for Dialog {
         crate::config::current()
             .overlay_defaults
             .apply(&mut OverlayConfig::new(), &mut dismiss_cfg);
+        let (controlled_open, open_change) =
+            effective_controlled(&self.handle, self.open, &self.on_open_change);
+        let mut accessibility = self.accessibility.clone();
+        accessibility.expanded = effective_open(&self.handle, self.open).or(accessibility.expanded);
         let layer = AnchoredLayer::new(
             trigger_el,
             builder,
@@ -530,7 +574,8 @@ impl IntoElement for Dialog {
             crate::components::overlay_layer::LayerMode::Center,
         )
         .backdrop(backdrop_spec(&self.config))
-        .controlled(self.open, self.on_open_change.clone())
+        .controlled(controlled_open, open_change)
+        .direction(self.config.direction)
         .trigger_focus(self.trigger_focus.clone())
         .focus_handles(self.focus_handles.clone())
         .trap(self.config.trap)
@@ -541,9 +586,9 @@ impl IntoElement for Dialog {
         .exit_duration(exit);
         crate::accessibility::wrap_accessible_with_actions(
             layer.into_any_element(),
-            self.accessibility.clone(),
+            accessibility,
             self.trigger_focus.clone(),
-            overlay_semantic_handler(self.on_open_change.clone(), self.open),
+            effective_semantic_handler(&self.handle, &self.on_open_change, self.open),
         )
     }
 }

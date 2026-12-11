@@ -14,6 +14,9 @@ use std::time::Duration;
 
 use super::helpers::*;
 
+/// Shared uncontrolled open state for [`Popover::uncontrolled`].
+pub type PopoverHandle = OverlayOpenHandle;
+
 /// Rich anchored popover: custom trigger, arbitrary content,
 /// header/footer slots, adaptive placement, dismissal, motion,
 /// effects, and focus/escape handling through the shared layer.
@@ -23,6 +26,7 @@ pub struct Popover {
     pub(super) header: Slot,
     pub(super) footer: Slot,
     pub(super) config: PopoverConfig,
+    pub(super) handle: Option<PopoverHandle>,
     pub(super) open: Option<bool>,
     pub(super) on_open_change: Option<OpenChangeHandler>,
     pub(super) identity: Option<ElementId>,
@@ -41,6 +45,7 @@ impl Popover {
             header: Slot::Empty,
             footer: Slot::Empty,
             config: PopoverConfig::new(),
+            handle: None,
             open: None,
             on_open_change: None,
             identity: None,
@@ -57,6 +62,26 @@ impl Popover {
             }
         }
         popover
+    }
+
+    /// Uncontrolled popover backed by a shared handle: the
+    /// handle value wins over any `.open(..)` prop, layer-driven
+    /// changes are written back to it, and `on_open_change`
+    /// (when set) still fires.
+    #[must_use]
+    pub fn uncontrolled(handle: PopoverHandle) -> Popover {
+        Popover {
+            handle: Some(handle),
+            ..Popover::new()
+        }
+    }
+
+    /// Requested writing direction (mirrors anchored
+    /// `Start`/`End` placements under RTL; `Auto` = unchanged).
+    #[must_use]
+    pub const fn direction(mut self, direction: crate::text_engine::ParagraphDirection) -> Popover {
+        self.config.direction = direction;
+        self
     }
 
     /// Trigger element.
@@ -213,6 +238,7 @@ impl PopoverConfig {
             trigger_mode: other.trigger_mode,
             motion: other.motion.or(self.motion),
             effect: other.effect.or(self.effect),
+            direction: other.direction,
         }
     }
 }
@@ -258,6 +284,10 @@ impl IntoElement for Popover {
         crate::config::current()
             .overlay_defaults
             .apply(&mut overlay_cfg, &mut dismiss_cfg);
+        let (controlled_open, open_change) =
+            effective_controlled(&self.handle, self.open, &self.on_open_change);
+        let mut accessibility = self.accessibility.clone();
+        accessibility.expanded = effective_open(&self.handle, self.open).or(accessibility.expanded);
         let layer = AnchoredLayer::new(
             trigger_el,
             builder,
@@ -266,7 +296,8 @@ impl IntoElement for Popover {
             OverlayKind::Anchored,
             crate::components::overlay_layer::LayerMode::Anchored,
         )
-        .controlled(self.open, self.on_open_change.clone())
+        .controlled(controlled_open, open_change)
+        .direction(self.config.direction)
         .trigger_mode(self.config.trigger_mode)
         .trigger_focus(self.trigger_focus.clone())
         .id_hint(self.identity.clone())
@@ -275,9 +306,9 @@ impl IntoElement for Popover {
         .exit_duration(exit);
         crate::accessibility::wrap_accessible_with_actions(
             layer.into_any_element(),
-            self.accessibility.clone(),
+            accessibility,
             self.trigger_focus.clone(),
-            overlay_semantic_handler(self.on_open_change.clone(), self.open),
+            effective_semantic_handler(&self.handle, &self.on_open_change, self.open),
         )
     }
 }

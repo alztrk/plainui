@@ -17,6 +17,9 @@ use std::time::Duration;
 use super::dialog::*;
 use super::helpers::*;
 
+/// Shared uncontrolled open state for [`Drawer::uncontrolled`].
+pub type DrawerHandle = OverlayOpenHandle;
+
 /// Reusable drawer configuration (const-friendly).
 #[derive(Clone, Debug, PartialEq)]
 pub struct DrawerConfig {
@@ -42,6 +45,9 @@ pub struct DrawerConfig {
     /// handling). The spec's edge is overridden by `side` when the
     /// layer is built, so presets stay side-agnostic.
     pub drag: Option<DragSpec>,
+    /// Requested writing direction (`Auto` = no mirroring; edge
+    /// sides are physical and unaffected either way).
+    pub direction: crate::text_engine::ParagraphDirection,
 }
 
 impl Default for DrawerConfig {
@@ -65,7 +71,18 @@ impl DrawerConfig {
             motion: None,
             effect: None,
             drag: None,
+            direction: crate::text_engine::ParagraphDirection::Auto,
         }
+    }
+
+    /// Requested writing direction.
+    #[must_use]
+    pub const fn direction(
+        mut self,
+        direction: crate::text_engine::ParagraphDirection,
+    ) -> DrawerConfig {
+        self.direction = direction;
+        self
     }
 
     /// Docked edge.
@@ -191,6 +208,7 @@ impl DrawerConfig {
             motion: other.motion.or(self.motion),
             effect: other.effect.or(self.effect),
             drag: other.drag.or(self.drag),
+            direction: other.direction,
         }
     }
 }
@@ -202,6 +220,7 @@ pub struct Drawer {
     pub(super) footer: Slot,
     pub(super) close_button: bool,
     pub(super) config: DrawerConfig,
+    pub(super) handle: Option<DrawerHandle>,
     pub(super) open: Option<bool>,
     pub(super) on_open_change: Option<OpenChangeHandler>,
     pub(super) identity: Option<ElementId>,
@@ -221,6 +240,7 @@ impl Drawer {
             footer: Slot::Empty,
             close_button: true,
             config: DrawerConfig::new(),
+            handle: None,
             open: None,
             on_open_change: None,
             identity: None,
@@ -238,6 +258,26 @@ impl Drawer {
             }
         }
         drawer
+    }
+
+    /// Uncontrolled drawer backed by a shared handle: the
+    /// handle value wins over any `.open(..)` prop, layer-driven
+    /// changes are written back to it, and `on_open_change`
+    /// (when set) still fires.
+    #[must_use]
+    pub fn uncontrolled(handle: DrawerHandle) -> Drawer {
+        Drawer {
+            handle: Some(handle),
+            ..Drawer::new()
+        }
+    }
+
+    /// Requested writing direction (forwarded to the layer;
+    /// physical edge sides are unaffected).
+    #[must_use]
+    pub const fn direction(mut self, direction: crate::text_engine::ParagraphDirection) -> Drawer {
+        self.config.direction = direction;
+        self
     }
 
     /// Header slot content.
@@ -476,6 +516,10 @@ impl IntoElement for Drawer {
         crate::config::current()
             .overlay_defaults
             .apply(&mut OverlayConfig::new(), &mut dismiss_cfg);
+        let (controlled_open, open_change) =
+            effective_controlled(&self.handle, self.open, &self.on_open_change);
+        let mut accessibility = self.accessibility.clone();
+        accessibility.expanded = effective_open(&self.handle, self.open).or(accessibility.expanded);
         let layer = AnchoredLayer::new(
             div().into_any_element(),
             builder,
@@ -485,7 +529,8 @@ impl IntoElement for Drawer {
             crate::components::overlay_layer::LayerMode::Edge(side),
         )
         .backdrop(backdrop_spec(&dialog_cfg))
-        .controlled(self.open, self.on_open_change.clone())
+        .controlled(controlled_open, open_change)
+        .direction(self.config.direction)
         .trigger_focus(self.trigger_focus.clone())
         .focus_handles(self.focus_handles.clone())
         .trap(crate::focus::FocusTrapConfig::new().enabled(self.config.modal))
@@ -497,9 +542,9 @@ impl IntoElement for Drawer {
         .exit_duration(exit);
         crate::accessibility::wrap_accessible_with_actions(
             layer.into_any_element(),
-            self.accessibility.clone(),
+            accessibility,
             self.trigger_focus.clone(),
-            overlay_semantic_handler(self.on_open_change.clone(), self.open),
+            effective_semantic_handler(&self.handle, &self.on_open_change, self.open),
         )
     }
 }

@@ -16,6 +16,9 @@ use std::time::Duration;
 
 use super::helpers::*;
 
+/// Shared uncontrolled open state for [`HoverCard::uncontrolled`].
+pub type HoverCardHandle = OverlayOpenHandle;
+
 /// Reusable hover-card configuration (const-friendly; Rich,
 /// interactive content with hover/focus intent delays).
 #[derive(Clone, Debug, PartialEq)]
@@ -28,6 +31,8 @@ pub struct HoverCardConfig {
     pub motion: Option<AnimationConfig>,
     /// Surface effect stack.
     pub effect: Option<Box<EffectConfig>>,
+    /// Requested writing direction (`Auto` = no mirroring).
+    pub direction: crate::text_engine::ParagraphDirection,
 }
 
 impl Default for HoverCardConfig {
@@ -47,7 +52,18 @@ impl HoverCardConfig {
             dismiss: DismissConfig::new().on_outside_click(false),
             motion: None,
             effect: None,
+            direction: crate::text_engine::ParagraphDirection::Auto,
         }
+    }
+
+    /// Requested writing direction.
+    #[must_use]
+    pub const fn direction(
+        mut self,
+        direction: crate::text_engine::ParagraphDirection,
+    ) -> HoverCardConfig {
+        self.direction = direction;
+        self
     }
 
     /// Preferred placement.
@@ -93,6 +109,7 @@ impl HoverCardConfig {
             dismiss: other.dismiss,
             motion: other.motion.or(self.motion),
             effect: other.effect.or(self.effect),
+            direction: other.direction,
         }
     }
 }
@@ -103,6 +120,7 @@ pub struct HoverCard {
     pub(super) trigger: Slot,
     pub(super) content: Slot,
     pub(super) config: HoverCardConfig,
+    pub(super) handle: Option<HoverCardHandle>,
     pub(super) open: Option<bool>,
     pub(super) on_open_change: Option<OpenChangeHandler>,
     pub(super) identity: Option<ElementId>,
@@ -119,6 +137,7 @@ impl HoverCard {
             trigger: Slot::Empty,
             content: Slot::Empty,
             config: HoverCardConfig::new(),
+            handle: None,
             open: None,
             on_open_change: None,
             identity: None,
@@ -135,6 +154,29 @@ impl HoverCard {
             }
         }
         card
+    }
+
+    /// Uncontrolled hover card backed by a shared handle: the
+    /// handle value wins over any `.open(..)` prop, layer-driven
+    /// changes are written back to it, and `on_open_change`
+    /// (when set) still fires.
+    #[must_use]
+    pub fn uncontrolled(handle: HoverCardHandle) -> HoverCard {
+        HoverCard {
+            handle: Some(handle),
+            ..HoverCard::new()
+        }
+    }
+
+    /// Requested writing direction (mirrors anchored
+    /// `Start`/`End` placements under RTL; `Auto` = unchanged).
+    #[must_use]
+    pub const fn direction(
+        mut self,
+        direction: crate::text_engine::ParagraphDirection,
+    ) -> HoverCard {
+        self.config.direction = direction;
+        self
     }
 
     /// Trigger element.
@@ -296,6 +338,10 @@ impl IntoElement for HoverCard {
         crate::config::current()
             .overlay_defaults
             .apply(&mut overlay_cfg, &mut dismiss_cfg);
+        let (controlled_open, open_change) =
+            effective_controlled(&self.handle, self.open, &self.on_open_change);
+        let mut accessibility = self.accessibility.clone();
+        accessibility.expanded = effective_open(&self.handle, self.open).or(accessibility.expanded);
         let layer = AnchoredLayer::new(
             trigger_el,
             builder,
@@ -304,7 +350,8 @@ impl IntoElement for HoverCard {
             OverlayKind::HoverCard,
             crate::components::overlay_layer::LayerMode::Anchored,
         )
-        .controlled(self.open, self.on_open_change.clone())
+        .controlled(controlled_open, open_change)
+        .direction(self.config.direction)
         .trigger_mode(TriggerMode::Hover)
         .trigger_focus(self.trigger_focus.clone())
         .id_hint(self.identity.clone())
@@ -313,9 +360,9 @@ impl IntoElement for HoverCard {
         .exit_duration(exit);
         crate::accessibility::wrap_accessible_with_actions(
             layer.into_any_element(),
-            self.accessibility.clone(),
+            accessibility,
             self.trigger_focus.clone(),
-            overlay_semantic_handler(self.on_open_change.clone(), self.open),
+            effective_semantic_handler(&self.handle, &self.on_open_change, self.open),
         )
     }
 }

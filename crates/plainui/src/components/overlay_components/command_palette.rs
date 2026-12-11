@@ -1,5 +1,16 @@
 //! Command palette: search box + filtered command list in a
 //! centered overlay panel, built on the shared AnchoredLayer.
+//!
+//! Semantic audit: the palette root carries
+//! Dismiss/Collapse/Expand/Invoke through
+//! `wrap_accessible_with_actions` (same open-change path as the
+//! layer's Esc dismissal), and each result row is wrapped as a
+//! `SemanticRole::Option` node (`selected` = current row) whose
+//! Invoke/Select runs the same select-and-close path as a mouse
+//! click. The list container itself stays a plain layout div
+//! (no `ListBox` node), matching the menu surface in
+//! `menus.rs`, whose items are `MenuItem` nodes under a `Menu`
+//! root rather than an owned listbox container.
 
 use crate::components::overlay_layer::{
     AnchoredLayer, LayerContext, OpenChangeHandler, OverlayContentBuilder, TriggerMode,
@@ -61,6 +72,62 @@ impl CommandPaletteItem {
 /// Selection handler receiving the chosen item id.
 pub type CommandPaletteHandler = Rc<dyn Fn(String, &mut Window, &mut App) + 'static>;
 
+/// Shared uncontrolled open state for
+/// [`CommandPalette::uncontrolled`]. Passed to the layer as its
+/// controlled value (unless disabled, which forces closed);
+/// layer-driven changes are written back through the wrapped
+/// open-change handler, which then still forwards to the
+/// user's `on_open_change` when set.
+#[derive(Clone, Debug, Default)]
+pub struct CommandPaletteHandle(pub Rc<Cell<bool>>);
+
+impl CommandPaletteHandle {
+    /// New handle with the given initial open state.
+    #[must_use]
+    pub fn new(open: bool) -> CommandPaletteHandle {
+        CommandPaletteHandle(Rc::new(Cell::new(open)))
+    }
+
+    /// Current open state.
+    #[must_use]
+    pub fn get(&self) -> bool {
+        self.0.get()
+    }
+
+    /// Current open state (alias of [`Self::get`]).
+    #[must_use]
+    pub fn is_open(&self) -> bool {
+        self.0.get()
+    }
+
+    /// Set open state.
+    pub fn set(&self, open: bool) {
+        self.0.set(open);
+    }
+
+    /// Set open state (alias of [`Self::set`]).
+    pub fn set_open(&self, open: bool) {
+        self.0.set(open);
+    }
+
+    /// Open.
+    pub fn open(&self) {
+        self.0.set(true);
+    }
+
+    /// Close.
+    pub fn close(&self) {
+        self.0.set(false);
+    }
+
+    /// Toggle; returns the new state.
+    pub fn toggle(&self) -> bool {
+        let next = !self.0.get();
+        self.0.set(next);
+        next
+    }
+}
+
 /// Fuzzy filter: case-insensitive substring, then subsequence,
 /// over title/id/keywords (same spirit as the command registry's
 /// `query`, kept local so the palette works over plain item lists).
@@ -107,6 +174,8 @@ pub struct CommandPaletteConfig {
     pub accessibility: crate::accessibility::AccessibilityConfig,
     /// Custom visual variant style (merged under explicit styles).
     pub custom_variant: Option<crate::style::Style>,
+    /// Requested writing direction (`None` = `Auto`, no mirroring).
+    pub direction: Option<crate::text_engine::ParagraphDirection>,
 }
 
 impl CommandPaletteConfig {
@@ -121,7 +190,18 @@ impl CommandPaletteConfig {
             motion: None,
             motion_trigger: crate::motion::AnimationTrigger::Mount,
             effect: None,
+            direction: None,
         }
+    }
+
+    /// Requested writing direction.
+    #[must_use]
+    pub const fn direction(
+        mut self,
+        direction: crate::text_engine::ParagraphDirection,
+    ) -> CommandPaletteConfig {
+        self.direction = Some(direction);
+        self
     }
 
     /// Set placeholder.
@@ -216,6 +296,8 @@ pub struct CommandPalette {
     trigger: Slot,
     items: Vec<CommandPaletteItem>,
     open: Option<bool>,
+    handle: Option<CommandPaletteHandle>,
+    direction: crate::text_engine::ParagraphDirection,
     on_open_change: Option<OpenChangeHandler>,
     on_select: Option<CommandPaletteHandler>,
     focus_handle: Option<FocusHandle>,
@@ -242,6 +324,8 @@ impl CommandPalette {
             trigger: Slot::Empty,
             items: Vec::new(),
             open: None,
+            handle: None,
+            direction: crate::text_engine::ParagraphDirection::Auto,
             on_open_change: None,
             on_select: None,
             focus_handle: None,
@@ -272,6 +356,28 @@ impl CommandPalette {
             palette.effect = Some(*effect);
         }
         palette.config((*crate::config::current().command_palette).clone())
+    }
+
+    /// Uncontrolled palette backed by a shared handle: the
+    /// handle value wins over any `.open(..)` prop (disabled
+    /// still forces closed), layer-driven changes are written
+    /// back to it, and `on_open_change` (when set) still fires.
+    #[must_use]
+    pub fn uncontrolled(handle: CommandPaletteHandle) -> CommandPalette {
+        CommandPalette {
+            handle: Some(handle),
+            ..CommandPalette::new()
+        }
+    }
+
+    /// Requested writing direction (`Auto` = unchanged).
+    #[must_use]
+    pub const fn direction(
+        mut self,
+        direction: crate::text_engine::ParagraphDirection,
+    ) -> CommandPalette {
+        self.direction = direction;
+        self
     }
 
     /// Trigger element shown in place (empty = programmatic only).
@@ -372,6 +478,9 @@ impl CommandPalette {
         }
         if let Some(effect) = config.effect {
             self.effect = Some(*effect);
+        }
+        if let Some(direction) = config.direction {
+            self.direction = direction;
         }
         self
     }
@@ -579,13 +688,40 @@ impl IntoElement for CommandPalette {
                 if ix == sel {
                     row = row.bg(theme.colors.get(SemanticColor::Muted));
                 }
+                let semantic_id = id.clone();
+                let semantic_select = on_select.clone();
+                let semantic_actions = actions.clone();
                 row = row.on_mouse_down(gpui::MouseButton::Left, move |_event, window, cx| {
                     if let Some(handler) = &on_select {
                         handler(id.clone(), window, cx);
                     }
                     actions.close(window, cx, DismissReason::ActionSelected);
                 });
-                list = list.child(row);
+                let mut row_info = crate::accessibility::AccessibilityInfo::for_role(
+                    crate::accessibility::SemanticRole::Option,
+                );
+                row_info.name = Some(gpui::SharedString::from(item.title.clone()));
+                row_info.selected = Some(ix == sel);
+                let row_semantic: crate::semantic_actions::SemanticActionHandler =
+                    Rc::new(move |action, _bounds, window, cx| {
+                        use crate::semantic_actions::{ActionError, SemanticAction};
+                        match action {
+                            SemanticAction::Invoke | SemanticAction::Select => {
+                                if let Some(handler) = &semantic_select {
+                                    handler(semantic_id.clone(), window, cx);
+                                }
+                                semantic_actions.close(window, cx, DismissReason::ActionSelected);
+                                Ok(())
+                            }
+                            _ => Err(ActionError::Unsupported),
+                        }
+                    });
+                list = list.child(crate::accessibility::wrap_accessible_with_actions(
+                    row.into_any_element(),
+                    row_info,
+                    None,
+                    row_semantic,
+                ));
             }
             col = col.child(list);
             let col = panel_styles.effective(panel_disabled).apply(col, theme);
@@ -596,6 +732,30 @@ impl IntoElement for CommandPalette {
                 col.into_any_element()
             }
         });
+        let (controlled_open, open_change) = match (&self.handle, self.disabled) {
+            (_, true) => (Some(false), self.on_open_change.clone()),
+            (Some(handle), false) => {
+                let handle = handle.clone();
+                let user = self.on_open_change.clone();
+                let current = handle.get();
+                let wrapped: crate::components::overlay_layer::OpenChangeHandler =
+                    Rc::new(move |next, reason, window, cx| {
+                        handle.set(next);
+                        if let Some(user) = &user {
+                            user(next, reason, window, cx);
+                        }
+                    });
+                (Some(current), Some(wrapped))
+            }
+            (None, false) => (self.open, self.on_open_change.clone()),
+        };
+        let effective_known_open = if self.disabled {
+            Some(false)
+        } else {
+            self.handle
+                .as_ref()
+                .map_or(self.open, |handle| Some(handle.get()))
+        };
         let layer = AnchoredLayer::new(
             trigger_el,
             builder,
@@ -604,14 +764,8 @@ impl IntoElement for CommandPalette {
             OverlayKind::Menu,
             crate::components::overlay_layer::LayerMode::Center,
         )
-        .controlled(
-            if self.disabled {
-                Some(false)
-            } else {
-                self.open
-            },
-            self.on_open_change.clone(),
-        )
+        .controlled(controlled_open, open_change)
+        .direction(self.direction)
         .trigger_mode(if self.disabled {
             TriggerMode::Programmatic
         } else {
@@ -628,7 +782,46 @@ impl IntoElement for CommandPalette {
         let identity = self.identity.clone();
         let mut info = self.accessibility.clone();
         info.disabled = self.disabled;
-        crate::accessibility::wrap_accessible(
+        info.expanded = effective_known_open.or(info.expanded);
+        // Root semantic contract: Dismiss/Collapse close and
+        // Expand/Invoke open through the same handle +
+        // `on_open_change` path the layer's Esc dismissal uses.
+        // Disabled rejects every action; without a handle and
+        // without a handler this is `Unsupported`, matching the
+        // other overlay roots.
+        let palette_handle = self.handle.clone();
+        let palette_open_change = self.on_open_change.clone();
+        let palette_disabled = self.disabled;
+        let palette_open = self.open.unwrap_or(false);
+        let palette_handler: crate::semantic_actions::SemanticActionHandler =
+            Rc::new(move |action, _bounds, window, cx| {
+                use crate::semantic_actions::{ActionError, SemanticAction};
+                if palette_disabled {
+                    return Err(ActionError::Disabled);
+                }
+                let known_open = palette_handle
+                    .as_ref()
+                    .map_or(palette_open, |handle| handle.get());
+                let mut behavior =
+                    crate::interaction::OverlayTriggerBehavior::controlled(known_open);
+                let next = match action {
+                    SemanticAction::Expand => behavior.open(),
+                    SemanticAction::Collapse | SemanticAction::Dismiss => behavior.close(),
+                    SemanticAction::Invoke => behavior.toggle(),
+                    _ => return Err(ActionError::Unsupported),
+                }
+                .ok_or(ActionError::Disabled)?;
+                if let Some(handle) = &palette_handle {
+                    handle.set(next);
+                }
+                if let Some(handler) = &palette_open_change {
+                    handler(next, DismissReason::Programmatic, window, cx);
+                } else if palette_handle.is_none() {
+                    return Err(ActionError::Unsupported);
+                }
+                Ok(())
+            });
+        crate::accessibility::wrap_accessible_with_actions(
             crate::motion::wrap_config_motion_effect(
                 layer.into_any_element(),
                 identity.as_ref(),
@@ -638,6 +831,7 @@ impl IntoElement for CommandPalette {
             ),
             info,
             self.focus_handle.clone(),
+            palette_handler,
         )
     }
 }
@@ -663,6 +857,7 @@ impl crate::config::ComponentConfigMerge for CommandPaletteConfig {
                 self.motion_trigger
             },
             effect: other.effect.or(self.effect),
+            direction: other.direction.or(self.direction),
         }
     }
 }

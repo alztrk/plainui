@@ -10,7 +10,8 @@ use crate::styling::TokenStyleExt;
 use crate::theme::Theme;
 use crate::tokens::{Radius, ShadowLevel};
 use gpui::{AnyElement, Div, IntoElement, ParentElement, Styled, div};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 
 /// Semantic-action handler for overlay roots: Dismiss/Expand/
 /// Collapse/Invoke drive the component's own open-change handler
@@ -34,6 +35,129 @@ pub(super) fn overlay_semantic_handler(
     })
 }
 
+/// Shared uncontrolled open state for overlay components
+/// (`Dialog::uncontrolled`, `Popover::uncontrolled`, …; each
+/// component re-exports this under its own `<Name>Handle` alias).
+/// The handle is passed to the layer as its controlled value
+/// and every layer-driven change (trigger toggle, Esc, outside
+/// click, programmatic close) is written back into it through
+/// the wrapped open-change handler, then forwarded to the
+/// user's `on_open_change` handler when one is set.
+#[derive(Clone, Debug, Default)]
+pub struct OverlayOpenHandle(pub Rc<Cell<bool>>);
+
+impl OverlayOpenHandle {
+    /// New handle with the given initial open state.
+    #[must_use]
+    pub fn new(open: bool) -> OverlayOpenHandle {
+        OverlayOpenHandle(Rc::new(Cell::new(open)))
+    }
+
+    /// Current open state.
+    #[must_use]
+    pub fn get(&self) -> bool {
+        self.0.get()
+    }
+
+    /// Current open state (alias of [`Self::get`]).
+    #[must_use]
+    pub fn is_open(&self) -> bool {
+        self.0.get()
+    }
+
+    /// Set open state.
+    pub fn set(&self, open: bool) {
+        self.0.set(open);
+    }
+
+    /// Set open state (alias of [`Self::set`]).
+    pub fn set_open(&self, open: bool) {
+        self.0.set(open);
+    }
+
+    /// Open.
+    pub fn open(&self) {
+        self.0.set(true);
+    }
+
+    /// Close.
+    pub fn close(&self) {
+        self.0.set(false);
+    }
+
+    /// Toggle; returns the new state.
+    pub fn toggle(&self) -> bool {
+        let next = !self.0.get();
+        self.0.set(next);
+        next
+    }
+}
+
+/// Effective `(controlled, on_open_change)` for the layer: with
+/// a handle, the handle value wins over the `open` prop and the
+/// handler writes back to the handle before forwarding to the
+/// user's handler; without one this is the `::new` behaviour
+/// unchanged.
+pub(super) fn effective_controlled(
+    handle: &Option<OverlayOpenHandle>,
+    open: Option<bool>,
+    handler: &Option<OpenChangeHandler>,
+) -> (Option<bool>, Option<OpenChangeHandler>) {
+    match handle {
+        Some(handle) => {
+            let handle = handle.clone();
+            let user = handler.clone();
+            (
+                Some(handle.get()),
+                Some(Rc::new(move |next, reason, window, cx| {
+                    handle.set(next);
+                    if let Some(user) = &user {
+                        user(next, reason, window, cx);
+                    }
+                })),
+            )
+        }
+        None => (open, handler.clone()),
+    }
+}
+
+/// Effective open state when known at build time (handle wins,
+/// then the `open` prop) — `None` for layer-owned uncontrolled
+/// state, which is not knowable here.
+pub(super) fn effective_open(
+    handle: &Option<OverlayOpenHandle>,
+    open: Option<bool>,
+) -> Option<bool> {
+    handle.as_ref().map_or(open, |handle| Some(handle.get()))
+}
+
+/// Semantic-action handler for overlay roots: with a handle,
+/// Expand/Collapse/Dismiss/Invoke drive the handle (and the
+/// user's handler) even when no `on_open_change` is set;
+/// without one this is [`overlay_semantic_handler`] unchanged.
+pub(super) fn effective_semantic_handler(
+    handle: &Option<OverlayOpenHandle>,
+    on_open_change: &Option<OpenChangeHandler>,
+    open: Option<bool>,
+) -> crate::semantic_actions::SemanticActionHandler {
+    match handle {
+        Some(handle) => {
+            let handle = handle.clone();
+            let user = on_open_change.clone();
+            Rc::new(move |action, _bounds, window, cx| {
+                let mut behavior = crate::interaction::ExpandableBehavior::controlled(handle.get());
+                let next = behavior.handle_action(action)?;
+                handle.set(next);
+                if let Some(handler) = &user {
+                    handler(next, DismissReason::Programmatic, window, cx);
+                }
+                Ok(())
+            })
+        }
+        None => overlay_semantic_handler(on_open_change.clone(), open),
+    }
+}
+
 /// Reusable popover configuration (const-friendly static data).
 #[derive(Clone, Debug, PartialEq)]
 pub struct PopoverConfig {
@@ -47,6 +171,8 @@ pub struct PopoverConfig {
     pub motion: Option<AnimationConfig>,
     /// Content surface effect stack.
     pub effect: Option<Box<EffectConfig>>,
+    /// Requested writing direction (`Auto` = no mirroring).
+    pub direction: crate::text_engine::ParagraphDirection,
 }
 
 impl Default for PopoverConfig {
@@ -65,7 +191,18 @@ impl PopoverConfig {
             trigger_mode: TriggerMode::Click,
             motion: None,
             effect: None,
+            direction: crate::text_engine::ParagraphDirection::Auto,
         }
+    }
+
+    /// Requested writing direction.
+    #[must_use]
+    pub const fn direction(
+        mut self,
+        direction: crate::text_engine::ParagraphDirection,
+    ) -> PopoverConfig {
+        self.direction = direction;
+        self
     }
 
     /// Preferred placement.

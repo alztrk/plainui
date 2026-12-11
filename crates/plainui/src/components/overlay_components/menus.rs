@@ -20,12 +20,97 @@ use gpui::{
     App, ElementId, FocusHandle, InteractiveElement, IntoElement, ParentElement, Styled, Window,
     div, px,
 };
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
 /// Menu selection handler.
 pub type MenuSelectHandler<V> = Rc<dyn Fn(V, &mut Window, &mut App)>;
+
+/// Shared uncontrolled open state for
+/// [`DropdownMenu::uncontrolled`] (and `ContextMenu`, which
+/// shares this implementation). Passed to the layer as its
+/// controlled value; layer-driven changes are written back
+/// through the wrapped open-change handler, which then still
+/// forwards to the user's `on_open_change` when set.
+#[derive(Clone, Debug, Default)]
+pub struct DropdownMenuHandle(pub Rc<Cell<bool>>);
+
+impl DropdownMenuHandle {
+    /// New handle with the given initial open state.
+    #[must_use]
+    pub fn new(open: bool) -> DropdownMenuHandle {
+        DropdownMenuHandle(Rc::new(Cell::new(open)))
+    }
+
+    /// Current open state.
+    #[must_use]
+    pub fn get(&self) -> bool {
+        self.0.get()
+    }
+
+    /// Current open state (alias of [`Self::get`]).
+    #[must_use]
+    pub fn is_open(&self) -> bool {
+        self.0.get()
+    }
+
+    /// Set open state.
+    pub fn set(&self, open: bool) {
+        self.0.set(open);
+    }
+
+    /// Set open state (alias of [`Self::set`]).
+    pub fn set_open(&self, open: bool) {
+        self.0.set(open);
+    }
+
+    /// Open.
+    pub fn open(&self) {
+        self.0.set(true);
+    }
+
+    /// Close.
+    pub fn close(&self) {
+        self.0.set(false);
+    }
+
+    /// Toggle; returns the new state.
+    pub fn toggle(&self) -> bool {
+        let next = !self.0.get();
+        self.0.set(next);
+        next
+    }
+}
+
+/// Shared uncontrolled open state for `ContextMenu::uncontrolled`.
+pub type ContextMenuHandle = DropdownMenuHandle;
+
+/// Effective `(controlled, on_open_change)` for the layer (see
+/// [`DropdownMenuHandle`]); without a handle this is the `::new`
+/// behaviour unchanged.
+fn menu_effective_controlled(
+    handle: &Option<DropdownMenuHandle>,
+    open: Option<bool>,
+    handler: &Option<OpenChangeHandler>,
+) -> (Option<bool>, Option<OpenChangeHandler>) {
+    match handle {
+        Some(handle) => {
+            let handle = handle.clone();
+            let user = handler.clone();
+            (
+                Some(handle.get()),
+                Some(Rc::new(move |next, reason, window, cx| {
+                    handle.set(next);
+                    if let Some(user) = &user {
+                        user(next, reason, window, cx);
+                    }
+                })),
+            )
+        }
+        None => (open, handler.clone()),
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum MenuItemKind {
@@ -194,6 +279,8 @@ pub struct MenuConfig {
     /// pointer leaves its row (cancelled by entering the submenu
     /// surface or the safe triangle toward it).
     pub submenu_close_delay: Duration,
+    /// Requested writing direction (`Auto` = no mirroring).
+    pub direction: crate::text_engine::ParagraphDirection,
 }
 
 impl Default for MenuConfig {
@@ -217,7 +304,18 @@ impl MenuConfig {
             close_on_select: true,
             submenu_open_delay: Duration::from_millis(150),
             submenu_close_delay: Duration::from_millis(300),
+            direction: crate::text_engine::ParagraphDirection::Auto,
         }
+    }
+
+    /// Requested writing direction.
+    #[must_use]
+    pub const fn direction(
+        mut self,
+        direction: crate::text_engine::ParagraphDirection,
+    ) -> MenuConfig {
+        self.direction = direction;
+        self
     }
 
     /// Preferred placement.
@@ -288,6 +386,7 @@ impl MenuConfig {
             close_on_select: other.close_on_select,
             submenu_open_delay: other.submenu_open_delay,
             submenu_close_delay: other.submenu_close_delay,
+            direction: other.direction,
         }
     }
 }
@@ -324,6 +423,7 @@ pub struct DropdownMenu<V> {
     items: Vec<MenuItem<V>>,
     config: MenuConfig,
     on_select: Option<MenuSelectHandler<V>>,
+    handle: Option<DropdownMenuHandle>,
     open: Option<bool>,
     on_open_change: Option<OpenChangeHandler>,
     identity: Option<ElementId>,
@@ -342,6 +442,7 @@ impl<V> DropdownMenu<V> {
             items: Vec::new(),
             config: MenuConfig::new(),
             on_select: None,
+            handle: None,
             open: None,
             on_open_change: None,
             identity: None,
@@ -357,6 +458,29 @@ impl<V> DropdownMenu<V> {
             }
         }
         menu
+    }
+
+    /// Uncontrolled menu backed by a shared handle: the handle
+    /// value wins over any `.open(..)` prop, layer-driven
+    /// changes are written back to it, and `on_open_change`
+    /// (when set) still fires.
+    #[must_use]
+    pub fn uncontrolled(handle: DropdownMenuHandle) -> DropdownMenu<V> {
+        DropdownMenu {
+            handle: Some(handle),
+            ..DropdownMenu::new()
+        }
+    }
+
+    /// Requested writing direction (mirrors anchored
+    /// `Start`/`End` placements under RTL; `Auto` = unchanged).
+    #[must_use]
+    pub const fn direction(
+        mut self,
+        direction: crate::text_engine::ParagraphDirection,
+    ) -> DropdownMenu<V> {
+        self.config.direction = direction;
+        self
     }
 
     /// Trigger element.
@@ -520,6 +644,7 @@ fn menu_content_builder<V>(
     submenu_open_delay: Duration,
     submenu_close_delay: Duration,
     parent_actions: Option<LayerActions>,
+    direction: crate::text_engine::ParagraphDirection,
 ) -> OverlayContentBuilder
 where
     V: Clone + 'static,
@@ -781,6 +906,7 @@ where
                                 super::overlay_layer::LayerMode::Anchored,
                             )
                             .trigger_mode(TriggerMode::Programmatic)
+                            .direction(direction)
                             .initial_open(true)
                             .theme(Some(theme.clone()));
                             col = col.child(nested.into_any_element());
@@ -962,6 +1088,7 @@ where
         config.submenu_open_delay,
         config.submenu_close_delay,
         parent_actions,
+        config.direction,
     )
 }
 
@@ -991,6 +1118,7 @@ where
             self.config.submenu_open_delay,
             self.config.submenu_close_delay,
             None,
+            self.config.direction,
         );
         let exit = motion_cfg
             .and_then(|config| config.total_duration())
@@ -1000,6 +1128,14 @@ where
         crate::config::current()
             .overlay_defaults
             .apply(&mut overlay_cfg, &mut dismiss_cfg);
+        let (controlled_open, open_change) =
+            menu_effective_controlled(&self.handle, self.open, &self.on_open_change);
+        let mut accessibility = self.accessibility.clone();
+        accessibility.expanded = self
+            .handle
+            .as_ref()
+            .map_or(self.open, |handle| Some(handle.get()))
+            .or(accessibility.expanded);
         let layer = AnchoredLayer::new(
             trigger_el,
             builder,
@@ -1008,7 +1144,8 @@ where
             OverlayKind::Menu,
             super::overlay_layer::LayerMode::Anchored,
         )
-        .controlled(self.open, self.on_open_change.clone())
+        .controlled(controlled_open, open_change)
+        .direction(self.config.direction)
         .trigger_mode(self.trigger_mode)
         .trigger_focus(self.trigger_focus.clone())
         .id_hint(self.identity.clone())
@@ -1023,8 +1160,27 @@ where
         let menu_trigger =
             crate::interaction::OverlayTriggerBehavior::controlled(self.open.unwrap_or(false));
         let menu_open_change = self.on_open_change.clone();
-        let menu_handler: crate::semantic_actions::SemanticActionHandler =
+        let menu_handle = self.handle.clone();
+        let menu_handler: crate::semantic_actions::SemanticActionHandler = {
+            let handle = menu_handle.clone();
             std::rc::Rc::new(move |action, _bounds, window, cx| {
+                if let Some(handle) = &handle {
+                    // Handle-backed: semantic actions drive the
+                    // handle even without an `on_open_change`.
+                    let mut behavior =
+                        crate::interaction::OverlayTriggerBehavior::controlled(handle.get());
+                    let next = behavior.handle_action(action)?;
+                    handle.set(next);
+                    if let Some(handler) = &menu_open_change {
+                        handler(
+                            next,
+                            crate::overlay::DismissReason::Programmatic,
+                            window,
+                            cx,
+                        );
+                    }
+                    return Ok(());
+                }
                 let Some(handler) = &menu_open_change else {
                     return Err(crate::semantic_actions::ActionError::Unsupported);
                 };
@@ -1037,10 +1193,11 @@ where
                     cx,
                 );
                 Ok(())
-            });
+            })
+        };
         crate::accessibility::wrap_accessible_with_actions(
             layer.into_any_element(),
-            self.accessibility.clone(),
+            accessibility,
             self.trigger_focus.clone(),
             menu_handler,
         )
@@ -1060,6 +1217,26 @@ impl<V> ContextMenu<V> {
         let mut inner = DropdownMenu::new();
         inner.trigger_mode = TriggerMode::ContextMenu;
         ContextMenu { inner }
+    }
+
+    /// Uncontrolled context menu backed by a shared handle
+    /// (handle wins over `.open(..)`; `on_open_change` still
+    /// fires when set).
+    #[must_use]
+    pub fn uncontrolled(handle: ContextMenuHandle) -> ContextMenu<V> {
+        let mut inner = DropdownMenu::uncontrolled(handle);
+        inner.trigger_mode = TriggerMode::ContextMenu;
+        ContextMenu { inner }
+    }
+
+    /// Requested writing direction (forwarded to the menu).
+    #[must_use]
+    pub fn direction(
+        mut self,
+        direction: crate::text_engine::ParagraphDirection,
+    ) -> ContextMenu<V> {
+        self.inner = self.inner.direction(direction);
+        self
     }
 
     /// Trigger area element (right-click target).

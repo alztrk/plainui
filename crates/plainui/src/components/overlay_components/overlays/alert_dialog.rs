@@ -10,6 +10,10 @@ use std::rc::Rc;
 
 use super::dialog::*;
 
+/// Shared uncontrolled open state for
+/// [`AlertDialog::uncontrolled`] (same handle type as `Dialog`).
+pub type AlertDialogHandle = DialogHandle;
+
 /// Alert dialog: a Dialog preset with strict dismissal by default
 /// and confirm/cancel actions. It never performs destructive work
 /// itself — actions run only through user callbacks.
@@ -39,6 +43,29 @@ impl AlertDialog {
             on_cancel: None,
             destructive: false,
         }
+    }
+
+    /// Uncontrolled alert dialog backed by a shared handle
+    /// (handle wins over `.open(..)`; `on_open_change` still
+    /// fires when set).
+    #[must_use]
+    pub fn uncontrolled(handle: AlertDialogHandle) -> AlertDialog {
+        let mut alert = AlertDialog::new();
+        alert.dialog = Dialog::uncontrolled(handle);
+        // `uncontrolled` re-runs Dialog::new, which would lose the
+        // alert presets set above; re-apply them.
+        alert.dialog.kind = OverlayKind::AlertDialog;
+        alert.dialog.accessibility = AccessibilityInfo::for_role(SemanticRole::AlertDialog);
+        alert.dialog.close_button = false;
+        alert.dialog.config.dismiss = DismissConfig::strict().on_escape(true);
+        alert
+    }
+
+    /// Requested writing direction (forwarded to the dialog).
+    #[must_use]
+    pub fn direction(mut self, direction: crate::text_engine::ParagraphDirection) -> AlertDialog {
+        self.dialog = self.dialog.direction(direction);
+        self
     }
 
     /// Title text.

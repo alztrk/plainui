@@ -1280,7 +1280,7 @@ pub static COMPONENT_METADATA: &[ComponentMetadata] = &[
         "Multi-line text editing with caret-line scrolling.",
         &["leading", "trailing"],
         Some("editable"),
-        &["rows", "validation states"],
+        &["rows", "resize_rows", "resize_width", "validation states"],
         &["SetText", "SetTextSelection"],
     ),
     entry(

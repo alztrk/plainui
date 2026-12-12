@@ -206,82 +206,7 @@ impl Render for TextInputState {
         let field = (*self.styles)
             .apply_all(element, &theme, self.disabled)
             .into_any_element();
-        let field = if let Some((min, max)) = self.resize_limits
-            && !self.disabled
-        {
-            let owner = format!("textarea-resize:{:?}", cx.entity_id());
-            let down_owner = owner.clone();
-            let up_owner = owner.clone();
-            let release = move |this: &mut Self,
-                                _: &gpui::MouseUpEvent,
-                                window: &mut Window,
-                                _: &mut Context<Self>| {
-                crate::pointer_capture::release(window, &up_owner);
-                this.resize_origin = None;
-            };
-            let resize = cx.listener(move |this, event: &gpui::MouseMoveEvent, _, cx| {
-                if let Some((start, rows)) = this.resize_origin {
-                    let delta =
-                        f32::from(event.position.y - start) / f32::from(line_height_px).max(1.0);
-                    let next = rows
-                        .saturating_add_signed(delta.round() as isize)
-                        .clamp(min, max);
-                    if next != this.rows {
-                        this.rows = next;
-                        cx.notify();
-                    }
-                }
-            });
-            let grip = div()
-                .id("resize-rows")
-                .absolute()
-                .right_0()
-                .bottom_0()
-                .size(tokens.spacing(5.0))
-                .cursor(gpui::CursorStyle::ResizeUpDown)
-                .occlude()
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {
-                        if crate::pointer_capture::acquire(window, down_owner.clone(), |_, _| {}) {
-                            this.resize_origin = Some((event.position.y, this.rows));
-                            cx.stop_propagation();
-                        }
-                    }),
-                )
-                .on_mouse_up(MouseButton::Left, cx.listener(release.clone()))
-                .on_mouse_up_out(MouseButton::Left, cx.listener(release))
-                .child(
-                    gpui::canvas(|_, _, _| (), {
-                        let color = theme.colors.get(SemanticColor::MutedForeground);
-                        move |bounds, (), window, _| {
-                            for (length, inset) in [(10.0, 9.0), (6.0, 6.0)] {
-                                let start = point(
-                                    bounds.right() - px(length + 5.0),
-                                    bounds.bottom() - px(inset),
-                                );
-                                window.paint_quad(gpui::fill(
-                                    gpui::Bounds::new(start, gpui::size(px(length), px(1.0))),
-                                    color,
-                                ));
-                            }
-                            window.on_mouse_event(
-                                move |event: &gpui::MouseMoveEvent, phase, window, cx| {
-                                    if phase == gpui::DispatchPhase::Capture
-                                        && crate::pointer_capture::is_owner(window, &owner)
-                                    {
-                                        resize(event, window, cx);
-                                    }
-                                },
-                            );
-                        }
-                    })
-                    .size_full(),
-                );
-            div().relative().child(field).child(grip).into_any_element()
-        } else {
-            field
-        };
+        let field = self.resizable_field(field, &theme, line_height_px, cx);
         let input_entity = cx.entity();
         let semantic_entity = cx.entity();
         crate::accessibility::AccessibleElement::with_dynamic(
@@ -350,6 +275,131 @@ impl Render for TextInputState {
             }
         })
         .into_any_element()
+    }
+}
+
+impl TextInputState {
+    fn resizable_field(
+        &self,
+        field: gpui::AnyElement,
+        theme: &crate::theme::Theme,
+        line_height_px: gpui::Pixels,
+        cx: &Context<Self>,
+    ) -> gpui::AnyElement {
+        if self.resize_width.is_none() && self.resize_limits.is_none() {
+            return field;
+        }
+        let tokens = &theme.tokens;
+        let horizontal = self
+            .resize_width
+            .as_ref()
+            .is_some_and(|width| width.min < width.max);
+        let vertical = self.resize_limits.is_some();
+        let mut container = div().relative();
+        if let Some(width) = &self.resize_width {
+            container = container
+                .w(width.current)
+                .max_w(gpui::relative(1.0))
+                .min_w(px(0.0));
+        }
+        if self.disabled || !(horizontal || vertical) {
+            return container.child(field).into_any_element();
+        }
+        let cursor = if horizontal && vertical {
+            gpui::CursorStyle::ResizeUpLeftDownRight
+        } else if horizontal {
+            gpui::CursorStyle::ResizeLeftRight
+        } else {
+            gpui::CursorStyle::ResizeUpDown
+        };
+        let owner = format!("textarea-resize:{:?}", cx.entity_id());
+        let down_owner = owner.clone();
+        let up_owner = owner.clone();
+        let release = move |this: &mut Self,
+                            _: &gpui::MouseUpEvent,
+                            window: &mut Window,
+                            _: &mut Context<Self>| {
+            crate::pointer_capture::release(window, &up_owner);
+            this.resize_origin = None;
+        };
+        let resize = cx.listener(move |this, event: &gpui::MouseMoveEvent, _, cx| {
+            this.resize_to(event.position, line_height_px, cx);
+        });
+        let grip = div()
+            .id("textarea-resize")
+            .absolute()
+            .right_0()
+            .bottom_0()
+            .size(tokens.spacing(5.0))
+            .cursor(cursor)
+            .occlude()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {
+                    let input = cx.weak_entity();
+                    if crate::pointer_capture::acquire(window, down_owner.clone(), move |_, app| {
+                        if let Some(input) = input.upgrade() {
+                            input.update(app, |state, _| state.resize_origin = None);
+                        }
+                    }) {
+                        // Start from the actual viewport when the parent has narrowed the field.
+                        this.resize_origin = Some(ResizeOrigin {
+                            pointer: event.position,
+                            rows: this.rows,
+                            width: this.scroll_handle.bounds().size.width,
+                        });
+                        cx.stop_propagation();
+                    }
+                }),
+            )
+            .on_mouse_up(MouseButton::Left, cx.listener(release.clone()))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(release))
+            .child(
+                gpui::canvas(|_, _, _| (), {
+                    let color = theme.colors.get(SemanticColor::MutedForeground);
+                    move |bounds, (), window, _| {
+                        paint_resize_grip(bounds, horizontal, vertical, color, window);
+                        window.on_mouse_event(
+                            move |event: &gpui::MouseMoveEvent, phase, window, cx| {
+                                if phase == gpui::DispatchPhase::Capture
+                                    && crate::pointer_capture::is_owner(window, &owner)
+                                {
+                                    resize(event, window, cx);
+                                }
+                            },
+                        );
+                    }
+                })
+                .size_full(),
+            );
+        container.child(field).child(grip).into_any_element()
+    }
+}
+
+fn paint_resize_grip(
+    bounds: gpui::Bounds<gpui::Pixels>,
+    horizontal: bool,
+    vertical: bool,
+    color: gpui::Hsla,
+    window: &mut Window,
+) {
+    for row in 0_u8..3 {
+        for col in 0..(3 - row) {
+            if (!horizontal && col > 0) || (!vertical && row > 0) {
+                continue;
+            }
+            let start = point(
+                bounds.right() - px(6.0 + 4.0 * f32::from(col)),
+                bounds.bottom() - px(6.0 + 4.0 * f32::from(row)),
+            );
+            window.paint_quad(
+                gpui::fill(
+                    gpui::Bounds::new(start, gpui::size(px(2.0), px(2.0))),
+                    color,
+                )
+                .corner_radii(px(1.0)),
+            );
+        }
     }
 }
 

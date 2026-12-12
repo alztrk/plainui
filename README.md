@@ -135,7 +135,9 @@ Implemented today (foundation + core, summarised):
   with draggable scrollbars. Bind a variable-height list and
   `Scrollbar::vertical_list` to clones of the same GPUI `ListState`.
 - `TextInputState::multiline(cx, 4).resize_rows(2, 12)` enables vertical
-  resizing in whole rows. Without `resize_rows`, the row count stays fixed.
+  resizing in whole rows. Use `.resize_width(px(420.0), px(200.0)..=px(720.0))`
+  for horizontal resizing in logical pixels. Combine both builders for a
+  two-axis corner grip. Each axis stays fixed unless enabled.
 - `Spinner::new("loading").variant(SpinnerVariant::Dots)` selects dots.
   Other variants are `Spokes` and `Bars`. Both `Spinner` and `Skeleton`
   accept `.duration(std::time::Duration::from_millis(1200))`.

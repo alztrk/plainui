@@ -347,6 +347,15 @@ impl gpui::Element for TextPaintElement {
             window.paint_quad(cursor.clone());
         }
         self.input.update(cx, |state, _cx| {
+            // Wrapped lines determine the following layout's scroll extent and caret position.
+            if state.multiline
+                && (state.last_lines.len() != prepaint.lines.len()
+                    || state
+                        .last_bounds
+                        .is_some_and(|last| last.size.width != bounds.size.width))
+            {
+                crate::motion::request_frame_coalesced(window);
+            }
             state.last_lines.clone_from(&prepaint.lines);
             state.last_bounds = Some(bounds);
         });

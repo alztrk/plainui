@@ -551,12 +551,9 @@ impl Showcase {
             .gap(theme.tokens.spacing(6.0))
             .child(
                 self.section(
-                    "Resize vertically",
-                    self.preview(
-                        div()
-                            .w(px(420.0))
-                            .child(col(theme).child(self.textarea_input.clone())),
-                    ),
+                    "Resize horizontally and vertically",
+                    self.preview(self.textarea_input.clone())
+                        .max_w(plainui::gpui::relative(1.0)),
                 ),
             )
     }

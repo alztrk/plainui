@@ -749,6 +749,7 @@ impl Showcase {
         let textarea_input = cx.new(|cx| {
             TextInputState::multiline(cx, 4)
                 .resize_rows(2, 12)
+                .resize_width(px(420.0), px(200.0)..=px(720.0))
                 .initial_value("Two editable lines.\nContinue typing here.")
                 .placeholder("Write something…")
         });

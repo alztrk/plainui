@@ -14,6 +14,19 @@ use std::time::Duration;
 use super::config::*;
 use super::validation::*;
 
+pub(super) struct ResizeWidth {
+    pub(super) current: Pixels,
+    pub(super) min: Pixels,
+    pub(super) max: Pixels,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct ResizeOrigin {
+    pub(super) pointer: Point<Pixels>,
+    pub(super) rows: usize,
+    pub(super) width: Pixels,
+}
+
 /// Editable text-input entity (single-line `Input` and multi-line
 /// `Textarea` are both this type; see the [`Input`]/[`Textarea`] aliases).
 #[allow(clippy::struct_excessive_bools)] // independent input mode flags
@@ -31,7 +44,8 @@ pub struct TextInputState {
     pub(super) multiline: bool,
     pub(super) rows: usize,
     pub(super) resize_limits: Option<(usize, usize)>,
-    pub(super) resize_origin: Option<(gpui::Pixels, usize)>,
+    pub(super) resize_width: Option<ResizeWidth>,
+    pub(super) resize_origin: Option<ResizeOrigin>,
     pub(super) password: bool,
     pub(super) readonly: bool,
     pub(super) disabled: bool,
@@ -92,6 +106,7 @@ impl TextInputState {
             multiline: false,
             rows: 1,
             resize_limits: None,
+            resize_width: None,
             resize_origin: None,
             password: false,
             readonly: false,
@@ -165,6 +180,60 @@ impl TextInputState {
             self.resize_limits = (min < max).then_some((min, max));
         }
         self
+    }
+
+    /// Enable horizontal resizing of a multiline input in logical pixels.
+    /// Combine with `resize_rows` to resize both axes from the same corner.
+    /// The parent can constrain the rendered width below the requested size.
+    #[must_use]
+    pub fn resize_width(
+        mut self,
+        initial: Pixels,
+        limits: std::ops::RangeInclusive<Pixels>,
+    ) -> Self {
+        if self.multiline {
+            let (min, max) = limits.into_inner();
+            let min = min.max(gpui::px(1.0));
+            let max = max.max(min);
+            self.resize_width = Some(ResizeWidth {
+                current: initial.clamp(min, max),
+                min,
+                max,
+            });
+        }
+        self
+    }
+
+    pub(super) fn resize_to(
+        &mut self,
+        pointer: Point<Pixels>,
+        line_height: Pixels,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(start) = self.resize_origin else {
+            return;
+        };
+        let delta = pointer - start.pointer;
+        let mut changed = false;
+        if let Some((min, max)) = self.resize_limits {
+            let rows = usize::from((delta.y.abs() / f32::from(line_height).max(1.0)).round());
+            let next = if delta.y < Pixels::ZERO {
+                start.rows.saturating_sub(rows)
+            } else {
+                start.rows.saturating_add(rows)
+            }
+            .clamp(min, max);
+            changed = next != self.rows;
+            self.rows = next;
+        }
+        if let Some(width) = &mut self.resize_width {
+            let next = (start.width + delta.x).clamp(width.min, width.max);
+            changed |= next != width.current;
+            width.current = next;
+        }
+        if changed {
+            cx.notify();
+        }
     }
 
     /// Replace the theme after creation (notifies observers).

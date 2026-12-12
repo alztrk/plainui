@@ -131,10 +131,15 @@ impl Render for TextInputState {
                 }
             }
         }
+        // items_start (not stretch) so the paint element's full content
+        // height counts toward the scroll extent; stretch would pin the
+        // wrapper to the viewport height and clamp the offset to zero.
+        // The leading/trailing row below overrides with items_center.
         let mut element = div()
             .id(&self.focus_handle)
             .key_context("PlainUiTextInput")
             .flex()
+            .items_start()
             .bg(bg)
             .border_1()
             .border_color(border_colour)
@@ -261,7 +266,7 @@ impl Render for TextInputState {
                         .justify_end()
                         .pt(tokens.spacing(1.0))
                         .typography_token(
-                            &tokens,
+                            tokens,
                             crate::tokens::TextSize::Sm,
                             crate::tokens::Weight::Normal,
                             LineHeight::Snug,

@@ -4,10 +4,7 @@
 //! while loading (when `.block_input(true)`, the default); the
 //! rest of the application stays interactive.
 
-use gpui::{
-    AnyElement, ElementId, InteractiveElement, IntoElement, ParentElement,
-    StatefulInteractiveElement, Styled, div,
-};
+use gpui::{AnyElement, ElementId, InteractiveElement, IntoElement, ParentElement, Styled, div};
 
 use crate::components::display::spinner::Spinner;
 use crate::semantic::SemanticColor;

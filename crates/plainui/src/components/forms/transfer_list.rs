@@ -122,21 +122,21 @@ impl TransferListState {
 
     /// Items that cannot be marked/moved.
     #[must_use]
-    pub fn disabled_items(mut self, items: Vec<String>) -> TransferListState {
+    pub fn disabled_items(self, items: Vec<String>) -> TransferListState {
         *self.disabled_items.borrow_mut() = items.into_iter().collect();
         self
     }
 
     /// Disabled state (all moves blocked).
     #[must_use]
-    pub fn disabled(mut self, disabled: bool) -> TransferListState {
+    pub fn disabled(self, disabled: bool) -> TransferListState {
         self.disabled.set(disabled);
         self
     }
 
     /// Theme.
     #[must_use]
-    pub fn theme(mut self, theme: Theme) -> TransferListState {
+    pub fn theme(self, theme: Theme) -> TransferListState {
         *self.theme.borrow_mut() = Some(theme);
         self
     }
@@ -144,19 +144,11 @@ impl TransferListState {
     /// Change handler.
     #[must_use]
     pub fn on_change(
-        mut self,
+        self,
         handler: impl Fn(&[String], &[String], &mut Window, &mut App) + 'static,
     ) -> TransferListState {
         *self.on_change.borrow_mut() = Some(Rc::new(handler));
         self
-    }
-
-    fn fire(&self, window: &mut Window, app: &mut App) {
-        if let Some(handler) = &*self.on_change.borrow() {
-            let available = self.available.borrow().clone();
-            let selected = self.selected.borrow().clone();
-            handler(&available, &selected, window, app);
-        }
     }
 
     /// Apply a move; returns the change handler to fire

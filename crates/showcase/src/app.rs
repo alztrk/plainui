@@ -204,18 +204,6 @@ impl Page {
         Page::ToggleButton,
     ];
 
-    pub const FORMS: [Page; 9] = [
-        Page::Input,
-        Page::Textarea,
-        Page::Label,
-        Page::Checkbox,
-        Page::Radio,
-        Page::Switch,
-        Page::Slider,
-        Page::Select,
-        Page::NumberInput,
-    ];
-
     pub const INPUTS: [Page; 22] = [
         Page::Input,
         Page::Field,
@@ -847,7 +835,14 @@ fn page_aliases(page: Page) -> &'static [&'static str] {
         Page::HotkeyInput => &["hotkey", "shortcut", "keybinding"],
         Page::TreeSelect => &["treeselect", "tree select"],
         Page::TransferList => &["transfer", "transferlist", "dual list"],
-        Page::ColorPickerPage => &["color", "colour", "picker"],
+        Page::ColorPickerPage => &[
+            "color",
+            "colour",
+            "picker",
+            "colorpicker",
+            "color picker",
+            "colour picker",
+        ],
         Page::CircularProgress => &["circular", "ring progress", "progressring"],
         Page::LoadingOverlay => &["loading overlay", "busy"],
         Page::Combobox => &["combobox", "combo box"],
@@ -868,7 +863,6 @@ fn page_aliases(page: Page) -> &'static [&'static str] {
         Page::TreeGridPage => &["treegrid", "tree grid"],
         Page::DataGridPage => &["datagrid", "data grid"],
         Page::Dropzone => &["dropzone", "file drop"],
-        Page::ColorPickerPage => &["colorpicker", "color picker", "colour picker"],
         Page::ColorInputPage => &["colorinput", "color input", "hex"],
         Page::ColorPalettePage => &["colorpalette", "palette"],
         Page::ColorSwatchPage => &["colorswatch", "swatch"],

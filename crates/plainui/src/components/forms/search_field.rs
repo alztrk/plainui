@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use gpui::{
     App, AppContext, Context, Entity, FocusHandle, Focusable, InteractiveElement, IntoElement,
-    ParentElement, Render, StatefulInteractiveElement, Styled, Window, div, px,
+    ParentElement, Render, Styled, Window, div, px,
 };
 
 use crate::components::forms::text_input::TextInputState;
@@ -158,42 +158,42 @@ impl SearchFieldState {
 
     /// Placeholder text shown while empty.
     #[must_use]
-    pub fn placeholder(mut self, placeholder: impl Into<String>) -> SearchFieldState {
+    pub fn placeholder(self, placeholder: impl Into<String>) -> SearchFieldState {
         *self.core.placeholder.borrow_mut() = placeholder.into();
         self
     }
 
     /// Disabled state.
     #[must_use]
-    pub fn disabled(mut self, disabled: bool) -> SearchFieldState {
+    pub fn disabled(self, disabled: bool) -> SearchFieldState {
         self.core.disabled.set(disabled);
         self
     }
 
     /// Read-only state.
     #[must_use]
-    pub fn read_only(mut self, read_only: bool) -> SearchFieldState {
+    pub fn read_only(self, read_only: bool) -> SearchFieldState {
         self.core.read_only.set(read_only);
         self
     }
 
     /// Loading presentation (spinner).
     #[must_use]
-    pub fn loading(mut self, loading: bool) -> SearchFieldState {
+    pub fn loading(self, loading: bool) -> SearchFieldState {
         self.core.loading.set(loading);
         self
     }
 
     /// Escape clears the field (default `true`).
     #[must_use]
-    pub fn clear_on_escape(mut self, clear: bool) -> SearchFieldState {
+    pub fn clear_on_escape(self, clear: bool) -> SearchFieldState {
         self.core.clear_on_escape.set(clear);
         self
     }
 
     /// Theme for icon colours.
     #[must_use]
-    pub fn theme(mut self, theme: Theme) -> SearchFieldState {
+    pub fn theme(self, theme: Theme) -> SearchFieldState {
         *self.core.theme.borrow_mut() = Some(theme);
         self
     }
@@ -201,7 +201,7 @@ impl SearchFieldState {
     /// Change handler (fires on every edit).
     #[must_use]
     pub fn on_change(
-        mut self,
+        self,
         handler: impl Fn(&str, &mut Window, &mut App) + 'static,
     ) -> SearchFieldState {
         *self.core.on_change.borrow_mut() = Some(Rc::new(handler));
@@ -211,7 +211,7 @@ impl SearchFieldState {
     /// Submit handler (fires on Enter).
     #[must_use]
     pub fn on_submit(
-        mut self,
+        self,
         handler: impl Fn(&str, &mut Window, &mut App) + 'static,
     ) -> SearchFieldState {
         *self.core.on_submit.borrow_mut() = Some(Rc::new(handler));
@@ -220,10 +220,7 @@ impl SearchFieldState {
 
     /// Clear handler (fires from the clear button / Escape-clear).
     #[must_use]
-    pub fn on_clear(
-        mut self,
-        handler: impl Fn(&mut Window, &mut App) + 'static,
-    ) -> SearchFieldState {
+    pub fn on_clear(self, handler: impl Fn(&mut Window, &mut App) + 'static) -> SearchFieldState {
         *self.core.on_clear.borrow_mut() = Some(Rc::new(handler));
         self
     }

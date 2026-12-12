@@ -488,7 +488,7 @@ impl<V> Select<V> {
     /// values: a non-interactive header row appears above the
     /// group's first option in the popup. Values keep their
     /// flat order and indexes (keyboard/typeahead unchanged).
-    #[must_use]
+
     pub fn group(mut self, label: impl Into<gpui::SharedString>, values: Vec<V>) -> Select<V> {
         self.groups.push(SelectGroup::new(label, values));
         self
@@ -506,6 +506,8 @@ impl<V> Select<V> {
         self
     }
 
+    /// Add a single option.
+    #[must_use]
     pub fn option(mut self, value: V, label: impl Into<gpui::SharedString>) -> Select<V> {
         self.options.push((value, label.into()));
         self

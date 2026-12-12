@@ -9,11 +9,10 @@
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
-use std::sync::Arc;
 
 use gpui::{
     App, AppContext, Context, Entity, FocusHandle, Focusable, InteractiveElement, IntoElement,
-    ParentElement, Render, StatefulInteractiveElement, Styled, Window, div, px,
+    ParentElement, Render, Styled, Window, div, px,
 };
 
 use crate::components::display::chip::Chip;
@@ -161,7 +160,7 @@ impl TagsInputState {
     }
 
     /// Remove the tag at `index` (out-of-range is ignored).
-    pub fn remove_tag(&mut self, index: usize, cx: &mut Context<Self>) {
+    pub fn remove_tag(&mut self, index: usize, _cx: &mut Context<Self>) {
         let mut tags = self.core.tags.borrow_mut();
         if index < tags.len() {
             tags.remove(index);
@@ -178,42 +177,42 @@ impl TagsInputState {
 
     /// Placeholder for the entry field.
     #[must_use]
-    pub fn placeholder(mut self, placeholder: impl Into<String>) -> TagsInputState {
+    pub fn placeholder(self, placeholder: impl Into<String>) -> TagsInputState {
         *self.core.placeholder.borrow_mut() = placeholder.into();
         self
     }
 
     /// Disabled state.
     #[must_use]
-    pub fn disabled(mut self, disabled: bool) -> TagsInputState {
+    pub fn disabled(self, disabled: bool) -> TagsInputState {
         self.core.disabled.set(disabled);
         self
     }
 
     /// Read-only state (tags shown, entry/removal blocked).
     #[must_use]
-    pub fn read_only(mut self, read_only: bool) -> TagsInputState {
+    pub fn read_only(self, read_only: bool) -> TagsInputState {
         self.core.read_only.set(read_only);
         self
     }
 
     /// Allow duplicate tags (default false).
     #[must_use]
-    pub fn allow_duplicates(mut self, allow: bool) -> TagsInputState {
+    pub fn allow_duplicates(self, allow: bool) -> TagsInputState {
         self.core.allow_duplicates.set(allow);
         self
     }
 
     /// Maximum tag count (default unbounded).
     #[must_use]
-    pub fn max_tags(mut self, max: usize) -> TagsInputState {
+    pub fn max_tags(self, max: usize) -> TagsInputState {
         self.core.max_tags.set(max);
         self
     }
 
     /// Maximum tag length in characters (0 = unbounded, default).
     #[must_use]
-    pub fn max_length(mut self, max: usize) -> TagsInputState {
+    pub fn max_length(self, max: usize) -> TagsInputState {
         self.core.max_length.set(max);
         self
     }
@@ -221,7 +220,7 @@ impl TagsInputState {
     /// Extra delimiters that split pasted/submitted text into
     /// tags (comma is always a delimiter).
     #[must_use]
-    pub fn delimiters(mut self, delimiters: Vec<char>) -> TagsInputState {
+    pub fn delimiters(self, delimiters: Vec<char>) -> TagsInputState {
         let mut all = vec![','];
         for ch in delimiters {
             if !all.contains(&ch) {
@@ -234,7 +233,7 @@ impl TagsInputState {
 
     /// Theme.
     #[must_use]
-    pub fn theme(mut self, theme: Theme) -> TagsInputState {
+    pub fn theme(self, theme: Theme) -> TagsInputState {
         *self.core.theme.borrow_mut() = Some(theme);
         self
     }
@@ -243,7 +242,7 @@ impl TagsInputState {
     /// performed through the UI).
     #[must_use]
     pub fn on_change(
-        mut self,
+        self,
         handler: impl Fn(&[String], &mut Window, &mut App) + 'static,
     ) -> TagsInputState {
         *self.core.on_change.borrow_mut() = Some(Rc::new(handler));

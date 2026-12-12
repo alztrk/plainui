@@ -614,7 +614,7 @@ impl<V> Combobox<V> {
     /// Labelled option group (sticky header row in the popup).
     /// Headers track the filtered list, so a group whose options
     /// are all filtered out shows no header.
-    #[must_use]
+
     pub fn group(mut self, label: impl Into<gpui::SharedString>, values: Vec<V>) -> Combobox<V> {
         self.groups
             .push(crate::components::forms::select::SelectGroup::new(
@@ -639,6 +639,8 @@ impl<V> Combobox<V> {
         self
     }
 
+    /// Add a single option.
+    #[must_use]
     pub fn option(mut self, value: V, label: impl Into<gpui::SharedString>) -> Combobox<V> {
         self.options.push((value, label.into()));
         self

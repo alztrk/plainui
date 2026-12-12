@@ -1,0 +1,33 @@
+name: Bug report
+description: Report a reproducible problem in PlainUI
+labels: ["bug"]
+body:
+  - type: textarea
+    attributes:
+      label: What happened?
+      description: Describe the problem and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Reproduction
+      description: Minimal Rust code (or steps) that reproduces the problem. A `cargo run -p plainui-showcase` observation is also useful.
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: OS and Rust version
+      placeholder: "e.g. Windows 11, rustc 1.100.1"
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: PlainUI / GPUI version
+      description: From Cargo.toml or Cargo.lock (PlainUI is pinned to gpui =0.3.0).
+      placeholder: "e.g. plainui from this main, gpui 0.3.0"
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Check output
+      description: Full output of the failing check (fmt/clippy/check/test), if applicable. Note any sccache/RUSTC_WRAPPER involvement.

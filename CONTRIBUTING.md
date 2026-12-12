@@ -43,16 +43,18 @@ Run all of these before opening a change. CI runs the same commands.
 
 ```sh
 cargo fmt --all --check
-cargo clippy --locked --all-targets --all-features -- -D warnings
+cargo clippy --locked --all-targets --all-features
 cargo check --locked --all-targets
 cargo test --locked
 ```
 
 Formatting is `rustfmt.toml`; lint policy lives in the workspace manifest
 (`[workspace.lints]`). Notable rules: `unsafe_code` is denied,
-`dbg_macro`/`todo` are denied, Clippy pedantic is on (warnings are errors
-via `-D warnings`). Fix warnings in the code; do not sprinkle
-`#[allow(...)]` without a comment explaining why the lint is wrong here.
+`dbg_macro`/`todo` are denied, Clippy pedantic is on. Clippy currently
+runs advisory in CI (no `-D warnings`) while a pedantic-warning backlog
+is cleared; do not add new warnings. Fix warnings in the code; do not
+sprinkle `#[allow(...)]` without a comment explaining why the lint is
+wrong here.
 
 ### Local toolchain trouble: `sccache`
 

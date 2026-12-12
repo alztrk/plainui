@@ -58,21 +58,6 @@ impl EditableCore {
         }
         Ok(())
     }
-
-    fn cancel(&self, app: &mut App) {
-        self.editing.set(false);
-        *self.error.borrow_mut() = None;
-        if let Some(input) = self.input.borrow().clone() {
-            let value = self.value.borrow().clone();
-            input.update(app, |state, cx| {
-                let _ = state.set_value(value);
-                cx.notify();
-            });
-        }
-        if let Some(weak) = self.weak_self.borrow().clone() {
-            let _ = weak.update(app, |_this, cx| cx.notify());
-        }
-    }
 }
 
 /// Inline-editable text entity.
@@ -213,7 +198,7 @@ impl EditableTextState {
 
     /// Read-only: never enters edit mode.
     #[must_use]
-    pub fn read_only(mut self, read_only: bool) -> EditableTextState {
+    pub fn read_only(self, read_only: bool) -> EditableTextState {
         self.core.read_only.set(read_only);
         self
     }
@@ -221,7 +206,7 @@ impl EditableTextState {
     /// Commit on blur (default true). Validation failure still
     /// keeps the editor open.
     #[must_use]
-    pub fn commit_on_blur(mut self, commit: bool) -> EditableTextState {
+    pub fn commit_on_blur(self, commit: bool) -> EditableTextState {
         self.core.commit_on_blur.set(commit);
         self
     }
@@ -230,7 +215,7 @@ impl EditableTextState {
     /// message under the editor.
     #[must_use]
     pub fn validate(
-        mut self,
+        self,
         validator: impl Fn(&str) -> Result<(), String> + 'static,
     ) -> EditableTextState {
         *self.core.validate.borrow_mut() = Some(Rc::new(validator));
@@ -239,7 +224,7 @@ impl EditableTextState {
 
     /// Theme.
     #[must_use]
-    pub fn theme(mut self, theme: Theme) -> EditableTextState {
+    pub fn theme(self, theme: Theme) -> EditableTextState {
         *self.core.theme.borrow_mut() = Some(theme);
         self
     }
@@ -247,7 +232,7 @@ impl EditableTextState {
     /// Commit handler.
     #[must_use]
     pub fn on_commit(
-        mut self,
+        self,
         handler: impl Fn(&str, &mut Window, &mut App) + 'static,
     ) -> EditableTextState {
         *self.core.on_commit.borrow_mut() = Some(Rc::new(handler));

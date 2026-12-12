@@ -18,6 +18,8 @@ rust-version = "1.100"
 description = "PlainUI is a native, customizable UI library for GPUI"
 # License: MIT, selected by the project owner (see LICENSE and README.md).
 license = "MIT"
+keywords = ["gui", "ui", "widgets", "design-system", "gpui"]
+categories = ["gui"]
 # Repository/authors: intentionally not set until the public repository
 # and ownership are decided by the project owner.
 
@@ -86,6 +88,10 @@ module_name_repetitions = "allow"
 # Prose words like "PlainUI"/"WebView" in doc comments are not code
 # identifiers; backticking product names everywhere hurts readability.
 doc_markdown = "allow"
+# Generated icon indexes (scripts/generate_icon_packs.py) emit plain
+# byte offsets; module-level allows do not cross include!() spans, so
+# this lint is allowed workspace-wide instead of 39k generated warnings.
+unreadable_literal = "allow"
 
 [profile.dev]
 # Keep debug builds usable without hiding real defects. No global

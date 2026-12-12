@@ -13,7 +13,7 @@ use std::rc::Rc;
 
 use gpui::{
     App, AppContext, Context, ExternalPaths, InteractiveElement, IntoElement, ParentElement,
-    StatefulInteractiveElement, Styled, Window, div, px,
+    Styled, Window, div, px,
 };
 
 use crate::components::actions::button::Button;
@@ -172,42 +172,43 @@ impl FileInputState {
                     }
                 });
             }
-        });
+        })
+        .detach();
     }
 
     // -- configuration builders --
 
     /// Allow multiple selection.
     #[must_use]
-    pub fn multiple(mut self, multiple: bool) -> FileInputState {
+    pub fn multiple(self, multiple: bool) -> FileInputState {
         self.multiple.set(multiple);
         self
     }
 
     /// Allow selecting directories as well as files.
     #[must_use]
-    pub fn directories(mut self, directories: bool) -> FileInputState {
+    pub fn directories(self, directories: bool) -> FileInputState {
         self.directories.set(directories);
         self
     }
 
     /// Dialog prompt title.
     #[must_use]
-    pub fn prompt(mut self, prompt: impl Into<String>) -> FileInputState {
+    pub fn prompt(self, prompt: impl Into<String>) -> FileInputState {
         *self.prompt.borrow_mut() = Some(prompt.into());
         self
     }
 
     /// Disabled state (Browse blocked).
     #[must_use]
-    pub fn disabled(mut self, disabled: bool) -> FileInputState {
+    pub fn disabled(self, disabled: bool) -> FileInputState {
         self.disabled.set(disabled);
         self
     }
 
     /// Theme.
     #[must_use]
-    pub fn theme(mut self, theme: Theme) -> FileInputState {
+    pub fn theme(self, theme: Theme) -> FileInputState {
         *self.theme.borrow_mut() = Some(theme);
         self
     }
@@ -215,7 +216,7 @@ impl FileInputState {
     /// Selection handler.
     #[must_use]
     pub fn on_select(
-        mut self,
+        self,
         handler: impl Fn(&[PathBuf], &mut Window, &mut App) + 'static,
     ) -> FileInputState {
         *self.on_select.borrow_mut() = Some(Rc::new(handler));

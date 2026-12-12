@@ -11,7 +11,7 @@ use std::rc::Rc;
 
 use gpui::{
     App, Context, FocusHandle, Focusable, InteractiveElement, IntoElement, KeyDownEvent,
-    ParentElement, Render, StatefulInteractiveElement, Styled, Window, div, px,
+    ParentElement, Render, Styled, Window, div,
 };
 
 use crate::semantic::SemanticColor;
@@ -125,28 +125,28 @@ impl HotkeyInputState {
 
     /// Placeholder shown while empty.
     #[must_use]
-    pub fn placeholder(mut self, placeholder: impl Into<String>) -> HotkeyInputState {
+    pub fn placeholder(self, placeholder: impl Into<String>) -> HotkeyInputState {
         *self.placeholder.borrow_mut() = placeholder.into();
         self
     }
 
     /// Initial binding text.
     #[must_use]
-    pub fn initial_value(mut self, value: impl Into<String>) -> HotkeyInputState {
+    pub fn initial_value(self, value: impl Into<String>) -> HotkeyInputState {
         *self.binding.borrow_mut() = value.into();
         self
     }
 
     /// Disabled state (recording blocked).
     #[must_use]
-    pub fn disabled(mut self, disabled: bool) -> HotkeyInputState {
+    pub fn disabled(self, disabled: bool) -> HotkeyInputState {
         self.disabled.set(disabled);
         self
     }
 
     /// Theme.
     #[must_use]
-    pub fn theme(mut self, theme: Theme) -> HotkeyInputState {
+    pub fn theme(self, theme: Theme) -> HotkeyInputState {
         *self.theme.borrow_mut() = Some(theme);
         self
     }
@@ -154,7 +154,7 @@ impl HotkeyInputState {
     /// Change handler (fires on record and on clear).
     #[must_use]
     pub fn on_change(
-        mut self,
+        self,
         handler: impl Fn(&str, &mut Window, &mut App) + 'static,
     ) -> HotkeyInputState {
         *self.on_change.borrow_mut() = Some(Rc::new(handler));

@@ -1,0 +1,18 @@
+name: Feature request
+description: Suggest a component, engine capability or API improvement
+labels: ["enhancement"]
+body:
+  - type: textarea
+    attributes:
+      label: Problem or use case
+      description: What are you trying to build that PlainUI cannot express today?
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Proposed API
+      description: Sketch the builder calls you would expect, following PlainUI conventions (label-only constructors, one-line imports via plainui::prelude).
+  - type: textarea
+    attributes:
+      label: Alternatives considered
+      description: Workarounds, GPUI-only approaches, or Recipes built from public API that you tried.

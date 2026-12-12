@@ -4,9 +4,8 @@
 
 use super::helpers::{col, row};
 use crate::app::Showcase;
-use plainui::gpui::{AppContext, Context, Div, Hsla, ParentElement, Styled, div, px};
+use plainui::gpui::{Context, Div, Hsla, ParentElement, Styled, div, px};
 use plainui::prelude::*;
-use plainui::tokens::ControlSize;
 
 impl Showcase {
     fn explorer_shell(&self, body: Div) -> Div {

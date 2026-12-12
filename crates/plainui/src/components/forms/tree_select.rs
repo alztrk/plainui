@@ -12,8 +12,8 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use gpui::{
-    App, AppContext, Context, ElementId, Entity, FocusHandle, InteractiveElement, IntoElement,
-    ParentElement, Render, StatefulInteractiveElement, Styled, Window, div, px,
+    App, AppContext, Context, ElementId, Entity, InteractiveElement, IntoElement, ParentElement,
+    Render, StatefulInteractiveElement, Styled, Window, div, px,
 };
 
 use crate::components::data::treeview::{TreeItem, TreeView, TreeViewHandle};
@@ -161,49 +161,49 @@ impl TreeSelectState {
 
     /// Multi-selection mode.
     #[must_use]
-    pub fn multiple(mut self, multiple: bool) -> TreeSelectState {
+    pub fn multiple(self, multiple: bool) -> TreeSelectState {
         self.multiple.set(multiple);
         self
     }
 
     /// Show a clear button when a selection exists (default true).
     #[must_use]
-    pub fn clearable(mut self, clearable: bool) -> TreeSelectState {
+    pub fn clearable(self, clearable: bool) -> TreeSelectState {
         self.clearable.set(clearable);
         self
     }
 
     /// Show the filter field in the popup (default true).
     #[must_use]
-    pub fn searchable(mut self, searchable: bool) -> TreeSelectState {
+    pub fn searchable(self, searchable: bool) -> TreeSelectState {
         self.searchable.set(searchable);
         self
     }
 
     /// Disabled state.
     #[must_use]
-    pub fn disabled(mut self, disabled: bool) -> TreeSelectState {
+    pub fn disabled(self, disabled: bool) -> TreeSelectState {
         self.disabled.set(disabled);
         self
     }
 
     /// Placeholder shown with no selection.
     #[must_use]
-    pub fn placeholder(mut self, placeholder: impl Into<String>) -> TreeSelectState {
+    pub fn placeholder(self, placeholder: impl Into<String>) -> TreeSelectState {
         *self.placeholder.borrow_mut() = placeholder.into();
         self
     }
 
     /// Initial selection ids.
     #[must_use]
-    pub fn initial_value(mut self, ids: Vec<String>) -> TreeSelectState {
+    pub fn initial_value(self, ids: Vec<String>) -> TreeSelectState {
         *self.selected.borrow_mut() = ids;
         self
     }
 
     /// Theme.
     #[must_use]
-    pub fn theme(mut self, theme: Theme) -> TreeSelectState {
+    pub fn theme(self, theme: Theme) -> TreeSelectState {
         *self.theme.borrow_mut() = Some(theme);
         self
     }
@@ -211,7 +211,7 @@ impl TreeSelectState {
     /// Change handler.
     #[must_use]
     pub fn on_change(
-        mut self,
+        self,
         handler: impl Fn(&[String], &mut Window, &mut App) + 'static,
     ) -> TreeSelectState {
         *self.on_change.borrow_mut() = Some(Rc::new(handler));

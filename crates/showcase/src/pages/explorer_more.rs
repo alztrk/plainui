@@ -3,7 +3,7 @@
 //! completion). Constructions mirror the long-lived demos on the
 //! combined Overlays/Virtualization pages.
 
-use super::helpers::{col, row};
+use super::helpers::row;
 use crate::app::Showcase;
 use plainui::gpui::{Context, Div, Hsla, InteractiveElement, ParentElement, Styled, div, px};
 use plainui::prelude::*;
@@ -357,7 +357,7 @@ impl Showcase {
                             .child(Button::new("Notify success").on_click({
                                 let weak_btn = weak.clone();
                                 move |_event, _window, app| {
-                                    let _ = weak_btn.update(app, |this, cx| {
+                                    let _ = weak_btn.update(app, |_this, cx| {
                                         let _ = notify_toast(cx, ToastData::success("Success"));
                                         cx.notify();
                                     });
@@ -366,7 +366,7 @@ impl Showcase {
                             .child(Button::new("Notify persistent").on_click({
                                 let weak_btn = weak.clone();
                                 move |_event, _window, app| {
-                                    let _ = weak_btn.update(app, |this, cx| {
+                                    let _ = weak_btn.update(app, |_this, cx| {
                                         let _ = notify_toast(
                                             cx,
                                             ToastData::info("Information")
@@ -380,7 +380,7 @@ impl Showcase {
                             .child(Button::new("Notify loading").on_click({
                                 let weak_btn = weak.clone();
                                 move |_event, _window, app| {
-                                    let _ = weak_btn.update(app, |this, cx| {
+                                    let _ = weak_btn.update(app, |_this, cx| {
                                         let _ = notify_toast(cx, ToastData::loading("Loading…"));
                                         cx.notify();
                                     });

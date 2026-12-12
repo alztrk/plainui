@@ -7,10 +7,7 @@
 //! message to [`Field::error`]; PlainUI only presents it and exposes
 //! it through the accessibility description.
 
-use gpui::{
-    AnyElement, App, Div, ElementId, InteractiveElement, IntoElement, ParentElement, Styled,
-    Window, div,
-};
+use gpui::{AnyElement, Div, IntoElement, ParentElement, Styled, div};
 
 use crate::semantic::SemanticColor;
 use crate::styling::TokenStyleExt;

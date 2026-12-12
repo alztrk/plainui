@@ -7,8 +7,8 @@ use crate::docs_catalog::groups;
 use crate::pages::helpers::{copied, note, snippet};
 use plainui::gpui::{
     AppContext, ClipboardItem, Context, Div, Entity, FocusHandle, InteractiveElement, IntoElement,
-    ParentElement, Render, StatefulInteractiveElement, Styled, Window, WindowControlArea, div,
-    point, prelude::*, px,
+    ParentElement, Render, Stateful, StatefulInteractiveElement, Styled, Window, WindowControlArea,
+    div, point, prelude::*, px,
 };
 use plainui::prelude::*;
 use plainui::styling::TokenStyleExt;
@@ -34,6 +34,7 @@ pub(crate) struct Docs {
     palette_focus: FocusHandle,
     tabs_focus: FocusHandle,
     tile_focus: std::collections::HashMap<Page, FocusHandle>,
+    nav_focus: std::collections::HashMap<Page, FocusHandle>,
     previous_focus: FocusHandle,
     next_focus: FocusHandle,
     active_section: usize,
@@ -77,6 +78,7 @@ impl Docs {
             palette_focus: cx.focus_handle(),
             tabs_focus: cx.focus_handle(),
             tile_focus: Page::all().map(|page| (page, cx.focus_handle())).collect(),
+            nav_focus: Page::all().map(|page| (page, cx.focus_handle())).collect(),
             previous_focus: cx.focus_handle(),
             next_focus: cx.focus_handle(),
             active_section: 0,
@@ -511,15 +513,6 @@ impl Showcase {
                 |row| row.child(search_slot),
             )
             .child(drag_spacer("docs-titlebar-drag-right"))
-            .when(!narrow, |row| {
-                row.child(
-                    div()
-                        .flex_none()
-                        .w(px(1.0))
-                        .h(theme.tokens.spacing(6.0))
-                        .bg(theme.colors.get(SemanticColor::Border)),
-                )
-            })
             .child(self.appearance(cx))
             .when(cfg!(target_os = "windows"), |row| {
                 row.child(self.caption_buttons())
@@ -630,54 +623,140 @@ impl Showcase {
             )
     }
 
-    /// One sidebar nav row: rounded-Lg Button at px3/py1.5
-    /// rhythm; active rows carry a primary-tint fill plus a
-    /// 2px primary indicator bar overlaid on the row edge.
-    fn sidebar_row(&self, cx: &mut Context<Self>, page: Page) -> Div {
+    /// Sidebar row icon: per-page lucide glyphs where one fits,
+    /// category defaults otherwise.
+    fn page_icon(page: Page) -> Icon {
+        use plainui::icons::lucide::*;
+        match page {
+            Page::ComponentsOverview => Icon::from(LayoutGrid),
+            Page::GettingStarted => Icon::from(Rocket),
+            Page::Styling => Icon::from(Paintbrush),
+            Page::Layout => Icon::from(Columns3),
+            Page::Responsive => Icon::from(MonitorSmartphone),
+            Page::Icons => Icon::from(Shapes),
+            Page::Interaction | Page::Button => Icon::from(MousePointerClick),
+            Page::Utilities => Icon::from(Wrench),
+            Page::Compositions => Icon::from(Component),
+            Page::Reactive => Icon::from(RefreshCcw),
+            Page::Command | Page::CommandPalette => Icon::from(Command),
+            Page::Routing => Icon::from(Network),
+            Page::Shell => Icon::from(AppWindow),
+            Page::Assets => Icon::from(Package),
+            Page::DevTools | Page::Motion => Icon::from(Gauge),
+            Page::DesignSystems | Page::SemanticColors | Page::ColorSwatchPage => {
+                Icon::from(SwatchBook)
+            }
+            Page::Recipes => Icon::from(Sparkles),
+            Page::Colors => Icon::from(Palette),
+            Page::Typography => Icon::from(Type),
+            Page::Spacing => Icon::from(Ruler),
+            Page::Radius => Icon::from(SquareDashed),
+            Page::Shadows => Icon::from(Layers),
+            Page::Themes => Icon::from(SunMoon),
+            Page::Tokens => Icon::from(Hash),
+            Page::Effects => Icon::from(WandSparkles),
+            Page::Connected => Icon::from(BetweenHorizontalStart),
+            Page::NativeRendering => Icon::from(Box),
+            Page::GpuPlayground => Icon::from(Zap),
+            Page::Glass => Icon::from(Droplets),
+            Page::Accessibility => Icon::from(Eye),
+            Page::IconButton => Icon::from(Square),
+            Page::Input | Page::Textarea => Icon::from(TextCursorInput),
+            Page::SearchField => Icon::from(Search),
+            Page::Checkbox => Icon::from(Check),
+            Page::Switch => Icon::from(ToggleLeft),
+            Page::Configuration | Page::Slider | Page::RangeSlider => Icon::from(SlidersHorizontal),
+            Page::Calendar | Page::DatePicker | Page::DateRangePicker | Page::TimePicker => {
+                Icon::from(Calendar)
+            }
+            Page::ColorPickerPage => Icon::from(Pipette),
+            Page::FileInput => Icon::from(FileUp),
+            Page::Dropzone => Icon::from(Upload),
+            Page::PinInput | Page::OtpInput => Icon::from(KeyRound),
+            Page::PasswordInput => Icon::from(Lock),
+            Page::HotkeyInput => Icon::from(Keyboard),
+            Page::DataGridPage => Icon::from(Table),
+            Page::KanbanPage => Icon::from(Kanban),
+            Page::Charts => Icon::from(ChartLine),
+            Page::VirtualList => Icon::from(List),
+            Page::DialogPage | Page::AlertDialog => Icon::from(MessageSquare),
+            Page::Popover => Icon::from(PanelTop),
+            Page::TreeSelect => Icon::from(FolderTree),
+            _ => match page.category() {
+                "Guide" => Icon::from(BookOpen),
+                "Foundation" => Icon::from(Shapes),
+                "Actions" => Icon::from(MousePointerClick),
+                "Inputs" => Icon::from(TextCursorInput),
+                "Selection" => Icon::from(ListChecks),
+                "Date & Time" => Icon::from(Calendar),
+                "Navigation" => Icon::from(Compass),
+                "Display" => Icon::from(Image),
+                "Feedback" => Icon::from(Bell),
+                "Overlays" => Icon::from(Layers),
+                "Data" => Icon::from(Database),
+                "Application" => Icon::from(AppWindow),
+                "Color" => Icon::from(Palette),
+                _ => Icon::from(LayoutGrid),
+            },
+        }
+    }
+
+    /// One sidebar nav row: a left-aligned div row (icon + label)
+    /// at px3/py1.5 rhythm; active rows carry a primary-tint fill
+    /// plus a 2px primary indicator bar on the row edge.
+    fn sidebar_row(&self, cx: &mut Context<Self>, page: Page) -> Stateful<Div> {
         let theme = &self.theme;
         let active = page == self.page;
-        let row = Button::with_id(("docs-nav", page as usize), page.label())
-            .theme(theme.clone())
-            .variant(if active {
-                ButtonVariant::Soft
+        let primary = theme.colors.get(SemanticColor::Primary);
+        let surface = theme.colors.get(SemanticColor::Surface);
+        let base_bg = if active {
+            gpui::Hsla { a: 0.12, ..primary }
+        } else {
+            surface
+        };
+        let hover_bg = if active {
+            gpui::Hsla { a: 0.18, ..primary }
+        } else {
+            theme.colors.hover_over(surface)
+        };
+        let focus_ring = theme.colors.get(SemanticColor::FocusRing);
+        let icon_role = if active {
+            SemanticColor::Primary
+        } else {
+            SemanticColor::MutedForeground
+        };
+        let mut row = div()
+            .id(("docs-nav", page as usize))
+            .relative()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(theme.tokens.spacing(2.5))
+            .min_w_0()
+            .px(theme.tokens.spacing(3.0))
+            .py(theme.tokens.spacing(1.5))
+            .rounded_token(&theme.tokens, Radius::Lg)
+            .border_1()
+            .border_color(gpui::transparent_black())
+            .bg(base_bg)
+            .text_color(theme.colors.get(if active {
+                SemanticColor::Primary
             } else {
-                ButtonVariant::Ghost
-            })
-            .size(ButtonSize::Sm)
-            .full_width(true)
-            .radius_token(Radius::Lg)
-            .style(
-                Style::new()
-                    .px(f32::from(theme.tokens.spacing(3.0)))
-                    .py(f32::from(theme.tokens.spacing(1.5))),
+                SemanticColor::SecondaryForeground
+            }))
+            .hover(move |style| style.bg(hover_bg))
+            .focus_visible(move |style| style.border_color(focus_ring))
+            .track_focus(&self.docs.nav_focus[&page])
+            .cursor_pointer()
+            .on_click(cx.listener(move |this, _, _, cx| this.navigate(page, cx)))
+            .child(
+                div().flex().flex_none().items_center().child(
+                    Self::page_icon(page)
+                        .size(f32::from(theme.tokens.icon_size(IconSize::Sm)))
+                        .semantic_color(icon_role),
+                ),
             )
-            .style_override(ButtonStyleOverride {
-                background: Some(if active {
-                    gpui::Hsla {
-                        a: 0.12,
-                        ..theme.colors.get(SemanticColor::Primary)
-                    }
-                } else {
-                    theme.colors.get(SemanticColor::Surface)
-                }),
-                foreground: Some(theme.colors.get(if active {
-                    SemanticColor::Primary
-                } else {
-                    SemanticColor::SecondaryForeground
-                })),
-                hover_background: Some(if active {
-                    gpui::Hsla {
-                        a: 0.16,
-                        ..theme.colors.get(SemanticColor::Primary)
-                    }
-                } else {
-                    theme
-                        .colors
-                        .hover_over(theme.colors.get(SemanticColor::Surface))
-                }),
-                ..Default::default()
-            })
-            .content(
+            .child(
                 div()
                     .flex_1()
                     .min_w_0()
@@ -694,11 +773,9 @@ impl Showcase {
                         LineHeight::Snug,
                     )
                     .child(page.label()),
-            )
-            .on_click(cx.listener(move |this, _, _, cx| this.navigate(page, cx)));
-        let mut row_wrap = div().relative().min_w_0().child(row);
+            );
         if active {
-            row_wrap = row_wrap.child(
+            row = row.child(
                 div()
                     .absolute()
                     .left(px(0.0))
@@ -709,7 +786,7 @@ impl Showcase {
                     .bg(theme.colors.get(SemanticColor::Primary)),
             );
         }
-        row_wrap
+        row
     }
 
     fn sidebar(&self, cx: &mut Context<Self>) -> Div {

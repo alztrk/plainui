@@ -91,6 +91,12 @@ module_name_repetitions = "allow"
 # Prose words like "PlainUI"/"WebView" in doc comments are not code
 # identifiers; backticking product names everywhere hurts readability.
 doc_markdown = "allow"
+# Layout/geometry code converts counts and indices to f32 throughout
+# (GPUI-style); values above f32's exact range (2^24) are not meaningful
+# pixel/count values here, and per-site allows would be hundreds of
+# lines of noise. Truncation/sign-loss lints stay enabled as the real
+# bug signals.
+cast_precision_loss = "allow"
 # Committed icon indexes emit plain byte offsets; module-level allows do
 # not cross include!() spans, so this lint is allowed workspace-wide
 # instead of 39k index warnings.

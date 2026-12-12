@@ -63,6 +63,10 @@ use std::time::{Duration, Instant};
 /// Carousel page-change handler receiving the new page index.
 pub type CarouselHandler = Rc<dyn Fn(usize, &mut Window, &mut App) + 'static>;
 
+/// Internal prev/next/dot navigation handler (no index argument;
+/// the target page is captured by the closure).
+pub(crate) type CarouselNavHandler = Rc<dyn Fn(&mut Window, &mut App) + 'static>;
+
 /// Shared uncontrolled state for [`Carousel::uncontrolled`]
 /// (mirrors `SliderHandle`).
 #[derive(Clone, Debug)]
@@ -1174,7 +1178,7 @@ impl IntoElement for Carousel {
         let nav = |target: Option<usize>,
                    handle: &Option<CarouselHandle>,
                    handler: &Option<CarouselHandler>|
-         -> Rc<dyn Fn(&mut Window, &mut App) + 'static> {
+         -> CarouselNavHandler {
             let handle = handle.clone();
             let handler = handler.clone();
             let runtime = runtime.clone();

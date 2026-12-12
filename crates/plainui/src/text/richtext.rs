@@ -24,6 +24,9 @@ use gpui::{
 };
 use std::rc::Rc;
 
+/// Link-click / code-copy action handler.
+pub(crate) type RichTextActionHandler = Rc<dyn Fn(&mut Window, &mut App) + 'static>;
+
 /// Per-span highlight style (theme-resolved at render).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct SpanStyle {
@@ -459,7 +462,7 @@ pub fn measure_text(window: &mut Window, text: &str, style: &TextStyle) -> gpui:
 pub struct TextLink {
     id: ElementId,
     label: String,
-    on_click: Option<Rc<dyn Fn(&mut Window, &mut App) + 'static>>,
+    on_click: Option<RichTextActionHandler>,
     focus_handle: Option<gpui::FocusHandle>,
     theme: Option<Theme>,
 }
@@ -742,7 +745,7 @@ pub struct CodeBlock {
     show_line_numbers: bool,
     show_copy: bool,
     font_family: SharedString,
-    on_copy: Option<Rc<dyn Fn(&mut Window, &mut App) + 'static>>,
+    on_copy: Option<RichTextActionHandler>,
     theme: Option<Theme>,
     styles: StyleProps,
 }

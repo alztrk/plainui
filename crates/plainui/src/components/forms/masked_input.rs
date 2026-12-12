@@ -528,7 +528,7 @@ impl MaskedInputState {
     /// first render for guaranteed wiring, as on `TextInputState`).
     #[must_use]
     pub fn on_focus(self, handler: impl Fn(&mut Window, &mut App) + 'static) -> MaskedInputState {
-        let handler: Rc<dyn Fn(&mut Window, &mut App) + 'static> = Rc::new(handler);
+        let handler: MaskedMouseHandler = Rc::new(handler);
         self.push_apply(move |state| {
             let handler = handler.clone();
             state.on_focus(move |window, app| handler(window, app))
@@ -538,7 +538,7 @@ impl MaskedInputState {
     /// Blur handler for the inner field (see `on_focus` note).
     #[must_use]
     pub fn on_blur(self, handler: impl Fn(&mut Window, &mut App) + 'static) -> MaskedInputState {
-        let handler: Rc<dyn Fn(&mut Window, &mut App) + 'static> = Rc::new(handler);
+        let handler: MaskedMouseHandler = Rc::new(handler);
         self.push_apply(move |state| {
             let handler = handler.clone();
             state.on_blur(move |window, app| handler(window, app))
@@ -554,7 +554,7 @@ impl MaskedInputState {
         self,
         handler: impl Fn(&str, &mut Window, &mut App) + 'static,
     ) -> MaskedInputState {
-        let handler: Rc<dyn Fn(&str, &mut Window, &mut App) + 'static> = Rc::new(handler);
+        let handler: MaskedHandler = Rc::new(handler);
         self.push_apply(move |state| {
             let handler = handler.clone();
             state.on_submit(move |text, window, app| handler(text, window, app))

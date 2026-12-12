@@ -347,11 +347,15 @@ impl Transform2D {
 // Bounded texture cache (gradient rasterizations)
 // ---------------------------------------------------------------------------
 
+/// Gradient texture cache: key -> (image, payload bytes,
+/// last-access counter).
+pub(crate) type GradientCache = HashMap<u64, (Arc<Image>, usize, u64)>;
+
 thread_local! {
     /// key -> (image, payload bytes, last-access counter). The
     /// access counter implements true LRU eviction: hits refresh
     /// recency, eviction removes the least-recently-used entry.
-    static GRADIENT_CACHE: std::cell::RefCell<HashMap<u64, (Arc<Image>, usize, u64)>> =
+    static GRADIENT_CACHE: std::cell::RefCell<GradientCache> =
         std::cell::RefCell::new(HashMap::new());
     static GRADIENT_ACCESS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
     static GRADIENT_BYTES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };

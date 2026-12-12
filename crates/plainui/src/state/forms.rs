@@ -25,6 +25,10 @@ use std::str::FromStr;
 /// Field validator: `Ok(())` valid, `Err(message)` invalid.
 pub type FieldValidator<T> = Rc<dyn Fn(&T) -> Result<(), String> + 'static>;
 
+/// Field change handler receiving the new value (the shape
+/// returned by `FormField::change_handler`).
+pub type FormChangeHandler<T> = Rc<dyn Fn(T, &mut Window, &mut App) + 'static>;
+
 /// Required (non-empty after trimming) string validator.
 pub fn required_validator() -> impl Fn(&String) -> Result<(), String> {
     |value: &String| {
@@ -212,7 +216,7 @@ where
     /// `Fn(T, &mut Window, &mut App)` (checkbox/switch/slider…):
     /// marks touched and writes the signal.
     #[must_use]
-    pub fn change_handler(&self) -> Rc<dyn Fn(T, &mut Window, &mut App) + 'static> {
+    pub fn change_handler(&self) -> FormChangeHandler<T> {
         let field = self.clone();
         Rc::new(move |value, _window, app| {
             field.set(value, app);

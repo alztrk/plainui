@@ -580,8 +580,15 @@ struct ChartHoverState {
 
 const CHART_HOVER_STATE_CAP: usize = 64;
 
+/// Bounded chart-hover registry (states by key, FIFO eviction
+/// order).
+type ChartHoverStates = (
+    HashMap<String, Rc<RefCell<ChartHoverState>>>,
+    VecDeque<String>,
+);
+
 thread_local! {
-    static CHART_HOVER_STATES: RefCell<(HashMap<String, Rc<RefCell<ChartHoverState>>>, VecDeque<String>)> =
+    static CHART_HOVER_STATES: RefCell<ChartHoverStates> =
         RefCell::new((HashMap::new(), VecDeque::new()));
 }
 

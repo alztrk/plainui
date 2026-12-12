@@ -30,7 +30,7 @@ use super::state::*;
 /// let tip = Tooltip::new("export-tip", "Export")
 ///     .fixed(OverlayPlacement::Bottom)
 ///     .gap(px(12.0))
-///     .hover_delay(250)
+///     .hover_delay(std::time::Duration::from_millis(250))
 ///     .content(div().child("Export report"));
 /// let export = Button::new("Export").tooltip(tip);
 /// ```

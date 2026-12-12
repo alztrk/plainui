@@ -1831,6 +1831,12 @@ impl Render for GridColumnResizeGhost {
     }
 }
 
+/// Internal grid-body builder: `(widths, column order, element
+/// id, window, cx)` — the element id lets drag/edit handlers
+/// built inside write back to the same element state.
+pub(crate) type DataGridBuildFn =
+    Rc<dyn Fn(Vec<f32>, Vec<usize>, Option<GlobalElementId>, &mut Window, &mut App) -> AnyElement>;
+
 /// Stateful wrapper around the grid body: reads the persisted
 /// column widths from element state in `request_layout` and
 /// rebuilds the grid with them (the `FocusWatcher`/overlay
@@ -1840,9 +1846,7 @@ impl Render for GridColumnResizeGhost {
 struct DataGridElement {
     id: ElementId,
     default_widths: Vec<f32>,
-    build: Rc<
-        dyn Fn(Vec<f32>, Vec<usize>, Option<GlobalElementId>, &mut Window, &mut App) -> AnyElement,
-    >,
+    build: DataGridBuildFn,
     child: Option<AnyElement>,
 }
 
@@ -2039,15 +2043,7 @@ impl IntoElement for DataGrid {
             .map(|column| column.width.max(1.0))
             .collect();
         let defaults_cap = default_widths.clone();
-        let build: Rc<
-            dyn Fn(
-                Vec<f32>,
-                Vec<usize>,
-                Option<GlobalElementId>,
-                &mut Window,
-                &mut App,
-            ) -> AnyElement,
-        > = Rc::new(
+        let build: DataGridBuildFn = Rc::new(
             move |widths: Vec<f32>,
                   order: Vec<usize>,
                   gid: Option<GlobalElementId>,

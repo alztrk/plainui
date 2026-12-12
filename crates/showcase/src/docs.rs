@@ -11,7 +11,7 @@ use plainui::gpui::{
 };
 use plainui::prelude::*;
 use plainui::styling::TokenStyleExt;
-use plainui::tokens::Density;
+use plainui::tokens::{Density, IconSize};
 
 const IMPORT: &str = "use plainui::prelude::*;";
 const SIDEBAR_WIDTH: f32 = 252.0;
@@ -35,6 +35,7 @@ pub(crate) struct Docs {
     tile_focus: std::collections::HashMap<Page, FocusHandle>,
     previous_focus: FocusHandle,
     next_focus: FocusHandle,
+    active_section: usize,
     mode: Option<ThemeMode>,
     accent: Option<gpui::Hsla>,
     _shortcut: gpui::Subscription,
@@ -75,6 +76,7 @@ impl Docs {
             tile_focus: Page::all().map(|page| (page, cx.focus_handle())).collect(),
             previous_focus: cx.focus_handle(),
             next_focus: cx.focus_handle(),
+            active_section: 0,
             mode: Some(ThemeMode::Dark),
             accent: None,
             _shortcut: shortcut,
@@ -127,6 +129,17 @@ fn badge(text: impl Into<gpui::SharedString>) -> Badge {
     Badge::new(text).variant(BadgeVariant::Soft)
 }
 
+/// Count badge in a fixed-width, centred slot so single- and
+/// double-digit counts align optically in a column.
+fn count_badge(text: impl Into<gpui::SharedString>) -> Div {
+    div()
+        .min_w(px(28.0))
+        .flex()
+        .justify_center()
+        .flex_none()
+        .child(badge(text))
+}
+
 impl Showcase {
     fn navigate(&mut self, page: Page, cx: &mut Context<Self>) {
         self.page = page;
@@ -140,6 +153,9 @@ impl Showcase {
 
     fn open_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.nav_open = false;
+        if let Some(focused) = window.focused(cx) {
+            self.docs.previous_focus = focused;
+        }
         self.docs.palette_open = true;
         window.focus(&self.docs.palette_focus, cx);
         cx.notify();
@@ -177,9 +193,13 @@ impl Showcase {
                     let _ = select.update(app, |this, cx| this.navigate(page, cx));
                 }
             })
-            .on_open_change(move |open, _, _, app| {
+            .on_open_change(move |open, _reason, window, app| {
                 let _ = weak.update(app, |this, cx| {
                     this.docs.palette_open = open;
+                    if !open {
+                        let previous = this.docs.previous_focus.clone();
+                        window.focus(&previous, cx);
+                    }
                     cx.notify();
                 });
             })
@@ -188,7 +208,8 @@ impl Showcase {
     fn header(&self, cx: &mut Context<Self>, width: f32) -> Div {
         let narrow = width < 760.0;
         let theme = &self.theme;
-        let search = Button::with_id(
+        let icon_md = f32::from(theme.tokens.icon_size(IconSize::Md));
+        let mut search = Button::with_id(
             "docs-search",
             if narrow {
                 "Search"
@@ -198,8 +219,12 @@ impl Showcase {
         )
         .variant(ButtonVariant::Outline)
         .size(ButtonSize::Sm)
-        .leading(Icon::Search.size(15.0))
+        .tooltip("Search documentation (Ctrl+K)")
+        .focus_visible(|style| style.border_semantic(SemanticColor::FocusRing))
         .on_click(cx.listener(|this, _, window, cx| this.open_search(window, cx)));
+        if narrow {
+            search = search.leading(Icon::Search.size(icon_md));
+        }
         let brand = Button::with_id("docs-home", "PlainUI")
             .variant(ButtonVariant::Ghost)
             .content(
@@ -207,17 +232,21 @@ impl Showcase {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(Icon::from(plainui::icons::lucide::Layers).size(23.0))
+                    .child(
+                        Icon::from(plainui::icons::lucide::Layers)
+                            .size(f32::from(theme.tokens.icon_size(IconSize::Lg))),
+                    )
                     .child(heading("PlainUI")),
             )
+            .focus_visible(|style| style.border_semantic(SemanticColor::FocusRing))
             .on_click(cx.listener(|this, _, _, cx| this.navigate(Page::ComponentsOverview, cx)));
         div()
             .flex()
             .items_center()
             .flex_none()
             .gap_3()
-            .h(px(64.0))
-            .px(px(if narrow { 10.0 } else { 22.0 }))
+            .h(theme.tokens.spacing(16.0))
+            .px(theme.tokens.spacing(if narrow { 2.5 } else { 5.5 }))
             .border_b_1()
             .border_theme(theme, SemanticColor::Border)
             .bg(theme.colors.get(SemanticColor::Surface))
@@ -256,7 +285,7 @@ impl Showcase {
                                 .flex()
                                 .items_center()
                                 .gap_3()
-                                .child(Icon::Search.size(16.0))
+                                .child(Icon::Search.size(icon_md))
                                 .child(Label::new("Search documentation…").size(TextSize::Sm))
                                 .child(Kbd::combo(&["Ctrl", "K"])),
                         )
@@ -402,12 +431,8 @@ impl Showcase {
                         .justify_between()
                         .px_2()
                         .pt_2()
-                        .child(
-                            Label::new(category)
-                                .size(TextSize::Sm)
-                                .weight(Weight::SemiBold),
-                        )
-                        .child(badge(visible.len().to_string())),
+                        .child(Label::new(category).size(TextSize::Sm).weight(Weight::Bold))
+                        .child(count_badge(visible.len().to_string())),
                 )
                 .section(section)
                 .on_select(move |index, _, app| {
@@ -427,18 +452,32 @@ impl Showcase {
         div()
             .w(px(SIDEBAR_WIDTH))
             .h_full()
+            .min_w_0()
             .flex_none()
             .flex()
             .flex_col()
             .border_r_1()
             .border_theme(&self.theme, SemanticColor::Border)
             .bg(self.theme.colors.get(SemanticColor::Surface))
-            .child(div().p_3().child(self.docs.filter.clone()))
             .child(
-                div().flex_1().min_h_0().child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(self.theme.tokens.spacing(1.0))
+                    .p(self.theme.tokens.spacing(3.0))
+                    .child(
+                        Label::new("Filter pages")
+                            .size(TextSize::Xs)
+                            .weight(Weight::SemiBold),
+                    )
+                    .child(self.docs.filter.clone()),
+            )
+            .child(
+                div().flex_1().min_w_0().min_h_0().child(
                     ScrollArea::new("docs-navigation")
                         .vertical()
                         .scrollbar_style(ScrollbarStyle::Overlay)
+                        .scrollbar_visibility(ScrollbarVisibility::Always)
                         .scroll_handle(self.nav_scroll.clone())
                         .child(nav),
                 ),
@@ -493,7 +532,10 @@ impl Showcase {
                         Button::with_id("copy-prelude", IMPORT)
                             .size(ButtonSize::Sm)
                             .variant(ButtonVariant::Outline)
-                            .trailing(Icon::Copy.size(14.0))
+                            .trailing(
+                                Icon::Copy
+                                    .size(f32::from(self.theme.tokens.icon_size(IconSize::Sm))),
+                            )
                             .tooltip("Copy import")
                             .on_click(|_, window, cx| {
                                 cx.write_to_clipboard(ClipboardItem::new_string(IMPORT.into()));
@@ -505,7 +547,10 @@ impl Showcase {
                             Button::with_id("view-code", "View code")
                                 .size(ButtonSize::Sm)
                                 .variant(ButtonVariant::Ghost)
-                                .trailing(Icon::ChevronDown.size(14.0))
+                                .trailing(
+                                    Icon::ChevronDown
+                                        .size(f32::from(self.theme.tokens.icon_size(IconSize::Sm))),
+                                )
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.docs.code_visible = true;
                                     this.content_scroll.scroll_to_top_of_item(2);
@@ -527,20 +572,41 @@ impl Showcase {
             Some(_) => ("Next", Icon::ArrowRight),
             None => (page.category(), Icon::ChevronRight),
         };
-        let header = div()
+        let chevron = div()
+            .flex_none()
+            .text_color(self.theme.colors.get(SemanticColor::Foreground))
+            .child(icon.size(f32::from(self.theme.tokens.icon_size(IconSize::Md))));
+        // Directory tiles render inside their category group, whose
+        // heading already names the category — repeating it as a
+        // per-card pill would duplicate the label. Prev/next cards
+        // stand alone, so they keep the caption badge.
+        let header = if direction.is_none() {
+            div().flex().items_center().justify_end().child(chevron)
+        } else {
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .child(badge(caption))
+                .child(chevron)
+        };
+        // Title (+ description on directory tiles) in one tightly
+        // gapped column, so the card's own gap only separates the
+        // header row from the text block.
+        let mut body = div()
             .flex()
-            .items_center()
-            .justify_between()
-            .child(badge(caption))
-            .child(icon.size(16.0));
-        let mut card = Card::new()
-            .padding_steps(4.0)
-            .style(Style::new().size_full())
-            .header(header)
+            .flex_col()
+            .gap_1()
+            .min_w_0()
             .child(Label::new(page.label()).weight(Weight::SemiBold));
         if direction.is_none() {
-            card = card.child(note(&self.theme, page.description()));
+            body = body.child(note(&self.theme, page.description()));
         }
+        let card = Card::new()
+            .padding_steps(3.0)
+            .style(Style::new().size_full())
+            .header(header)
+            .child(body);
         // A full-size semantic button overlays the card. Keeping the card out
         // of the button's icon row lets descriptions wrap at the grid width.
         let focus = match direction {
@@ -555,7 +621,30 @@ impl Showcase {
         .variant(ButtonVariant::Ghost)
         .content(div())
         .style(Style::new().size_full().p(0.0))
-        .hover(|style| style.border_semantic(SemanticColor::Primary))
+        // Transparent hover/pressed/focus backgrounds: the Ghost
+        // variant's translucent hover fill would wash the whole
+        // card (and its text) out. Hover is communicated by the
+        // primary border alone; focus mirrors it.
+        .hover(|style| {
+            style
+                .border_semantic(SemanticColor::Primary)
+                .bg(StyleColor::Custom(gpui::Hsla {
+                    h: 0.0,
+                    s: 0.0,
+                    l: 0.0,
+                    a: 0.0,
+                }))
+        })
+        .active(|style| {
+            style.bg(StyleColor::Custom(gpui::Hsla {
+                h: 0.0,
+                s: 0.0,
+                l: 0.0,
+                a: 0.0,
+            }))
+        })
+        .focus(|style| style.border_semantic(SemanticColor::Primary))
+        .focus_visible(|style| style.border_semantic(SemanticColor::FocusRing))
         .on_click(cx.listener(move |this, _, _, cx| this.navigate(page, cx)));
         if let Some(focus) = focus {
             link = link.focus_handle(focus.clone());
@@ -570,7 +659,17 @@ impl Showcase {
     pub(crate) fn directory(&self, cx: &mut Context<Self>) -> Div {
         let query = normalize_search(&self.docs.directory_filter.read(cx).value());
         let weak = Self::weak(cx);
+        // Inactive segmented tabs render MutedForeground on the
+        // Muted track, which reads as disabled at a glance. Scope
+        // the fix to this control: inactive text uses the stronger
+        // secondary-foreground role (selected tabs keep Foreground).
+        let mut tabs_theme = self.theme.clone();
+        tabs_theme.colors.set(
+            SemanticColor::MutedForeground,
+            self.theme.colors.get(SemanticColor::SecondaryForeground),
+        );
         let tabs = Tabs::new(self.docs.scope)
+            .theme(tabs_theme)
             .id("directory-scope")
             .focus_handle(self.docs.tabs_focus.clone())
             .variant(TabsVariant::Segmented)
@@ -590,7 +689,18 @@ impl Showcase {
             .flex()
             .flex_col()
             .gap_5()
-            .child(self.docs.directory_filter.clone())
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(
+                        Label::new("Search this directory")
+                            .size(TextSize::Xs)
+                            .weight(Weight::SemiBold),
+                    )
+                    .child(self.docs.directory_filter.clone()),
+            )
             .child(tabs);
         let mut count = 0;
         for (category, pages) in groups() {
@@ -611,7 +721,7 @@ impl Showcase {
                             .gap_2()
                             .items_center()
                             .child(heading(category))
-                            .child(badge(matches.to_string())),
+                            .child(count_badge(matches.to_string())),
                     )
                     .child(grid);
             }
@@ -655,7 +765,14 @@ impl Showcase {
                     .child(toggle),
             )
             .when(self.docs.code_visible, |col| {
-                col.child(snippet(&self.theme, example.code))
+                // min_w_0 + clipping: a long code line must never
+                // force the article wider than the window.
+                col.child(
+                    div()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .child(snippet(&self.theme, example.code)),
+                )
             })
     }
 
@@ -673,7 +790,9 @@ impl Showcase {
                 Button::with_id(("related", page as usize), page.label())
                     .size(ButtonSize::Sm)
                     .variant(ButtonVariant::Outline)
-                    .trailing(Icon::ArrowRight.size(14.0))
+                    .trailing(
+                        Icon::ArrowRight.size(f32::from(self.theme.tokens.icon_size(IconSize::Sm))),
+                    )
                     .on_click(cx.listener(move |this, _, _, cx| this.navigate(page, cx))),
             );
         }
@@ -704,16 +823,16 @@ impl Showcase {
             .w(px(190.0))
             .flex()
             .flex_col()
-            .items_start()
             .border_l_1()
             .border_theme(&self.theme, SemanticColor::Border)
-            .px_3()
-            .pt_6()
-            .gap_2()
+            .px(self.theme.tokens.spacing(3.0))
+            .pt(self.theme.tokens.spacing(6.0))
             .child(
-                Label::new("On this page")
-                    .size(TextSize::Sm)
-                    .weight(Weight::SemiBold),
+                div().w_full().pb(self.theme.tokens.spacing(2.0)).child(
+                    Label::new("On this page")
+                        .size(TextSize::Base)
+                        .weight(Weight::SemiBold),
+                ),
             );
         for (index, title) in SECTIONS.iter().copied().enumerate() {
             let title = if index == 0 && self.page == Page::ComponentsOverview {
@@ -721,17 +840,36 @@ impl Showcase {
             } else {
                 title
             };
+            let active = self.docs.active_section == index;
+            let mut outline_button = Button::with_id(("outline", index), title)
+                .size(ButtonSize::Sm)
+                .full_width(true)
+                .variant(if active {
+                    ButtonVariant::Soft
+                } else {
+                    ButtonVariant::Ghost
+                })
+                .focus_visible(|style| style.border_semantic(SemanticColor::FocusRing))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if title == "Usage" {
+                        this.docs.code_visible = true;
+                    }
+                    this.docs.active_section = index;
+                    this.content_scroll.scroll_to_top_of_item(index + 1);
+                    cx.notify();
+                }));
+            if active {
+                outline_button = outline_button.style_override(ButtonStyleOverride {
+                    foreground: Some(self.theme.colors.get(SemanticColor::Primary)),
+                    ..Default::default()
+                });
+            }
             list = list.child(
-                Button::with_id(("outline", index), title)
-                    .size(ButtonSize::Sm)
-                    .variant(ButtonVariant::Ghost)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        if title == "Usage" {
-                            this.docs.code_visible = true;
-                        }
-                        this.content_scroll.scroll_to_top_of_item(index + 1);
-                        cx.notify();
-                    })),
+                div()
+                    .w_full()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .child(outline_button),
             );
         }
         list
@@ -763,6 +901,15 @@ impl Showcase {
                 )
                 .child(body)
         };
+        // Scroll-driven "On this page" highlight: article children
+        // are [header, preview, usage, related, api, footer], so
+        // the top visible child maps to outline indices 0..=3.
+        self.docs.active_section = match self.content_scroll.top_item() {
+            0 | 1 => 0,
+            2 => 1,
+            3 => 2,
+            _ => 3,
+        };
         // Keep the sections as direct scroll children for precise outline
         // navigation, including after a resize or a demo changing height.
         let mut article = div()
@@ -782,14 +929,24 @@ impl Showcase {
             article = article.child(
                 div()
                     .w_full()
+                    .min_w_0()
                     .max_w(px(920.0))
                     .mx_auto()
-                    .px(px(if self.docs.columns == 1 { 16.0 } else { 32.0 }))
-                    .pt_6()
+                    // One token padding at every width: the old
+                    // 16px/32px jump at the sidebar breakpoint made
+                    // content shrink inward exactly when the
+                    // sidebar appeared.
+                    .px(self.theme.tokens.spacing(6.0))
+                    .pt(self.theme.tokens.spacing(6.0))
                     .child(section),
             );
         }
-        article
+        // Visible, persistent scrollbar tracking the same handle
+        // (the bare scroll div alone showed no affordance).
+        div().flex_1().min_w_0().flex().child(article).child(
+            Scrollbar::vertical("docs-article-bar", self.content_scroll.clone())
+                .visibility(ScrollbarVisibility::Always),
+        )
     }
 }
 
@@ -807,11 +964,16 @@ impl Render for Showcase {
         let width = f32::from(window.viewport_size().width);
         let narrow = width < 760.0;
         let wide = width >= 1200.0;
-        let available =
-            width - if narrow { 0.0 } else { SIDEBAR_WIDTH } - if wide { 190.0 } else { 0.0 };
-        self.docs.columns = if available >= 860.0 {
+        // Columns keyed to total window width, never to the
+        // space left after sidebar/outline: deriving them from
+        // "available" made the grid lose a column exactly when a
+        // panel appeared (growing the window shrank the grid).
+        // Thresholds are monotonic in width, and 1150px puts the
+        // default 1280px window in 3 columns with the outline
+        // (visible from 1200px) already on screen.
+        self.docs.columns = if width >= 1150.0 {
             3
-        } else if available >= 570.0 {
+        } else if width >= 700.0 {
             2
         } else {
             1
@@ -841,15 +1003,11 @@ impl Render for Showcase {
                     .config(
                         DrawerConfig::new()
                             .side(EdgeSide::Left)
-                            .width(SIDEBAR_WIDTH + 32.0),
+                            .width(SIDEBAR_WIDTH),
                     )
                     .open(true)
                     .header(heading("Documentation"))
-                    .content(
-                        div()
-                            .h(window.viewport_size().height - px(96.0))
-                            .child(self.sidebar(cx)),
-                    )
+                    .content(div().h_full().min_h_0().child(self.sidebar(cx)))
                     .on_open_change(move |open, _, _, app| {
                         let _ = weak.update(app, |this, cx| {
                             this.nav_open = open;

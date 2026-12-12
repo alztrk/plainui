@@ -107,10 +107,14 @@ fn main() {
             let opening = cx.open_window(
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
+                    // Shortest safe title: the docs header brand
+                    // already shows "PlainUI" in-window, so the
+                    // native titlebar repeats only the name once.
                     titlebar: Some(TitlebarOptions {
-                        title: Some("PlainUI Showcase".into()),
+                        title: Some("PlainUI".into()),
                         ..Default::default()
                     }),
+                    window_min_size: Some(size(px(480.0), px(420.0))),
                     ..Default::default()
                 },
                 |_window, cx| cx.new(Showcase::new),

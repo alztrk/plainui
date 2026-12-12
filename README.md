@@ -29,8 +29,8 @@ layout, text, and event systems. There is:
 > assets/fonts/i18n, DevTools, seven built-in design systems and
 > the recipes gallery all ship behind the one published crate.
 > Documented remaining limits are platform-bound (Linux/macOS
-> bridges are metadata-only until verified hosts exist; full UIA
-> Grid pattern and Blade capture parity are foundation-only) —
+> bridges are metadata-only until verified hosts exist; Blade
+> capture parity is foundation-only) —
 > see [`ROADMAP.md`](ROADMAP.md) and `.dev/docs/research/PLATFORM_SUPPORT.md`.
 > The crate is not yet published to crates.io (owner gate);
 > consume it from this repository.

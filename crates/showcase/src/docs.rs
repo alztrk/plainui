@@ -37,6 +37,8 @@ pub(crate) struct Docs {
     previous_focus: FocusHandle,
     next_focus: FocusHandle,
     active_section: usize,
+    /// Collapsed sidebar group captions (expanded while searching).
+    collapsed_groups: std::collections::HashSet<&'static str>,
     mode: Option<ThemeMode>,
     accent: Option<gpui::Hsla>,
     _shortcut: gpui::Subscription,
@@ -78,6 +80,7 @@ impl Docs {
             previous_focus: cx.focus_handle(),
             next_focus: cx.focus_handle(),
             active_section: 0,
+            collapsed_groups: std::collections::HashSet::new(),
             mode: Some(ThemeMode::Dark),
             accent: None,
             _shortcut: shortcut,
@@ -678,6 +681,7 @@ impl Showcase {
                 div()
                     .flex_1()
                     .min_w_0()
+                    .text_left()
                     .truncate()
                     .typography_token(
                         &theme.tokens,
@@ -711,13 +715,15 @@ impl Showcase {
     fn sidebar(&self, cx: &mut Context<Self>) -> Div {
         let theme = &self.theme;
         let query = normalize_search(self.search_input.read(cx).value());
+        let searching = !query.is_empty();
         let mut nav = div()
             .flex()
             .flex_col()
-            .gap(theme.tokens.spacing(4.0))
-            .px(theme.tokens.spacing(2.0))
+            .gap(theme.tokens.spacing(1.0))
+            .px(theme.tokens.spacing(3.0))
             .pb(theme.tokens.spacing(4.0));
         let mut total = 0;
+        let mut first = true;
         for (category, pages) in groups() {
             let visible: Vec<_> = pages
                 .iter()
@@ -733,23 +739,46 @@ impl Showcase {
             // rounded-Lg rows at px3/py1.5 rhythm, active row in a
             // primary tint at ~12% over Surface with a 2px primary
             // indicator bar that overlays the row edge (no text shift).
+            // Group headers toggle collapse; searching always expands.
+            let collapsed = !searching && self.docs.collapsed_groups.contains(category);
+            let chevron = if collapsed {
+                Icon::ChevronRight
+            } else {
+                Icon::ChevronDown
+            };
+            let header = div()
+                .id(format!("docs-group-{category}"))
+                .flex()
+                .items_center()
+                .justify_between()
+                .px(theme.tokens.spacing(3.0))
+                .pt(theme.tokens.spacing(if first { 2.0 } else { 5.0 }))
+                .pb(theme.tokens.spacing(1.5))
+                .cursor_pointer()
+                .child(micro_caption(theme, category))
+                .child(
+                    chevron
+                        .size(f32::from(theme.tokens.icon_size(IconSize::Sm)))
+                        .semantic_color(SemanticColor::MutedForeground),
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if this.docs.collapsed_groups.contains(category) {
+                        this.docs.collapsed_groups.remove(category);
+                    } else {
+                        this.docs.collapsed_groups.insert(category);
+                    }
+                    cx.notify();
+                }));
+            first = false;
             let mut group = div()
                 .flex()
                 .flex_col()
-                .gap(theme.tokens.spacing(1.0))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .px(theme.tokens.spacing(3.0))
-                        .pt(theme.tokens.spacing(2.0))
-                        .pb(theme.tokens.spacing(1.0))
-                        .child(micro_caption(theme, category))
-                        .child(count_badge(theme, visible.len().to_string())),
-                );
-            for &page in &visible {
-                group = group.child(self.sidebar_row(cx, page));
+                .gap(theme.tokens.spacing(0.5))
+                .child(header);
+            if !collapsed {
+                for &page in &visible {
+                    group = group.child(self.sidebar_row(cx, page));
+                }
             }
             nav = nav.child(group);
         }
@@ -784,7 +813,7 @@ impl Showcase {
                     ScrollArea::new("docs-navigation")
                         .vertical()
                         .scrollbar_style(ScrollbarStyle::Overlay)
-                        .scrollbar_visibility(ScrollbarVisibility::Always)
+                        .scrollbar_visibility(ScrollbarVisibility::AutoHide)
                         .scroll_handle(self.nav_scroll.clone())
                         .child(nav),
                 ),
@@ -1423,11 +1452,12 @@ impl Showcase {
                     .child(section),
             );
         }
-        // Visible, persistent scrollbar tracking the same handle
-        // (the bare scroll div alone showed no affordance).
+        // Scrollbar tracking the same handle: Auto draws it only when
+        // the article overflows (a persistent filled track reads as a
+        // stray pale bar along the edge).
         div().flex_1().min_w_0().flex().child(article).child(
             Scrollbar::vertical("docs-article-bar", self.content_scroll.clone())
-                .visibility(ScrollbarVisibility::Always),
+                .visibility(ScrollbarVisibility::Auto),
         )
     }
 }

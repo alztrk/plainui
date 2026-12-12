@@ -18,6 +18,7 @@ pub struct Color {
 
 impl Color {
     /// New palette reference.
+    #[must_use]
     pub const fn new(family: ColorFamily, shade: Shade) -> Color {
         Color { family, shade }
     }

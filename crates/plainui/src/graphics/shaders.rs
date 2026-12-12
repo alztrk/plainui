@@ -28,7 +28,7 @@
 //! fixed bindings above.
 
 /// Declarations prepended to every user fragment shader.
-pub const CUSTOM_QUAD_PRELUDE: &str = r#"
+pub const CUSTOM_QUAD_PRELUDE: &str = r"
 cbuffer GlobalParams : register(b0) {
     float4 gamma_ratios;
     float2 global_viewport_size;
@@ -66,7 +66,7 @@ struct CustomQuad {
     float4 uniforms[8];
 };
 StructuredBuffer<CustomQuad> custom_quads : register(t1);
-"#;
+";
 
 /// Built-in alpha-mask fragment (used when an `EffectConfig`
 /// has a mask but no user shader). Uniforms:
@@ -76,7 +76,7 @@ StructuredBuffer<CustomQuad> custom_quads : register(t1);
 /// gradient kinds: `u[2]` = direction.xy + center.zw,
 /// `u[3]` = from colour (straight RGBA), `u[4]` = to colour,
 /// `u[5].x` = radius. Premultiplied in/out.
-pub const MASK_FRAGMENT: &str = r#"
+pub const MASK_FRAGMENT: &str = r"
 float4 custom_fragment(float4 position : SV_Position, float2 src : TEXCOORD0, uint quad_id : TEXCOORD1) : SV_Target {
     CustomQuad q = custom_quads[quad_id];
     float2 uv = src / global_viewport_size;
@@ -103,7 +103,7 @@ float4 custom_fragment(float4 position : SV_Position, float2 src : TEXCOORD0, ui
     col.a *= saturate(m);
     return col;
 }
-"#;
+";
 
 /// Built-in refraction/distortion fragment: displaces the
 /// captured-content UV by a vector field sampled from
@@ -112,7 +112,7 @@ float4 custom_fragment(float4 position : SV_Position, float2 src : TEXCOORD0, ui
 /// `uniforms[0].y` (aspect correction). This is a general
 /// texture-coordinate displacement primitive — not a glass
 /// material (no Fresnel/lens/specular terms).
-pub const REFRACTION_FRAGMENT: &str = r#"
+pub const REFRACTION_FRAGMENT: &str = r"
 float4 custom_fragment(float4 position : SV_Position, float2 src : TEXCOORD0, uint quad_id : TEXCOORD1) : SV_Target {
     CustomQuad q = custom_quads[quad_id];
     float2 uv = src / global_viewport_size;
@@ -122,7 +122,7 @@ float4 custom_fragment(float4 position : SV_Position, float2 src : TEXCOORD0, ui
     float2 duv = uv + offset * field.b;
     return t_sprite.Sample(s_sprite, saturate(duv));
 }
-"#;
+";
 
 /// Built-in glass fragment (used by `crate::glass::GlassMaterial`):
 /// a real optical surface over the backdrop copy in `t_sprite`
@@ -142,7 +142,7 @@ float4 custom_fragment(float4 position : SV_Position, float2 src : TEXCOORD0, ui
 /// quality (0 low, 1 medium, 2 high), unused. Premultiplied
 /// in/out. DirectX only (capability-gated like all custom
 /// shaders); the fx backdrop path is the fallback elsewhere.
-pub const GLASS_FRAGMENT: &str = r#"
+pub const GLASS_FRAGMENT: &str = r"
 float4 plainui_glass_blur(float2 uv, float radius, float quality) {
     float2 texel = 1.0 / global_viewport_size;
     float4 acc = t_sprite.Sample(s_sprite, uv) * 0.4;
@@ -250,7 +250,7 @@ float4 custom_fragment(float4 position : SV_Position, float2 src : TEXCOORD0, ui
     float out_a = coverage * saturate(q.uniforms[1].w);
     return float4(straight * out_a, out_a);
 }
-"#;
+";
 
 /// Maximum `float4` uniform slots per custom shader.
 pub const MAX_UNIFORMS: usize = 8;
@@ -447,6 +447,7 @@ thread_local! {
 /// Register a user texture for shader binding and return its
 /// (Copy) binding handle. The registry keeps the image alive;
 /// at most 16 images are retained (cleared wholesale beyond).
+#[must_use]
 pub fn register_shader_texture(image: std::sync::Arc<gpui::RenderImage>) -> ShaderTextureBinding {
     ShaderTextureBinding::with_sampler(image, SamplerConfig::new())
 }
@@ -513,6 +514,13 @@ impl ShaderTextureBinding {
     }
 
     /// Validate dimensions/data against the renderer budget.
+    /// # Errors
+    ///
+    /// Returns [`ShaderError::UnsupportedTextureFormat`] if the image
+    /// cannot be resolved, has zero dimensions, or its data is
+    /// shorter than `width * height * 4` bytes, or
+    /// [`ShaderError::TextureTooLarge`] when a dimension exceeds the
+    /// renderer budget.
     pub fn validate(&self) -> Result<(), ShaderError> {
         let Some(image) = self.resolve() else {
             return Err(ShaderError::UnsupportedTextureFormat);
@@ -708,6 +716,10 @@ impl ShaderConfig {
 
     /// Set a uniform slot, reporting out-of-range indexes instead
     /// of silently dropping the value.
+    /// # Errors
+    ///
+    /// Returns [`ShaderError::UniformOutOfRange`] if `index` is at or
+    /// beyond the uniform slot limit.
     pub fn try_uniform(
         mut self,
         index: usize,
@@ -722,6 +734,10 @@ impl ShaderConfig {
 
     /// Bind an extra texture at slot 0 (`t3`/`s2`) or 1
     /// (`t4`/`s3`); out-of-range slots are reported.
+    /// # Errors
+    ///
+    /// Returns [`ShaderError::UniformOutOfRange`] if `slot` does not
+    /// name one of the two extra-texture slots.
     pub fn try_extra_texture(
         mut self,
         slot: usize,
@@ -744,6 +760,10 @@ impl ShaderConfig {
     /// Set a typed uniform starting at slot `index`
     /// (matrices occupy consecutive row slots). Out-of-range
     /// writes are reported, never silently truncated.
+    /// # Errors
+    ///
+    /// Returns [`ShaderError::UniformOutOfRange`] if `index` plus the
+    /// value's slot count exceeds the uniform slot limit.
     pub fn uniform_typed(
         mut self,
         index: usize,
@@ -769,6 +789,13 @@ impl ShaderConfig {
 
     /// Static validation (no GPU): non-empty source with the
     /// entry point present, contiguous uniform slots from 0.
+    /// # Errors
+    ///
+    /// Returns [`ShaderError::EmptySource`] for an empty source,
+    /// [`ShaderError::MissingEntryPoint`] when `custom_fragment` is
+    /// absent, [`ShaderError::NonContiguousUniforms`] when a set slot
+    /// follows an unset slot, or an extra texture binding's validation
+    /// error.
     pub fn validate(&self) -> Result<(), ShaderError> {
         if self.source.trim().is_empty() {
             return Err(ShaderError::EmptySource);
@@ -779,13 +806,12 @@ impl ShaderConfig {
         for extra in self.extra_textures.iter().flatten() {
             extra.validate()?;
         }
-        let gap = self.uniforms.iter().position(|slot| slot.is_none());
-        if let Some(gap_at) = gap {
-            if let Some(set_at) =
+        let gap = self.uniforms.iter().position(std::option::Option::is_none);
+        if let Some(gap_at) = gap
+            && let Some(set_at) =
                 (gap_at + 1..MAX_UNIFORMS).find(|&index| self.uniforms[index].is_some())
-            {
-                return Err(ShaderError::NonContiguousUniforms { gap_at, set_at });
-            }
+        {
+            return Err(ShaderError::NonContiguousUniforms { gap_at, set_at });
         }
         Ok(())
     }
@@ -794,6 +820,12 @@ impl ShaderConfig {
     /// plus an HLSL compile check (DirectX). On unsupported
     /// platforms this reports [`ShaderError::Unsupported`]
     /// instead of pretending the shader ran.
+    /// # Errors
+    ///
+    /// Returns any static [`ShaderConfig::validate`] error,
+    /// [`ShaderError::Unsupported`] when the window does not support
+    /// custom shaders, or [`ShaderError::Compile`] with the HLSL
+    /// diagnostic.
     pub fn validate_with(&self, window: &gpui::Window) -> Result<(), ShaderError> {
         self.validate()?;
         if !window.custom_shaders_supported() {
@@ -880,6 +912,11 @@ impl ShaderMaterial {
     /// Resolve into a concrete `ShaderConfig`: raw slots from
     /// the base shader, then named params packed contiguously
     /// from slot 0 (total must fit `MAX_UNIFORMS`).
+    /// # Errors
+    ///
+    /// Returns the [`ShaderError`] from packing a named param (see
+    /// [`ShaderConfig::uniform_typed`]) if the params do not fit within
+    /// the uniform slot limit.
     pub fn resolve_shader(&self) -> Result<ShaderConfig, ShaderError> {
         let mut config = ShaderConfig::new(self.shader.source);
         config.extra_textures = self.shader.extra_textures;
@@ -980,6 +1017,10 @@ impl ShaderMaterialInstance {
 
     /// Resolve into an `EffectConfig` ready to attach:
     /// merged named params packed to slots, textures bound.
+    /// # Errors
+    ///
+    /// Returns the [`ShaderError`] from [`ShaderMaterial::resolve_shader`] if
+    /// the merged params cannot be packed into uniform slots.
     pub fn resolve(&self) -> Result<crate::effects::EffectConfig, ShaderError> {
         let mut material = self.material.clone();
         material.params = material
@@ -991,8 +1032,7 @@ impl ShaderMaterialInstance {
                     .iter()
                     .rev()
                     .find(|(n, _)| n == name)
-                    .map(|(_, v)| *v)
-                    .unwrap_or(*value);
+                    .map_or(*value, |(_, v)| *v);
                 (*name, value)
             })
             .collect();
@@ -1152,6 +1192,7 @@ impl MaskConfig {
 
     /// Build the built-in mask `ShaderConfig` + primary texture
     /// binding (if any) resolved against `theme`.
+    #[must_use]
     pub fn to_shader(
         &self,
         theme: &crate::theme::Theme,

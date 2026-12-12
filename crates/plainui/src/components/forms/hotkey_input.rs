@@ -162,7 +162,7 @@ impl HotkeyInputState {
     }
 
     fn record(&self, formatted: String, window: &mut Window, cx: &mut App) {
-        *self.binding.borrow_mut() = formatted.clone();
+        (*self.binding.borrow_mut()).clone_from(&formatted);
         if let Some(handler) = &*self.on_change.borrow() {
             handler(&formatted, window, cx);
         }
@@ -176,11 +176,11 @@ impl Focusable for HotkeyInputState {
 }
 
 impl Render for HotkeyInputState {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = resolve_theme(self.theme.borrow().clone());
         let tokens = theme.tokens.clone();
         let disabled = self.disabled.get();
-        let focused = self.focus.is_focused(_window);
+        let focused = self.focus.is_focused(window);
         let binding = self.binding.borrow().clone();
         let placeholder = self.placeholder.borrow().clone();
 

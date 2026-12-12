@@ -181,7 +181,10 @@ pub(crate) fn sync_uia_snapshot(window: &mut Window) {
                 )),
                 _ => None,
             };
-            let text = info.text_value.as_ref().map(|text| text.to_string());
+            let text = info
+                .text_value
+                .as_ref()
+                .map(std::string::ToString::to_string);
             let text_selection_utf16 = match (&text, info.selection_start, info.selection_end) {
                 (Some(text), Some(start), Some(end)) => {
                     let to_utf16 = |offset: usize| -> i32 {
@@ -232,8 +235,7 @@ pub(crate) fn sync_uia_snapshot(window: &mut Window) {
                 name: info
                     .name
                     .as_ref()
-                    .map(|name| name.to_string())
-                    .unwrap_or_default(),
+                    .map_or_default(std::string::ToString::to_string),
                 automation_id: path_key(&node.path),
                 bounds: node.bounds,
                 parent: Some(parent),
@@ -249,7 +251,10 @@ pub(crate) fn sync_uia_snapshot(window: &mut Window) {
                 has_expand_collapse: info.expanded.is_some()
                     || matches!(role, SemanticRole::ComboBox | SemanticRole::MenuItem),
                 is_expanded: info.expanded.unwrap_or(false),
-                value_text: info.value_text.as_ref().map(|text| text.to_string()),
+                value_text: info
+                    .value_text
+                    .as_ref()
+                    .map(std::string::ToString::to_string),
                 value_is_read_only: info.read_only,
                 range_value,
                 text,

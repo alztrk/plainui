@@ -58,15 +58,59 @@ use self::{parsers::*, style_keys::*, values::*};
 
 /// Parse TOML text into a validated [`PlainUIConfig`].
 pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
+    struct Doc {
+        tables: std::collections::HashSet<String>,
+    }
+    fn weekday_from(raw: &str, key: &str) -> Result<crate::components::forms::date_time::Weekday> {
+        use crate::components::forms::date_time::Weekday;
+        Ok(match raw.trim().to_lowercase().as_str() {
+            "monday" | "mon" => Weekday::Monday,
+            "tuesday" | "tue" => Weekday::Tuesday,
+            "wednesday" | "wed" => Weekday::Wednesday,
+            "thursday" | "thu" => Weekday::Thursday,
+            "friday" | "fri" => Weekday::Friday,
+            "saturday" | "sat" => Weekday::Saturday,
+            "sunday" | "sun" => Weekday::Sunday,
+            other => {
+                return Err(validation(format!("{key}: unknown weekday {other:?}")));
+            }
+        })
+    }
+    fn paragraph_direction_from(
+        raw: &str,
+        key: &str,
+    ) -> Result<crate::text_engine::ParagraphDirection> {
+        use crate::text_engine::ParagraphDirection;
+        Ok(match raw.trim().to_lowercase().as_str() {
+            "ltr" | "left-to-right" => ParagraphDirection::Ltr,
+            "rtl" | "right-to-left" => ParagraphDirection::Rtl,
+            "auto" | "inherit" => ParagraphDirection::Auto,
+            other => {
+                return Err(validation(format!(
+                    "{key}: unknown direction {other:?} (expected ltr, rtl, or auto)"
+                )));
+            }
+        })
+    }
+    fn overlay_direction(raw: &str, key: &str) -> Result<crate::text_engine::ParagraphDirection> {
+        use crate::text_engine::ParagraphDirection;
+        Ok(match raw.trim().to_lowercase().as_str() {
+            "ltr" => ParagraphDirection::Ltr,
+            "rtl" => ParagraphDirection::Rtl,
+            "auto" => ParagraphDirection::Auto,
+            other => {
+                return Err(validation(format!(
+                    "{key}: unknown direction {other:?} (expected ltr, rtl, or auto)"
+                )));
+            }
+        })
+    }
     let table: toml::Table = input
         .parse()
         .map_err(|e: toml::de::Error| ConfigError::Parse(e.to_string()))?;
     let mut values: HashMap<String, TomlValue> = HashMap::new();
     let mut tables: std::collections::HashSet<String> = std::collections::HashSet::new();
     flatten_table(&table, "", &mut values, &mut tables);
-    struct Doc {
-        tables: std::collections::HashSet<String>,
-    }
     let doc = Doc { tables };
     let mut config = PlainUIConfig::default();
 
@@ -189,8 +233,10 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
     config.tooltip = tooltip;
 
     // Scrollbar defaults.
-    let mut scrollbar = ScrollbarDefaults::default();
-    scrollbar.width = want_positive(&mut values, "scrollbar.width")?;
+    let mut scrollbar = ScrollbarDefaults {
+        width: want_positive(&mut values, "scrollbar.width")?,
+        ..ScrollbarDefaults::default()
+    };
     if let Some(raw) = want_str(&mut values, "scrollbar.style")? {
         scrollbar.style = Some(match raw.trim().to_lowercase().as_str() {
             "classic" => crate::components::scrollbar::ScrollbarStyle::Classic,
@@ -270,9 +316,11 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
     config.scrollbar = scrollbar;
 
     // Button defaults.
-    let mut button = ButtonDefaults::default();
-    button.variant = want_str(&mut values, "components.button.variant")?;
-    button.size = want_str(&mut values, "components.button.size")?;
+    let mut button = ButtonDefaults {
+        variant: want_str(&mut values, "components.button.variant")?,
+        size: want_str(&mut values, "components.button.size")?,
+        ..ButtonDefaults::default()
+    };
     if let Some(raw) = want_str(&mut values, "components.button.radius")? {
         button.radius = Some(radius_from_name(&raw).ok_or_else(|| {
             validation(format!("components.button.radius: unknown token {raw:?}"))
@@ -460,9 +508,11 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
 
         // [overlays] + [overlays.defaults]
         {
-            let mut defaults = OverlayDefaults::default();
-            defaults.padding = want_nonnegative(&mut values, "overlays.viewport_padding")?;
-            defaults.gap = want_nonnegative(&mut values, "overlays.anchor_gap")?;
+            let mut defaults = OverlayDefaults {
+                padding: want_nonnegative(&mut values, "overlays.viewport_padding")?,
+                gap: want_nonnegative(&mut values, "overlays.anchor_gap")?,
+                ..OverlayDefaults::default()
+            };
             if let Some(raw) = want_str(&mut values, "overlays.defaults.placement")? {
                 defaults.placement = Some(parse_overlay_placement(
                     &raw,
@@ -1375,24 +1425,6 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
         config.time_picker.disabled = want_bool(&mut values, "components.time_picker.disabled")?;
         config.date_range_picker.disabled =
             want_bool(&mut values, "components.date_range_picker.disabled")?;
-        fn weekday_from(
-            raw: &str,
-            key: &str,
-        ) -> Result<crate::components::forms::date_time::Weekday> {
-            use crate::components::forms::date_time::Weekday;
-            Ok(match raw.trim().to_lowercase().as_str() {
-                "monday" | "mon" => Weekday::Monday,
-                "tuesday" | "tue" => Weekday::Tuesday,
-                "wednesday" | "wed" => Weekday::Wednesday,
-                "thursday" | "thu" => Weekday::Thursday,
-                "friday" | "fri" => Weekday::Friday,
-                "saturday" | "sat" => Weekday::Saturday,
-                "sunday" | "sun" => Weekday::Sunday,
-                other => {
-                    return Err(validation(format!("{key}: unknown weekday {other:?}")));
-                }
-            })
-        }
         if let Some(raw) = want_str(&mut values, "components.calendar.first_weekday")? {
             config.calendar.first_weekday =
                 Some(weekday_from(&raw, "components.calendar.first_weekday")?);
@@ -1551,22 +1583,6 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
         config.button_group.disabled = want_bool(&mut values, "components.button_group.disabled")?;
         // Direction defaults for navigation components
         // ([components.<x>] direction = "ltr"|"rtl"|"auto").
-        fn paragraph_direction_from(
-            raw: &str,
-            key: &str,
-        ) -> Result<crate::text_engine::ParagraphDirection> {
-            use crate::text_engine::ParagraphDirection;
-            Ok(match raw.trim().to_lowercase().as_str() {
-                "ltr" | "left-to-right" => ParagraphDirection::Ltr,
-                "rtl" | "right-to-left" => ParagraphDirection::Rtl,
-                "auto" | "inherit" => ParagraphDirection::Auto,
-                other => {
-                    return Err(validation(format!(
-                        "{key}: unknown direction {other:?} (expected ltr, rtl, or auto)"
-                    )));
-                }
-            })
-        }
         if let Some(raw) = want_str(&mut values, "components.tabs.direction")? {
             config.tabs.direction =
                 Some(paragraph_direction_from(&raw, "components.tabs.direction")?);
@@ -1793,22 +1809,6 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
         // Overlay writing-direction defaults
         // ([components.<overlay>] direction = "ltr"|"rtl"|"auto";
         // Start/End placements mirror under RTL).
-        fn overlay_direction(
-            raw: &str,
-            key: &str,
-        ) -> Result<crate::text_engine::ParagraphDirection> {
-            use crate::text_engine::ParagraphDirection;
-            Ok(match raw.trim().to_lowercase().as_str() {
-                "ltr" => ParagraphDirection::Ltr,
-                "rtl" => ParagraphDirection::Rtl,
-                "auto" => ParagraphDirection::Auto,
-                other => {
-                    return Err(validation(format!(
-                        "{key}: unknown direction {other:?} (expected ltr, rtl, or auto)"
-                    )));
-                }
-            })
-        }
         if let Some(raw) = want_str(&mut values, "components.dialog.direction")? {
             config.dialog.direction = overlay_direction(&raw, "components.dialog.direction")?;
         }
@@ -2093,10 +2093,9 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
                     | "data_grid"
                     | "split_button"
                     | "button_group"
-            ) {
-                if let Some(raw) = want_str(&mut values, &format!("components.{name}.variant"))? {
-                    component_variant_refs.push((name.to_string(), raw));
-                }
+            ) && let Some(raw) = want_str(&mut values, &format!("components.{name}.variant"))?
+            {
+                component_variant_refs.push((name.to_string(), raw));
             }
         }
         // Application-shell configs carry accessibility defaults but
@@ -2158,14 +2157,11 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
         }
         if let Some(stroke) = want_positive(&mut values, "icons.stroke")? {
             if let Some(pack) = config.icon_pack {
-                let any_stroke = pack
-                    .meta()
-                    .map(|meta| {
-                        meta.styles
-                            .iter()
-                            .any(|style| crate::icons::supports_stroke(pack, style))
-                    })
-                    .unwrap_or(false);
+                let any_stroke = pack.meta().is_some_and(|meta| {
+                    meta.styles
+                        .iter()
+                        .any(|style| crate::icons::supports_stroke(pack, style))
+                });
                 if !any_stroke {
                     return Err(validation(format!(
                         "icons.stroke: pack {} has no stroke-based styles",
@@ -2208,13 +2204,15 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
         }
         names.sort();
         for name in &names {
-            let mut preset = crate::config::TypographyPreset::default();
-            preset.font_family =
-                want_str(&mut values, &format!("typographies.{name}.font_family"))?;
-            preset.font_size =
-                want_positive(&mut values, &format!("typographies.{name}.font_size"))?;
-            preset.line_height =
-                want_positive(&mut values, &format!("typographies.{name}.line_height"))?;
+            let preset = crate::config::TypographyPreset {
+                font_family: want_str(&mut values, &format!("typographies.{name}.font_family"))?,
+                font_size: want_positive(&mut values, &format!("typographies.{name}.font_size"))?,
+                line_height: want_positive(
+                    &mut values,
+                    &format!("typographies.{name}.line_height"),
+                )?,
+                ..crate::config::TypographyPreset::default()
+            };
             if preset.font_family.is_some()
                 || preset.font_size.is_some()
                 || preset.line_height.is_some()
@@ -3346,19 +3344,19 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
         preset.max = want_f32(&mut values, &format!("{prefix}max"))?;
         preset.value = want_f32(&mut values, &format!("{prefix}value"))?;
         preset.step = want_f32(&mut values, &format!("{prefix}step"))?;
-        if let (Some(min), Some(max)) = (preset.min, preset.max) {
-            if min > max {
-                return Err(validation(format!(
-                    "{prefix}min: minimum {min} exceeds maximum {max}"
-                )));
-            }
+        if let (Some(min), Some(max)) = (preset.min, preset.max)
+            && min > max
+        {
+            return Err(validation(format!(
+                "{prefix}min: minimum {min} exceeds maximum {max}"
+            )));
         }
-        if let Some(step) = preset.step {
-            if step <= 0.0 || !step.is_finite() {
-                return Err(validation(format!(
-                    "{prefix}step: must be a finite number > 0, got {step}"
-                )));
-            }
+        if let Some(step) = preset.step
+            && (step <= 0.0 || !step.is_finite())
+        {
+            return Err(validation(format!(
+                "{prefix}step: must be a finite number > 0, got {step}"
+            )));
         }
         config = config.behavior_preset(name.clone(), preset);
     }
@@ -3438,7 +3436,7 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
             ThemeMode::Light => Theme::light(),
             ThemeMode::Dark => Theme::dark(),
         };
-        theme.name = name.clone();
+        theme.name.clone_from(name);
         for key in direct_keys(&values, &format!("themes.{name}.colors.")) {
             let path = format!("themes.{name}.colors.{key}");
             let Some(role) = SemanticColors::role_from_name(&key) else {
@@ -3538,32 +3536,32 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
             )));
         }
     }
-    if let Some(size) = &config.button.size {
-        if !matches!(
+    if let Some(size) = &config.button.size
+        && !matches!(
             size.trim().to_lowercase().as_str(),
             "xs" | "sm" | "md" | "lg" | "xl"
-        ) {
-            return Err(validation(format!(
-                "components.button.size: unknown size {size:?}"
-            )));
-        }
+        )
+    {
+        return Err(validation(format!(
+            "components.button.size: unknown size {size:?}"
+        )));
     }
 
     // Validate per-component motion/effect references against
     // the registries parsed above.
-    if let Some(motion_name) = &config.button.motion {
-        if config.animation_named(motion_name).is_none() {
-            return Err(validation(format!(
-                "components.button.motion: unknown animation preset {motion_name:?} (no [animations.{motion_name}] table)"
-            )));
-        }
+    if let Some(motion_name) = &config.button.motion
+        && config.animation_named(motion_name).is_none()
+    {
+        return Err(validation(format!(
+            "components.button.motion: unknown animation preset {motion_name:?} (no [animations.{motion_name}] table)"
+        )));
     }
-    if let Some(effect_name) = &config.button.effect {
-        if config.effect_named(effect_name).is_none() {
-            return Err(validation(format!(
-                "components.button.effect: unknown effect preset {effect_name:?} (no [effects.{effect_name}] table)"
-            )));
-        }
+    if let Some(effect_name) = &config.button.effect
+        && config.effect_named(effect_name).is_none()
+    {
+        return Err(validation(format!(
+            "components.button.effect: unknown effect preset {effect_name:?} (no [effects.{effect_name}] table)"
+        )));
     }
     for (dialog_name, effect_name) in &dialog_backdrop_refs {
         let effect = config.effect_named(effect_name).ok_or_else(|| {
@@ -3575,10 +3573,9 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
             .dialogs
             .iter_mut()
             .find(|(name, _)| name == dialog_name)
+            && effect.backdrop_blur.is_some()
         {
-            if effect.backdrop_blur.is_some() {
-                preset.backdrop_blur = effect.backdrop_blur;
-            }
+            preset.backdrop_blur = effect.backdrop_blur;
         }
     }
     for (dialog_name, enter_name, exit_name) in &dialog_animation_refs {

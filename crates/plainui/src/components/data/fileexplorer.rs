@@ -211,11 +211,11 @@ fn read_entries(path: &Path) -> Result<Vec<FileEntry>, String> {
     for entry in read_dir {
         let Ok(entry) = entry else { continue };
         let metadata = entry.metadata().ok();
-        let is_dir = metadata.as_ref().is_some_and(|meta| meta.is_dir());
+        let is_dir = metadata.as_ref().is_some_and(std::fs::Metadata::is_dir);
         let size = if is_dir {
             None
         } else {
-            metadata.as_ref().map(|meta| meta.len())
+            metadata.as_ref().map(std::fs::Metadata::len)
         };
         let modified = metadata.and_then(|meta| meta.modified().ok());
         entries.push(FileEntry {
@@ -290,10 +290,10 @@ fn path_segments(path: &Path) -> Vec<(PathBuf, String)> {
         if matches!(component, Component::RootDir) && !out.is_empty() {
             continue;
         }
-        let label = acc
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_else(|| acc.display().to_string());
+        let label = acc.file_name().map_or_else(
+            || acc.display().to_string(),
+            |name| name.to_string_lossy().into_owned(),
+        );
         out.push((acc.clone(), label));
     }
     if out.is_empty() {
@@ -331,6 +331,7 @@ pub struct FileExplorerConfig {
 
 impl FileExplorerConfig {
     /// Empty configuration (no fields set).
+    #[must_use]
     pub const fn new() -> FileExplorerConfig {
         FileExplorerConfig {
             view_mode: None,
@@ -831,7 +832,7 @@ impl IntoElement for FileExplorer {
                 Some((active, FileSortDirection::Descending)) if active == field => " ↓",
                 _ => "",
             };
-            let cell_label = format!("{}{}", label, arrow);
+            let cell_label = format!("{label}{arrow}");
             let cell = div()
                 .id(ElementId::NamedChild(
                     Arc::new(ElementId::NamedChild(
@@ -964,14 +965,10 @@ impl IntoElement for FileExplorer {
             } else {
                 format!("📄 {}", entry.name)
             };
-            let size_text = entry
-                .size
-                .map(format_file_size)
-                .unwrap_or_else(|| "—".to_string());
+            let size_text = entry.size.map_or_else(|| "—".to_string(), format_file_size);
             let modified_text = entry
                 .modified
-                .map(format_file_time)
-                .unwrap_or_else(|| "—".to_string());
+                .map_or_else(|| "—".to_string(), format_file_time);
             // Inner content only: the frame below still owns
             // the row/tile id, cursor, selection background,
             // click handlers, and the GridRow accessible node.
@@ -1093,11 +1090,10 @@ impl IntoElement for FileExplorer {
                         if let Some(handler) = &open_handler {
                             handler(entry_snapshot.clone(), window, cx);
                         }
-                        if entry_is_dir {
-                            if let Some(navigate) = &navigate_handler {
+                        if entry_is_dir
+                            && let Some(navigate) = &navigate_handler {
                                 navigate(entry_path.clone(), window, cx);
                             }
-                        }
                     }
                 });
             }
@@ -1125,10 +1121,8 @@ impl IntoElement for FileExplorer {
                         if let Some(handler) = &open_handler {
                             handler(entry_snapshot.clone(), window, cx);
                         }
-                        if entry_is_dir {
-                            if let Some(navigate) = &navigate_handler {
-                                navigate(entry_path.clone(), window, cx);
-                            }
+                        if entry_is_dir && let Some(navigate) = &navigate_handler {
+                            navigate(entry_path.clone(), window, cx);
                         }
                         if open_handler.is_some() || navigate_handler.is_some() {
                             Ok(())
@@ -1154,66 +1148,66 @@ impl IntoElement for FileExplorer {
         // ancestors of the current path; segments navigate
         // when an on_navigate handler is attached.
         let mut breadcrumbs_row: Option<AnyElement> = None;
-        if self.breadcrumbs {
-            if let Some(path) = &self.path {
-                let segments = path_segments(path);
-                let last_ix = segments.len().saturating_sub(1);
-                let mut row = div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap(tokens.spacing(1.0))
-                    .px(tokens.spacing(2.0))
-                    .py(tokens.spacing(1.0))
-                    .border_b_1()
-                    .border_color(colors.get(SemanticColor::Border));
-                for (seg_ix, (target, label)) in segments.into_iter().enumerate() {
-                    if seg_ix > 0 {
-                        row = row.child(
-                            div()
-                                .text_color(colors.get(SemanticColor::MutedForeground))
-                                .child("›"),
-                        );
-                    }
-                    let is_current = seg_ix == last_ix;
-                    let mut segment_el = div()
-                        .id(ElementId::NamedChild(
-                            Arc::new(ElementId::NamedChild(
-                                Arc::new(comp_id.clone()),
-                                "crumb".into(),
-                            )),
-                            seg_ix.to_string().into(),
-                        ))
-                        .flex_none()
-                        .cursor(if on_navigate.is_some() {
-                            CursorStyle::PointingHand
-                        } else {
-                            CursorStyle::Arrow
-                        })
-                        .text_color(if is_current {
-                            colors.get(SemanticColor::Foreground)
-                        } else {
-                            colors.get(SemanticColor::MutedForeground)
-                        })
-                        .child(label.clone());
-                    if let Some(navigate) = &on_navigate {
-                        let navigate = navigate.clone();
-                        segment_el = segment_el.on_click(move |_event, window, cx| {
-                            navigate(target.clone(), window, cx);
-                        });
-                        let mut seg_info = AccessibilityInfo::for_role(SemanticRole::Link);
-                        seg_info.name = Some(label.into());
-                        row = row.child(wrap_accessible(
-                            segment_el.into_any_element(),
-                            seg_info,
-                            None,
-                        ));
-                    } else {
-                        row = row.child(segment_el);
-                    }
+        if self.breadcrumbs
+            && let Some(path) = &self.path
+        {
+            let segments = path_segments(path);
+            let last_ix = segments.len().saturating_sub(1);
+            let mut row = div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(tokens.spacing(1.0))
+                .px(tokens.spacing(2.0))
+                .py(tokens.spacing(1.0))
+                .border_b_1()
+                .border_color(colors.get(SemanticColor::Border));
+            for (seg_ix, (target, label)) in segments.into_iter().enumerate() {
+                if seg_ix > 0 {
+                    row = row.child(
+                        div()
+                            .text_color(colors.get(SemanticColor::MutedForeground))
+                            .child("›"),
+                    );
                 }
-                breadcrumbs_row = Some(row.into_any_element());
+                let is_current = seg_ix == last_ix;
+                let mut segment_el = div()
+                    .id(ElementId::NamedChild(
+                        Arc::new(ElementId::NamedChild(
+                            Arc::new(comp_id.clone()),
+                            "crumb".into(),
+                        )),
+                        seg_ix.to_string().into(),
+                    ))
+                    .flex_none()
+                    .cursor(if on_navigate.is_some() {
+                        CursorStyle::PointingHand
+                    } else {
+                        CursorStyle::Arrow
+                    })
+                    .text_color(if is_current {
+                        colors.get(SemanticColor::Foreground)
+                    } else {
+                        colors.get(SemanticColor::MutedForeground)
+                    })
+                    .child(label.clone());
+                if let Some(navigate) = &on_navigate {
+                    let navigate = navigate.clone();
+                    segment_el = segment_el.on_click(move |_event, window, cx| {
+                        navigate(target.clone(), window, cx);
+                    });
+                    let mut seg_info = AccessibilityInfo::for_role(SemanticRole::Link);
+                    seg_info.name = Some(label.into());
+                    row = row.child(wrap_accessible(
+                        segment_el.into_any_element(),
+                        seg_info,
+                        None,
+                    ));
+                } else {
+                    row = row.child(segment_el);
+                }
             }
+            breadcrumbs_row = Some(row.into_any_element());
         }
 
         let mut column = div()
@@ -1247,10 +1241,10 @@ impl IntoElement for FileExplorer {
                     "end" => Some(row_count.saturating_sub(1)),
                     _ => None,
                 };
-                if let Some(next) = next {
-                    if row_count > 0 {
-                        handler(next.min(row_count - 1), window, cx);
-                    }
+                if let Some(next) = next
+                    && row_count > 0
+                {
+                    handler(next.min(row_count - 1), window, cx);
                 }
             });
         }

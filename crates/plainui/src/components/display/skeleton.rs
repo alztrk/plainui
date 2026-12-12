@@ -44,6 +44,7 @@ pub struct SkeletonConfig {
 
 impl SkeletonConfig {
     /// Empty configuration (no fields set).
+    #[must_use]
     pub const fn new() -> SkeletonConfig {
         SkeletonConfig {
             shape: None,

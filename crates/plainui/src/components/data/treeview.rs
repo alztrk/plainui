@@ -276,7 +276,7 @@ impl TreeViewHandle {
         let mut state = self.0.borrow_mut();
         let mut next = toggle_id(&state.multi_selected, &id);
         normalize_ids(&mut next);
-        state.multi_selected = next.clone();
+        state.multi_selected.clone_from(&next);
         next
     }
 }
@@ -500,7 +500,7 @@ impl TreeHandlers {
 fn tree_key_down(
     flat: &[FlatTreeNode],
     handlers: &TreeHandlers,
-    selected_id: &Option<String>,
+    selected_id: Option<&String>,
     event: &KeyDownEvent,
     window: &mut Window,
     cx: &mut App,
@@ -509,7 +509,6 @@ fn tree_key_down(
         return;
     }
     let current_ix = selected_id
-        .as_ref()
         .and_then(|id| flat.iter().position(|node| &node.id == id))
         .unwrap_or(0);
     let node = &flat[current_ix];
@@ -546,12 +545,12 @@ fn tree_key_down(
         "right" => {
             if node.has_children && !node.expanded {
                 handlers.toggle_expand(&id, true, window, cx);
-            } else if node.has_children && node.expanded {
-                if let Some(child) = flat.get(current_ix + 1) {
-                    if child.depth > node.depth {
-                        handlers.select(&child.id, child.disabled, window, cx);
-                    }
-                }
+            } else if node.has_children
+                && node.expanded
+                && let Some(child) = flat.get(current_ix + 1)
+                && child.depth > node.depth
+            {
+                handlers.select(&child.id, child.disabled, window, cx);
             }
         }
         "left" => {
@@ -604,6 +603,7 @@ pub struct TreeViewConfig {
 
 impl TreeViewConfig {
     /// Empty configuration (no fields set).
+    #[must_use]
     pub const fn new() -> TreeViewConfig {
         TreeViewConfig {
             row_height: None,
@@ -1237,7 +1237,7 @@ impl IntoElement for TreeView {
         }
         if self.focus_handle.is_some() {
             column = column.on_key_down(move |event: &KeyDownEvent, window, cx| {
-                tree_key_down(&kb_flat, &handlers, &kb_selected, event, window, cx);
+                tree_key_down(&kb_flat, &handlers, kb_selected.as_ref(), event, window, cx);
             });
         }
         let element = self
@@ -1288,6 +1288,7 @@ pub struct TreeGridConfig {
 
 impl TreeGridConfig {
     /// Empty configuration (no fields set).
+    #[must_use]
     pub const fn new() -> TreeGridConfig {
         TreeGridConfig {
             row_height: None,
@@ -2063,7 +2064,7 @@ impl IntoElement for TreeGrid {
         }
         if self.focus_handle.is_some() {
             column = column.on_key_down(move |event: &KeyDownEvent, window, cx| {
-                tree_key_down(&kb_flat, &handlers, &kb_selected, event, window, cx);
+                tree_key_down(&kb_flat, &handlers, kb_selected.as_ref(), event, window, cx);
             });
         }
         let sized = if columns.is_empty() {

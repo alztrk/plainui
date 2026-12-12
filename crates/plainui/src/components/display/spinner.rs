@@ -55,6 +55,7 @@ pub struct SpinnerConfig {
 
 impl SpinnerConfig {
     /// Empty configuration (no fields set).
+    #[must_use]
     pub const fn new() -> SpinnerConfig {
         SpinnerConfig {
             size_px: None,
@@ -223,8 +224,6 @@ impl Spinner {
         self
     }
 
-    /// Theme supplying default size/colour (icon `md` size and the
-
     /// Apply a reusable [`SpinnerConfig`]: only set fields are applied;
     /// later builders override the config.
     /// Constructors auto-apply the global/scoped config first
@@ -253,6 +252,7 @@ impl Spinner {
         }
         self
     }
+    /// Theme supplying default size/colour (icon `md` size and the
     /// primary colour unless overridden).
     #[must_use]
     pub fn theme(mut self, theme: Theme) -> Spinner {

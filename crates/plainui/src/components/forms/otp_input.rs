@@ -73,7 +73,7 @@ pub type OtpCompleteHandler = Rc<dyn Fn(String, &mut Window, &mut App) + 'static
 
 /// Digits only (ASCII), in order.
 fn digits_of(text: &str) -> String {
-    text.chars().filter(|ch| ch.is_ascii_digit()).collect()
+    text.chars().filter(char::is_ascii_digit).collect()
 }
 
 /// Shared uncontrolled state for [`OTPInput::uncontrolled`]:
@@ -145,6 +145,7 @@ pub struct OTPInputConfig {
 
 impl OTPInputConfig {
     /// Empty configuration (no fields set).
+    #[must_use]
     pub const fn new() -> OTPInputConfig {
         OTPInputConfig {
             disabled: None,
@@ -254,7 +255,7 @@ impl std::fmt::Debug for OTPInput {
             .field("length", &self.length)
             .field(
                 "digits",
-                &self.value.chars().filter(|c| c.is_ascii_digit()).count(),
+                &self.value.chars().filter(char::is_ascii_digit).count(),
             )
             .field("disabled", &self.disabled)
             .finish_non_exhaustive()
@@ -459,9 +460,9 @@ impl OTPInput {
 /// changed.
 #[allow(clippy::too_many_arguments)]
 fn commit_otp(
-    handle: &Option<OTPInputHandle>,
-    on_change: &Option<OtpChangeHandler>,
-    on_complete: &Option<OtpCompleteHandler>,
+    handle: Option<&OTPInputHandle>,
+    on_change: Option<&OtpChangeHandler>,
+    on_complete: Option<&OtpCompleteHandler>,
     previous: &str,
     next: String,
     caret: usize,
@@ -491,7 +492,7 @@ fn commit_otp(
 fn insert_at(current: &str, caret: usize, inserted: &str, length: usize) -> (String, usize) {
     let chars: Vec<char> = current.chars().collect();
     let caret = caret.min(chars.len());
-    let insert_chars: Vec<char> = inserted.chars().filter(|c| c.is_ascii_digit()).collect();
+    let insert_chars: Vec<char> = inserted.chars().filter(char::is_ascii_digit).collect();
     let mut next: Vec<char> = Vec::with_capacity(chars.len() + insert_chars.len());
     next.extend_from_slice(&chars[..caret]);
     next.extend_from_slice(&insert_chars);
@@ -620,9 +621,9 @@ impl IntoElement for OTPInput {
                     // through on_change like any other edit.
                     let keep: String = click_digits.chars().take(index).collect();
                     commit_otp(
-                        &click_handle,
-                        &click_change,
-                        &click_complete,
+                        click_handle.as_ref(),
+                        click_change.as_ref(),
+                        click_complete.as_ref(),
                         &click_digits,
                         keep,
                         index,
@@ -635,83 +636,71 @@ impl IntoElement for OTPInput {
             root = root.child(bx);
         }
 
-        if !self.disabled {
-            if let Some(focus) = &self.focus_handle {
-                root = root.track_focus(focus).tab_stop(true);
-                let handler_digits = digits.clone();
-                let handler_caret = caret;
-                let key_handle = self.handle.clone();
-                let key_change = self.on_change.clone();
-                let key_complete = self.on_complete.clone();
-                root = root.on_key_down(move |event: &KeyDownEvent, window, cx| {
-                    let key = event.keystroke.key.as_str();
-                    let current = handler_digits.clone();
-                    let apply =
-                        |next: String, next_caret: usize, window: &mut Window, cx: &mut App| {
-                            commit_otp(
-                                &key_handle,
-                                &key_change,
-                                &key_complete,
-                                &current,
-                                next,
-                                next_caret,
-                                length,
-                                window,
-                                cx,
-                            );
-                        };
-                    match key {
-                        "backspace" => {
-                            if handler_caret > 0 {
-                                let mut chars: Vec<char> = current.chars().collect();
-                                chars.remove(handler_caret - 1);
-                                let next: String = chars.into_iter().collect();
-                                apply(next, handler_caret - 1, window, cx);
-                            }
+        if !self.disabled
+            && let Some(focus) = &self.focus_handle
+        {
+            root = root.track_focus(focus).tab_stop(true);
+            let handler_digits = digits.clone();
+            let handler_caret = caret;
+            let key_handle = self.handle.clone();
+            let key_change = self.on_change.clone();
+            let key_complete = self.on_complete.clone();
+            root = root.on_key_down(move |event: &KeyDownEvent, window, cx| {
+                let key = event.keystroke.key.as_str();
+                let current = handler_digits.clone();
+                let apply = |next: String, next_caret: usize, window: &mut Window, cx: &mut App| {
+                    commit_otp(
+                        key_handle.as_ref(),
+                        key_change.as_ref(),
+                        key_complete.as_ref(),
+                        &current,
+                        next,
+                        next_caret,
+                        length,
+                        window,
+                        cx,
+                    );
+                };
+                match key {
+                    "backspace" => {
+                        if handler_caret > 0 {
+                            let mut chars: Vec<char> = current.chars().collect();
+                            chars.remove(handler_caret - 1);
+                            let next: String = chars.into_iter().collect();
+                            apply(next, handler_caret - 1, window, cx);
                         }
-                        "delete" => {
-                            if handler_caret < current.chars().count() {
-                                let mut chars: Vec<char> = current.chars().collect();
-                                chars.remove(handler_caret);
-                                let next: String = chars.into_iter().collect();
-                                apply(next, handler_caret, window, cx);
-                            }
+                    }
+                    "delete" => {
+                        if handler_caret < current.chars().count() {
+                            let mut chars: Vec<char> = current.chars().collect();
+                            chars.remove(handler_caret);
+                            let next: String = chars.into_iter().collect();
+                            apply(next, handler_caret, window, cx);
                         }
-                        "left" => {
-                            if let Some(handle) = &key_handle {
-                                handle.set_caret(handler_caret.saturating_sub(1));
-                            }
+                    }
+                    "left" => {
+                        if let Some(handle) = &key_handle {
+                            handle.set_caret(handler_caret.saturating_sub(1));
                         }
-                        "right" => {
-                            if let Some(handle) = &key_handle {
-                                handle.set_caret((handler_caret + 1).min(current.chars().count()));
-                            }
+                    }
+                    "right" => {
+                        if let Some(handle) = &key_handle {
+                            handle.set_caret((handler_caret + 1).min(current.chars().count()));
                         }
-                        "home" => {
-                            if let Some(handle) = &key_handle {
-                                handle.set_caret(0);
-                            }
+                    }
+                    "home" => {
+                        if let Some(handle) = &key_handle {
+                            handle.set_caret(0);
                         }
-                        "end" => {
-                            if let Some(handle) = &key_handle {
-                                handle.set_caret(current.chars().count());
-                            }
+                    }
+                    "end" => {
+                        if let Some(handle) = &key_handle {
+                            handle.set_caret(current.chars().count());
                         }
-                        _ if event.keystroke.modifiers.secondary(cx) && key == "v" => {
-                            if let Some(text) =
-                                cx.read_from_clipboard().and_then(|item| item.text())
-                            {
-                                let inserted = digits_of(&text);
-                                if !inserted.is_empty() {
-                                    let (next, next_caret) =
-                                        insert_at(&current, handler_caret, &inserted, length);
-                                    apply(next, next_caret, window, cx);
-                                }
-                            }
-                        }
-                        _ => {
-                            let inserted_text = event.keystroke.key_char.as_deref().unwrap_or(key);
-                            let inserted = digits_of(inserted_text);
+                    }
+                    _ if event.keystroke.modifiers.secondary(cx) && key == "v" => {
+                        if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
+                            let inserted = digits_of(&text);
                             if !inserted.is_empty() {
                                 let (next, next_caret) =
                                     insert_at(&current, handler_caret, &inserted, length);
@@ -719,14 +708,23 @@ impl IntoElement for OTPInput {
                             }
                         }
                     }
-                });
-                let focus = self.focus_handle.clone();
-                root = root.on_click(move |_event: &ClickEvent, window, cx| {
-                    if let Some(handle) = &focus {
-                        handle.focus(window, cx);
+                    _ => {
+                        let inserted_text = event.keystroke.key_char.as_deref().unwrap_or(key);
+                        let inserted = digits_of(inserted_text);
+                        if !inserted.is_empty() {
+                            let (next, next_caret) =
+                                insert_at(&current, handler_caret, &inserted, length);
+                            apply(next, next_caret, window, cx);
+                        }
                     }
-                });
-            }
+                }
+            });
+            let focus = self.focus_handle.clone();
+            root = root.on_click(move |_event: &ClickEvent, window, cx| {
+                if let Some(handle) = &focus {
+                    handle.focus(window, cx);
+                }
+            });
         }
 
         // Semantic writes (accessibility/programmatic) replace the
@@ -758,9 +756,9 @@ impl IntoElement for OTPInput {
                 let next: String = replacement.chars().take(length).collect();
                 let caret = next.chars().count();
                 commit_otp(
-                    &semantic_handle,
-                    &semantic_change,
-                    &semantic_complete,
+                    semantic_handle.as_ref(),
+                    semantic_change.as_ref(),
+                    semantic_complete.as_ref(),
                     &current_digits,
                     next,
                     caret,

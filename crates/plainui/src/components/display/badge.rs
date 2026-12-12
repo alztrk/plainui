@@ -64,6 +64,7 @@ pub struct BadgeConfig {
 
 impl BadgeConfig {
     /// Empty configuration (no fields set).
+    #[must_use]
     pub const fn new() -> BadgeConfig {
         BadgeConfig {
             variant: None,

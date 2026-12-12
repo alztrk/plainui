@@ -136,15 +136,15 @@
 //!     `view_map` in code (`view_map[data_ix] ==
 //!     original_ix`), filtered position -> rendered
 //!     entry via [`data_grid_view_entries`].
-//!   One exception is external by necessity: an owner
-//!   supplied [`DataGrid::scroll_handle`]'s
-//!   `scroll_to_item(entry_ix)` still counts *rendered
-//!   entries* (group headers included) while grouping is
-//!   on, because GPUI's deferred-scroll index is opaque
-//!   to the grid; translate via
-//!   [`data_grid_view_entries`] first. Group headers are
-//!   exactly `row_height` tall, preserving the uniform
-//!   item height `uniform_list` requires.
+//!     One exception is external by necessity: an owner
+//!     supplied [`DataGrid::scroll_handle`]'s
+//!     `scroll_to_item(entry_ix)` still counts *rendered
+//!     entries* (group headers included) while grouping is
+//!     on, because GPUI's deferred-scroll index is opaque
+//!     to the grid; translate via
+//!     [`data_grid_view_entries`] first. Group headers are
+//!     exactly `row_height` tall, preserving the uniform
+//!     item height `uniform_list` requires.
 //!
 //!   **Collapsed groups ([`DataGrid::collapsed_groups`]).**
 //!   Controlled, owner-owned (`Vec<String>` of group keys,
@@ -400,10 +400,11 @@ pub struct SortState {
 
 /// Sort string rows lexicographically by `column` (missing
 /// cells sort as empty). Stable (equal keys keep input order).
+#[allow(clippy::ptr_arg)] // public helper: callers own the `Vec` of rows
 pub fn sort_rows(rows: &mut Vec<Vec<String>>, column: usize, direction: SortDirection) {
     rows.sort_by(|a, b| {
-        let left = a.get(column).map(String::as_str).unwrap_or("");
-        let right = b.get(column).map(String::as_str).unwrap_or("");
+        let left = a.get(column).map_or("", String::as_str);
+        let right = b.get(column).map_or("", String::as_str);
         match direction {
             SortDirection::Ascending => left.cmp(right),
             SortDirection::Descending => right.cmp(left),
@@ -424,14 +425,15 @@ pub const GRID_MIN_COLUMN_WIDTH: f32 = 40.0;
 /// Stable (rows equal on every key keep input order). An
 /// empty key list leaves `rows` untouched. Missing cells sort
 /// as empty, exactly like [`sort_rows`].
+#[allow(clippy::ptr_arg)] // public helper: callers own the `Vec` of rows
 pub fn sort_rows_multi(rows: &mut Vec<Vec<String>>, keys: &[(usize, SortDirection)]) {
     if keys.is_empty() {
         return;
     }
     rows.sort_by(|a, b| {
         for &(column, direction) in keys {
-            let left = a.get(column).map(String::as_str).unwrap_or("");
-            let right = b.get(column).map(String::as_str).unwrap_or("");
+            let left = a.get(column).map_or("", String::as_str);
+            let right = b.get(column).map_or("", String::as_str);
             let ordering = match direction {
                 SortDirection::Ascending => left.cmp(right),
                 SortDirection::Descending => right.cmp(left),
@@ -609,6 +611,7 @@ impl DataGridHandle {
     /// `false` (selection unchanged) when the id is unknown
     /// or its row is filtered out / inside a collapsed
     /// group.
+    #[must_use]
     pub fn select_row_id(&self, row_ids: &[String], view_map: &[usize], id: &str) -> bool {
         match data_grid_visible_index_of_row_id(row_ids, view_map, id) {
             Some(visible_ix) => {
@@ -657,6 +660,7 @@ pub struct DataGridConfig {
 
 impl DataGridConfig {
     /// Empty configuration (no fields set).
+    #[must_use]
     pub const fn new() -> DataGridConfig {
         DataGridConfig {
             row_height: None,
@@ -790,7 +794,7 @@ pub fn data_grid_row_matches(row: &[String], needle_lower: &str) -> bool {
 /// owner-side for the same view.
 #[must_use]
 pub fn data_grid_filter_indices(rows: &[Vec<String>], filter: Option<&str>) -> Vec<usize> {
-    let needle = filter.map(str::trim).unwrap_or("").to_lowercase();
+    let needle = filter.map_or("", str::trim).to_lowercase();
     rows.iter()
         .enumerate()
         .filter_map(|(ix, row)| {
@@ -2136,14 +2140,16 @@ impl IntoElement for DataGrid {
                         .find_map(|(pos, &(col, dir))| (col == column_ix).then_some((pos, dir)))
                     {
                         // Primary is level 1; secondaries number from 2.
-                        label.push_str(&format!(
+                        use std::fmt::Write as _;
+                        let _ = write!(
+                            label,
                             " {}{}",
                             match secondary_dir {
                                 SortDirection::Ascending => "↑",
                                 SortDirection::Descending => "↓",
                             },
                             secondary_pos + 2
-                        ));
+                        );
                     }
                     let mut cell = div()
                         .id(ElementId::NamedChild(
@@ -2178,37 +2184,34 @@ impl IntoElement for DataGrid {
                         GridAlign::Center => cell.justify_center(),
                         GridAlign::End => cell.justify_end(),
                     };
-                    if reorderable_cap {
-                        if let Some(cell_gid) = &gid {
-                            let reorder_gid = cell_gid.clone();
-                            let reorder_owner = reorder_capture_owner.clone();
-                            cell = cell
-                                .on_mouse_down(
-                                    MouseButton::Left,
-                                    move |event: &MouseDownEvent, window, _cx| {
-                                        crate::pointer_capture::acquire(
-                                            window,
-                                            reorder_owner.clone(),
-                                            |_w, _c| {},
-                                        );
-                                        let start_x = f32::from(event.position.x);
-                                        window.with_element_state::<DataGridRuntime, ()>(
-                                            &reorder_gid,
-                                            |state, _window| {
-                                                let mut state = state.unwrap_or_default();
-                                                state.reorder =
-                                                    Some((display_ix, start_x, display_ix));
-                                                state.suppress_sort_click = false;
-                                                ((), state)
-                                            },
-                                        );
-                                        crate::motion::request_frame_coalesced(window);
-                                    },
-                                )
-                                .on_drag(GridColumnReorderDrag, |_value, _offset, _window, cx| {
-                                    cx.new(|_cx| GridColumnReorderGhost)
-                                });
-                        }
+                    if reorderable_cap && let Some(cell_gid) = &gid {
+                        let reorder_gid = cell_gid.clone();
+                        let reorder_owner = reorder_capture_owner.clone();
+                        cell = cell
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                move |event: &MouseDownEvent, window, _cx| {
+                                    crate::pointer_capture::acquire(
+                                        window,
+                                        reorder_owner.clone(),
+                                        |_w, _c| {},
+                                    );
+                                    let start_x = f32::from(event.position.x);
+                                    window.with_element_state::<DataGridRuntime, ()>(
+                                        &reorder_gid,
+                                        |state, _window| {
+                                            let mut state = state.unwrap_or_default();
+                                            state.reorder = Some((display_ix, start_x, display_ix));
+                                            state.suppress_sort_click = false;
+                                            ((), state)
+                                        },
+                                    );
+                                    crate::motion::request_frame_coalesced(window);
+                                },
+                            )
+                            .on_drag(GridColumnReorderDrag, |_value, _offset, _window, cx| {
+                                cx.new(|_cx| GridColumnReorderGhost)
+                            });
                     }
                     if resizable_cap {
                         cell = cell.relative();
@@ -2264,72 +2267,73 @@ impl IntoElement for DataGrid {
                         }
                         cell = cell.child(handle);
                     }
-                    if column.sortable {
-                        if on_sort.is_some() || on_multi_sort_cap.is_some() || handle_cap.is_some()
-                        {
-                            let handler = on_sort.clone();
-                            let multi_handler = on_multi_sort_cap.clone();
-                            let current_keys = multi_sort_keys_cap.clone();
-                            let primary_column = sort.and_then(|state| state.column);
-                            let next_direction = match sort {
-                                Some(state) if state.column == Some(column_ix) => {
-                                    state.direction.toggled()
-                                }
-                                _ => SortDirection::Ascending,
-                            };
-                            let sort_gid = gid.clone();
-                            let sort_handle = handle_cap.clone();
-                            cell = cell.on_click(move |event, window, cx| {
-                                // A completed reorder drag suppresses
-                                // the click its mouse-up synthesized.
-                                if let Some(gid) = &sort_gid {
-                                    let suppressed = window
-                                        .with_element_state::<DataGridRuntime, bool>(
-                                            gid,
-                                            |state, _window| {
-                                                let mut state = state.unwrap_or_default();
-                                                let suppressed = state.suppress_sort_click;
-                                                state.suppress_sort_click = false;
-                                                (suppressed, state)
-                                            },
-                                        );
-                                    if suppressed {
-                                        return;
-                                    }
-                                }
-                                let modifiers = match event {
-                                    gpui::ClickEvent::Mouse(mouse) => mouse.up.modifiers,
-                                    _ => gpui::Modifiers::default(),
-                                };
-                                if modifiers.shift
-                                    && let Some(multi) = &multi_handler
-                                    && Some(column_ix) != primary_column
-                                {
-                                    let mut next = current_keys.clone();
-                                    if let Some(entry) =
-                                        next.iter_mut().find(|(col, _)| *col == column_ix)
-                                    {
-                                        entry.1 = entry.1.toggled();
-                                    } else {
-                                        next.push((column_ix, SortDirection::Ascending));
-                                    }
-                                    multi(next, window, cx);
+                    if column.sortable
+                        && (on_sort.is_some()
+                            || on_multi_sort_cap.is_some()
+                            || handle_cap.is_some())
+                    {
+                        let handler = on_sort.clone();
+                        let multi_handler = on_multi_sort_cap.clone();
+                        let current_keys = multi_sort_keys_cap.clone();
+                        let primary_column = sort.and_then(|state| state.column);
+                        let next_direction = match sort {
+                            Some(state) if state.column == Some(column_ix) => {
+                                state.direction.toggled()
+                            }
+                            _ => SortDirection::Ascending,
+                        };
+                        let sort_gid = gid.clone();
+                        let sort_handle = handle_cap.clone();
+                        cell = cell.on_click(move |event, window, cx| {
+                            // A completed reorder drag suppresses
+                            // the click its mouse-up synthesized.
+                            if let Some(gid) = &sort_gid {
+                                let suppressed = window
+                                    .with_element_state::<DataGridRuntime, bool>(
+                                        gid,
+                                        |state, _window| {
+                                            let mut state = state.unwrap_or_default();
+                                            let suppressed = state.suppress_sort_click;
+                                            state.suppress_sort_click = false;
+                                            (suppressed, state)
+                                        },
+                                    );
+                                if suppressed {
                                     return;
                                 }
-                                // Uncontrolled: write the sort
-                                // through the handle, then still
-                                // fire the callback when set.
-                                if let Some(handle) = &sort_handle {
-                                    handle.set_sort(Some(SortState {
-                                        column: Some(column_ix),
-                                        direction: next_direction,
-                                    }));
+                            }
+                            let modifiers = match event {
+                                gpui::ClickEvent::Mouse(mouse) => mouse.up.modifiers,
+                                _ => gpui::Modifiers::default(),
+                            };
+                            if modifiers.shift
+                                && let Some(multi) = &multi_handler
+                                && Some(column_ix) != primary_column
+                            {
+                                let mut next = current_keys.clone();
+                                if let Some(entry) =
+                                    next.iter_mut().find(|(col, _)| *col == column_ix)
+                                {
+                                    entry.1 = entry.1.toggled();
+                                } else {
+                                    next.push((column_ix, SortDirection::Ascending));
                                 }
-                                if let Some(handler) = &handler {
-                                    handler(column_ix, next_direction, window, cx);
-                                }
-                            });
-                        }
+                                multi(next, window, cx);
+                                return;
+                            }
+                            // Uncontrolled: write the sort
+                            // through the handle, then still
+                            // fire the callback when set.
+                            if let Some(handle) = &sort_handle {
+                                handle.set_sort(Some(SortState {
+                                    column: Some(column_ix),
+                                    direction: next_direction,
+                                }));
+                            }
+                            if let Some(handler) = &handler {
+                                handler(column_ix, next_direction, window, cx);
+                            }
+                        });
                     }
                     // Sort-focus ring: the keyboard sort
                     // cursor (Left/Right + Enter/Space)
@@ -2405,155 +2409,159 @@ impl IntoElement for DataGrid {
                 // globally unique across segments. Data
                 // payloads inside already carry global
                 // data indices in both segments.
-                let make_body_list =
-                    |pane_cols: Vec<(usize, usize)>,
-                     pane_width: f32,
-                     owns_row_a11y: bool,
-                     show_group_label: bool,
-                     entries_segment: Vec<DataGridViewEntry>,
-                     entry_offset: usize,
-                     list_id: ElementId,
-                     scroll: Option<UniformListScrollHandle>|
-                     -> gpui::UniformList {
-                        let rows = rows_cap.clone();
-                        let view_map = view_map_cap.clone();
-                        let entries = entries_segment;
-                        let collapsed = collapsed_cap.clone();
-                        let row_ids = row_ids_cap.clone();
-                        let columns = columns_cap.clone();
-                        let body_widths = widths.clone();
-                        let body_gid = gid.clone();
-                        let body_editor = render_editor_cap.clone();
-                        let body_on_cell_edit = on_cell_edit_cap.clone();
-                        let render_cell = render_cell_cap.clone();
-                        let body_comp_id = comp_id.clone();
-                        let body_colors = colors.clone();
-                        let body_tokens = tokens.clone();
-                        let body_on_select = on_select.clone();
-                        let body_multi = multi_selected.clone();
-                        let body_on_multi = on_multi_select.clone();
-                        let body_handle = handle_cap.clone();
-                        let body_anchor = selected;
-                        let body_selected = selected;
-                        let body_row_height = row_height;
-                        let body_focus = focus_handle_cap.clone();
-                        let body_edit_keys = edit_keys_cap;
-                        let body = uniform_list(list_id, entries.len(), move |range, window, cx| {
-                        let mut out = Vec::with_capacity(range.end.saturating_sub(range.start));
-                        for local_ix in range {
-                            // Global entry position (element
-                            // ids only); the interaction index
-                            // is the entry's `data_ix` payload.
-                            let entry_ix = entry_offset + local_ix;
-                            // Entry index -> interaction index:
-                            // data rows unwrap to their visible
-                            // `data_ix` (all selection/keyboard/
-                            // semantic/click logic below uses only
-                            // that); group headers render inert
-                            // and `continue` before any of it.
-                            let (row_ix, group_header) = match &entries[local_ix] {
-                                DataGridViewEntry::Data { data_ix } => (*data_ix, None),
-                                DataGridViewEntry::Group { key, count } => {
-                                    (0, Some((key.clone(), *count)))
-                                }
-                            };
-                            if let Some((key, count)) = group_header {
-                                let display_key = if key.is_empty() { "(blank)" } else { &key };
-                                let label = if data_grid_group_is_collapsed(&key, &collapsed) {
-                                    format!("▸ {display_key} ({count})")
-                                } else {
-                                    format!("{display_key} ({count})")
+                let make_body_list = |pane_cols: Vec<(usize, usize)>,
+                                      pane_width: f32,
+                                      owns_row_a11y: bool,
+                                      show_group_label: bool,
+                                      entries_segment: Vec<DataGridViewEntry>,
+                                      entry_offset: usize,
+                                      list_id: ElementId,
+                                      scroll: Option<UniformListScrollHandle>|
+                 -> gpui::UniformList {
+                    let rows = rows_cap.clone();
+                    let view_map = view_map_cap.clone();
+                    let entries = entries_segment;
+                    let collapsed = collapsed_cap.clone();
+                    let row_ids = row_ids_cap.clone();
+                    let columns = columns_cap.clone();
+                    let body_widths = widths.clone();
+                    let body_gid = gid.clone();
+                    let body_editor = render_editor_cap.clone();
+                    let body_on_cell_edit = on_cell_edit_cap.clone();
+                    let render_cell = render_cell_cap.clone();
+                    let body_comp_id = comp_id.clone();
+                    let body_colors = colors.clone();
+                    let body_tokens = tokens.clone();
+                    let body_on_select = on_select.clone();
+                    let body_multi = multi_selected.clone();
+                    let body_on_multi = on_multi_select.clone();
+                    let body_handle = handle_cap.clone();
+                    let body_anchor = selected;
+                    let body_selected = selected;
+                    let body_row_height = row_height;
+                    let body_focus = focus_handle_cap.clone();
+                    let body_edit_keys = edit_keys_cap;
+                    let body =
+                        uniform_list(list_id, entries.len(), move |range, window, cx| {
+                            let mut out = Vec::with_capacity(range.end.saturating_sub(range.start));
+                            for local_ix in range {
+                                // Global entry position (element
+                                // ids only); the interaction index
+                                // is the entry's `data_ix` payload.
+                                let entry_ix = entry_offset + local_ix;
+                                // Entry index -> interaction index:
+                                // data rows unwrap to their visible
+                                // `data_ix` (all selection/keyboard/
+                                // semantic/click logic below uses only
+                                // that); group headers render inert
+                                // and `continue` before any of it.
+                                let (row_ix, group_header) = match &entries[local_ix] {
+                                    DataGridViewEntry::Data { data_ix } => (*data_ix, None),
+                                    DataGridViewEntry::Group { key, count } => {
+                                        (0, Some((key.clone(), *count)))
+                                    }
                                 };
-                                let header_row = div()
+                                if let Some((key, count)) = group_header {
+                                    let display_key = if key.is_empty() { "(blank)" } else { &key };
+                                    let label = if data_grid_group_is_collapsed(&key, &collapsed) {
+                                        format!("▸ {display_key} ({count})")
+                                    } else {
+                                        format!("{display_key} ({count})")
+                                    };
+                                    let header_row = div()
+                                        .id(ElementId::NamedChild(
+                                            Arc::new(ElementId::NamedChild(
+                                                Arc::new(body_comp_id.clone()),
+                                                "group-header".into(),
+                                            )),
+                                            entry_ix.to_string().into(),
+                                        ))
+                                        .flex()
+                                        .flex_row()
+                                        .items_center()
+                                        .h(body_row_height)
+                                        .bg(body_colors.get(SemanticColor::Muted))
+                                        .text_color(body_colors.get(SemanticColor::MutedForeground))
+                                        .child(
+                                            div()
+                                                .w(px(pane_width.max(1.0)))
+                                                .flex()
+                                                .flex_row()
+                                                .items_center()
+                                                .px(body_tokens.spacing(2.0))
+                                                .child(if show_group_label {
+                                                    label.clone()
+                                                } else {
+                                                    String::new()
+                                                }),
+                                        );
+                                    if show_group_label {
+                                        let mut header_info =
+                                            crate::accessibility::AccessibilityInfo::for_role(
+                                                crate::accessibility::SemanticRole::StaticText,
+                                            );
+                                        header_info.name = Some(label.into());
+                                        out.push(crate::accessibility::wrap_accessible(
+                                            header_row.into_any_element(),
+                                            header_info,
+                                            None,
+                                        ));
+                                    } else {
+                                        out.push(header_row.into_any_element());
+                                    }
+                                    continue;
+                                }
+                                let row = &rows[row_ix];
+                                let is_selected =
+                                    body_selected == Some(row_ix) || body_multi.contains(&row_ix);
+                                let mut row_element = div()
                                     .id(ElementId::NamedChild(
                                         Arc::new(ElementId::NamedChild(
                                             Arc::new(body_comp_id.clone()),
-                                            "group-header".into(),
+                                            "row".into(),
                                         )),
-                                        entry_ix.to_string().into(),
+                                        row_ix.to_string().into(),
                                     ))
                                     .flex()
                                     .flex_row()
                                     .items_center()
                                     .h(body_row_height)
-                                    .bg(body_colors.get(SemanticColor::Muted))
-                                    .text_color(body_colors.get(SemanticColor::MutedForeground))
+                                    .cursor(if body_on_select.is_some() || body_handle.is_some() {
+                                        CursorStyle::PointingHand
+                                    } else {
+                                        CursorStyle::Arrow
+                                    })
+                                    .text_color(if is_selected {
+                                        body_colors.get(SemanticColor::PrimaryForeground)
+                                    } else {
+                                        body_colors.get(SemanticColor::Foreground)
+                                    })
                                     .child(
                                         div()
                                             .w(px(pane_width.max(1.0)))
                                             .flex()
                                             .flex_row()
                                             .items_center()
-                                            .px(body_tokens.spacing(2.0))
-                                            .child(if show_group_label {
-                                                label.clone()
-                                            } else {
-                                                String::new()
-                                            }),
-                                    );
-                                if show_group_label {
-                                    let mut header_info =
-                                        crate::accessibility::AccessibilityInfo::for_role(
-                                            crate::accessibility::SemanticRole::StaticText,
-                                        );
-                                    header_info.name = Some(label.into());
-                                    out.push(crate::accessibility::wrap_accessible(
-                                        header_row.into_any_element(),
-                                        header_info,
-                                        None,
-                                    ));
-                                } else {
-                                    out.push(header_row.into_any_element());
-                                }
-                                continue;
-                            }
-                            let row = &rows[row_ix];
-                            let is_selected =
-                                body_selected == Some(row_ix) || body_multi.contains(&row_ix);
-                            let mut row_element = div()
-                                .id(ElementId::NamedChild(
-                                    Arc::new(ElementId::NamedChild(
-                                        Arc::new(body_comp_id.clone()),
-                                        "row".into(),
-                                    )),
-                                    row_ix.to_string().into(),
-                                ))
-                                .flex()
-                                .flex_row()
-                                .items_center()
-                                .h(body_row_height)
-                                .cursor(if body_on_select.is_some() || body_handle.is_some() {
-                                    CursorStyle::PointingHand
-                                } else {
-                                    CursorStyle::Arrow
-                                })
-                                .text_color(if is_selected {
-                                    body_colors.get(SemanticColor::PrimaryForeground)
-                                } else {
-                                    body_colors.get(SemanticColor::Foreground)
-                                })
-                                .child(
-                                    div()
-                                        .w(px(pane_width.max(1.0)))
-                                        .flex()
-                                        .flex_row()
-                                        .items_center()
-                                        .children(pane_cols.iter().copied().filter_map(
-                                            |(display_ix, column_ix)| {
-                                                let column = columns.get(column_ix)?;
-                                                // Renderer/editor/edit callbacks
-                                                // keep original row indices; only
-                                                // selection/a11y use filtered `row_ix`.
-                                                let original_row_ix =
-                                                    view_map.get(row_ix).copied().unwrap_or(row_ix);
-                                                let text =
-                                                    row.get(column_ix).cloned().unwrap_or_default();
-                                                let cell_width = body_widths
-                                                    .get(column_ix)
-                                                    .copied()
-                                                    .unwrap_or(column.width)
-                                                    .max(1.0);
-                                                let is_editing = body_editor.is_some()
+                                            .children(pane_cols.iter().copied().filter_map(
+                                                |(display_ix, column_ix)| {
+                                                    let column = columns.get(column_ix)?;
+                                                    // Renderer/editor/edit callbacks
+                                                    // keep original row indices; only
+                                                    // selection/a11y use filtered `row_ix`.
+                                                    let original_row_ix = view_map
+                                                        .get(row_ix)
+                                                        .copied()
+                                                        .unwrap_or(row_ix);
+                                                    let text = row
+                                                        .get(column_ix)
+                                                        .cloned()
+                                                        .unwrap_or_default();
+                                                    let cell_width = body_widths
+                                                        .get(column_ix)
+                                                        .copied()
+                                                        .unwrap_or(column.width)
+                                                        .max(1.0);
+                                                    let is_editing = body_editor.is_some()
                                     && body_gid.as_ref().is_some_and(|gid| {
                                         window.with_element_state::<DataGridRuntime, bool>(
                                             gid,
@@ -2567,69 +2575,66 @@ impl IntoElement for DataGrid {
                                             },
                                         )
                                     });
-                                                let mut cell_element = if is_editing
-                                                    && let Some(editor) = &body_editor
-                                                {
-                                                    let commit = grid_edit_commit(
-                                                        body_gid.clone(),
-                                                        body_on_cell_edit.clone(),
-                                                        body_focus.clone(),
-                                                        body_edit_keys,
-                                                        original_row_ix,
-                                                        column_ix,
-                                                    );
-                                                    let cancel = grid_edit_cancel(
-                                                        body_gid.clone(),
-                                                        body_focus.clone(),
-                                                        body_edit_keys,
-                                                    );
-                                                    editor(
-                                                        original_row_ix,
-                                                        column_ix,
-                                                        &text,
-                                                        commit,
-                                                        cancel,
-                                                        window,
-                                                        cx,
-                                                    )
-                                                } else {
-                                                    match &render_cell {
-                                                        Some(renderer) => renderer(
+                                                    let mut cell_element = if is_editing
+                                                        && let Some(editor) = &body_editor
+                                                    {
+                                                        let commit = grid_edit_commit(
+                                                            body_gid.clone(),
+                                                            body_on_cell_edit.clone(),
+                                                            body_focus.clone(),
+                                                            body_edit_keys,
+                                                            original_row_ix,
+                                                            column_ix,
+                                                        );
+                                                        let cancel = grid_edit_cancel(
+                                                            body_gid.clone(),
+                                                            body_focus.clone(),
+                                                            body_edit_keys,
+                                                        );
+                                                        editor(
+                                                            original_row_ix,
+                                                            column_ix,
+                                                            &text,
+                                                            commit,
+                                                            cancel,
+                                                            window,
+                                                            cx,
+                                                        )
+                                                    } else if let Some(renderer) = &render_cell {
+                                                        renderer(
                                                             &text,
                                                             original_row_ix,
                                                             column_ix,
                                                             window,
                                                             cx,
-                                                        ),
-                                                        None => {
-                                                            let mut cell_div = div()
-                                                                .flex()
-                                                                .flex_none()
-                                                                .w(px(cell_width))
-                                                                .items_center()
-                                                                .px(body_tokens.spacing(2.0))
-                                                                .child(text.clone());
-                                                            cell_div = match column.align {
-                                                                GridAlign::Start => {
-                                                                    cell_div.justify_start()
-                                                                }
-                                                                GridAlign::Center => {
-                                                                    cell_div.justify_center()
-                                                                }
-                                                                GridAlign::End => {
-                                                                    cell_div.justify_end()
-                                                                }
-                                                            };
-                                                            cell_div.into_any_element()
-                                                        }
-                                                    }
-                                                };
-                                                if body_editor.is_some()
-                                                    && !is_editing
-                                                    && let Some(cell_gid) = &body_gid
-                                                {
-                                                    let edit_gid = cell_gid.clone();
-                                                    cell_element = div()
+                                                        )
+                                                    } else {
+                                                        let mut cell_div = div()
+                                                            .flex()
+                                                            .flex_none()
+                                                            .w(px(cell_width))
+                                                            .items_center()
+                                                            .px(body_tokens.spacing(2.0))
+                                                            .child(text.clone());
+                                                        cell_div = match column.align {
+                                                            GridAlign::Start => {
+                                                                cell_div.justify_start()
+                                                            }
+                                                            GridAlign::Center => {
+                                                                cell_div.justify_center()
+                                                            }
+                                                            GridAlign::End => {
+                                                                cell_div.justify_end()
+                                                            }
+                                                        };
+                                                        cell_div.into_any_element()
+                                                    };
+                                                    if body_editor.is_some()
+                                                        && !is_editing
+                                                        && let Some(cell_gid) = &body_gid
+                                                    {
+                                                        let edit_gid = cell_gid.clone();
+                                                        cell_element = div()
                                                     .id((
                                                         body_comp_id.clone(),
                                                         format!("cell-{row_ix}-{column_ix}"),
@@ -2664,126 +2669,128 @@ impl IntoElement for DataGrid {
                                                     })
                                                     .child(cell_element)
                                                     .into_any_element();
-                                                }
-                                                let mut cell_info =
+                                                    }
+                                                    let mut cell_info =
                                                 crate::accessibility::AccessibilityInfo::for_role(
                                                     crate::accessibility::SemanticRole::GridCell,
                                                 );
-                                                cell_info.name = Some(text.into());
-                                                cell_info.grid_row = Some(row_ix as i32);
-                                                cell_info.grid_column = Some(display_ix as i32);
-                                                cell_info.grid_row_span = Some(1);
-                                                cell_info.grid_column_span = Some(1);
-                                                Some(crate::accessibility::wrap_accessible(
-                                                    cell_element,
-                                                    cell_info,
-                                                    None,
-                                                ))
-                                            },
-                                        )),
-                                );
-                            if is_selected {
-                                row_element = row_element.bg(body_colors.primary);
-                            }
-                            if body_on_select.is_some()
-                                || body_on_multi.is_some()
-                                || body_handle.is_some()
-                            {
-                                let single = body_on_select.clone();
-                                let multi = body_on_multi.clone();
-                                let current_multi = body_multi.clone();
-                                let row_handle = body_handle.clone();
-                                let anchor = body_anchor;
-                                row_element = row_element.on_click(move |event, window, cx| {
-                                    let modifiers = match event {
-                                        gpui::ClickEvent::Mouse(mouse) => mouse.up.modifiers,
-                                        _ => gpui::Modifiers::default(),
-                                    };
-                                    // Ctrl/Cmd+click toggle and
-                                    // Shift+click range update the
-                                    // multi-selection: write through
-                                    // the handle when present, fire
-                                    // the callback when set (either
-                                    // alone suffices — uncontrolled
-                                    // grids need no callback).
-                                    if modifiers.secondary(cx)
-                                        && (multi.is_some() || row_handle.is_some())
-                                    {
-                                        let mut next = current_multi.clone();
-                                        if let Some(pos) =
-                                            next.iter().position(|&r| r == row_ix)
-                                        {
-                                            next.remove(pos);
-                                        } else {
-                                            next.push(row_ix);
-                                        }
-                                        next.sort_unstable();
-                                        if let Some(handle) = &row_handle {
-                                            handle.set_multi_selected(next.clone());
-                                        }
-                                        if let Some(multi) = &multi {
-                                            multi(next, window, cx);
-                                        }
-                                        return;
-                                    }
-                                    if modifiers.shift
-                                        && (multi.is_some() || row_handle.is_some())
-                                    {
-                                        let anchor_row = anchor.unwrap_or(row_ix);
-                                        let (lo, hi) = if anchor_row <= row_ix {
-                                            (anchor_row, row_ix)
-                                        } else {
-                                            (row_ix, anchor_row)
-                                        };
-                                        let next: Vec<usize> = (lo..=hi).collect();
-                                        if let Some(handle) = &row_handle {
-                                            handle.set_multi_selected(next.clone());
-                                        }
-                                        if let Some(multi) = &multi {
-                                            multi(next, window, cx);
-                                        }
-                                        return;
-                                    }
-                                    if let Some(handle) = &row_handle {
-                                        handle.set_selected(Some(row_ix));
-                                    }
-                                    if let Some(handler) = &single {
-                                        handler(row_ix, window, cx);
-                                    }
-                                });
-                            }
-                            let mut row_info = crate::accessibility::AccessibilityInfo::for_role(
-                                crate::accessibility::SemanticRole::GridRow,
-                            );
-                            row_info.grid_row = Some(row_ix as i32);
-                            row_info.grid_row_span = Some(1);
-                            row_info.grid_column_span = Some(1);
-                            row_info.selected = Some(is_selected);
-                            // Stable row identity (opt-in): a
-                            // valid `row_ids` entry becomes the
-                            // GridRow node name (visible index ->
-                            // original -> id).
-                            if let Some(ids) = &row_ids {
-                                let original_row_ix =
-                                    view_map.get(row_ix).copied().unwrap_or(row_ix);
-                                if let Some(id) = ids.get(original_row_ix)
-                                    && !id.is_empty()
-                                {
-                                    row_info.name = Some(id.clone().into());
+                                                    cell_info.name = Some(text.into());
+                                                    cell_info.grid_row = Some(row_ix as i32);
+                                                    cell_info.grid_column = Some(display_ix as i32);
+                                                    cell_info.grid_row_span = Some(1);
+                                                    cell_info.grid_column_span = Some(1);
+                                                    Some(crate::accessibility::wrap_accessible(
+                                                        cell_element,
+                                                        cell_info,
+                                                        None,
+                                                    ))
+                                                },
+                                            )),
+                                    );
+                                if is_selected {
+                                    row_element = row_element.bg(body_colors.primary);
                                 }
-                            }
-                            let row_handler: crate::semantic_actions::SemanticActionHandler = {
-                                let handler = body_on_select.clone();
-                                let multi = body_on_multi.clone();
-                                let current_multi = body_multi.clone();
-                                let row_handle = body_handle.clone();
-                                Rc::new(move |action, _bounds, window, cx| {
-                                    use crate::semantic_actions::SemanticAction;
-                                    // Handle write-through comes
-                                    // first; the callback fires too
-                                    // when set. Either alone is
-                                    // enough to support the action.
-                                    match action {
+                                if body_on_select.is_some()
+                                    || body_on_multi.is_some()
+                                    || body_handle.is_some()
+                                {
+                                    let single = body_on_select.clone();
+                                    let multi = body_on_multi.clone();
+                                    let current_multi = body_multi.clone();
+                                    let row_handle = body_handle.clone();
+                                    let anchor = body_anchor;
+                                    row_element = row_element.on_click(move |event, window, cx| {
+                                        let modifiers = match event {
+                                            gpui::ClickEvent::Mouse(mouse) => mouse.up.modifiers,
+                                            _ => gpui::Modifiers::default(),
+                                        };
+                                        // Ctrl/Cmd+click toggle and
+                                        // Shift+click range update the
+                                        // multi-selection: write through
+                                        // the handle when present, fire
+                                        // the callback when set (either
+                                        // alone suffices — uncontrolled
+                                        // grids need no callback).
+                                        if modifiers.secondary(cx)
+                                            && (multi.is_some() || row_handle.is_some())
+                                        {
+                                            let mut next = current_multi.clone();
+                                            if let Some(pos) =
+                                                next.iter().position(|&r| r == row_ix)
+                                            {
+                                                next.remove(pos);
+                                            } else {
+                                                next.push(row_ix);
+                                            }
+                                            next.sort_unstable();
+                                            if let Some(handle) = &row_handle {
+                                                handle.set_multi_selected(next.clone());
+                                            }
+                                            if let Some(multi) = &multi {
+                                                multi(next, window, cx);
+                                            }
+                                            return;
+                                        }
+                                        if modifiers.shift
+                                            && (multi.is_some() || row_handle.is_some())
+                                        {
+                                            let anchor_row = anchor.unwrap_or(row_ix);
+                                            let (lo, hi) = if anchor_row <= row_ix {
+                                                (anchor_row, row_ix)
+                                            } else {
+                                                (row_ix, anchor_row)
+                                            };
+                                            let next: Vec<usize> = (lo..=hi).collect();
+                                            if let Some(handle) = &row_handle {
+                                                handle.set_multi_selected(next.clone());
+                                            }
+                                            if let Some(multi) = &multi {
+                                                multi(next, window, cx);
+                                            }
+                                            return;
+                                        }
+                                        if let Some(handle) = &row_handle {
+                                            handle.set_selected(Some(row_ix));
+                                        }
+                                        if let Some(handler) = &single {
+                                            handler(row_ix, window, cx);
+                                        }
+                                    });
+                                }
+                                let mut row_info =
+                                    crate::accessibility::AccessibilityInfo::for_role(
+                                        crate::accessibility::SemanticRole::GridRow,
+                                    );
+                                row_info.grid_row = Some(row_ix as i32);
+                                row_info.grid_row_span = Some(1);
+                                row_info.grid_column_span = Some(1);
+                                row_info.selected = Some(is_selected);
+                                // Stable row identity (opt-in): a
+                                // valid `row_ids` entry becomes the
+                                // GridRow node name (visible index ->
+                                // original -> id).
+                                if let Some(ids) = &row_ids {
+                                    let original_row_ix =
+                                        view_map.get(row_ix).copied().unwrap_or(row_ix);
+                                    if let Some(id) = ids.get(original_row_ix)
+                                        && !id.is_empty()
+                                    {
+                                        row_info.name = Some(id.clone().into());
+                                    }
+                                }
+                                let row_handler: crate::semantic_actions::SemanticActionHandler =
+                                    {
+                                        let handler = body_on_select.clone();
+                                        let multi = body_on_multi.clone();
+                                        let current_multi = body_multi.clone();
+                                        let row_handle = body_handle.clone();
+                                        Rc::new(move |action, _bounds, window, cx| {
+                                            use crate::semantic_actions::SemanticAction;
+                                            // Handle write-through comes
+                                            // first; the callback fires too
+                                            // when set. Either alone is
+                                            // enough to support the action.
+                                            match action {
                             SemanticAction::Select | SemanticAction::Invoke => {
                                 let mut handled = false;
                                 if let Some(handle) = &row_handle {
@@ -2833,33 +2840,33 @@ impl IntoElement for DataGrid {
                             },
                             _ => Err(crate::semantic_actions::ActionError::Unsupported),
                         }
-                                })
-                            };
-                            // Frozen mode: only the owning pane
-                            // emits the GridRow node + semantic
-                            // actions (exactly one per data row);
-                            // the other pane's row is a plain
-                            // container (its cells still carry
-                            // GridCell nodes above).
-                            if owns_row_a11y {
-                                out.push(crate::accessibility::wrap_accessible_with_actions(
-                                    row_element.into_any_element(),
-                                    row_info,
-                                    None,
-                                    row_handler,
-                                ));
-                            } else {
-                                out.push(row_element.into_any_element());
+                                        })
+                                    };
+                                // Frozen mode: only the owning pane
+                                // emits the GridRow node + semantic
+                                // actions (exactly one per data row);
+                                // the other pane's row is a plain
+                                // container (its cells still carry
+                                // GridCell nodes above).
+                                if owns_row_a11y {
+                                    out.push(crate::accessibility::wrap_accessible_with_actions(
+                                        row_element.into_any_element(),
+                                        row_info,
+                                        None,
+                                        row_handler,
+                                    ));
+                                } else {
+                                    out.push(row_element.into_any_element());
+                                }
                             }
-                        }
-                        out
-                    })
-                    .h_full();
-                        match scroll {
-                            Some(handle) => body.track_scroll(&handle),
-                            None => body,
-                        }
-                    };
+                            out
+                        })
+                        .h_full();
+                    match scroll {
+                        Some(handle) => body.track_scroll(&handle),
+                        None => body,
+                    }
+                };
 
                 // `shared_scroll` (computed above) is passed
                 // to every pane list: in frozen mode both
@@ -3073,7 +3080,7 @@ impl IntoElement for DataGrid {
                                             && col < move_defaults.len()
                                         {
                                             if state.widths.len() != move_defaults.len() {
-                                                state.widths = move_defaults.clone();
+                                                state.widths.clone_from(&move_defaults);
                                             }
                                             let min_width = GRID_MIN_COLUMN_WIDTH.min(base);
                                             let next = (base + (pos_x - start_x)).max(min_width);
@@ -3153,7 +3160,7 @@ impl IntoElement for DataGrid {
                                             let next =
                                                 data_grid_apply_column_reorder(&current, from, to);
                                             if next != current {
-                                                state.column_order = next.clone();
+                                                state.column_order.clone_from(&next);
                                                 state.suppress_sort_click = true;
                                                 committed = Some(next);
                                             }
@@ -3293,13 +3300,12 @@ impl IntoElement for DataGrid {
                                             Some(current) => sortable
                                                 .iter()
                                                 .position(|&col| col == current)
-                                                .map(|pos| {
+                                                .map_or(sortable[0], |pos| {
                                                     let len = sortable.len() as isize;
                                                     let next =
                                                         (pos as isize + delta).rem_euclid(len);
                                                     sortable[next as usize]
-                                                })
-                                                .unwrap_or(sortable[0]),
+                                                }),
                                             None => sortable[0],
                                         };
                                         if let Some(gid) = &sort_focus_gid {
@@ -3352,15 +3358,15 @@ impl IntoElement for DataGrid {
                             "end" => Some(row_count.saturating_sub(1)),
                             _ => None,
                         };
-                        if let Some(next) = next {
-                            if row_count > 0 {
-                                let next = next.min(row_count - 1);
-                                if let Some(handle) = &key_handle {
-                                    handle.set_selected(Some(next));
-                                }
-                                if let Some(handler) = &handler {
-                                    handler(next, window, cx);
-                                }
+                        if let Some(next) = next
+                            && row_count > 0
+                        {
+                            let next = next.min(row_count - 1);
+                            if let Some(handle) = &key_handle {
+                                handle.set_selected(Some(next));
+                            }
+                            if let Some(handler) = &handler {
+                                handler(next, window, cx);
                             }
                         }
                     });

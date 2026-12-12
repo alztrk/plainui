@@ -36,6 +36,7 @@ pub struct StyleProps {
 
 impl StyleProps {
     /// Empty props.
+    #[must_use]
     pub const fn new() -> StyleProps {
         StyleProps {
             style: Style::new(),
@@ -121,6 +122,7 @@ impl StyleProps {
 /// ```
 pub trait PlainStyleExt: Styled + Sized {
     /// Apply a reusable [`Style`] resolved against `theme`.
+    #[must_use]
     fn plain_style(self, style: &Style, theme: &Theme) -> Self {
         style.apply_to(self, theme)
     }

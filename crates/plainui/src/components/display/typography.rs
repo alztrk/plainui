@@ -103,6 +103,7 @@ pub struct TypographyConfig {
 
 impl TypographyConfig {
     /// Empty configuration (no fields set).
+    #[must_use]
     pub const fn new() -> TypographyConfig {
         TypographyConfig {
             variant: None,

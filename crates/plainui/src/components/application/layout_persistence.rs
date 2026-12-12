@@ -71,6 +71,10 @@ pub fn load_layout_ratio(store: &dyn PersistStore, key: &str, fallback: f32) -> 
 }
 
 /// Save a first-pane ratio (clamped to 0.0–1.0) under `key`.
+/// # Errors
+///
+/// Returns the [`PersistenceError`] from [`save_typed`] if the ratio
+/// cannot be stored.
 pub fn save_layout_ratio(
     store: &dyn PersistStore,
     key: &str,
@@ -88,6 +92,10 @@ pub fn load_layout_bool(store: &dyn PersistStore, key: &str, fallback: bool) -> 
 }
 
 /// Save a boolean layout flag under `key` (`"true"` / `"false"`).
+/// # Errors
+///
+/// Returns the [`PersistenceError`] from [`save_typed`] if the flag
+/// cannot be stored.
 pub fn save_layout_bool(
     store: &dyn PersistStore,
     key: &str,
@@ -166,6 +174,7 @@ impl LayoutRatioPersistence {
 
     /// Cached value when present, otherwise load from the store
     /// once (falling back to clamped `fallback`) and cache it.
+    #[must_use]
     pub fn load_or(&self, fallback: f32) -> f32 {
         if let Some(current) = self.inner.current.get() {
             return current;
@@ -184,6 +193,11 @@ impl LayoutRatioPersistence {
     /// Persist `ratio` (clamped), skipping the write when it is
     /// already the last saved value. Intended for drag end and
     /// other discrete commits — never per drag-move.
+    /// # Errors
+    ///
+    /// Returns the [`PersistenceError`] from the underlying store write if
+    /// the ratio cannot be persisted. The error is also retained for
+    /// [`Self::last_error`].
     pub fn save(&self, ratio: f32) -> Result<(), PersistenceError> {
         let ratio = ratio.clamp(0.0, 1.0);
         self.inner.current.set(Some(ratio));
@@ -264,6 +278,7 @@ impl LayoutBoolPersistence {
 
     /// Cached value when present, otherwise load from the store
     /// once (falling back to `fallback`) and cache it.
+    #[must_use]
     pub fn load_or(&self, fallback: bool) -> bool {
         if let Some(current) = self.inner.current.get() {
             return current;
@@ -274,6 +289,11 @@ impl LayoutBoolPersistence {
     }
 
     /// Persist `value`, skipping the write when already saved.
+    /// # Errors
+    ///
+    /// Returns the [`PersistenceError`] from the underlying store write if
+    /// the flag cannot be persisted. The error is also retained for
+    /// [`Self::last_error`].
     pub fn save(&self, value: bool) -> Result<(), PersistenceError> {
         self.inner.current.set(Some(value));
         if self.inner.last_saved.get() == Some(value) {
@@ -342,14 +362,11 @@ fn decode_dock_state(raw: &str) -> Option<DockLayoutState> {
     if !x.is_finite() || !y.is_finite() {
         return None;
     }
-    match dock {
-        Some(dock) => Some(DockLayoutState {
-            dock,
-            floating,
-            float_position: (x, y),
-        }),
-        None => None,
-    }
+    dock.map(|dock| DockLayoutState {
+        dock,
+        floating,
+        float_position: (x, y),
+    })
 }
 
 /// Load a [`DockLayoutState`] from `store`, or return `fallback`
@@ -368,6 +385,10 @@ pub fn load_layout_dock(
 
 /// Save a [`DockLayoutState`] under `key`. Non-finite position
 /// components are written as `0`.
+/// # Errors
+///
+/// Returns the [`PersistenceError`] from [`save_typed`] if the encoded
+/// state cannot be stored.
 pub fn save_layout_dock(
     store: &dyn PersistStore,
     key: &str,
@@ -412,6 +433,10 @@ fn encode_layout_docks(entries: &[(impl AsRef<str>, DockLayoutState)]) -> String
 /// module docs for the exact format). Non-finite position
 /// components are written as `0`; unencodable panel ids are
 /// skipped. Saving an empty slice writes the empty string.
+/// # Errors
+///
+/// Returns the [`PersistenceError`] from [`save_typed`] if the encoded
+/// entries cannot be stored.
 pub fn save_layout_docks(
     store: &dyn PersistStore,
     key: &str,
@@ -523,6 +548,7 @@ impl LayoutDockPersistence {
 
     /// Cached value when present, otherwise load from the store
     /// once (falling back to `fallback`) and cache it.
+    #[must_use]
     pub fn load_or(&self, fallback: DockLayoutState) -> DockLayoutState {
         if let Some(current) = *self.inner.current.borrow() {
             return current;
@@ -541,6 +567,11 @@ impl LayoutDockPersistence {
     /// Persist `state`, skipping the write when it is already
     /// the last saved value. Intended for drag end and other
     /// discrete commits — never per drag-move.
+    /// # Errors
+    ///
+    /// Returns the [`PersistenceError`] from the underlying store write if
+    /// the state cannot be persisted. The error is also retained for
+    /// [`Self::last_error`].
     pub fn save(&self, state: DockLayoutState) -> Result<(), PersistenceError> {
         *self.inner.current.borrow_mut() = Some(state);
         if *self.inner.last_saved.borrow() == Some(state) {
@@ -630,6 +661,7 @@ impl LayoutDocksPersistence {
     /// panels added later are *not* merged in, so re-resolve
     /// additions with [`Self::state_for`] or
     /// [`load_layout_docks`] instead.
+    #[must_use]
     pub fn load_or(
         &self,
         fallback: &[(String, DockLayoutState)],
@@ -671,6 +703,11 @@ impl LayoutDocksPersistence {
     /// already the last saved entries. Intended for discrete
     /// commits (a dock drop, a float drag end) — never per
     /// drag-move.
+    /// # Errors
+    ///
+    /// Returns the [`PersistenceError`] from the underlying store write if
+    /// the entries cannot be persisted. The error is also retained for
+    /// [`Self::last_error`].
     pub fn save(&self, entries: Vec<(String, DockLayoutState)>) -> Result<(), PersistenceError> {
         *self.inner.current.borrow_mut() = Some(entries.clone());
         if self.inner.last_saved.borrow().as_ref() == Some(&entries) {

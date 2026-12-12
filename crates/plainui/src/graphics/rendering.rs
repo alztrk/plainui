@@ -166,10 +166,10 @@ impl RendererCapabilities {
     pub fn current_for(window: &gpui::Window) -> RendererCapabilities {
         let mut caps = Self::current();
         caps.adapter_name = window.fx_adapter_name();
-        if caps.adapter_name.is_empty() {
-            if let Some(specs) = window.gpu_specs() {
-                caps.adapter_name = specs.device_name;
-            }
+        if caps.adapter_name.is_empty()
+            && let Some(specs) = window.gpu_specs()
+        {
+            caps.adapter_name = specs.device_name;
         }
         caps.feature_level = window.fx_feature_level();
         caps.device_generation = window.fx_device_generation();
@@ -430,7 +430,7 @@ pub fn gradient_texture(key: u64, make_bmp: impl FnOnce() -> Vec<u8>) -> Arc<Ima
             });
         }
         GRADIENT_BYTES.with(|total| total.set(total.get() + bytes));
-        while cache.len() > cap || GRADIENT_BYTES.with(|total| total.get()) > budget {
+        while cache.len() > cap || GRADIENT_BYTES.with(std::cell::Cell::get) > budget {
             let Some(evict) = cache
                 .iter()
                 .min_by_key(|(_, (_image, _bytes, last_access))| *last_access)
@@ -457,7 +457,7 @@ pub fn gradient_cache_len() -> usize {
 /// Total cached gradient payload bytes (diagnostics).
 #[must_use]
 pub fn gradient_cache_bytes() -> usize {
-    GRADIENT_BYTES.with(|total| total.get())
+    GRADIENT_BYTES.with(std::cell::Cell::get)
 }
 
 /// Bucket a bounds size to a raster size: longest side capped at
@@ -515,7 +515,7 @@ pub fn encode_bmp_bgra(rgba_top_down: &[u8], width: u32, height: u32) -> Vec<u8>
         let slice = rgba_top_down.get(start..start + row_bytes);
         match slice {
             Some(bytes) => {
-                for px in bytes.chunks_exact(4) {
+                for px in bytes.as_chunks::<4>().0 {
                     out.push(px[2]);
                     out.push(px[1]);
                     out.push(px[0]);
@@ -529,6 +529,7 @@ pub fn encode_bmp_bgra(rgba_top_down: &[u8], width: u32, height: u32) -> Vec<u8>
 }
 
 /// Convert an HSLA colour to RGBA8 via GPUI's colour conversion.
+#[must_use]
 pub fn hsla_to_rgba8(color: Hsla) -> [u8; 4] {
     let rgba: gpui::Rgba = color.into();
     let to_byte =

@@ -112,7 +112,7 @@ impl StyleLength {
             .and_then(|rest| rest.strip_suffix(')'))
         {
             return StyleLength::parse(inner.trim())
-                .and_then(|limit| limit.resolve())
+                .and_then(StyleLength::resolve)
                 .map(StyleLength::FitContent);
         }
         if value.eq_ignore_ascii_case("fit-content") {

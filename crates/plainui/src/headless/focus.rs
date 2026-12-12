@@ -221,6 +221,7 @@ pub fn push_scope(window: &Window, name: impl Into<String>, handles: Vec<FocusHa
 
 /// Pop the top scope (overlay close); returns the handle to
 /// restore (the scope's captured previous focus), if any.
+#[must_use]
 pub fn pop_scope(window: &Window) -> Option<FocusHandle> {
     let window_id = window.window_handle().window_id();
     FOCUS_STATE.with(|state| {
@@ -521,8 +522,13 @@ pub fn spatial_focus(
             .borrow()
             .get(&window_id)
             .and_then(|state| state.scopes.last())
-            .map(|scope| scope.handles.iter().map(|h| h.focus_id()).collect())
-            .unwrap_or_default()
+            .map_or_default(|scope| {
+                scope
+                    .handles
+                    .iter()
+                    .map(gpui::FocusHandle::focus_id)
+                    .collect()
+            })
     });
     let filtered: Vec<(FocusHandle, Bounds<Pixels>, bool)> = candidates
         .iter()

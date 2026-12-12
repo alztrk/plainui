@@ -121,6 +121,7 @@ impl CommandPaletteHandle {
     }
 
     /// Toggle; returns the new state.
+    #[must_use]
     pub fn toggle(&self) -> bool {
         let next = !self.0.get();
         self.0.set(next);
@@ -180,6 +181,7 @@ pub struct CommandPaletteConfig {
 
 impl CommandPaletteConfig {
     /// Empty configuration (no fields set).
+    #[must_use]
     pub const fn new() -> CommandPaletteConfig {
         CommandPaletteConfig {
             placeholder: None,
@@ -580,17 +582,15 @@ impl IntoElement for CommandPalette {
             input_row =
                 input_row
                     .child(display)
-                    .on_key_down(move |event: &KeyDownEvent, window, _cx| {
+                    .on_key_down(move |event: &KeyDownEvent, window, cx| {
                         let filtered_now: Vec<&CommandPaletteItem> = input_items
                             .iter()
-                            .filter(|item| {
-                                palette_matches(&input_query.borrow().content().to_string(), item)
-                            })
+                            .filter(|item| palette_matches(input_query.borrow().content(), item))
                             .collect();
                         match event.keystroke.key.as_str() {
                             "escape" => {
-                                input_actions.close(window, _cx, DismissReason::Escape);
-                                _cx.stop_propagation();
+                                input_actions.close(window, cx, DismissReason::Escape);
+                                cx.stop_propagation();
                             }
                             "down" => {
                                 if !filtered_now.is_empty() {
@@ -615,9 +615,9 @@ impl IntoElement for CommandPalette {
                                 if let Some(item) = filtered_now.get(input_selected.get()) {
                                     let id = item.id.clone();
                                     if let Some(handler) = &input_on_select {
-                                        handler(id, window, _cx);
+                                        handler(id, window, cx);
                                     }
-                                    input_actions.close(window, _cx, DismissReason::ActionSelected);
+                                    input_actions.close(window, cx, DismissReason::ActionSelected);
                                 }
                             }
                             "backspace" => {
@@ -801,7 +801,7 @@ impl IntoElement for CommandPalette {
                 }
                 let known_open = palette_handle
                     .as_ref()
-                    .map_or(palette_open, |handle| handle.get());
+                    .map_or(palette_open, CommandPaletteHandle::get);
                 let mut behavior =
                     crate::interaction::OverlayTriggerBehavior::controlled(known_open);
                 let next = match action {

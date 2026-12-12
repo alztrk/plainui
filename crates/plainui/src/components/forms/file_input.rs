@@ -215,7 +215,7 @@ impl FileInputState {
                         } else {
                             paths.iter().take(1).cloned().collect()
                         };
-                        *this.paths.borrow_mut() = selected.clone();
+                        (*this.paths.borrow_mut()).clone_from(&selected);
                         cx.notify();
                         (selected, this.on_select.borrow().clone())
                     });
@@ -363,7 +363,7 @@ impl gpui::Render for FileInputState {
                 .theme(theme.clone())
                 .disabled(disabled)
                 .on_click(move |_event, _window, app| {
-                    let _ = clear_weak.update(app, |this, cx| this.clear(cx));
+                    let _ = clear_weak.update(app, FileInputState::clear);
                 }),
             );
         }
@@ -536,27 +536,27 @@ impl IntoElement for Dropzone {
                     }),
             );
         }
-        if let Some(handler) = &self.on_drop {
-            if !self.disabled {
-                let handler = handler.clone();
-                let accept = self.accept.clone();
-                zone = zone.on_drop(move |paths: &ExternalPaths, window, app| {
-                    let mut list: Vec<PathBuf> = paths.paths().to_vec();
-                    if !accept.is_empty() {
-                        list.retain(|path| {
-                            path.is_dir()
-                                || path.extension().is_some_and(|ext| {
-                                    accept
-                                        .iter()
-                                        .any(|a| a == &ext.to_string_lossy().to_ascii_lowercase())
-                                })
-                        });
-                    }
-                    if !list.is_empty() {
-                        handler(&list, window, app);
-                    }
-                });
-            }
+        if let Some(handler) = &self.on_drop
+            && !self.disabled
+        {
+            let handler = handler.clone();
+            let accept = self.accept.clone();
+            zone = zone.on_drop(move |paths: &ExternalPaths, window, app| {
+                let mut list: Vec<PathBuf> = paths.paths().to_vec();
+                if !accept.is_empty() {
+                    list.retain(|path| {
+                        path.is_dir()
+                            || path.extension().is_some_and(|ext| {
+                                accept
+                                    .iter()
+                                    .any(|a| a == &ext.to_string_lossy().to_ascii_lowercase())
+                            })
+                    });
+                }
+                if !list.is_empty() {
+                    handler(&list, window, app);
+                }
+            });
         }
         let _ = px(1.0);
         zone.into_any_element()

@@ -33,6 +33,7 @@ pub struct AspectRatioConfig {
 
 impl AspectRatioConfig {
     /// Empty configuration (no fields set).
+    #[must_use]
     pub const fn new() -> AspectRatioConfig {
         AspectRatioConfig {
             ratio: None,

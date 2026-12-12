@@ -9,9 +9,10 @@
 //! focus handle); an optional [`ListViewHandle`] tracks the
 //! active/selected row across rebuilds for uncontrolled use.
 //! Keyboard navigation runs over the shared
-//! [`crate::interaction::SelectionBehavior`] (sync-from-controlled
-//! + move), and per-row semantic `Select` actions use the one
-//! activation contract. Accessibility emits List/ListItem roles.
+//! [`crate::interaction::SelectionBehavior`]
+//! (sync-from-controlled + move), and per-row semantic `Select`
+//! actions use the one activation contract. Accessibility emits
+//! List/ListItem roles.
 
 use crate::accessibility::{
     AccessibilityInfo, SemanticRole, wrap_accessible, wrap_accessible_with_actions,
@@ -85,6 +86,7 @@ pub struct ListViewConfig {
 
 impl ListViewConfig {
     /// Empty configuration (no fields set).
+    #[must_use]
     pub const fn new() -> ListViewConfig {
         ListViewConfig {
             row_height: None,
@@ -382,7 +384,7 @@ impl IntoElement for ListView {
         let row_height = px(self.row_height.max(1.0));
         let effective_selected = self
             .selected
-            .or_else(|| self.handle.as_ref().and_then(|h| h.get()));
+            .or_else(|| self.handle.as_ref().and_then(ListViewHandle::get));
         let items = self.items.clone();
         let row_renderer = self.row_renderer.clone();
         let on_select = self.on_select.clone();
@@ -481,7 +483,7 @@ impl IntoElement for ListView {
         })
         .h_full();
         if let Some(scroll) = &self.scroll_handle {
-            body = body.track_scroll(&scroll);
+            body = body.track_scroll(scroll);
         }
         let body_wrap = div().flex_1().min_h(px(0.0)).child(body);
 

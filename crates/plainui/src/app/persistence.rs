@@ -49,14 +49,27 @@ pub trait PersistStore: 'static {
     fn load(&self, key: &str) -> Option<String>;
 
     /// Fallible load.
+    /// # Errors
+    ///
+    /// Returns a [`PersistenceError`] when the underlying store cannot load
+    /// the value. The default implementation wraps [`PersistStore::load`]
+    /// and never fails.
     fn load_result(&self, key: &str) -> Result<Option<String>, PersistenceError> {
         Ok(self.load(key))
     }
 
     /// Store `value` under `key` (replacing any previous value).
+    /// # Errors
+    ///
+    /// Returns a [`PersistenceError`] when the store cannot save the value
+    /// under `key`.
     fn save(&self, key: &str, value: &str) -> Result<(), PersistenceError>;
 
     /// Remove `key`. Returns whether a value was present.
+    /// # Errors
+    ///
+    /// Returns a [`PersistenceError`] when the store cannot remove the value
+    /// under `key`.
     fn remove(&self, key: &str) -> Result<bool, PersistenceError>;
 
     /// All stored keys (sorted).
@@ -211,6 +224,8 @@ pub struct PersistBinding<T> {
     _marker: std::marker::PhantomData<T>,
 }
 
+// Debug intentionally shows only the retained save error, not the subscription/marker.
+#[allow(clippy::missing_fields_in_debug)]
 impl<T> std::fmt::Debug for PersistBinding<T> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("PersistBinding")
@@ -242,10 +257,10 @@ pub fn persist_signal<T>(
 where
     T: Clone + 'static,
 {
-    if let Some(stored) = store.load(key) {
-        if let Some(value) = from_string(&stored) {
-            signal.set(value, cx);
-        }
+    if let Some(stored) = store.load(key)
+        && let Some(value) = from_string(&stored)
+    {
+        signal.set(value, cx);
     }
     let last_error: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
     let subscription = {
@@ -304,6 +319,10 @@ pub fn load_typed<T>(
 }
 
 /// Save a typed value with explicit codecs.
+/// # Errors
+///
+/// Returns the [`PersistenceError`] from [`PersistStore::save`] if the
+/// encoded value cannot be stored.
 pub fn save_typed<T>(
     store: &dyn PersistStore,
     key: &str,
@@ -315,6 +334,10 @@ pub fn save_typed<T>(
 
 #[cfg(feature = "toml-config")]
 /// Load a TOML-serialized typed value.
+/// # Errors
+///
+/// Returns a [`PersistenceError`] if the store cannot load the value, or
+/// the stored text cannot be deserialized as TOML.
 pub fn load_toml<T>(store: &dyn PersistStore, key: &str) -> Result<Option<T>, PersistenceError>
 where
     T: for<'de> serde::Deserialize<'de>,
@@ -329,6 +352,10 @@ where
 
 #[cfg(feature = "toml-config")]
 /// Save a typed value as TOML.
+/// # Errors
+///
+/// Returns a [`PersistenceError`] if the value cannot be serialized as
+/// TOML, or the store cannot save the encoded text.
 pub fn save_toml<T>(store: &dyn PersistStore, key: &str, value: &T) -> Result<(), PersistenceError>
 where
     T: serde::Serialize,

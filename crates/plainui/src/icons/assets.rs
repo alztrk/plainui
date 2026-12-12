@@ -368,8 +368,7 @@ impl AssetSource for PlainUiAssets {
     }
 
     fn list(&self, path: &str) -> gpui::Result<Vec<gpui::SharedString>> {
-        if path.starts_with("icons/pack/") {
-            let pack_name = &path["icons/pack/".len()..];
+        if let Some(pack_name) = path.strip_prefix("icons/pack/") {
             let Some(pack) = IconPack::from_name(pack_name) else {
                 return Ok(Vec::new());
             };

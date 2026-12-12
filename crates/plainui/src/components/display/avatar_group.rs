@@ -50,6 +50,7 @@ pub struct AvatarGroupConfig {
 
 impl AvatarGroupConfig {
     /// Empty configuration (no fields set).
+    #[must_use]
     pub const fn new() -> AvatarGroupConfig {
         AvatarGroupConfig {
             size: None,

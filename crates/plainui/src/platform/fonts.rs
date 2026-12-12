@@ -37,12 +37,16 @@ impl FontStack {
     #[must_use]
     pub fn from_typography(tokens: &crate::tokens::TypographyTokens) -> FontStack {
         FontStack {
-            family: tokens.font_family.as_ref().map(|family| family.to_string()),
-            fallbacks: tokens
-                .font_fallbacks
+            family: tokens
+                .font_family
                 .as_ref()
-                .map(|fallbacks| fallbacks.iter().map(|family| family.to_string()).collect())
-                .unwrap_or_default(),
+                .map(std::string::ToString::to_string),
+            fallbacks: tokens.font_fallbacks.as_ref().map_or_default(|fallbacks| {
+                fallbacks
+                    .iter()
+                    .map(std::string::ToString::to_string)
+                    .collect()
+            }),
         }
     }
 
@@ -74,6 +78,10 @@ impl FontStack {
 
 /// Register fonts from owned byte buffers with GPUI's text
 /// system. Returns the GPUI error message on failure.
+/// # Errors
+///
+/// Returns the GPUI text-system error message if the fonts cannot
+/// be registered.
 pub fn register_fonts(window: &mut Window, fonts: Vec<Vec<u8>>) -> Result<(), String> {
     let cows: Vec<Cow<'static, [u8]>> = fonts.into_iter().map(Cow::Owned).collect();
     window
@@ -83,6 +91,10 @@ pub fn register_fonts(window: &mut Window, fonts: Vec<Vec<u8>>) -> Result<(), St
 }
 
 /// Register one embedded font (`include_bytes!` payload).
+/// # Errors
+///
+/// Returns the GPUI text-system error message if the font cannot
+/// be registered.
 pub fn register_font_bytes(window: &mut Window, bytes: &'static [u8]) -> Result<(), String> {
     window
         .text_system()

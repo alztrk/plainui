@@ -109,6 +109,7 @@ impl Default for EffectConfig {
 
 impl EffectConfig {
     /// Empty effect (no visual change).
+    #[must_use]
     pub const fn new() -> EffectConfig {
         EffectConfig {
             advanced_gradient: None,
@@ -261,14 +262,19 @@ impl EffectConfig {
     /// Validate the custom-shader resources of this config:
     /// static shader checks + texture budget checks against a
     /// window (compile diagnostics included).
+    /// # Errors
+    ///
+    /// Returns a [`crate::shaders::ShaderError`] if a texture binding or
+    /// the custom shader fails validation, a texture is bound without a
+    /// shader, or HLSL compilation against `window` fails.
     pub fn validate_shader_resources(
         &self,
         window: &gpui::Window,
     ) -> Result<(), crate::shaders::ShaderError> {
-        if let Some(mask) = &self.mask {
-            if let crate::shaders::MaskSource::Texture(binding) = mask.source {
-                binding.validate()?;
-            }
+        if let Some(mask) = &self.mask
+            && let crate::shaders::MaskSource::Texture(binding) = mask.source
+        {
+            binding.validate()?;
         }
         let has_extra = self.shader_textures_extra.iter().any(Option::is_some);
         match (&self.custom_shader, &self.shader_texture) {
@@ -455,7 +461,7 @@ impl EffectConfig {
             out.advanced_gradient = other.advanced_gradient;
         }
         if other.mesh_gradient.is_some() {
-            out.mesh_gradient = other.mesh_gradient.clone();
+            out.mesh_gradient = other.mesh_gradient;
         }
         if other.blur.is_some() {
             out.blur = other.blur;
@@ -486,7 +492,7 @@ impl EffectConfig {
             out.custom_shader = other.custom_shader;
         }
         if other.shader_texture.is_some() {
-            out.shader_texture = other.shader_texture.clone();
+            out.shader_texture = other.shader_texture;
         }
         for (slot, extra) in other.shader_textures_extra.iter().enumerate() {
             if let Some(binding) = extra {
@@ -708,10 +714,10 @@ pub(super) fn inner_fields(config: &EffectConfig, theme: &Theme) -> (u32, [f32; 
         let rgba = crate::rendering::hsla_to_rgba8(inner.color.resolve(theme));
         (
             [
-                rgba[0] as f32 / 255.0,
-                rgba[1] as f32 / 255.0,
-                rgba[2] as f32 / 255.0,
-                rgba[3] as f32 / 255.0,
+                f32::from(rgba[0]) / 255.0,
+                f32::from(rgba[1]) / 255.0,
+                f32::from(rgba[2]) / 255.0,
+                f32::from(rgba[3]) / 255.0,
             ],
             [inner.blur, inner.offset_x, inner.offset_y, inner.intensity],
         )

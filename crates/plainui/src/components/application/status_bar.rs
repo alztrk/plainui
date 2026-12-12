@@ -205,7 +205,7 @@ impl IntoElement for StatusBar {
             .bg(colors.get(SemanticColor::Muted))
             .border_t_1()
             .border_color(colors.get(SemanticColor::Border));
-        for element in self.left.into_iter() {
+        for element in self.left {
             root = root.child(element);
         }
         root = root.child(div().flex_1());
@@ -214,11 +214,11 @@ impl IntoElement for StatusBar {
             .flex_row()
             .items_center()
             .gap(tokens.spacing(3.0));
-        for element in self.center.into_iter() {
+        for element in self.center {
             centre = centre.child(element);
         }
         root = root.child(centre).child(div().flex_1());
-        for element in self.right.into_iter() {
+        for element in self.right {
             root = root.child(element);
         }
         let a11y_info = self.accessibility.clone();

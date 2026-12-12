@@ -83,11 +83,7 @@ impl DesignSystemKind {
     /// Parse a machine/display name (case/space-insensitive).
     #[must_use]
     pub fn from_name(name: &str) -> Option<DesignSystemKind> {
-        let normalized = name
-            .trim()
-            .to_lowercase()
-            .replace(' ', "-")
-            .replace('_', "-");
+        let normalized = name.trim().to_lowercase().replace([' ', '_'], "-");
         DesignSystemKind::all().into_iter().find(|kind| {
             kind.as_str() == normalized || kind.display_name().to_lowercase() == normalized
         })
@@ -226,11 +222,13 @@ impl DesignSystem {
         }
         system.theme = theme;
         if let Some(radius) = kind.button_radius() {
-            let mut config = PlainUIConfig::default();
-            config.button = Box::new(ButtonDefaults {
-                radius: Some(radius),
-                ..ButtonDefaults::default()
-            });
+            let config = PlainUIConfig {
+                button: Box::new(ButtonDefaults {
+                    radius: Some(radius),
+                    ..ButtonDefaults::default()
+                }),
+                ..PlainUIConfig::default()
+            };
             system = system.with_config(config);
         }
         system

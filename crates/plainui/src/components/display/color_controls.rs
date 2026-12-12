@@ -484,8 +484,8 @@ impl IntoElement for ColorPicker {
         };
         let base_id = self.id.clone();
         let commit = |next: Hsla,
-                      handle: &Option<ColorPickerHandle>,
-                      handler: &Option<ColorChangeHandler>,
+                      handle: Option<&ColorPickerHandle>,
+                      handler: Option<&ColorChangeHandler>,
                       window: &mut Window,
                       app: &mut App| {
             let next = normalize_color(next);
@@ -584,7 +584,13 @@ impl IntoElement for ColorPicker {
                     .variant(crate::components::actions::button::ButtonVariant::Ghost)
                     .theme(theme.clone())
                     .on_click(move |_event, window, app| {
-                        commit_color(initial, &handle_copy, &handler_copy, window, app);
+                        commit_color(
+                            initial,
+                            handle_copy.as_ref(),
+                            handler_copy.as_ref(),
+                            window,
+                            app,
+                        );
                     }),
                 )
         };
@@ -693,19 +699,19 @@ impl IntoElement for ColorPicker {
                 let owner_mv = owner_down.clone();
                 move |position: Point<Pixels>, window: &mut Window, app: &mut App| {
                     let _ = &owner_mv;
-                    if let Some(bounds) = *sink.borrow() {
-                        if bounds.size.width > px(0.0) && bounds.size.height > px(0.0) {
-                            let s = ((f32::from(position.x - bounds.left()))
-                                / f32::from(bounds.size.width))
+                    if let Some(bounds) = *sink.borrow()
+                        && bounds.size.width > px(0.0)
+                        && bounds.size.height > px(0.0)
+                    {
+                        let s = ((f32::from(position.x - bounds.left()))
+                            / f32::from(bounds.size.width))
+                        .clamp(0.0, 1.0);
+                        let v = 1.0
+                            - ((f32::from(position.y - bounds.top()))
+                                / f32::from(bounds.size.height))
                             .clamp(0.0, 1.0);
-                            let v = 1.0
-                                - ((f32::from(position.y - bounds.top()))
-                                    / f32::from(bounds.size.height))
-                                .clamp(0.0, 1.0);
-                            let next =
-                                hsv_to_hsla(hsla_to_hsv(current_down).0, s, v, current_down.a);
-                            commit_color(next, &handle, &handler, window, app);
-                        }
+                        let next = hsv_to_hsla(hsla_to_hsv(current_down).0, s, v, current_down.a);
+                        commit_color(next, handle.as_ref(), handler.as_ref(), window, app);
                     }
                 }
             };
@@ -782,10 +788,10 @@ impl IntoElement for ColorPicker {
             )
             .theme(theme.clone())
             .on_change(move |next_value, window, app| {
-                let next = apply_for_change(_current_placeholder(), next_value);
+                let next = apply_for_change(current_placeholder(), next_value);
                 let handler_ref = &handler_for_change;
                 let handle_ref = &handle_for_change;
-                commit_color(next, handle_ref, handler_ref, window, app);
+                commit_color(next, handle_ref.as_ref(), handler_ref.as_ref(), window, app);
             });
             div()
                 .flex()
@@ -896,7 +902,7 @@ impl IntoElement for ColorPicker {
     }
 }
 
-fn _current_placeholder() -> Hsla {
+fn current_placeholder() -> Hsla {
     Hsla {
         h: 0.0,
         s: 0.0,
@@ -961,8 +967,8 @@ fn hsv_to_hsla(hue: f32, saturation: f32, value: f32, alpha: f32) -> Hsla {
 
 fn commit_color(
     next: Hsla,
-    handle: &Option<ColorPickerHandle>,
-    handler: &Option<ColorChangeHandler>,
+    handle: Option<&ColorPickerHandle>,
+    handler: Option<&ColorChangeHandler>,
     window: &mut Window,
     app: &mut App,
 ) {

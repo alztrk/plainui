@@ -81,6 +81,7 @@ pub struct ToggleGroupConfig {
 
 impl ToggleGroupConfig {
     /// Empty configuration (no fields set).
+    #[must_use]
     pub const fn new() -> ToggleGroupConfig {
         ToggleGroupConfig {
             disabled: None,

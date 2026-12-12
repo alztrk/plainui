@@ -164,6 +164,7 @@ pub struct KanbanConfig {
 
 impl KanbanConfig {
     /// Empty configuration (no fields set).
+    #[must_use]
     pub const fn new() -> KanbanConfig {
         KanbanConfig {
             column_width: None,
@@ -515,9 +516,9 @@ fn adjusted_index(from_col: &str, from_ix: usize, to_col: &str, insert_ix: usize
 /// to the destination length; empty destination accepts at 0).
 fn kanban_key_down(
     columns: &[KanbanColumn],
-    focused_card: &Option<String>,
-    on_focus_card: &Option<KanbanFocusCardHandler>,
-    on_move: &Option<KanbanMoveHandler>,
+    focused_card: Option<&String>,
+    on_focus_card: Option<&KanbanFocusCardHandler>,
+    on_move: Option<&KanbanMoveHandler>,
     event: &KeyDownEvent,
     window: &mut Window,
     cx: &mut App,
@@ -560,10 +561,10 @@ fn kanban_key_down(
             } else {
                 behavior.move_previous()
             };
-            if let Some(next_ix) = next {
-                if let Some(next_card) = column.cards.get(next_ix) {
-                    fire_focus(&next_card.id, window, cx);
-                }
+            if let Some(next_ix) = next
+                && let Some(next_card) = column.cards.get(next_ix)
+            {
+                fire_focus(&next_card.id, window, cx);
             }
         }
         "home" => {
@@ -708,34 +709,33 @@ impl IntoElement for Kanban {
                 // Card surface only: the DragSource (below),
                 // its DropTarget, and the ListItem accessible
                 // node are still emitted by the component.
-                let card_el: AnyElement = match &card_renderer {
-                    Some(renderer) => renderer(card, &theme),
-                    None => {
-                        let card_el = div()
-                            .flex()
-                            .flex_col()
-                            .gap(tokens.spacing(1.0))
-                            .p(tokens.spacing(2.0))
-                            .rounded_md()
-                            .bg(colors.get(SemanticColor::SurfaceElevated))
-                            .text_color(colors.get(SemanticColor::Foreground))
-                            .child(card.title.clone());
-                        let card_el = if is_focused {
-                            card_el.border_1().border_color(colors.focus_ring)
-                        } else {
-                            card_el
-                        };
-                        let card_el = if card.description.is_empty() {
-                            card_el
-                        } else {
-                            card_el.child(
-                                div()
-                                    .text_color(colors.get(SemanticColor::MutedForeground))
-                                    .child(card.description.clone()),
-                            )
-                        };
-                        card_el.into_any_element()
-                    }
+                let card_el: AnyElement = if let Some(renderer) = &card_renderer {
+                    renderer(card, &theme)
+                } else {
+                    let card_el = div()
+                        .flex()
+                        .flex_col()
+                        .gap(tokens.spacing(1.0))
+                        .p(tokens.spacing(2.0))
+                        .rounded_md()
+                        .bg(colors.get(SemanticColor::SurfaceElevated))
+                        .text_color(colors.get(SemanticColor::Foreground))
+                        .child(card.title.clone());
+                    let card_el = if is_focused {
+                        card_el.border_1().border_color(colors.focus_ring)
+                    } else {
+                        card_el
+                    };
+                    let card_el = if card.description.is_empty() {
+                        card_el
+                    } else {
+                        card_el.child(
+                            div()
+                                .text_color(colors.get(SemanticColor::MutedForeground))
+                                .child(card.description.clone()),
+                        )
+                    };
+                    card_el.into_any_element()
                 };
                 let source = DragSource::new(
                     ElementId::NamedChild(
@@ -845,9 +845,9 @@ impl IntoElement for Kanban {
             outer = outer.on_key_down(move |event: &KeyDownEvent, window, cx| {
                 kanban_key_down(
                     &kb_columns,
-                    &kb_focused,
-                    &kb_on_focus,
-                    &kb_on_move,
+                    kb_focused.as_ref(),
+                    kb_on_focus.as_ref(),
+                    kb_on_move.as_ref(),
                     event,
                     window,
                     cx,

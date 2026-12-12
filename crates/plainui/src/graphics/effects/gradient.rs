@@ -717,8 +717,7 @@ impl GradientMeshConfig {
             .get(row * self.cols + col)
             .copied()
             .flatten()
-            .map(|c| c.resolve(theme))
-            .unwrap_or_default()
+            .map_or_default(|c| c.resolve(theme))
     }
 
     /// Cache key for the rasterized texture.

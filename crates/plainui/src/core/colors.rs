@@ -348,7 +348,7 @@ impl Oklch {
         }
         let (mut lo, mut hi) = (0.0_f32, self.c);
         for _ in 0..24 {
-            let mid = 0.5 * (lo + hi);
+            let mid = f32::midpoint(lo, hi);
             let candidate = Oklch { c: mid, ..self };
             if candidate.in_srgb_gamut() {
                 lo = mid;

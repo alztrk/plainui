@@ -26,7 +26,6 @@ use std::str::FromStr;
 pub type FieldValidator<T> = Rc<dyn Fn(&T) -> Result<(), String> + 'static>;
 
 /// Required (non-empty after trimming) string validator.
-#[must_use]
 pub fn required_validator() -> impl Fn(&String) -> Result<(), String> {
     |value: &String| {
         if value.trim().is_empty() {
@@ -38,7 +37,6 @@ pub fn required_validator() -> impl Fn(&String) -> Result<(), String> {
 }
 
 /// Minimum-length string validator.
-#[must_use]
 pub fn min_length_validator(min: usize) -> impl Fn(&String) -> Result<(), String> {
     move |value: &String| {
         if value.chars().count() < min {
@@ -50,7 +48,6 @@ pub fn min_length_validator(min: usize) -> impl Fn(&String) -> Result<(), String
 }
 
 /// Inclusive range validator for `f32` fields.
-#[must_use]
 pub fn range_validator(min: f32, max: f32) -> impl Fn(&f32) -> Result<(), String> {
     move |value: &f32| {
         if *value < min || *value > max {
@@ -233,7 +230,6 @@ where
     /// Successful parses commit (and clear the parse error);
     /// failed parses keep the last committed value and record
     /// the parse error in `errors()`.
-    #[must_use]
     pub fn text_on_change(&self) -> impl Fn(&str, &mut Window, &mut App) + 'static {
         let field = self.clone();
         move |text: &str, _window, app| {
@@ -391,6 +387,7 @@ impl Form {
 
     /// Mark every field touched and report validity — the
     /// show-all-errors gesture on submit.
+    #[must_use]
     pub fn validate_all(&self) -> bool {
         let fields = self.fields.borrow();
         for field in fields.iter() {

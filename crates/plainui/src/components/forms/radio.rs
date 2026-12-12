@@ -66,6 +66,7 @@ pub struct RadioConfig {
 
 impl RadioConfig {
     /// Empty configuration (no fields set).
+    #[must_use]
     pub const fn new() -> RadioConfig {
         RadioConfig {
             disabled: None,
@@ -481,7 +482,7 @@ where
             } else {
                 CursorStyle::PointingHand
             })
-            .children(leading_el.into_iter())
+            .children(leading_el)
             .child(
                 div()
                     .size(ring_px)
@@ -796,10 +797,10 @@ impl<V> RadioGroup<V> {
     /// the whole group (later builders override).
     #[must_use]
     pub fn behavior_preset(mut self, name: &str) -> RadioGroup<V> {
-        if let Some(preset) = crate::config::current().behavior_preset_named(name) {
-            if let Some(disabled) = preset.disabled {
-                self.disabled = disabled;
-            }
+        if let Some(preset) = crate::config::current().behavior_preset_named(name)
+            && let Some(disabled) = preset.disabled
+        {
+            self.disabled = disabled;
         }
         self
     }

@@ -180,7 +180,7 @@ impl CommandRegistry {
         command: Command,
         handler: impl Fn(&mut Window, &mut App) -> Result<(), CommandError> + 'static,
     ) {
-        let command = self.apply_config_override(command);
+        let command = Self::apply_config_override(command);
         self.inner.borrow_mut().insert(
             command.id,
             CommandEntry {
@@ -191,7 +191,7 @@ impl CommandRegistry {
         );
     }
 
-    fn apply_config_override(&self, mut command: Command) -> Command {
+    fn apply_config_override(mut command: Command) -> Command {
         if let Some(overrides) = crate::config::current().command_named(command.id) {
             if let Some(title) = overrides.title {
                 command.title = title;
@@ -211,11 +211,11 @@ impl CommandRegistry {
     }
 
     /// Effective keybinding spec for `id` (TOML override wins).
-    fn effective_keybinding(&self, entry: &CommandEntry) -> Option<String> {
-        if let Some(overrides) = crate::config::current().command_named(entry.command.id) {
-            if let Some(keybinding) = overrides.keybinding {
-                return Some(keybinding);
-            }
+    fn effective_keybinding(entry: &CommandEntry) -> Option<String> {
+        if let Some(overrides) = crate::config::current().command_named(entry.command.id)
+            && let Some(keybinding) = overrides.keybinding
+        {
+            return Some(keybinding);
         }
         entry.command.keybinding.map(ToString::to_string)
     }
@@ -223,6 +223,7 @@ impl CommandRegistry {
     /// Apply every `[commands.*]` override from `config` to the
     /// registered commands. Unknown ids are returned (in sorted
     /// order) so callers can surface configuration mistakes.
+    #[must_use]
     pub fn apply_overrides(&self, config: &crate::config::PlainUIConfig) -> Vec<String> {
         let mut unknown = Vec::new();
         let mut entries = self.inner.borrow_mut();
@@ -230,7 +231,7 @@ impl CommandRegistry {
             match entries.get_mut(id.as_str()) {
                 Some(entry) => {
                     if let Some(title) = &overrides.title {
-                        entry.command.title = title.clone();
+                        entry.command.title.clone_from(title);
                     }
                     if let Some(enabled) = overrides.enabled {
                         entry.command.enabled = enabled;
@@ -244,6 +245,7 @@ impl CommandRegistry {
     }
 
     /// Unregister a command. Returns whether it existed.
+    #[must_use]
     pub fn unregister(&self, id: &str) -> bool {
         self.inner.borrow_mut().remove(id).is_some()
     }
@@ -290,12 +292,11 @@ impl CommandRegistry {
     #[must_use]
     pub fn keybinding_of(&self, id: &str) -> Option<String> {
         let entries = self.inner.borrow();
-        entries
-            .get(id)
-            .and_then(|entry| self.effective_keybinding(entry))
+        entries.get(id).and_then(Self::effective_keybinding)
     }
 
     /// Runtime enablement override. Returns whether the command exists.
+    #[must_use]
     pub fn set_enabled(&self, id: &str, enabled: bool) -> bool {
         match self.inner.borrow_mut().get_mut(id) {
             Some(entry) => {
@@ -325,6 +326,11 @@ impl CommandRegistry {
     }
 
     /// Dispatch a command by id through the one handler path.
+    /// # Errors
+    ///
+    /// Returns [`CommandError::UnknownCommand`] when no command is registered
+    /// under `id`, [`CommandError::Disabled`] when the command is disabled, or
+    /// the handler's own error.
     pub fn dispatch(
         &self,
         id: &str,
@@ -354,6 +360,10 @@ impl CommandRegistry {
     /// no keybinding-removal API, so re-registering a changed
     /// keybinding needs a re-bind (later bindings win in
     /// practice; document your call order).
+    /// # Panics
+    ///
+    /// Panics if a command's key-context predicate cannot be parsed, or a
+    /// keybinding that passed validation cannot be loaded by GPUI.
     pub fn bind_keys(&self, cx: &mut App) -> Vec<String> {
         let mut skipped = Vec::new();
         let mut bindings: Vec<KeyBinding> = Vec::new();
@@ -364,7 +374,7 @@ impl CommandRegistry {
             .map(|entry| {
                 (
                     entry.command.id,
-                    self.effective_keybinding(entry),
+                    Self::effective_keybinding(entry),
                     entry.command.key_context,
                 )
             })
@@ -421,7 +431,7 @@ impl CommandRegistry {
                     break;
                 }
                 if haystack.starts_with(&needle) {
-                    best = best.min(0);
+                    best = 0;
                 } else if haystack
                     .split(|c: char| !c.is_alphanumeric())
                     .any(|word| word.starts_with(&needle))
@@ -487,6 +497,10 @@ pub fn register_command(command: Command, handler: impl Fn(&mut Window, &mut App
 }
 
 /// Dispatch a command in the global registry.
+/// # Errors
+///
+/// Returns the same errors as [`CommandRegistry::dispatch`]: an unknown
+/// or disabled command id, or the handler's own error.
 pub fn dispatch_command(id: &str, window: &mut Window, cx: &mut App) -> Result<(), CommandError> {
     global_registry().dispatch(id, window, cx)
 }
@@ -537,7 +551,7 @@ pub fn command_button(
                 .inner
                 .borrow()
                 .get(id)
-                .and_then(|entry| registry.effective_keybinding(entry)),
+                .and_then(CommandRegistry::effective_keybinding),
         ),
         None => (id.to_string(), false, None),
     };

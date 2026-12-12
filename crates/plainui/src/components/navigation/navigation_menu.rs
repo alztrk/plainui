@@ -731,7 +731,7 @@ impl IntoElement for NavigationMenu {
         }
 
         let mut flat_index = 0usize;
-        for section in self.sections.into_iter() {
+        for section in self.sections {
             let mut group = if horizontal {
                 div().flex().flex_row().gap(tokens.spacing(1.0))
             } else {
@@ -740,30 +740,30 @@ impl IntoElement for NavigationMenu {
             if rtl && horizontal {
                 group = group.flex_row_reverse();
             }
-            if let Some(header) = &section.header {
-                if !header.is_empty() {
-                    let mut header_info = crate::accessibility::AccessibilityInfo::for_role(
-                        crate::accessibility::SemanticRole::Heading,
-                    );
-                    header_info.name = Some(header.clone().into());
-                    let mut header_el = div()
-                        .flex()
-                        .px(tokens.spacing(3.0))
-                        .pt(tokens.spacing(2.0))
-                        .typography_token(tokens, TextSize::Xs, Weight::SemiBold, LineHeight::Snug)
-                        .text_color(colors.get(SemanticColor::MutedForeground));
-                    if rtl && !horizontal {
-                        header_el = header_el.text_right();
-                    }
-                    let header_el = header_el.child(header.clone());
-                    group = group.child(crate::accessibility::wrap_accessible(
-                        header_el.into_any_element(),
-                        header_info,
-                        None,
-                    ));
+            if let Some(header) = &section.header
+                && !header.is_empty()
+            {
+                let mut header_info = crate::accessibility::AccessibilityInfo::for_role(
+                    crate::accessibility::SemanticRole::Heading,
+                );
+                header_info.name = Some(header.clone());
+                let mut header_el = div()
+                    .flex()
+                    .px(tokens.spacing(3.0))
+                    .pt(tokens.spacing(2.0))
+                    .typography_token(tokens, TextSize::Xs, Weight::SemiBold, LineHeight::Snug)
+                    .text_color(colors.get(SemanticColor::MutedForeground));
+                if rtl && !horizontal {
+                    header_el = header_el.text_right();
                 }
+                let header_el = header_el.child(header.clone());
+                group = group.child(crate::accessibility::wrap_accessible(
+                    header_el.into_any_element(),
+                    header_info,
+                    None,
+                ));
             }
-            for item in section.items.into_iter() {
+            for item in section.items {
                 let index = flat_index;
                 flat_index += 1;
                 let is_active = active == Some(index);
@@ -837,7 +837,7 @@ impl IntoElement for NavigationMenu {
                 let mut info = crate::accessibility::AccessibilityInfo::for_role(
                     crate::accessibility::SemanticRole::MenuItem,
                 );
-                info.name = Some(item.label.clone().into());
+                info.name = Some(item.label.clone());
                 info.selected = Some(is_active);
                 info.disabled = item_disabled;
                 let semantic_handler: crate::semantic_actions::SemanticActionHandler = {

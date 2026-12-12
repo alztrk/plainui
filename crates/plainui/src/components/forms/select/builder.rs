@@ -190,11 +190,11 @@ impl<V> Select<V> {
         if defaults.dismiss != crate::overlay::DismissConfig::new() {
             select.dismiss = defaults.dismiss;
         }
-        if let Some(preset) = crate::config::current().select_preset_name() {
-            if let Some(preset_config) = crate::config::current().select_named(preset) {
-                select.overlay = preset_config.overlay;
-                select.dismiss = preset_config.dismiss;
-            }
+        if let Some(preset) = crate::config::current().select_preset_name()
+            && let Some(preset_config) = crate::config::current().select_named(preset)
+        {
+            select.overlay = preset_config.overlay;
+            select.dismiss = preset_config.dismiss;
         }
         select.config((*crate::config::current().select).clone())
     }
@@ -488,7 +488,6 @@ impl<V> Select<V> {
     /// values: a non-interactive header row appears above the
     /// group's first option in the popup. Values keep their
     /// flat order and indexes (keyboard/typeahead unchanged).
-
     pub fn group(mut self, label: impl Into<gpui::SharedString>, values: Vec<V>) -> Select<V> {
         self.groups.push(SelectGroup::new(label, values));
         self

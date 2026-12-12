@@ -37,15 +37,15 @@ struct EditableCore {
 
 impl EditableCore {
     fn commit(&self, text: &str, window: &mut Window, app: &mut App) -> Result<(), String> {
-        if let Some(validate) = &*self.validate.borrow() {
-            if let Err(message) = validate(text) {
-                *self.error.borrow_mut() = Some(message.clone());
-                self.editing.set(true);
-                if let Some(weak) = self.weak_self.borrow().clone() {
-                    let _ = weak.update(app, |_this, cx| cx.notify());
-                }
-                return Err(message);
+        if let Some(validate) = &*self.validate.borrow()
+            && let Err(message) = validate(text)
+        {
+            *self.error.borrow_mut() = Some(message.clone());
+            self.editing.set(true);
+            if let Some(weak) = self.weak_self.borrow().clone() {
+                let _ = weak.update(app, |_this, cx| cx.notify());
             }
+            return Err(message);
         }
         *self.error.borrow_mut() = None;
         *self.value.borrow_mut() = text.to_string();
@@ -151,7 +151,7 @@ impl EditableTextState {
     /// (does not fire `on_commit`).
     pub fn set_value(&mut self, value: impl Into<String>, cx: &mut Context<Self>) {
         let value = value.into();
-        *self.core.value.borrow_mut() = value.clone();
+        (*self.core.value.borrow_mut()).clone_from(&value);
         *self.core.error.borrow_mut() = None;
         self.core.editing.set(false);
         let input = self.input.clone();
@@ -266,7 +266,7 @@ impl Render for EditableTextState {
                 .gap(px(2.0))
                 .on_key_down(move |event, _window, app| {
                     if event.keystroke.key == "escape" {
-                        let _ = weak.update(app, |this, cx| this.cancel_editing(cx));
+                        let _ = weak.update(app, EditableTextState::cancel_editing);
                     }
                 })
                 .child(div().child(self.input.clone()));

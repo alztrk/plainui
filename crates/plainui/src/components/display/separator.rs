@@ -43,6 +43,7 @@ pub struct SeparatorConfig {
 
 impl SeparatorConfig {
     /// Empty configuration (no fields set).
+    #[must_use]
     pub const fn new() -> SeparatorConfig {
         SeparatorConfig {
             orientation: None,

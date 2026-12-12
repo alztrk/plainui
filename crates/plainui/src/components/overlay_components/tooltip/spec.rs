@@ -55,6 +55,7 @@ pub struct TooltipConfig {
 
 impl TooltipConfig {
     /// New adaptive (Auto) config for `text`, 8px gap/padding, no delays.
+    #[must_use]
     pub const fn new(text: &'static str) -> Self {
         TooltipConfig {
             text,
@@ -72,23 +73,27 @@ impl TooltipConfig {
     }
 
     /// Adaptive auto placement.
+    #[must_use]
     pub const fn auto(mut self) -> TooltipConfig {
         self.mode = OverlayMode::Auto;
         self
     }
 
     /// Prefer a placement; flipping/shifting may still move the bubble.
+    #[must_use]
     pub const fn preferred(mut self, placement: OverlayPlacement) -> TooltipConfig {
         self.mode = OverlayMode::Preferred(placement);
         self
     }
 
     /// Shortcut for [`TooltipConfig::preferred`].
+    #[must_use]
     pub const fn placement(self, placement: OverlayPlacement) -> TooltipConfig {
         self.preferred(placement)
     }
 
     /// Fixed placement: the bubble never changes side or alignment.
+    #[must_use]
     pub const fn fixed(mut self, placement: OverlayPlacement) -> TooltipConfig {
         self.mode = OverlayMode::Fixed(placement);
         self
@@ -96,6 +101,7 @@ impl TooltipConfig {
 
     /// Custom (manual) placement: offsets honoured exactly;
     /// flipping/shifting off unless re-enabled.
+    #[must_use]
     pub const fn custom(mut self, placement: OverlayPlacement) -> TooltipConfig {
         self.mode = OverlayMode::Custom(placement);
         self.auto_flip = false;
@@ -104,24 +110,28 @@ impl TooltipConfig {
     }
 
     /// Full mode override.
+    #[must_use]
     pub const fn mode(mut self, mode: OverlayMode) -> TooltipConfig {
         self.mode = mode;
         self
     }
 
     /// Gap between trigger and bubble, in logical px.
+    #[must_use]
     pub const fn gap(mut self, gap: f32) -> TooltipConfig {
         self.gap = gap;
         self
     }
 
     /// Viewport padding honoured when shifting, in logical px.
+    #[must_use]
     pub const fn padding(mut self, padding: f32) -> TooltipConfig {
         self.padding = padding;
         self
     }
 
     /// Extra X/Y offset in logical px applied after placement.
+    #[must_use]
     pub const fn offset(mut self, x: f32, y: f32) -> TooltipConfig {
         self.offset_x = x;
         self.offset_y = y;
@@ -129,24 +139,28 @@ impl TooltipConfig {
     }
 
     /// Enable/disable side flipping.
+    #[must_use]
     pub const fn auto_flip(mut self, enabled: bool) -> TooltipConfig {
         self.auto_flip = enabled;
         self
     }
 
     /// Enable/disable cross-axis viewport clamping.
+    #[must_use]
     pub const fn auto_shift(mut self, enabled: bool) -> TooltipConfig {
         self.auto_shift = enabled;
         self
     }
 
     /// Delay in milliseconds between activation (hover/focus) and showing.
+    #[must_use]
     pub const fn hover_delay(mut self, delay_ms: u64) -> TooltipConfig {
         self.hover_delay_ms = delay_ms;
         self
     }
 
     /// Delay in milliseconds between deactivation and hiding.
+    #[must_use]
     pub const fn hide_delay(mut self, delay_ms: u64) -> TooltipConfig {
         self.hide_delay_ms = delay_ms;
         self
@@ -160,6 +174,7 @@ impl TooltipConfig {
     }
 
     /// Resolve into the shared overlay engine configuration.
+    #[must_use]
     pub const fn to_overlay_config(self) -> OverlayConfig {
         OverlayConfig {
             mode: self.mode,

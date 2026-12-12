@@ -245,7 +245,7 @@ impl Element for TooltipLayer {
                         let spawn = |delay: Duration| {
                             app.spawn(async move |acx| {
                                 acx.background_executor().timer(delay).await;
-                                let _ = acx.refresh();
+                                let () = acx.refresh();
                             })
                         };
                         let visible = advance_tooltip_state(&mut state, active, &config, spawn);

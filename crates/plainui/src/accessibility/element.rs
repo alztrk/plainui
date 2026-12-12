@@ -151,10 +151,10 @@ impl Element for AccessibleElement {
                 focused,
                 self.focus_handle.is_some(),
             );
-            if let Some(handle) = &self.focus_handle {
-                if handle.is_focused(window) {
-                    crate::focus::track(window, handle);
-                }
+            if let Some(handle) = &self.focus_handle
+                && handle.is_focused(window)
+            {
+                crate::focus::track(window, handle);
             }
         }
         self.child.prepaint(window, cx);

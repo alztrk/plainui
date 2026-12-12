@@ -76,6 +76,7 @@ impl DropdownMenuHandle {
     }
 
     /// Toggle; returns the new state.
+    #[must_use]
     pub fn toggle(&self) -> bool {
         let next = !self.0.get();
         self.0.set(next);
@@ -90,14 +91,14 @@ pub type ContextMenuHandle = DropdownMenuHandle;
 /// [`DropdownMenuHandle`]); without a handle this is the `::new`
 /// behaviour unchanged.
 fn menu_effective_controlled(
-    handle: &Option<DropdownMenuHandle>,
+    handle: Option<&DropdownMenuHandle>,
     open: Option<bool>,
-    handler: &Option<OpenChangeHandler>,
+    handler: Option<&OpenChangeHandler>,
 ) -> (Option<bool>, Option<OpenChangeHandler>) {
     match handle {
         Some(handle) => {
             let handle = handle.clone();
-            let user = handler.clone();
+            let user = handler.cloned();
             (
                 Some(handle.get()),
                 Some(Rc::new(move |next, reason, window, cx| {
@@ -108,7 +109,7 @@ fn menu_effective_controlled(
                 })),
             )
         }
-        None => (open, handler.clone()),
+        None => (open, handler.cloned()),
     }
 }
 
@@ -452,10 +453,10 @@ impl<V> DropdownMenu<V> {
             accessibility: AccessibilityInfo::for_role(SemanticRole::Menu),
         };
         menu.config = menu.config.merged((*crate::config::current().menu).clone());
-        if let Some(preset) = crate::config::current().menu_preset_name() {
-            if let Some(config) = crate::config::current().menu_named(preset) {
-                menu.config = menu.config.merged(config);
-            }
+        if let Some(preset) = crate::config::current().menu_preset_name()
+            && let Some(config) = crate::config::current().menu_named(preset)
+        {
+            menu.config = menu.config.merged(config);
         }
         menu
     }
@@ -792,7 +793,29 @@ where
                         row = row.child(div().child("›"));
                     }
                     // Interactions.
-                    if !item.disabled {
+                    if item.disabled {
+                        let mut row_info = crate::accessibility::AccessibilityInfo::for_role(
+                            if item.checked.is_some() {
+                                SemanticRole::MenuItemCheckbox
+                            } else if item.radio.is_some() {
+                                SemanticRole::MenuItemRadio
+                            } else {
+                                SemanticRole::MenuItem
+                            },
+                        );
+                        row_info.name = Some(item.label.clone());
+                        row_info.checked = item.checked;
+                        row_info.selected = item.radio;
+                        row_info.disabled = true;
+                        col = col.child(crate::accessibility::wrap_accessible_with_actions(
+                            row.into_any_element(),
+                            row_info,
+                            None,
+                            std::rc::Rc::new(|_action, _bounds, _window, _cx| {
+                                Err(crate::semantic_actions::ActionError::Disabled)
+                            }),
+                        ));
+                    } else {
                         let enter_actions = actions.clone();
                         let leave_actions = actions.clone();
                         let click_actions = actions.clone();
@@ -823,10 +846,10 @@ where
                                     click_actions.set_submenu(window, Some(index));
                                     return;
                                 }
-                                if let Some(value) = &click_value {
-                                    if let Some(handler) = &click_select {
-                                        handler(value.clone(), window, cx);
-                                    }
+                                if let Some(value) = &click_value
+                                    && let Some(handler) = &click_select
+                                {
+                                    handler(value.clone(), window, cx);
                                 }
                                 if item_close.unwrap_or(close_default) {
                                     click_actions.close(window, cx, DismissReason::ActionSelected);
@@ -866,10 +889,10 @@ where
                                             semantic_actions.set_submenu(window, Some(index));
                                             return Ok(());
                                         }
-                                        if let Some(value) = &semantic_value {
-                                            if let Some(handler) = &handler {
-                                                handler(value.clone(), window, cx);
-                                            }
+                                        if let Some(value) = &semantic_value
+                                            && let Some(handler) = &handler
+                                        {
+                                            handler(value.clone(), window, cx);
                                         }
                                         if item_close_sem.unwrap_or(close_default_sem) {
                                             semantic_actions.close(
@@ -953,28 +976,6 @@ where
                         } else {
                             col = col.child(row_el);
                         }
-                    } else {
-                        let mut row_info = crate::accessibility::AccessibilityInfo::for_role(
-                            if item.checked.is_some() {
-                                SemanticRole::MenuItemCheckbox
-                            } else if item.radio.is_some() {
-                                SemanticRole::MenuItemRadio
-                            } else {
-                                SemanticRole::MenuItem
-                            },
-                        );
-                        row_info.name = Some(item.label.clone());
-                        row_info.checked = item.checked;
-                        row_info.selected = item.radio;
-                        row_info.disabled = true;
-                        col = col.child(crate::accessibility::wrap_accessible_with_actions(
-                            row.into_any_element(),
-                            row_info,
-                            None,
-                            std::rc::Rc::new(|_action, _bounds, _window, _cx| {
-                                Err(crate::semantic_actions::ActionError::Disabled)
-                            }),
-                        ));
                     }
                 }
             }
@@ -1039,10 +1040,10 @@ where
                                 if entry.has_submenu {
                                     actions_key.set_submenu(window, Some(current));
                                 } else {
-                                    if let Some(value) = &entry.value {
-                                        if let Some(handler) = &select_key {
-                                            handler(value.clone(), window, cx);
-                                        }
+                                    if let Some(value) = &entry.value
+                                        && let Some(handler) = &select_key
+                                    {
+                                        handler(value.clone(), window, cx);
                                     }
                                     actions_key.close(window, cx, DismissReason::ActionSelected);
                                 }
@@ -1153,15 +1154,18 @@ where
             self.config.direction,
         );
         let exit = motion_cfg
-            .and_then(|config| config.total_duration())
+            .and_then(crate::motion::AnimationConfig::total_duration)
             .unwrap_or(Duration::from_millis(100));
         let mut overlay_cfg = self.config.overlay;
         let mut dismiss_cfg = self.config.dismiss;
         crate::config::current()
             .overlay_defaults
             .apply(&mut overlay_cfg, &mut dismiss_cfg);
-        let (controlled_open, open_change) =
-            menu_effective_controlled(&self.handle, self.open, &self.on_open_change);
+        let (controlled_open, open_change) = menu_effective_controlled(
+            self.handle.as_ref(),
+            self.open,
+            self.on_open_change.as_ref(),
+        );
         let mut accessibility = self.accessibility.clone();
         accessibility.expanded = self
             .handle

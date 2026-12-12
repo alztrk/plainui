@@ -66,6 +66,7 @@ pub struct AvatarConfig {
 
 impl AvatarConfig {
     /// Empty configuration (no fields set).
+    #[must_use]
     pub const fn new() -> AvatarConfig {
         AvatarConfig {
             size: None,

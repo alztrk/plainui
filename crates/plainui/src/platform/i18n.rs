@@ -252,24 +252,20 @@ fn interpolate(template: &str, args: &[(&str, String)]) -> String {
     while let Some(open) = rest.find('{') {
         out.push_str(&rest[..open]);
         let after = &rest[open + 1..];
-        match after.find('}') {
-            Some(close) => {
-                let name = &after[..close];
-                match args.iter().find(|(candidate, _)| *candidate == name) {
-                    Some((_, value)) => out.push_str(value),
-                    None => {
-                        out.push('{');
-                        out.push_str(name);
-                        out.push('}');
-                    }
-                }
-                rest = &after[close + 1..];
+        if let Some(close) = after.find('}') {
+            let name = &after[..close];
+            if let Some((_, value)) = args.iter().find(|(candidate, _)| *candidate == name) {
+                out.push_str(value);
+            } else {
+                out.push('{');
+                out.push_str(name);
+                out.push('}');
             }
-            None => {
-                out.push_str(&rest[open..]);
-                rest = "";
-                break;
-            }
+            rest = &after[close + 1..];
+        } else {
+            out.push_str(&rest[open..]);
+            rest = "";
+            break;
         }
     }
     out.push_str(rest);
@@ -284,6 +280,8 @@ pub struct Translator {
     locale: Signal<String>,
 }
 
+// Debug shows the active locale only, not the string table.
+#[allow(clippy::missing_fields_in_debug)]
 impl std::fmt::Debug for Translator {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Translator")

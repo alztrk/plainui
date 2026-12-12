@@ -240,10 +240,10 @@ impl SelectableState {
     pub fn set_count(&mut self, count: usize) {
         self.count = count;
         self.disabled.resize(count, false);
-        if let Some(selected) = self.selected {
-            if selected >= count || self.is_disabled(selected) {
-                self.selected = self.first_enabled_from(0);
-            }
+        if let Some(selected) = self.selected
+            && (selected >= count || self.is_disabled(selected))
+        {
+            self.selected = self.first_enabled_from(0);
         }
     }
 

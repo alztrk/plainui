@@ -57,6 +57,7 @@ impl crate::accessibility::ComponentAccessibilityConfig for ButtonGroupConfig {
 
 impl ButtonGroupConfig {
     /// Empty configuration (no fields set).
+    #[must_use]
     pub const fn new() -> ButtonGroupConfig {
         ButtonGroupConfig {
             disabled: None,
@@ -326,7 +327,7 @@ impl IntoElement for ButtonGroup {
         // roving filter already skips disabled buttons). An enabled
         // group never re-enables individually disabled buttons.
         if group_disabled {
-            for button in buttons.iter_mut() {
+            for button in &mut buttons {
                 button.disabled = true;
             }
         }
@@ -347,7 +348,7 @@ impl IntoElement for ButtonGroup {
                 .collect();
             if handles.len() >= 2 {
                 let vertical = self.vertical;
-                for button in buttons.iter_mut() {
+                for button in &mut buttons {
                     if button.disabled || button.loading || button.focus_handle.is_none() {
                         continue;
                     }

@@ -600,6 +600,10 @@ impl IntoElement for Breadcrumb {
     type Element = AnyElement;
 
     fn into_element(self) -> AnyElement {
+        enum BreadcrumbSlot {
+            Item(usize),
+            Overflow,
+        }
         let comp_id = self.identity.clone();
         let base_id = comp_id
             .clone()
@@ -624,10 +628,6 @@ impl IntoElement for Breadcrumb {
         }
         // Overflow plan (count-based; see `max_visible` docs):
         // first item + ellipsis slot + last `effective - 1` items.
-        enum BreadcrumbSlot {
-            Item(usize),
-            Overflow,
-        }
         let total = self.items.len();
         let effective_max = self.max_visible.map(|n| n.max(2));
         let (slots, hidden_count): (Vec<BreadcrumbSlot>, usize) = match effective_max {
@@ -663,9 +663,9 @@ impl IntoElement for Breadcrumb {
                             .into_any_element()
                     }
                     Separator::Text(text) => {
-                        let text = if rtl && &*text == "\u{203a}" {
+                        let text = if rtl && text == "\u{203a}" {
                             SharedString::from("\u{2039}")
-                        } else if rtl && &*text == ">" {
+                        } else if rtl && text == ">" {
                             SharedString::from("<")
                         } else {
                             text.clone()
@@ -757,7 +757,7 @@ impl IntoElement for Breadcrumb {
             let mut info = crate::accessibility::AccessibilityInfo::for_role(
                 crate::accessibility::SemanticRole::Link,
             );
-            info.name = Some(item.label.clone().into());
+            info.name = Some(item.label.clone());
             if is_current {
                 info.selected = Some(true);
                 if info.description.is_none() {

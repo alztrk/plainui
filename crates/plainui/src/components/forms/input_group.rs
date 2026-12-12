@@ -50,6 +50,7 @@ pub struct InputGroupConfig {
 
 impl InputGroupConfig {
     /// Empty configuration (no fields set).
+    #[must_use]
     pub const fn new() -> InputGroupConfig {
         InputGroupConfig {
             disabled: None,

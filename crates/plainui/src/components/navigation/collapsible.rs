@@ -496,16 +496,14 @@ impl IntoElement for Collapsible {
             .flex_col()
             .gap(theme.tokens.spacing(2.0))
             .child(header);
-        if open {
-            if let Some(content) = self.content {
-                let indent = theme.tokens.spacing(4.0);
-                let indented = if rtl {
-                    div().pr(indent).child(content)
-                } else {
-                    div().pl(indent).child(content)
-                };
-                column = column.child(indented);
-            }
+        if open && let Some(content) = self.content {
+            let indent = theme.tokens.spacing(4.0);
+            let indented = if rtl {
+                div().pr(indent).child(content)
+            } else {
+                div().pl(indent).child(content)
+            };
+            column = column.child(indented);
         }
         let element = self
             .styles
@@ -1043,7 +1041,7 @@ impl IntoElement for Accordion {
                     }
                     match mode {
                         AccordionMode::Single => {
-                            next.iter_mut().for_each(|flag| *flag = false);
+                            next.fill(false);
                             next[index] = requested;
                         }
                         AccordionMode::Multiple => {

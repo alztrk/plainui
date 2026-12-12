@@ -16,8 +16,10 @@ use std::rc::Rc;
 /// owner's theme scope. `Element` slots are one-shot (consumed by
 /// resolve, like any `AnyElement`); `Factory`/`View` slots resolve
 /// fresh content every frame.
+#[derive(Default)]
 pub enum Slot {
     /// No content.
+    #[default]
     Empty,
     /// One-shot element content (built once by the caller).
     Element(AnyElement),
@@ -131,12 +133,6 @@ impl SlotContext {
     }
 }
 
-impl Default for Slot {
-    fn default() -> Slot {
-        Slot::Empty
-    }
-}
-
 impl Slot {
     /// Empty slot.
     #[must_use]
@@ -193,11 +189,10 @@ impl Slot {
     #[must_use]
     pub fn resolve(&mut self, theme: &Theme) -> AnyElement {
         match self {
-            Slot::Empty => gpui::div().into_any_element(),
+            Slot::Empty | Slot::ContextFactory(_) => gpui::div().into_any_element(),
             Slot::View(view) => view.clone().into_any_element(),
             Slot::Factory(factory) => factory(theme),
             Slot::StateFactory(factory) => factory(&SlotContext::new(), theme),
-            Slot::ContextFactory(_) => gpui::div().into_any_element(),
             Slot::Element(_) => match std::mem::replace(self, Slot::Empty) {
                 Slot::Element(element) => element,
                 _ => gpui::div().into_any_element(),

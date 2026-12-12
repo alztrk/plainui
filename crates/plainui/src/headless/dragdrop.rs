@@ -305,7 +305,7 @@ where
             .on_mouse_up(MouseButton::Left, move |_event, window, _cx| {
                 crate::pointer_capture::release(window, &capture_owner);
             })
-            .on_drag(self.value.clone(), move |value, _offset, window, cx| {
+            .on_drag(self.value.clone(), move |value, offset, window, cx| {
                 if let Some(session) = &drag_session {
                     session.payload.set(Some(value.clone()), cx);
                 }
@@ -313,7 +313,7 @@ where
                     handler(value, window, cx);
                 }
                 let view = match &ghost {
-                    Some(ghost_fn) => ghost_fn(value, _offset, window, cx),
+                    Some(ghost_fn) => ghost_fn(value, offset, window, cx),
                     None => AnyView::from(cx.new(|_cx| EmptyGhost)),
                 };
                 cx.new(|_cx| GhostView(view))
@@ -483,10 +483,8 @@ where
                         Some(accept) => accept(payload),
                         None => true,
                     };
-                if accepted {
-                    if let Some(handler) = &on_drop_handler {
-                        handler(payload, window, cx);
-                    }
+                if accepted && let Some(handler) = &on_drop_handler {
+                    handler(payload, window, cx);
                 }
                 session.clear(cx);
             });

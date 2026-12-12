@@ -537,8 +537,10 @@ pub(super) fn negate_style_length(
         StyleLength::ContainerMax(f) => StyleLength::ContainerMax(-f),
         StyleLength::ContainerInline(f) => StyleLength::ContainerInline(-f),
         StyleLength::ContainerBlock(f) => StyleLength::ContainerBlock(-f),
-        StyleLength::Auto | StyleLength::MinContent | StyleLength::MaxContent => return None,
-        StyleLength::FitContent(_) => return None,
+        StyleLength::Auto
+        | StyleLength::MinContent
+        | StyleLength::MaxContent
+        | StyleLength::FitContent(_) => return None,
     })
 }
 

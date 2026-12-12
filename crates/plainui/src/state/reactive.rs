@@ -176,7 +176,7 @@ where
     }
 
     fn notify(&self, cx: &mut App) {
-        let depth = BATCH_DEPTH.with(|depth| depth.get());
+        let depth = BATCH_DEPTH.with(std::cell::Cell::get);
         if depth == 0 {
             self.notify_now(cx);
             return;
@@ -231,6 +231,7 @@ where
     /// Bind a view: `cx.notify()` on the entity whenever this
     /// signal changes. The returned subscription lives as long
     /// as the caller keeps it (typically a view field).
+    #[must_use]
     pub fn bind_view<V>(&self, entity: WeakEntity<V>) -> Subscription
     where
         V: 'static,
@@ -284,6 +285,7 @@ where
 /// Typed setter helper (see [`Signal::set`]): returns a
 /// `Fn(T, &mut Window, &mut App)` writing into `signal` — the
 /// shape most component change handlers take.
+#[must_use]
 pub fn setter_for<T>(signal: Signal<T>) -> Rc<dyn Fn(T, &mut gpui::Window, &mut App) + 'static>
 where
     T: Clone + 'static,

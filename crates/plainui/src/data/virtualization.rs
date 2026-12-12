@@ -118,6 +118,8 @@ pub struct VariableWindow {
     estimate: f32,
 }
 
+// Debug summarises the window (count/estimate) instead of its caches.
+#[allow(clippy::missing_fields_in_debug)]
 impl std::fmt::Debug for VariableWindow {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("VariableWindow")
@@ -346,7 +348,7 @@ impl IntoElement for VirtualList {
                 .collect::<Vec<_>>()
         });
         if let Some(handle) = &self.scroll_handle {
-            list = list.track_scroll(&handle);
+            list = list.track_scroll(handle);
         }
         let list = list.h_full();
         let element = div()
@@ -451,6 +453,7 @@ pub fn variable_list_state(count: usize, alignment: ListAlignment, overdraw_px: 
 }
 
 /// Re-exported scroll placement aligning with GPUI strategies.
+#[must_use]
 pub fn scroll_strategy(align: VirtualAlign) -> ScrollStrategy {
     match align {
         VirtualAlign::Start => ScrollStrategy::Top,

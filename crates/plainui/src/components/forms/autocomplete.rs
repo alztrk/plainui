@@ -624,10 +624,8 @@ impl IntoElement for Autocomplete {
                 let query = input_key.read(cx).value().to_string();
                 let visible = visible_suggestions(&suggestions_snapshot, &query, max_visible);
                 let request_open = |window: &mut Window, cx: &mut App| {
-                    if !open {
-                        if let Some(handler) = &on_open_key {
-                            handler(true, window, cx);
-                        }
+                    if !open && let Some(handler) = &on_open_key {
+                        handler(true, window, cx);
                     }
                 };
                 match event.keystroke.key.as_str() {
@@ -665,7 +663,7 @@ impl IntoElement for Autocomplete {
                             .cloned();
                         if let Some(picked) = picked {
                             write_back(&input_key, &picked, cx);
-                            *mirror_key.borrow_mut() = picked.clone();
+                            (*mirror_key.borrow_mut()).clone_from(&picked);
                             if let Some(handler) = &on_select_key {
                                 handler(picked, window, cx);
                             }
@@ -681,9 +679,9 @@ impl IntoElement for Autocomplete {
                     _ => {}
                 }
             })
-            .children(leading_el.into_iter())
+            .children(leading_el)
             .child(div().flex_1().child(input.clone()))
-            .children(trailing_el.into_iter());
+            .children(trailing_el);
         let on_open_toggle = self.on_open_change.clone();
         let chevron_open = open;
         trigger_row = trigger_row.child(
@@ -806,7 +804,7 @@ impl IntoElement for Autocomplete {
                         row = row
                             .on_click(move |_event, window, cx| {
                                 write_back(&pick_input, &picked, cx);
-                                *pick_mirror.borrow_mut() = picked.clone();
+                                (*pick_mirror.borrow_mut()).clone_from(&picked);
                                 if let Some(handler) = &handler {
                                     handler(picked.clone(), window, cx);
                                 }
@@ -837,7 +835,7 @@ impl IntoElement for Autocomplete {
                                 }
                             }
                             write_back(&pick_input, &picked, cx);
-                            *pick_mirror.borrow_mut() = picked.clone();
+                            (*pick_mirror.borrow_mut()).clone_from(&picked);
                             let Some(handler) = &handler else {
                                 return Err(crate::semantic_actions::ActionError::Unsupported);
                             };

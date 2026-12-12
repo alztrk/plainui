@@ -40,6 +40,7 @@ pub struct LabelConfig {
 
 impl LabelConfig {
     /// Empty configuration (no fields set).
+    #[must_use]
     pub const fn new() -> LabelConfig {
         LabelConfig {
             size: None,

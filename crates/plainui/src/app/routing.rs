@@ -84,15 +84,12 @@ fn percent_decode(input: &str, plus_as_space: bool) -> String {
                         _ => None,
                     }
                 };
-                match (hex(bytes[index + 1]), hex(bytes[index + 2])) {
-                    (Some(high), Some(low)) => {
-                        out.push((high << 4) | low);
-                        index += 3;
-                    }
-                    _ => {
-                        out.push(bytes[index]);
-                        index += 1;
-                    }
+                if let (Some(high), Some(low)) = (hex(bytes[index + 1]), hex(bytes[index + 2])) {
+                    out.push((high << 4) | low);
+                    index += 3;
+                } else {
+                    out.push(bytes[index]);
+                    index += 1;
                 }
             }
             b'+' if plus_as_space => {
@@ -168,7 +165,7 @@ pub fn match_route(pattern: &str, path: &str) -> Option<RouteMatch> {
             }
             match pair.split_once('=') {
                 Some((key, value)) => {
-                    query.push((percent_decode(key, true), percent_decode(value, true)))
+                    query.push((percent_decode(key, true), percent_decode(value, true)));
                 }
                 None => query.push((percent_decode(pair, true), String::new())),
             }
@@ -247,6 +244,10 @@ impl Router {
     }
 
     /// Navigate to `path` (pushes history, truncating forward).
+    /// # Errors
+    ///
+    /// Returns [`RouteError::GuardRejected`] if a registered guard rejects
+    /// the transition to `path`.
     pub fn navigate(&self, path: &str, cx: &mut App) -> Result<(), RouteError> {
         let path = if path.is_empty() { "/" } else { path };
         if !self.allowed(path) {
@@ -267,6 +268,10 @@ impl Router {
     }
 
     /// Replace the current history entry (no push).
+    /// # Errors
+    ///
+    /// Returns [`RouteError::GuardRejected`] if a registered guard rejects
+    /// replacing the current entry with `path`.
     pub fn replace(&self, path: &str, cx: &mut App) -> Result<(), RouteError> {
         let path = if path.is_empty() { "/" } else { path };
         if !self.allowed(path) {

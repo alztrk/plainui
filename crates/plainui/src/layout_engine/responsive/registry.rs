@@ -36,7 +36,7 @@ thread_local! {
     static CONTAINER_REGISTRY: RefCell<HashMap<String, ContainerEntry>> =
         RefCell::new(HashMap::new());
     static CONTAINER_ORDER: RefCell<std::collections::VecDeque<String>> =
-        RefCell::new(std::collections::VecDeque::new());
+        const { RefCell::new(std::collections::VecDeque::new()) };
 }
 
 pub(super) use crate::lifecycle::path_key;
@@ -138,12 +138,11 @@ pub(super) fn lookup_container(name: &str, own_path: &[gpui::ElementId]) -> Opti
             if entry.path.len() >= own_path.len() {
                 continue;
             }
-            if own_path[..entry.path.len()] == entry.path[..] {
-                if name.is_empty() || entry.name == name {
-                    if best.is_none_or(|(len, _)| entry.path.len() > len) {
-                        best = Some((entry.path.len(), entry.size));
-                    }
-                }
+            if own_path[..entry.path.len()] == entry.path[..]
+                && (name.is_empty() || entry.name == name)
+                && best.is_none_or(|(len, _)| entry.path.len() > len)
+            {
+                best = Some((entry.path.len(), entry.size));
             }
         }
         best.map(|(_, size)| size)

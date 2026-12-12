@@ -10,7 +10,7 @@ use super::types::*;
 thread_local! {
     static CURRENT_CONFIG: RefCell<Rc<PlainUIConfig>> =
         RefCell::new(Rc::new(PlainUIConfig::default()));
-    static CONFIG_SCOPES: RefCell<Vec<Rc<PlainUIConfig>>> = RefCell::new(Vec::new());
+    static CONFIG_SCOPES: RefCell<Vec<Rc<PlainUIConfig>>> = const { RefCell::new(Vec::new()) };
 }
 
 /// The live configuration (scoped override if inside a scope, else

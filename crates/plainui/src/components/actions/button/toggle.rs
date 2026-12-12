@@ -459,7 +459,7 @@ impl IntoElement for ToggleButton {
     fn into_element(self) -> AnyElement {
         let mut a11y_info = self.accessibility.clone();
         if a11y_info.name.is_none() {
-            a11y_info.name = self.label.clone();
+            a11y_info.name.clone_from(&self.label);
         }
         let selected = self
             .handle

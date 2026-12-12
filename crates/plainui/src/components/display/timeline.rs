@@ -114,6 +114,7 @@ pub struct TimelineConfig {
 
 impl TimelineConfig {
     /// Empty configuration (no fields set).
+    #[must_use]
     pub const fn new() -> TimelineConfig {
         TimelineConfig {
             orientation: None,

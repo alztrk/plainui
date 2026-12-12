@@ -200,8 +200,7 @@ impl PasswordInputState {
             })
         };
         *core.weak_self.borrow_mut() = Some(cx.weak_entity());
-        (PasswordInputState { core, input })
-            .config((*crate::config::current().password_input).clone())
+        (PasswordInputState { core, input }).config(*crate::config::current().password_input)
     }
 
     /// The wrapped text-input entity (escape hatch: embed or
@@ -240,7 +239,7 @@ impl PasswordInputState {
     /// the end of the inner field; does not fire `on_change`).
     pub fn set_value(&mut self, value: impl Into<String>, cx: &mut Context<Self>) {
         let value = value.into();
-        *self.core.last_value.borrow_mut() = value.clone();
+        (*self.core.last_value.borrow_mut()).clone_from(&value);
         let input = self.input.clone();
         input.update(cx, |state, inner_cx| {
             if state.set_value(value) {
@@ -364,7 +363,7 @@ impl PasswordInputState {
         self,
         config: crate::accessibility::AccessibilityConfig,
     ) -> PasswordInputState {
-        self.push_apply(move |state| state.accessibility(config.clone()))
+        self.push_apply(move |state| state.accessibility(config))
     }
 
     /// Accessible name of the inner field.
@@ -650,7 +649,7 @@ impl PasswordInputState {
         // An initial value is applied once, on first render,
         // independent of the builder generation gate below.
         if let Some(raw) = self.core.initial.borrow_mut().take() {
-            *self.core.last_value.borrow_mut() = raw.clone();
+            (*self.core.last_value.borrow_mut()).clone_from(&raw);
             let input = self.input.clone();
             input.update(cx, |state, inner_cx| {
                 if state.set_value(raw) {

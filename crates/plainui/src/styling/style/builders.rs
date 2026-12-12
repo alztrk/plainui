@@ -14,6 +14,7 @@ use super::primitives::*;
 
 impl Style {
     /// Empty style (no overrides).
+    #[must_use]
     pub const fn new() -> Style {
         Style {
             background: None,
@@ -575,6 +576,7 @@ impl Style {
     }
 
     /// Clear the fields selected by `mask` (see [`StyleUnset`]).
+    #[must_use]
     pub const fn apply_unset_mask(mut self, mask: u32) -> Style {
         if mask & StyleUnset::Width.bit() != 0 {
             self.width = None;
@@ -677,6 +679,7 @@ impl Style {
     }
 
     /// Drop unset bits whose group ended up set again.
+    #[must_use]
     pub const fn prune_unset_mask(mut self) -> Style {
         if self.width.is_some() {
             self.unset_mask &= !StyleUnset::Width.bit();
@@ -2174,8 +2177,8 @@ impl Style {
             None => {}
         }
         match self.position {
-            Some(StylePosition::Relative) | Some(StylePosition::Static) => {
-                element = element.relative()
+            Some(StylePosition::Relative | StylePosition::Static) => {
+                element = element.relative();
             }
             Some(StylePosition::Absolute) => element = element.absolute(),
             Some(StylePosition::Fixed) => element = element.fixed(),
@@ -2206,10 +2209,10 @@ impl Style {
             || self.strikethrough_style.is_some()
             || self.word_break.is_some()
         {
-            let text_color = self
-                .foreground
-                .map(|color| color.resolve(theme))
-                .unwrap_or_else(|| theme.colors.get(SemanticColor::Foreground));
+            let text_color = self.foreground.map_or_else(
+                || theme.colors.get(SemanticColor::Foreground),
+                |color| color.resolve(theme),
+            );
             let text_style = element.text_style();
             if let Some(white_space) = self.white_space {
                 text_style.white_space = Some(white_space.to_gpui());
@@ -2231,7 +2234,10 @@ impl Style {
             }
             if let Some(fallbacks) = self.font_fallbacks {
                 text_style.font_fallbacks = Some(gpui::FontFallbacks::from_fonts(
-                    fallbacks.iter().map(|name| name.to_string()).collect(),
+                    fallbacks
+                        .iter()
+                        .map(std::string::ToString::to_string)
+                        .collect(),
                 ));
             }
             if let Some(shadow) = self.text_shadow {

@@ -207,17 +207,17 @@ impl Element for Observed {
                 "{}@{}",
                 self.id_hint
                     .as_ref()
-                    .map_or("observed".to_string(), |hint| hint.to_string()),
+                    .map_or("observed".to_string(), std::string::ToString::to_string),
                 global
                     .iter()
-                    .map(|part| part.to_string())
+                    .map(std::string::ToString::to_string)
                     .collect::<Vec<_>>()
                     .join("/")
             ),
-            None => self
-                .id_hint
-                .as_ref()
-                .map_or_else(|| "observed-root".to_string(), |hint| hint.to_string()),
+            None => self.id_hint.as_ref().map_or_else(
+                || "observed-root".to_string(),
+                std::string::ToString::to_string,
+            ),
         };
         let generation = crate::lifecycle::current_generation();
         let (resize_changed, visibility_changed) = OBSERVER_REGISTRY.with(|registry| {
@@ -245,19 +245,15 @@ impl Element for Observed {
             (resize, visibility)
         });
         let mut fired = false;
-        if resize_changed {
-            if let Some(handler) = &self.on_resize {
-                let handler = handler.clone();
-                handler(&entry, window, cx);
-                fired = true;
-            }
+        if resize_changed && let Some(handler) = &self.on_resize {
+            let handler = handler.clone();
+            handler(&entry, window, cx);
+            fired = true;
         }
-        if visibility_changed {
-            if let Some(handler) = &self.on_visibility {
-                let handler = handler.clone();
-                handler(&entry, window, cx);
-                fired = true;
-            }
+        if visibility_changed && let Some(handler) = &self.on_visibility {
+            let handler = handler.clone();
+            handler(&entry, window, cx);
+            fired = true;
         }
         if fired {
             crate::motion::request_frame_coalesced(window);

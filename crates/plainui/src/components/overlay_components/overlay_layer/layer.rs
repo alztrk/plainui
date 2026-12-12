@@ -537,16 +537,16 @@ impl Element for AnchoredLayer {
                             state.paused_remaining =
                                 Some(deadline.saturating_duration_since(Instant::now()));
                         }
-                    } else if let Some(deadline) = state.auto_deadline {
-                        if Instant::now() >= deadline {
-                            requested = false;
-                            state.auto_deadline = None;
-                            state.paused_remaining = None;
-                            if controlled.is_none() {
-                                state.open = false;
-                            }
-                            notify = Some((false, DismissReason::Timeout));
+                    } else if let Some(deadline) = state.auto_deadline
+                        && Instant::now() >= deadline
+                    {
+                        requested = false;
+                        state.auto_deadline = None;
+                        state.paused_remaining = None;
+                        if controlled.is_none() {
+                            state.open = false;
                         }
+                        notify = Some((false, DismissReason::Timeout));
                     }
                     if pause_on_hover
                         && !trigger_hovered
@@ -701,10 +701,10 @@ impl Element for AnchoredLayer {
             },
         };
         let _ = outcome.opacity;
-        if let Some((open, reason)) = outcome.notify {
-            if let Some(handler) = &self.on_open_change {
-                handler(open, reason, window, cx);
-            }
+        if let Some((open, reason)) = outcome.notify
+            && let Some(handler) = &self.on_open_change
+        {
+            handler(open, reason, window, cx);
         }
         {
             let mut shared = self.shared.borrow_mut();
@@ -736,10 +736,11 @@ impl Element for AnchoredLayer {
         {
             crate::motion::request_frame_coalesced(window);
         }
-        if self.deferred.is_some() && request_layout.content_layout {
-            if let Some(deferred) = self.deferred.as_mut() {
-                deferred.prepaint(window, cx);
-            }
+        if self.deferred.is_some()
+            && request_layout.content_layout
+            && let Some(deferred) = self.deferred.as_mut()
+        {
+            deferred.prepaint(window, cx);
         }
         self.trigger.prepaint(window, cx);
         let hitbox = window.insert_hitbox(trigger_bounds, HitboxBehavior::Normal);
@@ -1011,8 +1012,8 @@ impl Element for AnchoredLayer {
                         state.resizing = false;
                         state.resize_start = None;
                         // Snap to the nearest snap point within reach.
-                        if let Some(current) = state.resize_size {
-                            if let Some((_, nearest)) = spec
+                        if let Some(current) = state.resize_size
+                            && let Some((_, nearest)) = spec
                                 .snap_points
                                 .iter()
                                 .map(|&point| ((point - current).abs(), point))
@@ -1020,9 +1021,8 @@ impl Element for AnchoredLayer {
                                     a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal)
                                 })
                                 .filter(|(distance, _)| *distance <= 16.0)
-                            {
-                                state.resize_size = Some(nearest);
-                            }
+                        {
+                            state.resize_size = Some(nearest);
                         }
                     } else if state.drag_active {
                         was_active = true;

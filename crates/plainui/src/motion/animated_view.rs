@@ -298,10 +298,10 @@ impl AnimatedView {
                 state.cancelled = true;
             }
             paused = control.paused;
-            if let Some(s) = control.speed_override {
-                if s > 0.0 {
-                    speed = s;
-                }
+            if let Some(s) = control.speed_override
+                && s > 0.0
+            {
+                speed = s;
             }
         }
 
@@ -332,8 +332,6 @@ impl AnimatedView {
             if reduced {
                 state.elapsed = if active && !state.last_reversed {
                     span
-                } else if active {
-                    Duration::ZERO
                 } else {
                     Duration::ZERO
                 };
@@ -490,21 +488,18 @@ impl Element for AnimatedView {
             _ => false,
         };
         let now = Instant::now();
-        let sample = match id {
-            Some(global_id) => {
-                let view: &AnimatedView = self;
-                window.with_element_state::<AnimatedRuntime, AnimSample>(global_id, |state, w| {
-                    let mut state = state.unwrap_or_default();
-                    let sample = view.advance(&mut state, active, now, w, bounds);
-                    (sample, state)
-                })
-            }
-            None => {
-                // Stateless fallback (no element id): trigger state
-                // still renders, but elapsed time cannot persist.
-                let mut state = AnimatedRuntime::default();
-                self.advance(&mut state, active, now, window, bounds)
-            }
+        let sample = if let Some(global_id) = id {
+            let view: &AnimatedView = self;
+            window.with_element_state::<AnimatedRuntime, AnimSample>(global_id, |state, w| {
+                let mut state = state.unwrap_or_default();
+                let sample = view.advance(&mut state, active, now, w, bounds);
+                (sample, state)
+            })
+        } else {
+            // Stateless fallback (no element id): trigger state
+            // still renders, but elapsed time cannot persist.
+            let mut state = AnimatedRuntime::default();
+            self.advance(&mut state, active, now, window, bounds)
         };
         let offset = point(px(sample.translate_x), px(sample.translate_y));
         let scale_now = sample.scale.unwrap_or(1.0);

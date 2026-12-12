@@ -205,6 +205,7 @@ impl AnimatedView {
         active: bool,
         now: Instant,
         window: &mut Window,
+        cx: &App,
         bounds: Bounds<Pixels>,
     ) -> AnimSample {
         // FLIP detection: layout bounds moved/resized since last
@@ -236,7 +237,7 @@ impl AnimatedView {
             }
             state.last_bounds = Some(bounds);
         }
-        let mut sample = self.advance_inner(state, active, now, window);
+        let mut sample = self.advance_inner(state, active, now, window, cx);
         if let Some(flip) = state.flip {
             let progress = sanitize(sample.progress).clamp(0.0, 1.0);
             let k = 1.0 - progress;
@@ -263,14 +264,15 @@ impl AnimatedView {
         active: bool,
         now: Instant,
         window: &mut Window,
+        cx: &App,
     ) -> AnimSample {
         let preference = self.effective_preference();
-        if !preference.animations_enabled() {
+        if !preference.animations_enabled_in(cx) {
             state.last_sample = AnimSample::identity();
             self.report(state.last_sample, false, false, true);
             return state.last_sample;
         }
-        let reduced = preference.effective() == MotionPreference::Reduced;
+        let reduced = preference.effective_in(cx) == MotionPreference::Reduced;
 
         // Handle control channel.
         let mut paused = false;
@@ -491,16 +493,17 @@ impl Element for AnimatedView {
         let now = Instant::now();
         let sample = if let Some(global_id) = id {
             let view: &AnimatedView = self;
+            let app: &App = cx;
             window.with_element_state::<AnimatedRuntime, AnimSample>(global_id, |state, w| {
                 let mut state = state.unwrap_or_default();
-                let sample = view.advance(&mut state, active, now, w, bounds);
+                let sample = view.advance(&mut state, active, now, w, app, bounds);
                 (sample, state)
             })
         } else {
             // Stateless fallback (no element id): trigger state
             // still renders, but elapsed time cannot persist.
             let mut state = AnimatedRuntime::default();
-            self.advance(&mut state, active, now, window, bounds)
+            self.advance(&mut state, active, now, window, cx, bounds)
         };
         let offset = point(px(sample.translate_x), px(sample.translate_y));
         let scale_now = sample.scale.unwrap_or(1.0);

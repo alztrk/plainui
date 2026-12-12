@@ -87,15 +87,26 @@ impl EntityInputHandler for TextInputState {
         if self.readonly || self.disabled {
             return;
         }
-        self.engine.set_marked_range(if new_text.is_empty() {
+        let max_end = (start + new_text.len()).min(self.engine.content.len());
+        let mark_start =
+            crate::text_mapping::floor_char_boundary(&self.engine.content, start.min(max_end));
+        let mark_end = crate::text_mapping::floor_char_boundary(
+            &self.engine.content,
+            self.engine.selected_range.end.min(max_end).max(mark_start),
+        );
+        self.engine.set_marked_range(if mark_start == mark_end {
             None
         } else {
-            Some(start..start + new_text.len())
+            Some(mark_start..mark_end)
         });
         if let Some(selected) = new_selected_range_utf16 {
-            let name_start = start + self.offset_from_utf16(selected.start);
-            let name_end = start + self.offset_from_utf16(selected.end);
-            self.engine.selected_range = name_start..name_end.max(name_start);
+            let marked_slice = &self.engine.content[mark_start..mark_end];
+            let rel_start =
+                crate::text_mapping::byte_offset_for_utf16(marked_slice, selected.start);
+            let rel_end = crate::text_mapping::byte_offset_for_utf16(marked_slice, selected.end);
+            let sel_start = (mark_start + rel_start).clamp(mark_start, mark_end);
+            let sel_end = (mark_start + rel_end).clamp(sel_start, mark_end);
+            self.engine.selected_range = sel_start..sel_end;
         }
         cx.notify();
     }

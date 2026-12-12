@@ -228,8 +228,8 @@ impl Element for PresenceView {
         let enter = self.enter;
         let exit = self.exit;
         let now = Instant::now();
-        let reduced = preference.effective() == MotionPreference::Reduced;
-        let disabled = !preference.animations_enabled();
+        let reduced = preference.effective_in(cx) == MotionPreference::Reduced;
+        let disabled = !preference.animations_enabled_in(cx);
         let sample = match id {
             Some(global_id) => {
                 window.with_element_state::<PresenceRuntime, AnimSample>(global_id, |state, w| {

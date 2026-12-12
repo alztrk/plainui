@@ -1,6 +1,6 @@
 # Contributing to PlainUI
 
-PlainUI **1.0 is API-stabilized** (see the status section in `README.md`):
+PlainUI **1.1 is API-stabilized** (see the status section in `README.md`):
 the design system, components, layout/responsive, motion/effects/
 accessibility engines, overlays and the showcase ship in the single
 `plainui` crate. The hard scope rules are in `AGENTS.md` (written for AI

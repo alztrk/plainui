@@ -24,12 +24,29 @@ pub struct AccessibilityNode {
     pub focusable: bool,
 }
 
+#[derive(Default)]
+pub(super) struct WindowAccessibilityTree {
+    pub(super) nodes: Vec<AccessibilityNode>,
+    /// O(1) lookup by element-id path into `nodes` (`Vec<ElementId>`
+    /// borrows as `&[ElementId]`, keeping per-frame hits allocation-free).
+    pub(super) index_by_path: HashMap<Vec<ElementId>, usize>,
+}
+
+impl WindowAccessibilityTree {
+    fn rebuild_index(&mut self) {
+        self.index_by_path.clear();
+        self.index_by_path.reserve(self.nodes.len());
+        for (idx, node) in self.nodes.iter().enumerate() {
+            self.index_by_path.insert(node.path.clone(), idx);
+        }
+    }
+}
+
 thread_local! {
-    /// Nodes grouped by window. Per-window vectors keep the
-    /// per-frame registration path allocation-free when unchanged:
-    /// lookup compares path slices in place and only clones on
-    /// insert/change.
-    pub(super) static ACCESSIBILITY_REGISTRY: RefCell<HashMap<WindowId, Vec<AccessibilityNode>>> =
+    /// Nodes grouped by window with an O(1) path index. Per-frame
+    /// registration hits are allocation-free and avoid O(N²) linear
+    /// scans across large trees.
+    pub(super) static ACCESSIBILITY_REGISTRY: RefCell<HashMap<WindowId, WindowAccessibilityTree>> =
         RefCell::new(HashMap::new());
     /// Windows whose tree changed since the last UIA snapshot
     /// publish (dirty tracking: unchanged trees skip the build).
@@ -103,8 +120,10 @@ pub(crate) fn register_node(
     let generation = crate::lifecycle::current_generation();
     ACCESSIBILITY_REGISTRY.with(|registry| {
         let mut registry = registry.borrow_mut();
-        let nodes = registry.entry(window_id).or_default();
-        if let Some(existing) = nodes.iter_mut().find(|node| node.path == path) {
+        let tree = registry.entry(window_id).or_default();
+        if let Some(&idx) = tree.index_by_path.get(path)
+            && let Some(existing) = tree.nodes.get_mut(idx)
+        {
             existing.info.generation = generation;
             if existing.bounds != bounds
                 || existing.focused != focused
@@ -124,9 +143,12 @@ pub(crate) fn register_node(
         let mut info = info.clone();
         info.generation = generation;
         mark_uia_dirty(window_id);
-        nodes.push(AccessibilityNode {
+        let idx = tree.nodes.len();
+        let owned_path = path.to_vec();
+        tree.index_by_path.insert(owned_path.clone(), idx);
+        tree.nodes.push(AccessibilityNode {
             window: window_id,
-            path: path.to_vec(),
+            path: owned_path,
             info,
             bounds,
             focused,
@@ -140,19 +162,22 @@ pub(crate) fn register_node(
 pub(crate) fn sweep_accessibility(generation: u64) {
     ACCESSIBILITY_REGISTRY.with(|registry| {
         let mut registry = registry.borrow_mut();
-        let before: HashMap<WindowId, usize> = registry
-            .iter()
-            .map(|(id, nodes)| (*id, nodes.len()))
-            .collect();
-        registry.retain(|_, nodes| {
-            nodes.retain(|node| generation.saturating_sub(node.info.generation) <= 1);
-            !nodes.is_empty()
-        });
-        for (id, len_before) in before {
-            let len_after = registry.get(&id).map_or(0, Vec::len);
+        let mut changed_windows = Vec::new();
+        registry.retain(|&id, tree| {
+            let len_before = tree.nodes.len();
+            tree.nodes
+                .retain(|node| generation.saturating_sub(node.info.generation) <= 1);
+            let len_after = tree.nodes.len();
             if len_after != len_before {
-                mark_uia_dirty(id);
+                changed_windows.push(id);
+                if len_after > 0 {
+                    tree.rebuild_index();
+                }
             }
+            len_after > 0
+        });
+        for id in changed_windows {
+            mark_uia_dirty(id);
         }
     });
 }
@@ -164,18 +189,22 @@ pub(crate) fn sweep_accessibility(generation: u64) {
 /// the caller asks.
 #[must_use]
 pub fn accessibility_tree(window_id: WindowId) -> Vec<AccessibilityNode> {
-    let mut nodes: Vec<AccessibilityNode> = ACCESSIBILITY_REGISTRY.with(|registry| {
+    let nodes: Vec<AccessibilityNode> = ACCESSIBILITY_REGISTRY.with(|registry| {
         registry
             .borrow()
             .get(&window_id)
-            .cloned()
-            .unwrap_or_default()
+            .map_or_default(|tree| tree.nodes.clone())
     });
-    nodes.sort_by(|a, b| {
-        a.path
-            .len()
-            .cmp(&b.path.len())
-            .then_with(|| path_key(&a.path).cmp(&path_key(&b.path)))
+    let mut keyed: Vec<(usize, String, AccessibilityNode)> = nodes
+        .into_iter()
+        .map(|node| {
+            let len = node.path.len();
+            let key = path_key(&node.path);
+            (len, key, node)
+        })
+        .collect();
+    keyed.sort_by(|(len_a, key_a, _), (len_b, key_b, _)| {
+        len_a.cmp(len_b).then_with(|| key_a.cmp(key_b))
     });
-    nodes
+    keyed.into_iter().map(|(_, _, node)| node).collect()
 }

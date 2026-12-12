@@ -16,14 +16,27 @@ pub(crate) use crate::lifecycle::path_key;
 /// Number of live nodes for a window (diagnostics/inspector).
 #[must_use]
 pub fn node_count(window_id: WindowId) -> usize {
-    ACCESSIBILITY_REGISTRY.with(|registry| registry.borrow().get(&window_id).map_or(0, Vec::len))
+    ACCESSIBILITY_REGISTRY.with(|registry| {
+        registry
+            .borrow()
+            .get(&window_id)
+            .map_or(0, |tree| tree.nodes.len())
+    })
 }
 
-/// Drop all nodes for a window (window-close cleanup).
+/// Drop all nodes and UIA dirty/synced markers for a window
+/// (window-close cleanup).
 pub fn clear_window(window_id: WindowId) {
     ACCESSIBILITY_REGISTRY.with(|registry| {
         registry.borrow_mut().remove(&window_id);
     });
+    UIA_DIRTY.with(|dirty| {
+        dirty.borrow_mut().remove(&window_id);
+    });
+    UIA_SYNCED.with(|synced| {
+        synced.borrow_mut().remove(&window_id);
+    });
+    crate::lifecycle::clear_window(window_id);
 }
 
 /// Native accessibility platform support actually implemented.

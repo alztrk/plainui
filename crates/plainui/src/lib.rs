@@ -1,10 +1,10 @@
 //! # PlainUI
 //!
-//! PlainUI is a planned native UI library built on top of
-//! [GPUI](https://gpui.rs), the GPU-accelerated UI framework developed
-//! for the Zed editor.
+//! PlainUI is a native UI library built on top of
+//! [GPUI](https://gpui.rs) 0.3.0, the GPU-accelerated UI framework
+//! developed for the Zed editor.
 //!
-//! **Status: v1.0 (API stabilized).** The OKLCH colour system
+//! **Status: v1.1 (API stabilized).** The OKLCH colour system
 //! ([`colors`]), design tokens and semantic colours ([`tokens`],
 //! [`semantic`]), the theme engine ([`theme`]) and GPUI styling
 //! bridge ([`styling`]) carry the full component set

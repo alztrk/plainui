@@ -6,7 +6,7 @@ use gpui::Window;
 
 use super::transform_filter::*;
 
-/// What the pinned GPUI public API can actually render.
+/// What the pinned GPUI renderer can actually render.
 /// Query before applying an effect that needs a missing
 /// capability.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,22 +40,25 @@ pub struct EffectCapabilities {
 }
 
 impl EffectCapabilities {
-    /// Capabilities of the pinned GPUI public API
-    /// (window-less baseline; fx-gated parts are reported by
-    /// [`Self::for_window`]).
+    /// Capabilities by target platform (window-less baseline aligned
+    /// with [`crate::rendering::RendererCapabilities::current`]: fx
+    /// capture/composite is DirectX/Windows in this tree, while
+    /// non-Windows platforms report fx-gated capabilities unavailable;
+    /// concrete window state is reported by [`Self::for_window`]).
     #[must_use]
     pub const fn current() -> EffectCapabilities {
+        let fx = cfg!(windows);
         EffectCapabilities {
             linear_gradient: true,
             multiple_shadows: true,
             opacity: true,
             translate: true,
-            scale: false,
-            rotate: false,
-            blur: false,
-            backdrop_blur: false,
-            radial_gradient: false,
-            color_filter: false,
+            scale: fx,
+            rotate: fx,
+            blur: fx,
+            backdrop_blur: fx,
+            radial_gradient: fx,
+            color_filter: fx,
         }
     }
 
@@ -85,16 +88,19 @@ impl EffectCapabilities {
     /// (computed/reported, not rendered).
     #[must_use]
     pub fn for_window(window: &Window) -> EffectCapabilities {
-        let mut caps = Self::current();
-        if window.fx_supported() {
-            caps.scale = true;
-            caps.rotate = true;
-            caps.radial_gradient = true;
-            caps.blur = true;
-            caps.backdrop_blur = true;
-            caps.color_filter = true;
+        let fx = window.fx_supported();
+        EffectCapabilities {
+            linear_gradient: true,
+            multiple_shadows: true,
+            opacity: true,
+            translate: true,
+            scale: fx,
+            rotate: fx,
+            blur: fx,
+            backdrop_blur: fx,
+            radial_gradient: fx,
+            color_filter: fx,
         }
-        caps
     }
 }
 

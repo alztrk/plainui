@@ -39,8 +39,8 @@ through to the next candidate); no recursive scanning; the library
 never creates or modifies config files. Automatic discovery can be
 disabled with `.auto_discover(false)`.
 
-TOML support is the default-on `toml-config` cargo feature (a small
-the standard \	oml\ crate). Disable
+TOML support is the default-on `toml-config` cargo feature (using
+the standard `toml` crate). Disable
 the feature to exclude it entirely; programmatic config still works.
 
 Reloading is explicit and atomic: `PlainUI::reload(cx)` parses and

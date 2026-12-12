@@ -173,6 +173,8 @@ impl core::fmt::Display for GlassError {
     }
 }
 
+impl std::error::Error for GlassError {}
+
 /// A real optical glass material (static data, `Copy` friendly).
 /// Resolve against a theme with [`Self::to_effect`] and attach
 /// via [`GlassExt::glass`] or any `EffectExt::effect` call.

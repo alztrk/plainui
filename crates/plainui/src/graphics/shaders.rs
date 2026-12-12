@@ -439,17 +439,42 @@ impl SamplerConfig {
 /// Maximum user-texture dimension (logical device pixels).
 pub const MAX_SHADER_TEXTURE_DIMENSION: u32 = 16384;
 
+const MAX_SHADER_TEXTURES: usize = 16;
+
+struct TextureRegistryEntry {
+    image: std::sync::Arc<gpui::RenderImage>,
+    bytes: usize,
+    last_used: u64,
+}
+
 thread_local! {
-    /// Live user textures by image id (bounded at 16, cleared
-    /// wholesale beyond — re-register after eviction).
+    static TEXTURE_LRU_TICK: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    /// Live user textures by image id (bounded LRU at 16 entries and
+    /// configurable byte budget).
     static TEXTURE_REGISTRY: std::cell::RefCell<
-        std::collections::HashMap<u64, std::sync::Arc<gpui::RenderImage>>,
+        std::collections::HashMap<u64, TextureRegistryEntry>,
     > = std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+fn next_texture_tick() -> u64 {
+    TEXTURE_LRU_TICK.with(|tick| {
+        let next = tick.get().wrapping_add(1);
+        tick.set(next);
+        next
+    })
+}
+
+fn image_byte_size(image: &gpui::RenderImage) -> usize {
+    let sz = image.size(0);
+    (usize::try_from(sz.width.0.max(0)).unwrap_or(0))
+        .saturating_mul(usize::try_from(sz.height.0.max(0)).unwrap_or(0))
+        .saturating_mul(4)
 }
 
 /// Register a user texture for shader binding and return its
 /// (Copy) binding handle. The registry keeps the image alive;
-/// at most 16 images are retained (cleared wholesale beyond).
+/// at most 16 images are retained (evicting the least-recently-used
+/// entry past the entry or byte cap).
 #[must_use]
 pub fn register_shader_texture(image: std::sync::Arc<gpui::RenderImage>) -> ShaderTextureBinding {
     ShaderTextureBinding::with_sampler(image, SamplerConfig::new())
@@ -482,28 +507,45 @@ impl ShaderTextureBinding {
         sampler: SamplerConfig,
     ) -> ShaderTextureBinding {
         let image_id = image.id.0 as u64;
+        let bytes = image_byte_size(&image);
+        let tick = next_texture_tick();
         TEXTURE_REGISTRY.with(|registry| {
             let mut registry = registry.borrow_mut();
-            if registry.len() >= 16 && !registry.contains_key(&image_id) {
-                registry.clear();
+            registry.insert(
+                image_id,
+                TextureRegistryEntry {
+                    image,
+                    bytes,
+                    last_used: tick,
+                },
+            );
+            while registry.len() > MAX_SHADER_TEXTURES {
+                let Some(evict_id) = registry
+                    .iter()
+                    .filter(|(k, _)| **k != image_id)
+                    .min_by_key(|(_, entry)| entry.last_used)
+                    .map(|(k, _)| *k)
+                else {
+                    break;
+                };
+                registry.remove(&evict_id);
             }
-            registry.insert(image_id, image.clone());
-            // Byte-budget wholesale eviction (shader cache budget).
             let budget_mb = crate::rendering::rendering_config().shader_cache_budget_mb;
             if budget_mb > 0 {
                 let budget = (budget_mb as usize).saturating_mul(1024 * 1024);
-                let total: usize = registry
-                    .values()
-                    .map(|img| {
-                        let sz = img.size(0);
-                        (usize::try_from(sz.width.0.max(0)).unwrap_or(0))
-                            .saturating_mul(usize::try_from(sz.height.0.max(0)).unwrap_or(0))
-                            .saturating_mul(4)
-                    })
-                    .sum();
-                if total > budget {
-                    registry.clear();
-                    registry.insert(image_id, image);
+                let mut total: usize = registry.values().map(|entry| entry.bytes).sum();
+                while total > budget && registry.len() > 1 {
+                    let Some(evict_id) = registry
+                        .iter()
+                        .filter(|(k, _)| **k != image_id)
+                        .min_by_key(|(_, entry)| entry.last_used)
+                        .map(|(k, _)| *k)
+                    else {
+                        break;
+                    };
+                    if let Some(removed) = registry.remove(&evict_id) {
+                        total = total.saturating_sub(removed.bytes);
+                    }
                 }
             }
         });
@@ -513,7 +555,14 @@ impl ShaderTextureBinding {
     /// Resolve the registered image, if still retained.
     #[must_use]
     pub fn resolve(&self) -> Option<std::sync::Arc<gpui::RenderImage>> {
-        TEXTURE_REGISTRY.with(|registry| registry.borrow().get(&self.image_id).cloned())
+        let tick = next_texture_tick();
+        TEXTURE_REGISTRY.with(|registry| {
+            let mut registry = registry.borrow_mut();
+            registry.get_mut(&self.image_id).map(|entry| {
+                entry.last_used = tick;
+                entry.image.clone()
+            })
+        })
     }
 
     /// Validate dimensions/data against the renderer budget.
@@ -1252,15 +1301,7 @@ impl MaskConfig {
 pub fn registered_texture_stats() -> (usize, usize) {
     TEXTURE_REGISTRY.with(|registry| {
         let registry = registry.borrow();
-        let bytes = registry
-            .values()
-            .map(|img| {
-                let sz = img.size(0);
-                (usize::try_from(sz.width.0.max(0)).unwrap_or(0))
-                    .saturating_mul(usize::try_from(sz.height.0.max(0)).unwrap_or(0))
-                    .saturating_mul(4)
-            })
-            .sum();
+        let bytes = registry.values().map(|entry| entry.bytes).sum();
         (registry.len(), bytes)
     })
 }

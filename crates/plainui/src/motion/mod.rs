@@ -52,6 +52,7 @@ pub use driver::{
 };
 pub use easing::{Easing, Interpolate, sanitize};
 pub use playback::{AnimationHandle, AnimationPlayback};
+pub(crate) use preference::sync_app_reduce_motion;
 pub use preference::{MotionConfig, MotionPreference};
 pub use presence::{PresenceLayout, PresenceView, staggered_animation};
 pub use transition::{Property, PropertyTransition, SpringConfig, Transition};

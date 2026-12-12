@@ -104,6 +104,20 @@ impl ActionError {
     }
 }
 
+impl core::fmt::Display for ActionError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            ActionError::NotRegistered => write!(f, "semantic action target is not registered"),
+            ActionError::Disabled => write!(f, "semantic action target is disabled"),
+            ActionError::ReadOnly => write!(f, "semantic action target is read-only"),
+            ActionError::Unsupported => write!(f, "semantic action is not supported"),
+            ActionError::InvalidValue => write!(f, "semantic action payload is invalid"),
+        }
+    }
+}
+
+impl std::error::Error for ActionError {}
+
 /// Handler registered per element path. Receives the element's
 /// current transformed bounds (refreshed every paint).
 pub type SemanticActionHandler =

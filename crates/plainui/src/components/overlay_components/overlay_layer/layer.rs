@@ -9,6 +9,7 @@ use gpui::{
 };
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use super::api::*;
@@ -531,7 +532,6 @@ impl Element for AnchoredLayer {
                                 None => {
                                     state.pending_show_since = Some(Instant::now());
                                     requested = state.was_open;
-                                    needs_frame = true;
                                 }
                                 Some(since) if since.elapsed() >= config.hover_delay => {
                                     state.pending_show_since = None;
@@ -539,7 +539,6 @@ impl Element for AnchoredLayer {
                                 }
                                 Some(_) => {
                                     requested = state.was_open;
-                                    needs_frame = true;
                                 }
                             }
                         }
@@ -553,21 +552,21 @@ impl Element for AnchoredLayer {
                         .is_some_and(|handle| handle.is_focused(window));
                 }
                 // Submenu hover-intent timers (menus).
-                if let Some((index, deadline)) = state.pending_submenu {
+                if let Some((index, deadline)) = state.pending_submenu
+                    && Instant::now() >= deadline
+                {
+                    state.submenu_index = Some(index);
+                    state.pending_submenu = None;
+                    state.submenu_close_at = None;
                     needs_frame = true;
-                    if Instant::now() >= deadline {
-                        state.submenu_index = Some(index);
-                        state.pending_submenu = None;
-                        state.submenu_close_at = None;
-                    }
                 }
-                if let Some(deadline) = state.submenu_close_at {
+                if let Some(deadline) = state.submenu_close_at
+                    && Instant::now() >= deadline
+                {
+                    state.submenu_index = None;
+                    state.submenu_close_at = None;
+                    state.pending_submenu = None;
                     needs_frame = true;
-                    if Instant::now() >= deadline {
-                        state.submenu_index = None;
-                        state.submenu_close_at = None;
-                        state.pending_submenu = None;
-                    }
                 }
                 // Scroll behaviour: close on anchor movement.
                 let mut notify: Option<(bool, DismissReason)> = None;
@@ -615,29 +614,26 @@ impl Element for AnchoredLayer {
                 }
                 // Hover hide delay grace.
                 if trigger_mode == TriggerMode::Hover && !requested && state.was_open {
-                    match state.pending_hide_since {
-                        None => {
-                            state.pending_hide_since = Some(Instant::now());
-                            requested = true;
-                            needs_frame = true;
-                        }
-                        Some(since) => {
-                            if since.elapsed() >= config.hide_delay {
-                                state.pending_hide_since = None;
-                                // fall through: requested stays false
-                            } else {
+                    if config.hide_delay.is_zero() {
+                        state.pending_hide_since = None;
+                    } else {
+                        match state.pending_hide_since {
+                            None => {
+                                state.pending_hide_since = Some(Instant::now());
                                 requested = true;
-                                needs_frame = true;
+                            }
+                            Some(since) => {
+                                if since.elapsed() >= config.hide_delay {
+                                    state.pending_hide_since = None;
+                                    // fall through: requested stays false
+                                } else {
+                                    requested = true;
+                                }
                             }
                         }
                     }
                 } else if requested {
                     state.pending_hide_since = None;
-                }
-                // Exit transition still animating: keep
-                // frames coming until it settles.
-                if state.closing_since.is_some() {
-                    needs_frame = true;
                 }
                 let just_opened = requested && !state.was_open;
                 let just_closed = !requested && state.was_open;
@@ -694,15 +690,21 @@ impl Element for AnchoredLayer {
                         state.submenu_index = None;
                         state.pending_submenu = None;
                         state.submenu_close_at = None;
-                        needs_frame = true;
+                        if !exit_duration.is_zero() {
+                            needs_frame = true;
+                        }
                     }
                     if controlled.is_none() {
                         state.open = false;
                     }
                 }
-                let closing = state
-                    .closing_since
-                    .is_some_and(|since| since.elapsed() < exit_duration);
+                let closing = !exit_duration.is_zero()
+                    && state
+                        .closing_since
+                        .is_some_and(|since| since.elapsed() < exit_duration);
+                if closing {
+                    needs_frame = true;
+                }
                 let visible = requested || closing;
                 let opacity = match (state.closing_since, exit_duration) {
                     (Some(since), exit) if !exit.is_zero() => {
@@ -730,6 +732,48 @@ impl Element for AnchoredLayer {
                 if visible {
                     crate::overlay::stack_touch(window_id, &gid_owned[..]);
                     state.was_open = true;
+                }
+                // Schedule a single one-shot background timer for the
+                // earliest pending deadline (auto-close, hover show/hide
+                // delay, or submenu hover intent) instead of polling
+                // every frame at vsync rate.
+                let next_deadline = [
+                    state.auto_deadline,
+                    state
+                        .pending_show_since
+                        .map(|since| since + config.hover_delay),
+                    state
+                        .pending_hide_since
+                        .map(|since| since + config.hide_delay),
+                    state.pending_submenu.map(|(_, deadline)| deadline),
+                    state.submenu_close_at,
+                ]
+                .into_iter()
+                .flatten()
+                .min();
+                let timer_fired = state.wakeup_fired.load(Ordering::Relaxed);
+                if next_deadline != state.wakeup_deadline || timer_fired {
+                    state.wakeup_deadline = next_deadline;
+                    if let Some(deadline) = next_deadline {
+                        let remaining = deadline.saturating_duration_since(Instant::now());
+                        if remaining.is_zero() {
+                            state.wakeup_task = None;
+                            state.wakeup_deadline = None;
+                            state.wakeup_fired.store(false, Ordering::Relaxed);
+                            needs_frame = true;
+                        } else {
+                            let fired = state.wakeup_fired.clone();
+                            fired.store(false, Ordering::Relaxed);
+                            state.wakeup_task = Some(cx.spawn(async move |acx| {
+                                acx.background_executor().timer(remaining).await;
+                                fired.store(true, Ordering::Relaxed);
+                                let () = acx.refresh();
+                            }));
+                        }
+                    } else {
+                        state.wakeup_task = None;
+                        state.wakeup_fired.store(false, Ordering::Relaxed);
+                    }
                 }
                 let anchor_bounds = match state.anchor_point {
                     Some(p) if trigger_mode == TriggerMode::ContextMenu => {

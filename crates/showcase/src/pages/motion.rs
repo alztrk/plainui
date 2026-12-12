@@ -304,7 +304,7 @@ impl Showcase {
                     )
                     .child(note(
                         theme,
-                        "With Reduced, hover state changes are instant (no scrub). Disabled removes animation entirely. System follows PLAINUI_REDUCED_MOTION / config (no OS reduced-motion query is taken).",
+                        "With Reduced, hover state changes are instant (no scrub). Disabled removes animation entirely. System follows GPUI's App::reduce_motion, OS settings, and the PLAINUI_REDUCED_MOTION override.",
                     )),
             ))
             .child(self.section_framed(
@@ -430,7 +430,7 @@ impl Showcase {
                     if supported {
                         "supported — rendered"
                     } else {
-                        "not in the window-less baseline — rendered on fx-supported windows (DirectX), skipped elsewhere, never faked"
+                        "unavailable on this renderer — skipped, never faked"
                     },
                 ))
         };

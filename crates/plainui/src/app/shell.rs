@@ -164,9 +164,16 @@ where
     cx.open_window(options, build_root)
 }
 
-/// Close `window` (delegates to GPUI; root entity ownership
-/// stays with the caller).
+/// Close `window` (clears PlainUI per-window accessibility, pointer
+/// capture, lifecycle, carousel, and chart hover registries before
+/// delegating to GPUI; root entity ownership stays with the caller).
 pub fn close_window(window: &mut Window) {
+    let window_id = window.window_handle().window_id();
+    crate::accessibility::clear_window(window_id);
+    crate::pointer_capture::forget(window_id);
+    crate::lifecycle::clear_window(window_id);
+    crate::components::carousel::clear_window(window_id);
+    crate::charts::clear_window(window_id);
     window.remove_window();
 }
 
@@ -210,12 +217,24 @@ impl PlatformInfo {
         }
     }
 
-    /// Snapshot scoped to a window (scale factor included in the
-    /// about text; capability facts are renderer-global).
+    /// Snapshot scoped to a concrete window (queries the window's live
+    /// [`RendererCapabilities`](crate::rendering::RendererCapabilities)).
     #[must_use]
     pub fn for_window(window: &Window) -> PlatformInfo {
-        let _ = window.scale_factor();
-        PlatformInfo::current()
+        let caps = crate::rendering::RendererCapabilities::current_for(window);
+        PlatformInfo {
+            os: std::env::consts::OS,
+            arch: std::env::consts::ARCH,
+            reduced_motion: matches!(
+                crate::motion::MotionPreference::System.effective(),
+                crate::motion::MotionPreference::Reduced
+                    | crate::motion::MotionPreference::Disabled
+            ),
+            high_contrast: crate::accessibility::system_high_contrast(),
+            custom_shaders: caps.custom_shader,
+            backdrop_sampling: caps.backdrop_sampling,
+            blend_modes: caps.blend_modes,
+        }
     }
 
     /// Human-readable about lines (menus, dialogs, logs).

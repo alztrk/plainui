@@ -1,7 +1,9 @@
 //! runtime (split from `overlay_layer.rs`; see the parent module docs).
 
 use crate::overlay::DismissReason;
-use gpui::{Bounds, Hitbox, Pixels, Point};
+use gpui::{Bounds, Hitbox, Pixels, Point, Task};
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
 use super::api::*;
@@ -32,6 +34,9 @@ pub(super) struct OverlayRuntime {
     pub(super) hover_anchor: Option<Point<Pixels>>,
     pub(super) pending_submenu: Option<(usize, Instant)>,
     pub(super) submenu_close_at: Option<Instant>,
+    pub(super) wakeup_deadline: Option<Instant>,
+    pub(super) wakeup_task: Option<Task<()>>,
+    pub(super) wakeup_fired: Arc<AtomicBool>,
     pub(super) drag_active: bool,
     pub(super) drag_offset: f32,
     pub(super) drag_start: Option<Point<Pixels>>,

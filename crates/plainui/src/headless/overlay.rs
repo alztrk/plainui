@@ -1062,6 +1062,11 @@ pub(crate) fn ensure_window_close_cleanup(window: &gpui::Window, cx: &gpui::App)
         let subscription = cx.on_window_closed(move |_app, closed_id| {
             if closed_id == window_id {
                 stack_clear(window_id);
+                crate::accessibility::clear_window(window_id);
+                crate::pointer_capture::forget(window_id);
+                crate::lifecycle::clear_window(window_id);
+                crate::components::carousel::clear_window(window_id);
+                crate::charts::clear_window(window_id);
                 REGISTERED.with(|map| {
                     map.borrow_mut().remove(&window_id);
                 });

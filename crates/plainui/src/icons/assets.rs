@@ -348,8 +348,7 @@ impl AssetSource for PlainUiAssets {
                 None => return Ok(None),
             }
         } else if base_path.starts_with("icons/embedded/") {
-            let text = EMBEDDED_SVGS.with(|registry| registry.borrow().get(base_path).copied());
-            match text {
+            match lookup_embedded_svg(base_path) {
                 Some(text) => Cow::Borrowed(text.as_bytes()),
                 None => return Ok(None),
             }

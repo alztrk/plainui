@@ -74,8 +74,7 @@ pub(super) fn style_from_keys(
                 // named font (config-load time, bounded) — or reject
                 // non-static usage by requiring env-independent
                 // names. Documented in CONFIGURATION.md.
-                let leaked: &'static str = Box::leak(s.clone().into_boxed_str());
-                style = style.font_family(leaked);
+                style = style.font_family(intern_str(s));
             }
             "font_size" => style = style.font_size(num(&value, &path)?),
             "line_height" => style = style.line_height(num(&value, &path)?),
@@ -299,9 +298,9 @@ pub(super) fn style_from_keys(
                     };
                     // Static storage for a config-load-time name
                     // (same bounded leak rationale as font_family).
-                    names.push(Box::leak(s.clone().into_boxed_str()));
+                    names.push(intern_str(s));
                 }
-                style = style.font_fallbacks(Box::leak(names.into_boxed_slice()));
+                style = style.font_fallbacks(intern_slice(names));
             }
             "word_break" => {
                 let TomlValue::String(s) = &value else {

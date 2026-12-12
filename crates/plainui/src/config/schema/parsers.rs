@@ -627,7 +627,7 @@ pub(super) fn style_conditions_from(
                         ))
                     })?;
                     ScopeCondition::Peer {
-                        id: Box::leak(id.into_boxed_str()),
+                        id: intern_str(&id),
                         state,
                     }
                 }

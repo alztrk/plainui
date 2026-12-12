@@ -37,10 +37,11 @@ pub mod overlay_components;
 // `components::<leaf>::…` paths after the regrouping above.
 pub use actions::button;
 pub use application::{
-    dockable_panel, resizable_panel, sidebar, split_panel, status_bar, title_bar, toolbar,
+    dockable_panel, layout_persistence, resizable_panel, sidebar, split_panel, status_bar,
+    title_bar, toolbar,
 };
 pub use data::{
-    datagrid, fileexplorer, kanban, listview, propertygrid, scrollbar, table, treeview,
+    datagrid, datatable, fileexplorer, kanban, listview, propertygrid, scrollbar, table, treeview,
 };
 pub use display::{
     alert, aspect_ratio, avatar, avatar_group, badge, card, carousel, chip, circular_progress,
@@ -49,12 +50,14 @@ pub use display::{
 };
 pub use forms::date_time;
 pub use forms::{
-    checkbox, field, label, listbox, number_input, radio, search_field, select, selectable_text,
-    slider, switch, text_input,
+    autocomplete, checkbox, combobox, editable_text, field, file_input, hotkey_input, input_group,
+    label, listbox, masked_input, multi_select, number_input, otp_input, password_input, pin_input,
+    radio, range_slider, search_field, select, selectable_text, slider, switch, tags_input,
+    text_input, transfer_list, tree_select,
 };
 pub use navigation::{breadcrumb, collapsible, navigation_menu, pagination, stepper, tabs};
 pub(crate) use overlay_components::overlay_layer;
-pub use overlay_components::{menus, overlays, toast, tooltip};
+pub use overlay_components::{command_palette, menus, overlays, toast, tooltip};
 
 pub use actions::button::{
     Button, ButtonBehavior, ButtonConfig, ButtonGroup, ButtonGroupConfig, ButtonSize,
@@ -72,7 +75,8 @@ pub use application::dockable_panel::{
     upsert_dock_drop_target,
 };
 pub use application::layout_persistence::{
-    DockLayoutState, LayoutDocksPersistence, load_layout_docks, save_layout_docks,
+    DockLayoutState, LayoutBoolPersistence, LayoutDockPersistence, LayoutDocksPersistence,
+    LayoutRatioPersistence, load_layout_docks, save_layout_docks,
 };
 pub use application::resizable_panel::{
     ResizablePanel, ResizablePanelConfig, ResizablePanelHandle,
@@ -180,11 +184,11 @@ pub use forms::multi_select::{
     MultiSelectHighlightHandler, MultiSelectOpenHandler,
 };
 pub use forms::number_input::{NumberHandler, NumberInputConfig, NumberInputState};
-pub use forms::otp_input::{OTPInput, OTPInputConfig};
+pub use forms::otp_input::{OTPInput, OTPInputConfig, OTPInputHandle};
 pub use forms::password_input::{PasswordInputConfig, PasswordInputState};
 pub use forms::pin_input::{PinInput, PinInputHandle};
 pub use forms::radio::{RadioButton, RadioConfig, RadioGroup, RadioGroupHandle};
-pub use forms::range_slider::{RangeSlider, RangeSliderConfig};
+pub use forms::range_slider::{RangeSlider, RangeSliderConfig, RangeSliderHandle};
 pub use forms::search_field::{
     SearchChangeHandler, SearchClearHandler, SearchFieldState, SearchSubmitHandler,
 };
@@ -218,13 +222,17 @@ pub use navigation::stepper::{
 };
 pub use navigation::tabs::{Tabs, TabsConfig, TabsHandle, TabsOrientation, TabsVariant};
 pub use overlay_components::command_palette::{
-    CommandPalette, CommandPaletteConfig, CommandPaletteHandler, CommandPaletteItem,
+    CommandPalette, CommandPaletteConfig, CommandPaletteHandle, CommandPaletteHandler,
+    CommandPaletteItem,
 };
-pub use overlay_components::menus::{ContextMenu, DropdownMenu, MenuConfig, MenuItem};
+pub use overlay_components::menus::{
+    ContextMenu, ContextMenuHandle, DropdownMenu, DropdownMenuHandle, MenuConfig, MenuItem,
+};
 pub use overlay_components::overlay_layer::{DragSpec, EdgeSide, ToastPosition, TriggerMode};
 pub use overlay_components::overlays::{
-    AlertDialog, Dialog, DialogConfig, Drawer, DrawerConfig, HoverCard, HoverCardConfig, Popover,
-    PopoverConfig, Sheet, SheetConfig,
+    AlertDialog, AlertDialogHandle, Dialog, DialogConfig, DialogHandle, Drawer, DrawerConfig,
+    DrawerHandle, HoverCard, HoverCardConfig, HoverCardHandle, OverlayOpenHandle, Popover,
+    PopoverConfig, PopoverHandle, Sheet, SheetConfig, SheetHandle,
 };
 pub use overlay_components::toast::{
     NotificationDefaults, Toast, ToastConfig, ToastData, ToastHandle, ToastHost, ToastVariant,

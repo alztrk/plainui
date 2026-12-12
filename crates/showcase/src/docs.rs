@@ -43,6 +43,10 @@ pub(crate) struct Docs {
     collapsed_groups: std::collections::HashSet<&'static str>,
     mode: Option<ThemeMode>,
     accent: Option<gpui::Hsla>,
+    design_system: DesignSystemKind,
+    direction: StyleDirection,
+    high_contrast: HighContrastPreference,
+    motion: MotionPreference,
     _shortcut: gpui::Subscription,
 }
 
@@ -59,7 +63,8 @@ impl Docs {
             .detach();
         let weak = cx.weak_entity();
         let shortcut = cx.intercept_keystrokes(move |event, window, app| {
-            if event.keystroke.modifiers.control && event.keystroke.key == "k" {
+            let mods = event.keystroke.modifiers;
+            if (mods.control || mods.platform) && event.keystroke.key == "k" {
                 let _ = weak.update(app, |this, cx| {
                     if this.window_id_cached == Some(window.window_handle().window_id()) {
                         this.open_search(window, cx);
@@ -87,6 +92,10 @@ impl Docs {
             collapsed_groups: std::collections::HashSet::new(),
             mode: Some(ThemeMode::Dark),
             accent: None,
+            design_system: DesignSystemKind::PlainModern,
+            direction: StyleDirection::Ltr,
+            high_contrast: HighContrastPreference::System,
+            motion: MotionPreference::System,
             _shortcut: shortcut,
         }
     }
@@ -338,7 +347,11 @@ impl Showcase {
             ),
             ..Default::default()
         })
-        .tooltip("Search documentation (Ctrl+K)")
+        .tooltip(if cfg!(target_os = "macos") {
+            "Search documentation (⌘K)"
+        } else {
+            "Search documentation (Ctrl+K)"
+        })
         .focus_visible(|style| style.border_semantic(SemanticColor::FocusRing))
         .on_click(cx.listener(|this, _, window, cx| this.open_search(window, cx)));
         if narrow {
@@ -370,7 +383,11 @@ impl Showcase {
                                 SemanticColor::MutedForeground,
                                 "Search documentation…",
                             )))
-                            .child(Kbd::combo(&["Ctrl", "K"])),
+                            .child(if cfg!(target_os = "macos") {
+                                Kbd::combo(&["⌘", "K"])
+                            } else {
+                                Kbd::combo(&["Ctrl", "K"])
+                            }),
                     ),
                 )
         }
@@ -521,14 +538,131 @@ impl Showcase {
             })
     }
 
-    fn set_mode(&mut self, mode: Option<ThemeMode>, cx: &mut Context<Self>) {
-        self.docs.mode = mode;
-        let mut next = showcase_theme(mode.unwrap_or_else(|| Theme::system(cx).mode))
-            .with_density(self.theme.tokens.density);
+    fn sync_appearance(&mut self, density: Option<Density>, cx: &mut Context<Self>) {
+        let mode = self.docs.mode.unwrap_or_else(|| Theme::system(cx).mode);
+        let mut next = if self.docs.design_system == DesignSystemKind::PlainModern {
+            showcase_theme(mode)
+        } else {
+            match mode {
+                ThemeMode::Light => DesignSystem::preset(self.docs.design_system),
+                ThemeMode::Dark => DesignSystem::preset_dark(self.docs.design_system),
+            }
+            .into_theme()
+        };
+        if let Some(density) = density {
+            next = next.with_density(density);
+        }
         if let Some(accent) = self.docs.accent {
             next = next.with_accent(accent);
         }
+        if self.docs.high_contrast == HighContrastPreference::On {
+            apply_high_contrast(&mut next);
+        }
+        let reduced = self.docs.motion == MotionPreference::Reduced;
+        cx.set_reduce_motion(reduced);
+        let mut cfg = Box::new((*plainui::config::current()).clone());
+        cfg.theme_default = None;
+        cfg.accessibility.high_contrast = self.docs.high_contrast;
+        cfg.motion.preference = self.docs.motion;
+        let _ = PlainUI::builder()
+            .auto_discover(false)
+            .overrides_boxed(cfg)
+            .init();
         self.apply_theme(&next, cx);
+    }
+
+    fn set_mode(&mut self, mode: Option<ThemeMode>, cx: &mut Context<Self>) {
+        self.docs.mode = mode;
+        let density = Some(self.theme.tokens.density);
+        self.sync_appearance(density, cx);
+    }
+
+    fn appearance_a11y_controls(&self, cx: &mut Context<Self>) -> Div {
+        let choice = |selected| {
+            if selected {
+                ButtonVariant::Solid
+            } else {
+                ButtonVariant::Ghost
+            }
+        };
+        let mut systems = div().flex().flex_wrap().gap_1();
+        for (index, kind) in DesignSystemKind::all().into_iter().enumerate() {
+            systems = systems.child(
+                Button::with_id(("ds", index), kind.display_name())
+                    .variant(choice(self.docs.design_system == kind))
+                    .size(ButtonSize::Xs)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.docs.design_system = kind;
+                        this.sync_appearance(None, cx);
+                    })),
+            );
+        }
+        let directions = div()
+            .flex()
+            .gap_1()
+            .child(
+                Button::with_id("dir-ltr", "LTR")
+                    .variant(choice(self.docs.direction == StyleDirection::Ltr))
+                    .size(ButtonSize::Sm)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.docs.direction = StyleDirection::Ltr;
+                        cx.notify();
+                    })),
+            )
+            .child(
+                Button::with_id("dir-rtl", "RTL")
+                    .variant(choice(self.docs.direction == StyleDirection::Rtl))
+                    .size(ButtonSize::Sm)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.docs.direction = StyleDirection::Rtl;
+                        cx.notify();
+                    })),
+            );
+        let hc_on = self.docs.high_contrast == HighContrastPreference::On;
+        let rm_on = self.docs.motion == MotionPreference::Reduced;
+        let a11y_toggles = div()
+            .flex()
+            .flex_wrap()
+            .gap_1()
+            .child(
+                Button::with_id("a11y-high-contrast", "High Contrast")
+                    .variant(choice(hc_on))
+                    .size(ButtonSize::Sm)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.docs.high_contrast =
+                            if this.docs.high_contrast == HighContrastPreference::On {
+                                HighContrastPreference::System
+                            } else {
+                                HighContrastPreference::On
+                            };
+                        let density = Some(this.theme.tokens.density);
+                        this.sync_appearance(density, cx);
+                    })),
+            )
+            .child(
+                Button::with_id("a11y-reduced-motion", "Reduced Motion")
+                    .variant(choice(rm_on))
+                    .size(ButtonSize::Sm)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.docs.motion = if this.docs.motion == MotionPreference::Reduced {
+                            MotionPreference::System
+                        } else {
+                            MotionPreference::Reduced
+                        };
+                        let density = Some(this.theme.tokens.density);
+                        this.sync_appearance(density, cx);
+                    })),
+            );
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(Label::new("Design system"))
+            .child(systems)
+            .child(Label::new("Direction"))
+            .child(directions)
+            .child(Label::new("Accessibility"))
+            .child(a11y_toggles)
     }
 
     fn appearance(&self, cx: &mut Context<Self>) -> Popover {
@@ -564,8 +698,7 @@ impl Showcase {
                     .variant(choice(theme.tokens.density == density))
                     .size(ButtonSize::Sm)
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        let next = this.theme.clone().with_density(density);
-                        this.apply_theme(&next, cx);
+                        this.sync_appearance(Some(density), cx);
                     })),
             );
         }
@@ -585,8 +718,8 @@ impl Showcase {
             move |color, _, app| {
                 let _ = weak.update(app, |this, cx| {
                     this.docs.accent = Some(color);
-                    let next = this.theme.clone().with_accent(color);
-                    this.apply_theme(&next, cx);
+                    let density = Some(this.theme.tokens.density);
+                    this.sync_appearance(density, cx);
                 });
             }
         });
@@ -605,13 +738,15 @@ impl Showcase {
                     .flex()
                     .flex_col()
                     .gap_2()
-                    .w(px(274.0))
+                    .w(px(300.0))
                     .child(Label::new("Mode"))
                     .child(modes)
                     .child(Label::new("Density"))
                     .child(densities)
                     .child(Label::new("Accent"))
-                    .child(accents),
+                    .child(accents)
+                    .child(Separator::new())
+                    .child(self.appearance_a11y_controls(cx)),
             )
             .footer(
                 Button::with_id("appearance-reset", "Reset")
@@ -620,7 +755,11 @@ impl Showcase {
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.docs.mode = Some(ThemeMode::Dark);
                         this.docs.accent = None;
-                        this.apply_theme(&showcase_theme(ThemeMode::Dark), cx);
+                        this.docs.design_system = DesignSystemKind::PlainModern;
+                        this.docs.direction = StyleDirection::Ltr;
+                        this.docs.high_contrast = HighContrastPreference::System;
+                        this.docs.motion = MotionPreference::System;
+                        this.sync_appearance(Some(Density::Comfortable), cx);
                     })),
             )
     }
@@ -1547,6 +1686,40 @@ impl Showcase {
     }
 }
 
+fn apply_high_contrast(theme: &mut Theme) {
+    let hex = |rgb: u32| gpui::Hsla::from(gpui::rgb(rgb));
+    match theme.mode {
+        ThemeMode::Dark => {
+            theme.colors.background = hex(0x000000);
+            theme.colors.surface = hex(0x0A0A0A);
+            theme.colors.surface_elevated = hex(0x141414);
+            theme.colors.surface_sunken = hex(0x000000);
+            theme.colors.foreground = hex(0xFFFFFF);
+            theme.colors.surface_foreground = hex(0xFFFFFF);
+            theme.colors.surface_elevated_foreground = hex(0xFFFFFF);
+            theme.colors.muted_foreground = hex(0xE0E0E0);
+            theme.colors.border = hex(0xFFFFFF);
+            theme.colors.input_border = hex(0xFFFFFF);
+            theme.colors.divider = hex(0xCCCCCC);
+            theme.colors.focus_ring = hex(0xFFFF00);
+        }
+        ThemeMode::Light => {
+            theme.colors.background = hex(0xFFFFFF);
+            theme.colors.surface = hex(0xFFFFFF);
+            theme.colors.surface_elevated = hex(0xFFFFFF);
+            theme.colors.surface_sunken = hex(0xF2F2F2);
+            theme.colors.foreground = hex(0x000000);
+            theme.colors.surface_foreground = hex(0x000000);
+            theme.colors.surface_elevated_foreground = hex(0x000000);
+            theme.colors.muted_foreground = hex(0x1A1A1A);
+            theme.colors.border = hex(0x000000);
+            theme.colors.input_border = hex(0x000000);
+            theme.colors.divider = hex(0x333333);
+            theme.colors.focus_ring = hex(0x0033CC);
+        }
+    }
+}
+
 impl Render for Showcase {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.window_id_cached.is_none() {
@@ -1575,47 +1748,54 @@ impl Render for Showcase {
         } else {
             1
         };
-        let mut row = div().flex_1().min_h_0().flex();
-        if !narrow {
-            self.nav_open = false;
-            row = row.child(self.sidebar(cx));
-        }
-        row = row.child(self.article(cx));
-        if wide {
-            row = row.child(self.outline(cx));
-        }
-        let mut shell = div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .bg(self.theme.colors.get(SemanticColor::Background))
-            .text_color(self.theme.colors.get(SemanticColor::Foreground))
-            .child(self.header(cx, width))
-            .child(row);
-        if narrow && self.nav_open {
-            let weak = Self::weak(cx);
-            shell = shell.child(
-                Drawer::new()
-                    .id("docs-drawer")
-                    .config(
-                        DrawerConfig::new()
-                            .side(EdgeSide::Left)
-                            .width(SIDEBAR_WIDTH),
-                    )
-                    .open(true)
-                    .header(heading("Documentation"))
-                    .content(div().h_full().min_h_0().child(self.sidebar(cx)))
-                    .on_open_change(move |open, _, _, app| {
-                        let _ = weak.update(app, |this, cx| {
-                            this.nav_open = open;
-                            cx.notify();
-                        });
-                    }),
-            );
-        }
-        if self.docs.palette_open {
-            shell = shell.child(self.quick_search(window, cx));
-        }
-        shell.child(ToastHost::new())
+        let direction = self.docs.direction;
+        plainui::style::with_direction(direction, || {
+            let mut row = div().flex_1().min_h_0().flex();
+            if direction == StyleDirection::Rtl {
+                row = row.flex_row_reverse();
+            }
+            if !narrow {
+                self.nav_open = false;
+                row = row.child(self.sidebar(cx));
+            }
+            row = row.child(self.article(cx));
+            if wide {
+                row = row.child(self.outline(cx));
+            }
+            let mut shell = div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .bg(self.theme.colors.get(SemanticColor::Background))
+                .text_color(self.theme.colors.get(SemanticColor::Foreground))
+                .child(self.header(cx, width))
+                .child(row);
+            if narrow && self.nav_open {
+                let weak = Self::weak(cx);
+                let drawer_side = if direction == StyleDirection::Rtl {
+                    EdgeSide::Right
+                } else {
+                    EdgeSide::Left
+                };
+                shell = shell.child(
+                    Drawer::new()
+                        .id("docs-drawer")
+                        .config(DrawerConfig::new().side(drawer_side).width(SIDEBAR_WIDTH))
+                        .open(true)
+                        .header(heading("Documentation"))
+                        .content(div().h_full().min_h_0().child(self.sidebar(cx)))
+                        .on_open_change(move |open, _, _, app| {
+                            let _ = weak.update(app, |this, cx| {
+                                this.nav_open = open;
+                                cx.notify();
+                            });
+                        }),
+                );
+            }
+            if self.docs.palette_open {
+                shell = shell.child(self.quick_search(window, cx));
+            }
+            shell.child(ToastHost::new())
+        })
     }
 }

@@ -19,56 +19,57 @@ impl Render for TextInputState {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let was_focused = self.focused;
         self.focused = !self.disabled && self.focus_handle.is_focused(window);
+        if !self.focus_registered
+            && (self.on_focus.is_some() || self.on_blur.is_some() || self.peer_id.is_some())
+        {
+            self.focus_registered = true;
+            let handle = self.focus_handle.clone();
+            let focus_peer = self.peer_id.clone();
+            if self.on_focus.is_some() || focus_peer.is_some() {
+                let handler = self.on_focus.clone();
+                let peer = focus_peer.clone();
+                self.focus_subscriptions.push(cx.on_focus(
+                    &handle,
+                    window,
+                    move |_this, window, cx| {
+                        let focus_visible = window.shows_focus_visible();
+                        if let Some(peer) = &peer {
+                            crate::responsive::update_peer_state(window, peer, |peer| {
+                                peer.focused = true;
+                                peer.focus_visible = focus_visible;
+                            });
+                        }
+                        if let Some(handler) = &handler {
+                            handler(window, cx);
+                        }
+                    },
+                ));
+            }
+            if self.on_blur.is_some() || focus_peer.is_some() {
+                let handler = self.on_blur.clone();
+                let peer = focus_peer;
+                self.focus_subscriptions.push(cx.on_blur(
+                    &handle,
+                    window,
+                    move |_this, window, cx| {
+                        if let Some(peer) = &peer {
+                            crate::responsive::update_peer_state(window, peer, |peer| {
+                                peer.focused = false;
+                                peer.focus_visible = false;
+                            });
+                        }
+                        if let Some(handler) = &handler {
+                            handler(window, cx);
+                        }
+                    },
+                ));
+            }
+        }
         if self.focused {
             if !was_focused {
                 self.reset_blink();
             }
             self.ensure_blink_task(cx);
-            if !self.focus_registered
-                && (self.on_focus.is_some() || self.on_blur.is_some() || self.peer_id.is_some())
-            {
-                self.focus_registered = true;
-                let handle = self.focus_handle.clone();
-                let focus_peer = self.peer_id.clone();
-                if self.on_focus.is_some() || focus_peer.is_some() {
-                    let handler = self.on_focus.clone();
-                    let peer = focus_peer.clone();
-                    self.focus_subscriptions.push(cx.on_focus(
-                        &handle,
-                        window,
-                        move |_this, window, cx| {
-                            if let Some(peer) = &peer {
-                                crate::responsive::update_peer_state(window, peer, |peer| {
-                                    peer.focused = true;
-                                    peer.focus_visible = true;
-                                });
-                            }
-                            if let Some(handler) = &handler {
-                                handler(window, cx);
-                            }
-                        },
-                    ));
-                }
-                if self.on_blur.is_some() || focus_peer.is_some() {
-                    let handler = self.on_blur.clone();
-                    let peer = focus_peer;
-                    self.focus_subscriptions.push(cx.on_blur(
-                        &handle,
-                        window,
-                        move |_this, window, cx| {
-                            if let Some(peer) = &peer {
-                                crate::responsive::update_peer_state(window, peer, |peer| {
-                                    peer.focused = false;
-                                    peer.focus_visible = false;
-                                });
-                            }
-                            if let Some(handler) = &handler {
-                                handler(window, cx);
-                            }
-                        },
-                    ));
-                }
-            }
         } else {
             self.blink_task = None;
             self.blink_visible = true;

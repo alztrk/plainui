@@ -670,9 +670,9 @@ fn code_highlights(
             ..Default::default()
         };
     let keyword_hl = hl(SemanticColor::Primary, Some(FontWeight::SEMIBOLD), false);
-    let string_hl = hl(SemanticColor::Info, None, false);
+    let string_hl = hl(SemanticColor::Success, None, false);
     let comment_hl = hl(SemanticColor::MutedForeground, None, true);
-    let number_hl = hl(SemanticColor::Accent, None, false);
+    let number_hl = hl(SemanticColor::Warning, None, false);
 
     let bytes = code.as_bytes();
     let mut highlights = Vec::new();
@@ -831,6 +831,7 @@ impl CodeBlock {
 impl IntoElement for CodeBlock {
     type Element = AnyElement;
 
+    #[allow(clippy::too_many_lines)] // header + per-line rows assembly in one pass
     fn into_element(self) -> AnyElement {
         let theme = resolve_theme(self.theme.clone());
         let tokens = theme.tokens.clone();
@@ -839,15 +840,23 @@ impl IntoElement for CodeBlock {
             .flex()
             .flex_col()
             .gap(tokens.spacing(2.0))
-            .p(tokens.spacing(3.0))
-            .rounded_token(&tokens, crate::tokens::Radius::Md)
-            .bg(theme.colors.get(SemanticColor::Muted))
+            .p(tokens.spacing(4.0))
+            .rounded_token(&tokens, crate::tokens::Radius::Lg)
+            .border_1()
+            .border_color(theme.colors.get(SemanticColor::Border))
+            .bg(theme.colors.get(SemanticColor::SurfaceElevated))
             .overflow_x_scroll();
         if self.language.is_some() || self.show_copy {
             let mut header = div().flex().flex_row().items_center().justify_between();
             if let Some(language) = &self.language {
                 header = header.child(
                     div()
+                        .typography_token(
+                            &tokens,
+                            TextSize::Sm,
+                            Weight::SemiBold,
+                            LineHeight::Normal,
+                        )
                         .text_color(theme.colors.get(SemanticColor::MutedForeground))
                         .child(language.clone()),
                 );
@@ -869,35 +878,69 @@ impl IntoElement for CodeBlock {
             }
             column = column.child(header);
         }
-        let lines: Vec<&str> = self.code.lines().collect();
-        let mut body = div().flex().flex_row().gap(tokens.spacing(3.0));
-        if self.show_line_numbers {
-            let mut gutter = div().flex().flex_col().gap(px(0.0)).flex_none();
-            for number in 1..=lines.len().max(1) {
-                gutter = gutter.child(
-                    div()
-                        .flex()
-                        .justify_end()
-                        .w(px(32.0))
-                        .text_color(theme.colors.get(SemanticColor::MutedForeground))
-                        .child(number.to_string()),
-                );
-            }
-            body = body.child(gutter);
-        }
+        // Render one row per logical line: a single StyledText paragraph
+        // treats '\n' as a space and wraps the whole snippet as flowing
+        // text, which desynchronizes any separate line-number gutter.
+        let code_highlights = code_highlights(&self.code, self.language.as_deref(), &theme);
         let mut code_base = base_text_style(
             &theme,
-            TextSize::Base,
+            TextSize::Sm,
             Weight::Normal,
             LineHeight::Normal,
             theme.colors.get(SemanticColor::Foreground),
         );
         code_base.font_family = self.font_family.clone();
-        let code_highlights = code_highlights(&self.code, self.language.as_deref(), &theme);
-        let code_styled =
-            StyledText::new(self.code.clone()).with_default_highlights(&code_base, code_highlights);
-        body = body.child(div().flex_1().min_w(px(0.0)).child(code_styled));
-        column = column.child(body);
+        let line_height_px = tokens.line_height(LineHeight::Normal, TextSize::Sm);
+        let mut chunks: Vec<&str> = self.code.split_inclusive('\n').collect();
+        if chunks.is_empty() {
+            chunks.push("");
+        }
+        let digits = chunks.len().to_string().len().max(1);
+        let mut rows = div().flex().flex_col();
+        let mut offset = 0usize;
+        for (index, chunk) in chunks.iter().enumerate() {
+            let line_text = chunk.trim_end_matches(['\n', '\r']);
+            let line_start = offset;
+            let line_end = offset + line_text.len();
+            offset += chunk.len();
+            let mut row = div()
+                .flex()
+                .flex_row()
+                .items_start()
+                .gap(tokens.spacing(3.0));
+            if self.show_line_numbers {
+                row = row.child(
+                    div()
+                        .flex_none()
+                        .w(px(digits as f32 * 8.0 + 8.0))
+                        .border_r_1()
+                        .border_color(theme.colors.get(SemanticColor::Border))
+                        .pr(tokens.spacing(2.0))
+                        .typography_token(&tokens, TextSize::Sm, Weight::Normal, LineHeight::Normal)
+                        .text_color(theme.colors.get(SemanticColor::MutedForeground))
+                        .font_family(self.font_family.clone())
+                        .child((index + 1).to_string()),
+                );
+            }
+            if line_text.is_empty() {
+                row = row.child(div().flex_1().min_w_0().h(line_height_px));
+            } else {
+                let line_highlights: Vec<(std::ops::Range<usize>, gpui::HighlightStyle)> =
+                    code_highlights
+                        .iter()
+                        .filter_map(|(range, style)| {
+                            let start = range.start.max(line_start);
+                            let end = range.end.min(line_end);
+                            (start < end).then_some((start - line_start..end - line_start, *style))
+                        })
+                        .collect();
+                let styled = StyledText::new(line_text.to_string())
+                    .with_default_highlights(&code_base, line_highlights);
+                row = row.child(div().flex_1().min_w_0().child(styled));
+            }
+            rows = rows.child(row);
+        }
+        column = column.child(rows);
         let element = self.styles.apply_all(column, &theme, false);
         let mut info = crate::accessibility::AccessibilityInfo::for_role(
             crate::accessibility::SemanticRole::StaticText,

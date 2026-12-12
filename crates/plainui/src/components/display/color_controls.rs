@@ -12,6 +12,7 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use gpui::{
     AnyElement, App, Bounds, ClickEvent, Entity, Hsla, InteractiveElement, IntoElement,
@@ -616,19 +617,24 @@ impl IntoElement for ColorPicker {
         };
         rows = rows.child(header);
 
-        // Saturation/value field: canvas grid at the current hue
-        // with a marker at the current (s, v); pointer drag moves
-        // the marker (pointer capture, released on mouse-up).
+        // Saturation/value field: smooth hue texture (cached per
+        // hue/alpha bucket) with a marker at the current (s, v);
+        // pointer drag moves the marker (pointer capture, released
+        // on mouse-up) and commits repaint the picker immediately.
         {
             let (hue, sat, val) = hsla_to_hsv(current);
             let alpha = current.a;
             let bounds_sink: Rc<RefCell<Option<Bounds<Pixels>>>> = Rc::new(RefCell::new(None));
             let paint_sink = bounds_sink.clone();
+            let texture_sink: SvTextureSink = Rc::new(RefCell::new(None));
+            let prepaint_texture = texture_sink.clone();
+            let paint_texture = texture_sink.clone();
             let checker_a = theme.colors.get(SemanticColor::SurfaceSunken);
             let checker_b = theme.colors.get(SemanticColor::Surface);
             let field = canvas(
                 move |bounds: Bounds<Pixels>, _window, _cx| {
                     *paint_sink.borrow_mut() = Some(bounds);
+                    *prepaint_texture.borrow_mut() = Some(sv_texture(hue, alpha));
                 },
                 move |bounds: Bounds<Pixels>, _state, window: &mut Window, _cx| {
                     if alpha < 0.999 {
@@ -656,22 +662,15 @@ impl IntoElement for ColorPicker {
                             }
                         }
                     }
-                    let cols = 28_u32;
-                    let rows_n = 14_u32;
-                    let cell_w = bounds.size.width / cols as f32;
-                    let cell_h = bounds.size.height / rows_n as f32;
-                    for iy in 0..rows_n {
-                        let v = 1.0 - (iy as f32 + 0.5) / rows_n as f32;
-                        for ix in 0..cols {
-                            let s = (ix as f32 + 0.5) / cols as f32;
-                            let color = hsv_to_hsla(hue, s, v, alpha);
-                            let x = bounds.left() + cell_w * ix as f32;
-                            let y = bounds.top() + cell_h * iy as f32;
-                            window.paint_quad(gpui::fill(
-                                Bounds::new(point(x, y), size(cell_w + px(1.0), cell_h + px(1.0))),
-                                color,
-                            ));
-                        }
+                    if let Some(texture) = paint_texture.borrow().clone() {
+                        let _ = window.paint_image(
+                            bounds,
+                            bounds,
+                            gpui::Corners::default(),
+                            texture,
+                            0,
+                            false,
+                        );
                     }
                     // Marker: white ring + current-colour core.
                     let cxp: Point<Pixels> = point(
@@ -985,6 +984,65 @@ fn hsv_to_hsla(hue: f32, saturation: f32, value: f32, alpha: f32) -> Hsla {
     })
 }
 
+/// SV-field texture resolution (display points at default density;
+/// the GPU bilinear-samples it to the actual field bounds).
+const SV_TEXTURE_W: u32 = 280;
+const SV_TEXTURE_H: u32 = 140;
+/// Bounded texture cache entries (hue degree × alpha byte keys).
+const SV_TEXTURE_CACHE_MAX: usize = 32;
+
+type SvTextureKey = (u16, u8);
+type SvTextureCache = Vec<(SvTextureKey, Arc<gpui::RenderImage>)>;
+type SvTextureSink = Rc<RefCell<Option<Arc<gpui::RenderImage>>>>;
+
+thread_local! {
+    static SV_TEXTURES: RefCell<SvTextureCache> = const { RefCell::new(Vec::new()) };
+}
+
+/// Smooth saturation/value plane for one hue/alpha bucket, cached
+/// (FIFO eviction). Regeneration is one 280x140 HSV sweep; bucket
+/// keys quantize hue to degrees and alpha to bytes, which is far
+/// below visual discrimination on a 280px field.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // channels are 0..=1 scaled by 255, like format_hex_color
+#[allow(clippy::cast_precision_loss)] // bucket indices only
+fn sv_texture(hue: f32, alpha: f32) -> Arc<gpui::RenderImage> {
+    let hue_bucket = (hue.rem_euclid(1.0) * 360.0).round() as u16 % 360;
+    let alpha_bucket = (alpha.clamp(0.0, 1.0) * 255.0).round() as u8;
+    let key = (hue_bucket, alpha_bucket);
+    SV_TEXTURES.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        if let Some((_, texture)) = cache.iter().find(|(k, _)| *k == key) {
+            return texture.clone();
+        }
+        let hue = f32::from(hue_bucket) / 360.0;
+        let alpha = f32::from(alpha_bucket) / 255.0;
+        let mut image = image::RgbaImage::new(SV_TEXTURE_W, SV_TEXTURE_H);
+        for y in 0..SV_TEXTURE_H {
+            let v = 1.0 - (y as f32 + 0.5) / SV_TEXTURE_H as f32;
+            for x in 0..SV_TEXTURE_W {
+                let s = (x as f32 + 0.5) / SV_TEXTURE_W as f32;
+                let rgba: Rgba = hsv_to_hsla(hue, s, v, alpha).into();
+                image.put_pixel(
+                    x,
+                    y,
+                    image::Rgba([
+                        (rgba.r * 255.0).round() as u8,
+                        (rgba.g * 255.0).round() as u8,
+                        (rgba.b * 255.0).round() as u8,
+                        (rgba.a * 255.0).round() as u8,
+                    ]),
+                );
+            }
+        }
+        let texture = Arc::new(gpui::RenderImage::new(vec![image::Frame::new(image)]));
+        cache.push((key, texture.clone()));
+        if cache.len() > SV_TEXTURE_CACHE_MAX {
+            cache.remove(0);
+        }
+        texture
+    })
+}
+
 fn commit_color(
     next: Hsla,
     handle: Option<&ColorPickerHandle>,
@@ -999,6 +1057,10 @@ fn commit_color(
     if let Some(handler) = handler {
         handler(next, window, app);
     }
+    // The picker is a stateless element: uncontrolled consumers rely
+    // on this repaint to re-read the handle (marker, hex readout,
+    // sliders), e.g. continuously while dragging the SV field.
+    crate::motion::request_frame_coalesced(window);
 }
 
 impl IntoElement for ColorInput {

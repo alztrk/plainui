@@ -25,6 +25,9 @@ use crate::tokens::{LineHeight, Radius, TextSize, Weight};
 /// File selection handler receiving the selected paths.
 pub type FileInputSelectHandler = Rc<dyn Fn(&[PathBuf], &mut Window, &mut App) + 'static>;
 
+/// Dropzone Browse-button handler.
+pub(crate) type DropzoneBrowseHandler = Rc<dyn Fn(&mut Window, &mut App) + 'static>;
+
 /// File input entity (owns the selected-path list).
 pub struct FileInputState {
     paths: RefCell<Vec<PathBuf>>,
@@ -404,7 +407,7 @@ pub struct Dropzone {
     description: Option<String>,
     disabled: bool,
     on_drop: Option<FileInputSelectHandler>,
-    on_browse: Option<Rc<dyn Fn(&mut Window, &mut App) + 'static>>,
+    on_browse: Option<DropzoneBrowseHandler>,
     accept: Vec<String>,
     id: gpui::ElementId,
 }

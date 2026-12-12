@@ -52,11 +52,16 @@ pub type ObservedHandler = std::rc::Rc<dyn Fn(&ObservedEntry, &mut Window, &mut 
 
 pub(super) const OBSERVER_REGISTRY_CAP: usize = 512;
 
+/// Bounded observer registry (entries by key with generation,
+/// FIFO eviction order).
+pub(crate) type ObserverRegistry = (
+    HashMap<String, (ObservedEntry, u64)>,
+    std::collections::VecDeque<String>,
+);
+
 thread_local! {
-    static OBSERVER_REGISTRY: RefCell<(
-        HashMap<String, (ObservedEntry, u64)>,
-        std::collections::VecDeque<String>,
-    )> = RefCell::new((HashMap::new(), std::collections::VecDeque::new()));
+    static OBSERVER_REGISTRY: RefCell<ObserverRegistry> =
+        RefCell::new((HashMap::new(), std::collections::VecDeque::new()));
 }
 
 /// Lifecycle sweep: drop observer entries not published within

@@ -203,13 +203,88 @@ impl Render for TextInputState {
         } else {
             element.child(text_element)
         };
+        let field = (*self.styles)
+            .apply_all(element, &theme, self.disabled)
+            .into_any_element();
+        let field = if let Some((min, max)) = self.resize_limits
+            && !self.disabled
+        {
+            let owner = format!("textarea-resize:{:?}", cx.entity_id());
+            let down_owner = owner.clone();
+            let up_owner = owner.clone();
+            let release = move |this: &mut Self,
+                                _: &gpui::MouseUpEvent,
+                                window: &mut Window,
+                                _: &mut Context<Self>| {
+                crate::pointer_capture::release(window, &up_owner);
+                this.resize_origin = None;
+            };
+            let resize = cx.listener(move |this, event: &gpui::MouseMoveEvent, _, cx| {
+                if let Some((start, rows)) = this.resize_origin {
+                    let delta =
+                        f32::from(event.position.y - start) / f32::from(line_height_px).max(1.0);
+                    let next = ((rows as f32 + delta.round()) as usize).clamp(min, max);
+                    if next != this.rows {
+                        this.rows = next;
+                        cx.notify();
+                    }
+                }
+            });
+            let grip = div()
+                .id("resize-rows")
+                .absolute()
+                .right_0()
+                .bottom_0()
+                .size(tokens.spacing(5.0))
+                .cursor(gpui::CursorStyle::ResizeUpDown)
+                .occlude()
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {
+                        if crate::pointer_capture::acquire(window, down_owner.clone(), |_, _| {}) {
+                            this.resize_origin = Some((event.position.y, this.rows));
+                            cx.stop_propagation();
+                        }
+                    }),
+                )
+                .on_mouse_up(MouseButton::Left, cx.listener(release.clone()))
+                .on_mouse_up_out(MouseButton::Left, cx.listener(release))
+                .child(
+                    gpui::canvas(|_, _, _| (), {
+                        let color = theme.colors.get(SemanticColor::MutedForeground);
+                        move |bounds, _, window, _| {
+                            for (length, inset) in [(10.0, 9.0), (6.0, 6.0)] {
+                                let start = point(
+                                    bounds.right() - px(length + 5.0),
+                                    bounds.bottom() - px(inset),
+                                );
+                                window.paint_quad(gpui::fill(
+                                    gpui::Bounds::new(start, gpui::size(px(length), px(1.0))),
+                                    color,
+                                ));
+                            }
+                            window.on_mouse_event(
+                                move |event: &gpui::MouseMoveEvent, phase, window, cx| {
+                                    if phase == gpui::DispatchPhase::Capture
+                                        && crate::pointer_capture::is_owner(window, &owner)
+                                    {
+                                        resize(event, window, cx);
+                                    }
+                                },
+                            );
+                        }
+                    })
+                    .size_full(),
+                );
+            div().relative().child(field).child(grip).into_any_element()
+        } else {
+            field
+        };
         let input_entity = cx.entity();
         let semantic_entity = cx.entity();
         crate::accessibility::AccessibleElement::with_dynamic(
             crate::motion::wrap_config_motion_effect(
-                (*self.styles)
-                    .apply_all(element, &theme, self.disabled)
-                    .into_any_element(),
+                field,
                 self.identity.as_ref(),
                 self.motion,
                 self.effect.as_deref().copied(),

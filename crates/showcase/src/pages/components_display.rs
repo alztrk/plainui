@@ -47,6 +47,21 @@ impl Showcase {
             )
             .child(
                 self.section(
+                    "Rich text, RTL (explicit base direction, right-anchored start alignment)",
+                    self.preview(
+                        div().w(px(520.0)).child(
+                            RichText::new()
+                                .theme(theme.clone())
+                                .direction(ParagraphDirection::Rtl)
+                                .span("טקסט בעברית ")
+                                .push(TextSpan::strong("חזק"))
+                                .span(" and a Latin run 123."),
+                        ),
+                    ),
+                ),
+            )
+            .child(
+                self.section(
                     "Text link (click or semantic Invoke)",
                     self.preview(
                         TextLink::new("demo-link", "Activate the demo link")

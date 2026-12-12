@@ -1709,7 +1709,10 @@ impl Showcase {
         let ease_muted = theme.colors.get(SemanticColor::MutedForeground);
         let theme_hue = self.recipe_theme_hue.get();
         let theme_radius_factor = self.recipe_theme_radius.get();
-        let theme_density = self.recipe_theme_density.get();
+        // Density slider drives `Density::Custom` (clamped to
+        // 0.5..=2.0 when applied); 1.0 is the Comfortable
+        // rhythm.
+        let theme_density = plainui::tokens::Density::Custom(self.recipe_theme_density.get());
         let mut theme_system = DesignSystem::preset(DesignSystemKind::PlainModern)
             .with_accent(plainui::gpui::Hsla {
                 h: theme_hue,
@@ -1955,7 +1958,7 @@ impl Showcase {
                         .child(theme_preview)
                         .child(slider_row("recipe-theme-hue", "Accent hue", self.recipe_theme_hue.clone(), 0.0, 360.0, None))
                         .child(slider_row("recipe-theme-radius", "Radius scale", self.recipe_theme_radius.clone(), 0.0, 2.0, Some(0.05)))
-                        .child(note(theme, "Density: use the Density buttons in the Design Systems page pattern — here the scoped system keeps Comfortable unless changed in code (.with_density).")),
+                        .child(slider_row("recipe-theme-density", "Density scale", self.recipe_theme_density.clone(), 0.5, 2.0, Some(0.05))),
                 ),
             )
             .child(

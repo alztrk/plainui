@@ -493,23 +493,51 @@ impl Showcase {
             .flex()
             .flex_col()
             .gap(theme.tokens.spacing(6.0))
-            .child(self.event_line())
+            .child(
+                self.section(
+                    "Default",
+                    self.preview(
+                        div()
+                            .w(px(360.0))
+                            .child(col(&theme).child(self.name_input.clone())),
+                    ),
+                ),
+            )
+            .child(
+                self.section(
+                    "Slots (leading/trailing views)",
+                    self.preview(
+                        div()
+                            .w(px(360.0))
+                            .child(col(&theme).child(self.slot_input.clone())),
+                    ),
+                ),
+            )
             .child(self.section(
-                "Default",
-                self.preview(col(&theme).child(self.name_input.clone())),
+                "Password",
+                self.preview(div().w(px(360.0)).child(password_area)),
             ))
-            .child(self.section(
-                "Slots (leading/trailing views)",
-                self.preview(col(&theme).child(self.slot_input.clone())),
-            ))
-            .child(self.section("Password", self.preview(password_area)))
             .child(
                 self.section(
                     "Read-only and disabled",
                     self.preview(
-                        col(&theme)
-                            .child(self.readonly_input.clone())
-                            .child(self.disabled_input.clone()),
+                        div().w(px(360.0)).child(
+                            col(&theme)
+                                .child(self.readonly_input.clone())
+                                .child(self.disabled_input.clone()),
+                        ),
+                    ),
+                ),
+            )
+            .child(
+                self.section(
+                    "RTL and bidi",
+                    self.preview(
+                        div().w(px(360.0)).child(
+                            col(&theme)
+                                .child(self.rtl_input.clone())
+                                .child(self.rtl_mixed_input.clone()),
+                        ),
                     ),
                 ),
             )

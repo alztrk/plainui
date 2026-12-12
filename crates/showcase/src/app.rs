@@ -561,6 +561,8 @@ pub struct Showcase {
     pub(crate) disabled_input: Entity<TextInputState>,
     pub(crate) textarea_input: Entity<TextInputState>,
     pub(crate) slot_input: Entity<TextInputState>,
+    pub(crate) rtl_input: Entity<TextInputState>,
+    pub(crate) rtl_mixed_input: Entity<TextInputState>,
     // Retained to keep the slot view entities alive (the input
     // holds AnyView clones; these fields are the owners).
     #[allow(dead_code)]
@@ -638,7 +640,7 @@ pub struct Showcase {
     pub(crate) recipe_shadow_opacity: SliderHandle,
     pub(crate) recipe_theme_hue: SliderHandle,
     pub(crate) recipe_theme_radius: SliderHandle,
-    pub(crate) recipe_theme_density: std::rc::Rc<std::cell::Cell<plainui::tokens::Density>>,
+    pub(crate) recipe_theme_density: SliderHandle,
     pub(crate) recipe_radial_open: bool,
     pub(crate) recipe_nodes: std::rc::Rc<std::cell::RefCell<Vec<(f32, f32, String)>>>,
     pub(crate) recipe_node_drag: std::rc::Rc<std::cell::RefCell<Option<(usize, f32, f32)>>>,
@@ -741,8 +743,24 @@ impl Showcase {
         });
         let textarea_input = cx.new(|cx| {
             TextInputState::multiline(cx, 4)
-                .initial_value("Multi-line text.\nPress Enter for a new line, drag to select, Ctrl/Cmd+Z to undo.")
+                .resize_rows(2, 12)
+                .initial_value("Two editable lines.\nContinue typing here.")
                 .placeholder("Write something…")
+        });
+        // RTL demos: Auto direction resolves from the first
+        // strong character (Hebrew -> RTL, right-aligned);
+        // the mixed input pins an explicit RTL base
+        // direction so the digit runs embed as LTR inside
+        // the RTL paragraph (bidi run reordering).
+        let rtl_input = cx.new(|cx| {
+            TextInputState::new(cx)
+                .initial_value("שלום עולם")
+                .placeholder("RTL text…")
+        });
+        let rtl_mixed_input = cx.new(|cx| {
+            TextInputState::new(cx)
+                .initial_value("123 שלום 456")
+                .paragraph_direction(ParagraphDirection::Rtl)
         });
         let number_weak = Self::weak(cx);
         let number_input = cx.new(|cx| {
@@ -913,6 +931,8 @@ impl Showcase {
             &textarea_input,
             &slot_input,
             &icon_search_input,
+            &rtl_input,
+            &rtl_mixed_input,
         ] {
             cx.observe(entity, |_this, _entity, cx| cx.notify())
                 .detach();
@@ -941,6 +961,8 @@ impl Showcase {
             disabled_input,
             textarea_input,
             slot_input,
+            rtl_input,
+            rtl_mixed_input,
             slot_leading,
             slot_trailing,
             selectable_para,
@@ -1018,9 +1040,7 @@ impl Showcase {
             recipe_shadow_opacity: SliderHandle::new(0.25),
             recipe_theme_hue: SliderHandle::new(210.0),
             recipe_theme_radius: SliderHandle::new(1.0),
-            recipe_theme_density: std::rc::Rc::new(std::cell::Cell::new(
-                plainui::tokens::Density::Comfortable,
-            )),
+            recipe_theme_density: SliderHandle::new(1.0),
             recipe_radial_open: false,
             recipe_nodes: std::rc::Rc::new(std::cell::RefCell::new(vec![
                 (32.0, 40.0, "Source".to_string()),

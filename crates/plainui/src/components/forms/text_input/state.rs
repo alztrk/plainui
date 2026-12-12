@@ -30,6 +30,8 @@ pub struct TextInputState {
     pub(super) font_weight: Weight,
     pub(super) multiline: bool,
     pub(super) rows: usize,
+    pub(super) resize_limits: Option<(usize, usize)>,
+    pub(super) resize_origin: Option<(gpui::Pixels, usize)>,
     pub(super) password: bool,
     pub(super) readonly: bool,
     pub(super) disabled: bool,
@@ -89,6 +91,8 @@ impl TextInputState {
                 .unwrap_or(Weight::Normal),
             multiline: false,
             rows: 1,
+            resize_limits: None,
+            resize_origin: None,
             password: false,
             readonly: false,
             disabled: false,
@@ -149,6 +153,18 @@ impl TextInputState {
         state.accessibility.role = crate::accessibility::SemanticRole::TextArea;
         state.rows = rows.max(1);
         state
+    }
+
+    /// Enable vertical resizing by whole rows for a multiline input.
+    #[must_use]
+    pub fn resize_rows(mut self, min: usize, max: usize) -> Self {
+        if self.multiline {
+            let min = min.max(1);
+            let max = max.max(min);
+            self.rows = self.rows.clamp(min, max);
+            self.resize_limits = (min < max).then_some((min, max));
+        }
+        self
     }
 
     /// Replace the theme after creation (notifies observers).

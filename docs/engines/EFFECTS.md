@@ -248,60 +248,18 @@ Field set: `linear_gradient`, `multiple_shadows`, `opacity`,
 
 ## TOML schema (summary)
 
-Full reference: [`CONFIGURATION.md`](../app-platform/CONFIGURATION.md#motion--effects-schema).
-
-```toml
-[gradients.brand]
-from = "#2563EB"              # hex or semantic role name
-to = "#7C3AED"
-direction = "to-right"        # to-bottom | to-bottom-right | to-right |
-                              # to-top-right | to-top | to-bottom-left |
-                              # to-left | to-top-left
-# angle = 45                  # free degrees (overrides direction)
-
-[effects.lifted]
-gradient = "brand"            # reference into [gradients.*]
-radius = 10
-opacity = 0.95
-# blur = 6                    # content blur radius (logical px)
-# blur_quality = "high"       # auto | low | medium | high
-# [effects.lifted.inner_shadow]
-# color = "#000000"           # SDF inner shadow (or inner_glow)
-# blur = 10
-# offset_x = 0
-# offset_y = 4
-# intensity = 0.85
-# background = "surface"      # solid alternative to gradient
-# border_color = "border"
-# border_width = 1
-# translate_x = 0
-# translate_y = -2
-
-[[effects.lifted.shadows]]
-level = "lg"                  # theme shadow token level
-# explicit geometry instead:
-# color = "#00000033"
-# offset_x = 0
-# offset_y = 8
-# blur = 24
-# spread = 0
-
-[transforms.shifted]
-translate_x = 10
-scale = 1.25                  # rendered via fx capture where supported
-rotate = 12                   # rendered via fx capture where supported
-
-[filters.dimmed]
-brightness = 0.8              # rendered via fx capture where supported
-contrast = 1.0
-saturate = 1.0
-```
-
-Unknown fields and dangling references (`effects.x.gradient =
-"missing"`) are validation errors at load. More than 16 shadow
-layers in one `[effects.*]` table is a validation error (the
-storage capacity made explicit); `rendering.max_shadow_layers`
-(default 12) truncates further at resolve time.
+The motion/effects TOML schema lives in
+[`CONFIGURATION.md`](../app-platform/CONFIGURATION.md), in its
+"Motion & effects schema" section. That section is the canonical
+reference for `[gradients.*]`, `[effects.*]` (including
+`[[effects.*.shadows]]` and the inner-shadow/inner-glow subtable),
+`[transforms.*]`, `[filters.*]`, and the related `[rendering]`
+limits. Engine-specific notes kept here: the per-edge TOML keys
+`border_width_top`/`border_width_right`/`border_width_bottom`/
+`border_width_left` in `[effects.*]` apply on both the `Styled`
+and wrapper paths (see Per-edge borders above), and
+transform/filter/blur values remain capability-gated at render
+as described in the capability table above.
 
 ## Known limitations (owner-verification notes)
 

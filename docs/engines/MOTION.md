@@ -256,62 +256,14 @@ stops spinning stops meaning "loading").
 
 ## TOML schema (summary)
 
-Full reference: [`CONFIGURATION.md`](../app-platform/CONFIGURATION.md#motion--effects-schema).
-Defaults are never required — every key is optional.
-
-```toml
-[motion]
-enabled = true
-preference = "system"        # system | full | reduced | disabled
-default_duration = 200       # ms
-default_easing = "ease-out"
-
-[easings.standard]
-cubic_bezier = [0.2, 0.0, 0.0, 1.0]
-# or: steps = 4
-# or: curve = "ease-out"
-
-[springs.bouncy]
-mass = 1.0
-stiffness = 300
-damping = 12
-
-[transitions.press]
-duration = 120
-easing = "standard"
-properties = "background, opacity"
-
-[animations.fade-up]
-duration = 450
-easing = "ease-out"
-fill = "forwards"
-
-[[animations.fade-up.keyframes]]
-offset = 0.0
-opacity = 0.0
-translate_y = 12
-
-[[animations.fade-up.keyframes]]
-offset = 1.0
-opacity = 1.0
-translate_y = 0
-
-[animations.pulse]
-duration = 1200
-repeat = "forever"
-direction = "alternate"
-opacity = 0.6
-
-[stagger.cards]
-delay = 90
-order = "forward"
-animation = "fade-up"
-```
-
-Unknown fields, dangling name references, out-of-range values, and
-mutually exclusive keys (`repeat` + `repeat_count`, multiple easing
-forms) are validation errors at load — a found-but-invalid file
-never falls through silently, and reloads swap atomically.
+The motion/effects TOML schema lives in
+[`CONFIGURATION.md`](../app-platform/CONFIGURATION.md), in its
+"Motion & effects schema" section. That section is the canonical
+reference for the `[motion]`, `[easings.*]`, `[springs.*]`,
+`[transitions.*]`, `[animations.*]` (including keyframes), and
+`[stagger.*]` tables; every key there is optional. Engine
+behaviour — timing, triggers, precedence, and reduced-motion
+handling — is described in the sections above.
 
 ## Known limitations (owner-verification notes)
 

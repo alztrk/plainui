@@ -10,7 +10,10 @@ use crate::overlay::{DismissConfig, DismissReason, OverlayConfig, OverlayKind};
 use crate::slots::Slot;
 use crate::theme::Theme;
 use crate::tokens::Radius;
-use gpui::{App, ElementId, FocusHandle, IntoElement, ParentElement, Styled, Window, div, px};
+use gpui::{
+    App, ElementId, FocusHandle, InteractiveElement, IntoElement, ParentElement, Styled, Window,
+    div, px,
+};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -458,14 +461,20 @@ impl IntoElement for Drawer {
                 .p(theme.tokens.spacing(4.0));
             match side {
                 EdgeSide::Left | EdgeSide::Right => {
-                    col = col.w(px(ctx
-                        .resize_size
-                        .unwrap_or_else(|| width.unwrap_or(320.0))));
+                    // Fill the edge frame's height (viewport height),
+                    // not just the content's intrinsic height.
+                    col = col
+                        .w(px(ctx
+                            .resize_size
+                            .unwrap_or_else(|| width.unwrap_or(320.0))))
+                        .h_full();
                 }
                 EdgeSide::Top | EdgeSide::Bottom => {
-                    col = col.h(px(ctx
-                        .resize_size
-                        .unwrap_or_else(|| height.unwrap_or(240.0))));
+                    col = col
+                        .h(px(ctx
+                            .resize_size
+                            .unwrap_or_else(|| height.unwrap_or(240.0))))
+                        .w_full();
                 }
             }
             let mut header_row = div()
@@ -495,6 +504,9 @@ impl IntoElement for Drawer {
             }
             if let Some(footer) = resolve_slot(&footer, ctx) {
                 col = col.child(footer);
+            }
+            if let Some(handle) = &ctx.focus_handle {
+                col = col.track_focus(handle).tab_stop(true);
             }
             wrap_content(
                 col.into_any_element(),

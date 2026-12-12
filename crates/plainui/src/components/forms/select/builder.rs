@@ -38,6 +38,42 @@ impl<V: Clone> Clone for SelectHandle<V> {
     }
 }
 
+/// A labelled group of already-registered option values,
+/// rendered with a header row in the popup (see
+/// [`Select::group`]).
+#[derive(Clone, Debug)]
+pub struct SelectGroup<V> {
+    /// Header text shown above the group's first row.
+    pub label: gpui::SharedString,
+    /// Option values belonging to the group (matched by value).
+    pub values: Vec<V>,
+    /// Disabled groups render muted and their options are
+    /// unselectable (merged into the disabled set at render).
+    pub disabled: bool,
+}
+
+impl<V> SelectGroup<V> {
+    /// New enabled group.
+    #[must_use]
+    pub fn new(label: impl Into<gpui::SharedString>, values: Vec<V>) -> SelectGroup<V> {
+        SelectGroup {
+            label: label.into(),
+            values,
+            disabled: false,
+        }
+    }
+
+    /// New disabled group.
+    #[must_use]
+    pub fn disabled(label: impl Into<gpui::SharedString>, values: Vec<V>) -> SelectGroup<V> {
+        SelectGroup {
+            label: label.into(),
+            values,
+            disabled: true,
+        }
+    }
+}
+
 /// Controlled select dropdown.
 pub struct Select<V> {
     pub(super) id: ElementId,
@@ -72,6 +108,7 @@ pub struct Select<V> {
     pub(super) overlay: crate::overlay::OverlayConfig,
     pub(super) dismiss: crate::overlay::DismissConfig,
     pub(super) disabled_values: Vec<V>,
+    pub(super) groups: Vec<SelectGroup<V>>,
     pub(super) peer_id: Option<String>,
     pub(super) wrap_navigation: bool,
     pub(super) typeahead_enabled: bool,
@@ -129,6 +166,7 @@ impl<V> Select<V> {
                 .gap_px(4.0),
             dismiss: crate::overlay::DismissConfig::new(),
             disabled_values: Vec::new(),
+            groups: Vec::new(),
             peer_id: None,
             wrap_navigation: true,
             typeahead_enabled: true,
@@ -446,6 +484,28 @@ impl<V> Select<V> {
 
     /// Add an option.
     #[must_use]
+    /// Register a labelled group over already-added option
+    /// values: a non-interactive header row appears above the
+    /// group's first option in the popup. Values keep their
+    /// flat order and indexes (keyboard/typeahead unchanged).
+    #[must_use]
+    pub fn group(mut self, label: impl Into<gpui::SharedString>, values: Vec<V>) -> Select<V> {
+        self.groups.push(SelectGroup::new(label, values));
+        self
+    }
+
+    /// Disabled variant of [`Self::group`]: header renders and
+    /// the group's options are unselectable.
+    #[must_use]
+    pub fn disabled_group(
+        mut self,
+        label: impl Into<gpui::SharedString>,
+        values: Vec<V>,
+    ) -> Select<V> {
+        self.groups.push(SelectGroup::disabled(label, values));
+        self
+    }
+
     pub fn option(mut self, value: V, label: impl Into<gpui::SharedString>) -> Select<V> {
         self.options.push((value, label.into()));
         self

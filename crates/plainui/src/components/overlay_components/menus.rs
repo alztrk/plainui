@@ -918,6 +918,19 @@ where
                                     if open {
                                         return;
                                     }
+                                    // The submenu layer unmounts when
+                                    // the parent clears submenu state;
+                                    // its advance will never run again
+                                    // to pop its stack entry. Pop here
+                                    // so the stale entry cannot shadow
+                                    // the parent for Escape dismissal.
+                                    crate::overlay::stack_pop_key(
+                                        window.window_handle().window_id(),
+                                        &ElementId::NamedInteger(
+                                            gpui::SharedString::from("submenu"),
+                                            index as u64,
+                                        ),
+                                    );
                                     parent.set_submenu(window, None);
                                     if reason == DismissReason::ActionSelected
                                         || (reason == DismissReason::OutsideClick

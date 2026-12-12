@@ -396,6 +396,7 @@ pub struct Combobox<V> {
     effect: Option<crate::effects::EffectConfig>,
     leading_slot: Option<AnyElement>,
     trailing_slot: Option<AnyElement>,
+    groups: Vec<crate::components::forms::select::SelectGroup<V>>,
     trigger_renderer: Option<ComboboxTriggerRenderer>,
     item_renderer: Option<ComboboxOptionRenderer<V>>,
 }
@@ -452,6 +453,7 @@ impl<V> Combobox<V> {
             effect: None,
             leading_slot: None,
             trailing_slot: None,
+            groups: Vec::new(),
             trigger_renderer: None,
             item_renderer: None,
         })
@@ -609,6 +611,34 @@ impl<V> Combobox<V> {
 
     /// Add an option.
     #[must_use]
+    /// Labelled option group (sticky header row in the popup).
+    /// Headers track the filtered list, so a group whose options
+    /// are all filtered out shows no header.
+    #[must_use]
+    pub fn group(mut self, label: impl Into<gpui::SharedString>, values: Vec<V>) -> Combobox<V> {
+        self.groups
+            .push(crate::components::forms::select::SelectGroup::new(
+                label, values,
+            ));
+        self
+    }
+
+    /// Disabled variant of [`Self::group`]: like
+    /// `disabled_option`, disabled values are excluded from the
+    /// filtered popup list.
+    #[must_use]
+    pub fn disabled_group(
+        mut self,
+        label: impl Into<gpui::SharedString>,
+        values: Vec<V>,
+    ) -> Combobox<V> {
+        self.groups
+            .push(crate::components::forms::select::SelectGroup::disabled(
+                label, values,
+            ));
+        self
+    }
+
     pub fn option(mut self, value: V, label: impl Into<gpui::SharedString>) -> Combobox<V> {
         self.options.push((value, label.into()));
         self
@@ -743,6 +773,11 @@ where
 
     #[allow(clippy::too_many_lines)] // trigger + panel assembly in one pass
     fn into_element(mut self) -> AnyElement {
+        for group in &self.groups {
+            if group.disabled {
+                self.disabled_values.extend(group.values.iter().cloned());
+            }
+        }
         // Uncontrolled: effective value reads from the handle and
         // selections write through it (before the user handler).
         if let Some(handle) = &self.handle {
@@ -959,6 +994,7 @@ where
         let empty_text = self.empty_text.clone();
         let on_change_row = self.on_change.clone();
         let item_renderer = self.item_renderer.clone();
+        let groups_rows = self.groups.clone();
         let input_row = input.clone();
         let mirror_row = mirror.clone();
         let builder: crate::components::overlay_layer::OverlayContentBuilder = Rc::new(
@@ -1007,8 +1043,34 @@ where
                             .child(empty_text.clone()),
                     );
                 }
+                let mut shown_groups: Vec<usize> = Vec::new();
                 for (filtered_pos, &index) in filtered.iter().enumerate() {
                     let (value, label) = &options[index];
+                    if let Some(group_pos) = groups_rows
+                        .iter()
+                        .position(|group| group.values.contains(value))
+                    {
+                        if !shown_groups.contains(&group_pos) {
+                            shown_groups.push(group_pos);
+                            panel = panel.child(
+                                div()
+                                    .sticky()
+                                    .top_0()
+                                    .bg(colors.get(SemanticColor::SurfaceElevated))
+                                    .px(tokens.spacing(2.0))
+                                    .pt(tokens.spacing(2.5))
+                                    .pb(tokens.spacing(1.0))
+                                    .typography_token(
+                                        tokens,
+                                        TextSize::Sm,
+                                        Weight::SemiBold,
+                                        LineHeight::Snug,
+                                    )
+                                    .text_theme(theme, SemanticColor::MutedForeground)
+                                    .child(groups_rows[group_pos].label.clone()),
+                            );
+                        }
+                    }
                     let is_selected = Some(value) == value_now.as_ref();
                     let is_highlighted = filtered_pos == effective;
                     let mut row = div()

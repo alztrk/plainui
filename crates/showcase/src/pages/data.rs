@@ -1,6 +1,6 @@
 //! Showcase data pages (grouped by category; see `pages/mod.rs`).
 
-use super::helpers::{caption, note};
+use super::helpers::caption;
 use crate::app::Showcase;
 use plainui::gpui::{Context, Div, IntoElement, ParentElement, Styled, div, px};
 use plainui::prelude::*;
@@ -11,6 +11,8 @@ use plainui::tokens::{LineHeight, TextSize, Weight};
 impl Showcase {
     pub(crate) fn dragdrop_page(&self, cx: &mut Context<Self>) -> Div {
         let theme = self.theme.clone();
+        let target_border = theme.colors.get(SemanticColor::Border);
+        let target_surface = theme.colors.get(SemanticColor::Surface);
         let weak_basket = Self::weak(cx);
         let weak_fav = Self::weak(cx);
         let session = self.dnd_session.clone();
@@ -39,10 +41,17 @@ impl Showcase {
         let target_body =
             |title: &'static str, items: &std::rc::Rc<std::cell::RefCell<Vec<String>>>| {
                 let mut body = div()
+                    .w_full()
+                    .min_h(px(148.0))
                     .flex()
                     .flex_col()
                     .gap(theme.tokens.spacing(1.0))
                     .p(theme.tokens.spacing(3.0))
+                    .border_1()
+                    .border_color(target_border)
+                    .rounded(px(6.0))
+                    .bg(target_surface)
+                    .text_theme(&theme, SemanticColor::Foreground)
                     .child(
                         div()
                             .typography_token(
@@ -109,7 +118,6 @@ impl Showcase {
             .flex()
             .flex_col()
             .gap(theme.tokens.spacing(6.0))
-            .child(self.event_line())
             .child(
                 self.section(
                     "Drag chips to a target",
@@ -138,10 +146,9 @@ impl Showcase {
             .flex()
             .flex_col()
             .gap(theme.tokens.spacing(6.0))
-            .child(self.event_line())
             .child(
                 self.section(
-                    "Fixed virtual list (10,000 rows, only visible built)",
+                    "Fixed virtual list",
                     self.preview(
                         div()
                             .flex()
@@ -202,7 +209,7 @@ impl Showcase {
             )
             .child(
                 self.section(
-                    "Variable-height list (GPUI list)",
+                    "Variable-height list",
                     self.preview(
                         div()
                             .w(px(340.0))
@@ -253,15 +260,15 @@ impl Showcase {
             )
             .child(
                 self.section(
-                    "DataGrid (sortable headers, click + keyboard selection)",
+                    "Sortable data grid",
                     self.preview(
-                        div().w(px(480.0)).h(px(240.0)).flex().flex_col().child(
+                        div().w(px(480.0)).h(px(280.0)).flex().flex_col().child(
                             DataGrid::new(
                                 "grid-demo",
                                 vec![
-                                    DataColumn::new("Name", 170.0).sortable(true),
-                                    DataColumn::new("Role", 190.0).sortable(true),
-                                    DataColumn::new("Score", 100.0)
+                                    DataColumn::new("Item", 170.0).sortable(true),
+                                    DataColumn::new("Type", 190.0).sortable(true),
+                                    DataColumn::new("Value", 100.0)
                                         .sortable(true)
                                         .align(GridAlign::End),
                                 ],
@@ -295,6 +302,97 @@ impl Showcase {
                     ),
                 ),
             )
+            .child(self.section(
+                "List view",
+                self.preview(div().w(px(320.0)).h(px(180.0)).flex().flex_col().child(
+                    ListView::uncontrolled(
+                        "listview-demo",
+                        vec![
+                            "Alpha".to_string(),
+                            "Beta".to_string(),
+                            "Gamma".to_string(),
+                            "Delta".to_string(),
+                        ],
+                        self.listview_handle.clone(),
+                    ),
+                )),
+            ))
+            .child(self.section(
+                "Tree view",
+                self.preview(div().w(px(320.0)).h(px(180.0)).flex().flex_col().child(
+                    TreeView::uncontrolled(
+                        "tree-demo",
+                        self.treeview_handle.clone(),
+                        vec![
+                            TreeItem::new("alpha", "Alpha"),
+                            TreeItem::new("beta", "Beta"),
+                            TreeItem::new("gamma", "Gamma"),
+                        ],
+                    ),
+                )),
+            ))
+            .child(self.section(
+                "Property grid",
+                self.preview(div().w(px(360.0)).child(PropertyGrid::new(
+                    "props-demo",
+                    vec![
+                        PropertyRow::new("Name", PropertyValue::text("Ada")),
+                        PropertyRow::new("Active", PropertyValue::bool(true)),
+                        PropertyRow::new(
+                            "Volume",
+                            PropertyValue::Number {
+                                value: 40.0,
+                                min: 0.0,
+                                max: 100.0,
+                                step: Some(5.0),
+                            },
+                        ),
+                    ],
+                ))),
+            ))
+            .child(
+                self.section(
+                    "Kanban board",
+                    self.preview(div().w(px(560.0)).h(px(240.0)).flex().flex_col().child(
+                        Kanban::new(
+                            "kanban-demo",
+                            vec![
+                                    KanbanColumn::new("todo", "To do").cards(vec![
+                                        KanbanCard::new("c1", "Write docs"),
+                                        KanbanCard::new("c2", "Ship it"),
+                                    ]),
+                                    KanbanColumn::new("done", "Done").cards(vec![
+                                        KanbanCard::new("c3", "Plan the release"),
+                                    ]),
+                                ],
+                        ),
+                    )),
+                ),
+            )
+            .child(self.section(
+                "Data table (paged)",
+                self.preview(div().w(px(480.0)).child(DataTable::new(
+                    "datatable-demo",
+                    vec![DataTableColumn::new("Item"), DataTableColumn::new("Type")],
+                    vec![
+                        vec!["Row 1".to_string(), "Text".to_string()],
+                        vec!["Row 2".to_string(), "Number".to_string()],
+                        vec!["Row 3".to_string(), "Boolean".to_string()],
+                    ],
+                ))),
+            ))
+            .child(self.section(
+                "Table",
+                self.preview(div().w(px(480.0)).child(Table::new(
+                    "table-demo",
+                    vec![TableColumn::new("Item"), TableColumn::new("Type")],
+                    vec![
+                        vec!["Row 1".to_string(), "Text".to_string()],
+                        vec!["Row 2".to_string(), "Number".to_string()],
+                        vec!["Row 3".to_string(), "Boolean".to_string()],
+                    ],
+                ))),
+            ))
     }
 
     pub(crate) fn charts_page(&self, _cx: &mut Context<Self>) -> Div {
@@ -311,10 +409,9 @@ impl Showcase {
             .flex()
             .flex_col()
             .gap(theme.tokens.spacing(6.0))
-            .child(self.event_line())
             .child(
                 self.section(
-                    "Grouped bars (zero baseline, nice ticks)",
+                    "Bars",
                     self.preview(
                         div().w(px(520.0)).child(
                             Chart::new("chart-bars", ChartKind::Bars)
@@ -335,7 +432,7 @@ impl Showcase {
             )
             .child(
                 self.section(
-                    "Lines + area",
+                    "Lines",
                     self.preview(
                         div().w(px(520.0)).child(
                             Chart::new("chart-lines", ChartKind::Lines)
@@ -350,7 +447,7 @@ impl Showcase {
             )
             .child(
                 self.section(
-                    "Area (filled)",
+                    "Area",
                     self.preview(
                         div().w(px(520.0)).child(
                             Chart::new("chart-area", ChartKind::Area)
@@ -364,7 +461,7 @@ impl Showcase {
             )
             .child(
                 self.section(
-                    "Pie (first series values are slices)",
+                    "Pie",
                     self.preview(
                         div().w(px(360.0)).child(
                             Chart::new("chart-pie", ChartKind::Pie)
@@ -393,10 +490,9 @@ impl Showcase {
             .flex()
             .flex_col()
             .gap(theme.tokens.spacing(6.0))
-            .child(self.event_line())
             .child(
                 self.section(
-                    "Star polygon + ring (VectorPath polyline, painter helpers)",
+                    "Polygon and ring",
                     self.preview(
                         div().w(px(420.0)).child(
                             CanvasView::new()
@@ -427,7 +523,7 @@ impl Showcase {
             )
             .child(
                 self.section(
-                    "Cubic Bézier wave (control points dotted)",
+                    "Bezier wave",
                     self.preview(
                         div().w(px(520.0)).child(
                             CanvasView::new()
@@ -457,7 +553,7 @@ impl Showcase {
             )
             .child(
                 self.section(
-                    "Arc gauge (arc_stroke + ticks)",
+                    "Arc gauge",
                     self.preview(
                         div().w(px(420.0)).child(
                             CanvasView::new()
@@ -504,9 +600,7 @@ impl Showcase {
                             LineHeight::Normal,
                         )
                         .text_theme(theme, SemanticColor::Foreground)
-                        .child(format!(
-                            "Scrollable row {i} — wheel, drag the thumb, or use track clicks."
-                        ))
+                        .child(format!("Row {i}"))
                 })
                 .collect();
             div()
@@ -530,101 +624,125 @@ impl Showcase {
             .flex()
             .flex_col()
             .gap(theme.tokens.spacing(6.0))
-            .child(self.section(
-                "Classic + Auto (default)",
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(theme.tokens.spacing(3.0))
-                    .child(
-                        ScrollArea::new("showcase-scroll-classic")
-                            .max_width(px(360.0))
-                            .max_height(px(180.0))
-                            .child(make_tall()),
-                    )
-                    .child(note(
-                        theme,
-                        "Bar appears only when content overflows the 180px viewport; classic style reserves layout width. With max_height unset the area fills its bounded parent instead of growing to content.",
-                    )),
-            ))
-            .child(self.section(
-                "Overlay (no layout space consumed)",
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(theme.tokens.spacing(3.0))
-                    .child(
-                        ScrollArea::new("showcase-scroll-overlay")
-                            .max_width(px(360.0))
-                            .max_height(px(180.0))
-                            .scrollbar_style(ScrollbarStyle::Overlay)
-                            .child(make_tall()),
+            .child(
+                self.section(
+                    "Automatic",
+                    self.preview(
+                        div().w(px(360.0)).h(px(180.0)).child(
+                            ScrollArea::new("showcase-scroll-classic")
+                                .theme(theme.clone())
+                                .max_width(px(360.0))
+                                .max_height(px(180.0))
+                                .child(make_tall()),
+                        ),
                     ),
-            ))
-            .child(self.section(
-                "Always & AutoHide",
-                div()
-                    .flex()
-                    .flex_row()
-                    .flex_wrap()
-                    .gap(theme.tokens.spacing(6.0))
-                    .child(
+                ),
+            )
+            .child(
+                self.section(
+                    "Overlay scrollbar",
+                    self.preview(
+                        div().w(px(360.0)).h(px(180.0)).child(
+                            ScrollArea::new("showcase-scroll-overlay")
+                                .theme(theme.clone())
+                                .max_width(px(360.0))
+                                .max_height(px(180.0))
+                                .scrollbar_style(ScrollbarStyle::Overlay)
+                                .child(make_tall()),
+                        ),
+                    ),
+                ),
+            )
+            .child(
+                self.section(
+                    "Visibility",
+                    self.preview(
                         div()
                             .flex()
-                            .flex_col()
-                            .gap(theme.tokens.spacing(2.0))
-                            .child(caption(theme, "Always (short content still shows a full thumb)"))
-                            .child(
-                                ScrollArea::new("showcase-scroll-always")
-                                    .max_width(px(280.0))
-                                    .max_height(px(140.0))
-                                    .scrollbar_visibility(ScrollbarVisibility::Always)
-                                    .child(div().p(theme.tokens.spacing(3.0)).child("Short content")),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(theme.tokens.spacing(2.0))
-                            .child(caption(theme, "AutoHide (scroll/hover, fades after ~0.8s idle)"))
-                            .child(
-                                ScrollArea::new("showcase-scroll-autohide")
-                                    .max_width(px(280.0))
-                                    .max_height(px(140.0))
-                                    .scrollbar_visibility(ScrollbarVisibility::AutoHide)
-                                    .child(make_tall()),
-                            ),
-                    ),
-            ))
-            .child(self.section(
-                "Horizontal & both axes",
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(theme.tokens.spacing(4.0))
-                    .child(
-                        ScrollArea::new("showcase-scroll-horizontal")
-                            .horizontal()
-                            .max_width(px(360.0))
-                            .max_height(px(140.0))
-                            .child(make_wide()),
-                    )
-                    .child(
-                        ScrollArea::new("showcase-scroll-both")
-                            .both()
-                            .max_width(px(360.0))
-                            .max_height(px(160.0))
+                            .flex_row()
+                            .flex_wrap()
+                            .gap(theme.tokens.spacing(4.0))
                             .child(
                                 div()
-                                    .w(px(640.0))
-                                    .h(px(400.0))
+                                    .w(px(280.0))
                                     .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .child("Wide + tall content (both axes)"),
+                                    .flex_col()
+                                    .gap(theme.tokens.spacing(2.0))
+                                    .child(caption(theme, "Always"))
+                                    .child(
+                                        div().w(px(280.0)).h(px(140.0)).child(
+                                            ScrollArea::new("showcase-scroll-always")
+                                                .theme(theme.clone())
+                                                .max_width(px(280.0))
+                                                .max_height(px(140.0))
+                                                .scrollbar_visibility(ScrollbarVisibility::Always)
+                                                .child(
+                                                    div()
+                                                        .p(theme.tokens.spacing(3.0))
+                                                        .child("Short content"),
+                                                ),
+                                        ),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .w(px(280.0))
+                                    .flex()
+                                    .flex_col()
+                                    .gap(theme.tokens.spacing(2.0))
+                                    .child(caption(theme, "Auto-hide"))
+                                    .child(
+                                        div().w(px(280.0)).h(px(140.0)).child(
+                                            ScrollArea::new("showcase-scroll-autohide")
+                                                .theme(theme.clone())
+                                                .max_width(px(280.0))
+                                                .max_height(px(140.0))
+                                                .scrollbar_visibility(ScrollbarVisibility::AutoHide)
+                                                .child(make_tall()),
+                                        ),
+                                    ),
                             ),
                     ),
-            ))
+                ),
+            )
+            .child(
+                self.section(
+                    "Direction",
+                    self.preview(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(theme.tokens.spacing(4.0))
+                            .child(
+                                div().w(px(360.0)).h(px(140.0)).child(
+                                    ScrollArea::new("showcase-scroll-horizontal")
+                                        .theme(theme.clone())
+                                        .horizontal()
+                                        .max_width(px(360.0))
+                                        .max_height(px(140.0))
+                                        .child(make_wide()),
+                                ),
+                            )
+                            .child(
+                                div().w(px(360.0)).h(px(160.0)).child(
+                                    ScrollArea::new("showcase-scroll-both")
+                                        .theme(theme.clone())
+                                        .both()
+                                        .max_width(px(360.0))
+                                        .max_height(px(160.0))
+                                        .child(
+                                            div()
+                                                .w(px(640.0))
+                                                .h(px(400.0))
+                                                .flex()
+                                                .items_center()
+                                                .justify_center()
+                                                .child("Wide and tall content"),
+                                        ),
+                                ),
+                            ),
+                    ),
+                ),
+            )
     }
 }

@@ -33,8 +33,8 @@
 //! `GetSelection`/`SupportedTextSelection`. There is still no
 //! selection model — automation `SetTextSelection` remains
 //! `Unsupported` (no way to set a non-collapsed selection).
-//! OTP digits are not masked (visible in the boxes), so no
-//! password treatment applies.
+//! Digits are visible in the boxes unless `.masked(true)` is
+//! set (bullets, PIN-style); masking is presentation only.
 //!
 //! Automation writes: `SetText(String)` (UIA Value pattern —
 //! `SetValue` on an Edit control arrives as text) and
@@ -234,6 +234,7 @@ pub struct OTPInput {
     length: usize,
     value: String,
     handle: Option<OTPInputHandle>,
+    masked: bool,
     disabled: bool,
     focus_handle: Option<FocusHandle>,
     on_change: Option<OtpChangeHandler>,
@@ -272,6 +273,7 @@ impl OTPInput {
             length: 6,
             value: value.into(),
             handle: None,
+            masked: false,
             disabled: false,
             focus_handle: None,
             on_change: None,
@@ -308,6 +310,14 @@ impl OTPInput {
     #[must_use]
     pub fn length(mut self, length: usize) -> OTPInput {
         self.length = length.max(1);
+        self
+    }
+
+    /// Mask entered digits as bullets (PIN-style presentation;
+    /// the underlying value and accessibility text stay verbatim).
+    #[must_use]
+    pub fn masked(mut self, masked: bool) -> OTPInput {
+        self.masked = masked;
         self
     }
 
@@ -588,7 +598,11 @@ impl IntoElement for OTPInput {
                     },
                 );
             if let Some(digit) = digit {
-                bx = bx.child(digit.to_string());
+                bx = bx.child(if self.masked {
+                    "•".to_string()
+                } else {
+                    digit.to_string()
+                });
             }
             if !self.disabled {
                 let click_handle = self.handle.clone();

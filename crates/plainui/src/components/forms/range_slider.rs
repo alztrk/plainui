@@ -219,12 +219,16 @@ pub struct RangeSlider {
     high_accessible_label: Option<gpui::SharedString>,
     cursor: Option<gpui::CursorStyle>,
     on_change: Option<RangeSliderHandler>,
+    on_change_end: Option<RangeSliderHandler>,
     handle: Option<RangeSliderHandle>,
     styles: StyleProps,
     on_focus: Option<crate::components::focus_watcher::FocusHandler>,
     on_blur: Option<crate::components::focus_watcher::FocusHandler>,
     on_mouse_enter: Option<crate::components::focus_watcher::FocusHandler>,
     on_mouse_leave: Option<crate::components::focus_watcher::FocusHandler>,
+    min_distance: Option<f32>,
+    max_distance: Option<f32>,
+    range_drag: bool,
     active_thumb: RangeThumb,
     motion: Option<(
         crate::motion::AnimationConfig,
@@ -272,6 +276,7 @@ impl RangeSlider {
             high_accessible_label: None,
             cursor: None,
             on_change: None,
+            on_change_end: None,
             handle: None,
             styles: StyleProps::default(),
             accessibility: crate::accessibility::AccessibilityInfo::for_role(
@@ -281,6 +286,9 @@ impl RangeSlider {
             on_blur: None,
             on_mouse_enter: None,
             on_mouse_leave: None,
+            min_distance: None,
+            max_distance: None,
+            range_drag: true,
             active_thumb: RangeThumb::Low,
             motion: None,
             effect: None,
@@ -321,13 +329,48 @@ impl RangeSlider {
             .handle
             .as_ref()
             .map_or(self.value, RangeSliderHandle::get);
-        normalize_pair(self.min, self.max, self.step, raw)
+        normalize_pair(
+            self.min,
+            self.max,
+            self.step,
+            self.min_distance,
+            self.max_distance,
+            raw,
+        )
     }
 
     /// Snap values to multiples of `step` from `min` (must be > 0).
     #[must_use]
     pub fn step(mut self, step: f32) -> RangeSlider {
         self.step = Some(step).filter(|step| *step > 0.0);
+        self
+    }
+
+    /// Minimum distance between thumbs (low thumb stops this far
+    /// below high and vice versa). Negative values are ignored.
+    #[must_use]
+    pub fn min_distance(mut self, distance: f32) -> RangeSlider {
+        self.min_distance = Some(distance).filter(|d| *d >= 0.0);
+        self
+    }
+
+    /// Maximum distance between thumbs (moving one thumb away
+    /// from the other stops at this gap). Negative values and
+    /// values below the step are ignored; a max below an also-set
+    /// min yields to the min in normalization.
+    #[must_use]
+    pub fn max_distance(mut self, distance: f32) -> RangeSlider {
+        self.max_distance = Some(distance).filter(|d| *d > 0.0);
+        self
+    }
+
+    /// Dragging the selected range (pressing between the thumbs)
+    /// moves both thumbs together, preserving their distance.
+    /// Default `true`; `false` restores jump-nearest-thumb
+    /// behaviour everywhere on the track.
+    #[must_use]
+    pub fn range_drag(mut self, enabled: bool) -> RangeSlider {
+        self.range_drag = enabled;
         self
     }
 
@@ -396,6 +439,18 @@ impl RangeSlider {
         handler: impl Fn((f32, f32), &mut Window, &mut App) + 'static,
     ) -> RangeSlider {
         self.on_change = Some(Rc::new(handler));
+        self
+    }
+
+    /// Completion handler: fires once per completed interaction —
+    /// on pointer release after a drag/click, and immediately
+    /// after each keyboard adjustment (discrete commits).
+    #[must_use]
+    pub fn on_change_end(
+        mut self,
+        handler: impl Fn((f32, f32), &mut Window, &mut App) + 'static,
+    ) -> RangeSlider {
+        self.on_change_end = Some(Rc::new(handler));
         self
     }
 
@@ -600,6 +655,8 @@ fn thumb_semantic_handler(
     min: f32,
     max: f32,
     step: Option<f32>,
+    min_distance: Option<f32>,
+    max_distance: Option<f32>,
     disabled: bool,
     read_only: bool,
     current: (f32, f32),
@@ -617,7 +674,16 @@ fn thumb_semantic_handler(
             behavior = behavior.with_step(step);
         }
         let next_value = behavior.handle_action(action)?;
-        let next = move_thumb(min, max, step, current, thumb, next_value);
+        let next = move_thumb(
+            min,
+            max,
+            step,
+            min_distance,
+            max_distance,
+            current,
+            thumb,
+            next_value,
+        );
         commit_pair(&handle, &handler, current, next, window, cx);
         Ok(())
     })
@@ -674,10 +740,38 @@ fn snap_value(min: f32, max: f32, step: Option<f32>, fraction: f32) -> f32 {
 }
 
 /// Clamp, snap, and order a `(low, high)` pair.
-fn normalize_pair(min: f32, max: f32, step: Option<f32>, pair: (f32, f32)) -> (f32, f32) {
-    let lo = snap_one(min, max, step, pair.0);
-    let hi = snap_one(min, max, step, pair.1);
-    if lo <= hi { (lo, hi) } else { (hi, lo) }
+fn normalize_pair(
+    min: f32,
+    max: f32,
+    step: Option<f32>,
+    min_distance: Option<f32>,
+    max_distance: Option<f32>,
+    pair: (f32, f32),
+) -> (f32, f32) {
+    let mut lo = snap_one(min, max, step, pair.0);
+    let mut hi = snap_one(min, max, step, pair.1);
+    if lo > hi {
+        std::mem::swap(&mut lo, &mut hi);
+    }
+    if let Some(min_d) = min_distance {
+        if hi - lo < min_d {
+            // Expand high first, then pull low down.
+            hi = snap_one(min, max, step, (lo + min_d).min(max));
+            if hi - lo < min_d {
+                lo = snap_one(min, max, step, (hi - min_d).max(min));
+                hi = snap_one(min, max, step, lo + min_d);
+            }
+        }
+    }
+    if let Some(max_d) = max_distance {
+        if hi - lo > max_d {
+            hi = snap_one(min, max, step, lo + max_d);
+            if hi - lo < min_distance.unwrap_or(0.0) {
+                lo = snap_one(min, max, step, hi - min_distance.unwrap_or(0.0));
+            }
+        }
+    }
+    (lo, hi)
 }
 
 /// Move thumb `thumb` (0 = low, 1 = high) to `value` (snapped,
@@ -686,16 +780,57 @@ fn move_thumb(
     min: f32,
     max: f32,
     step: Option<f32>,
+    min_distance: Option<f32>,
+    max_distance: Option<f32>,
     pair: (f32, f32),
     thumb: usize,
     value: f32,
 ) -> (f32, f32) {
     let snapped = snap_one(min, max, step, value);
+    let min_d = min_distance.unwrap_or(0.0);
     if thumb == 0 {
-        (snapped.min(pair.1), pair.1)
+        let mut lo = snapped.min((pair.1 - min_d).max(min));
+        if let Some(max_d) = max_distance {
+            lo = lo.max((pair.1 - max_d).max(min));
+        }
+        (lo, pair.1)
     } else {
-        (pair.0, snapped.max(pair.0))
+        let mut hi = snapped.max((pair.0 + min_d).min(max));
+        if let Some(max_d) = max_distance {
+            hi = hi.min((pair.0 + max_d).min(max));
+        }
+        if hi < pair.0 {
+            hi = pair.0;
+        }
+        (pair.0, hi)
     }
+}
+
+/// Move both thumbs together (range drag): `grab_offset` is
+/// the pointer's distance from the low thumb at grab time,
+/// so the pair keeps its shape and distance, clamped inside
+/// `[min, max]` and re-normalized against step/distance
+/// policies at the end.
+fn move_range(
+    min: f32,
+    max: f32,
+    step: Option<f32>,
+    min_distance: Option<f32>,
+    max_distance: Option<f32>,
+    pair: (f32, f32),
+    grab_offset: f32,
+    value: f32,
+) -> (f32, f32) {
+    let distance = pair.1 - pair.0;
+    let lo = snap_one(min, max, step, value - grab_offset).min((max - distance).max(min));
+    normalize_pair(
+        min,
+        max,
+        step,
+        min_distance,
+        max_distance,
+        (lo, lo + distance),
+    )
 }
 
 /// Commit a candidate pair: write the handle (when
@@ -734,12 +869,15 @@ fn range_key_handler(
     layer: usize,
     key_handle: Option<RangeSliderHandle>,
     handler: Option<RangeSliderHandler>,
+    end_handler: Option<RangeSliderHandler>,
     key_active: Rc<Cell<usize>>,
     low_focus: Option<FocusHandle>,
     high_focus: Option<FocusHandle>,
     min: f32,
     max: f32,
     step: Option<f32>,
+    min_distance: Option<f32>,
+    max_distance: Option<f32>,
     disabled: bool,
     read_only: bool,
     current: (f32, f32),
@@ -774,14 +912,29 @@ fn range_key_handler(
         let next_value = match event.keystroke.key.as_str() {
             "left" | "down" => behavior.decrement(),
             "right" | "up" => behavior.increment(),
+            "pageup" => behavior.page_increment(),
+            "pagedown" => behavior.page_decrement(),
             "home" => behavior.home(),
             "end" => behavior.end(),
             _ => None,
         };
         if let Some(next_value) = next_value {
             key_active.set(thumb);
-            let next = move_thumb(min, max, step, current, thumb, next_value);
-            commit_pair(&key_handle, &handler, current, next, window, cx);
+            let next = move_thumb(
+                min,
+                max,
+                step,
+                min_distance,
+                max_distance,
+                current,
+                thumb,
+                next_value,
+            );
+            if commit_pair(&key_handle, &handler, current, next, window, cx) {
+                if let Some(end_handler) = &end_handler {
+                    end_handler(next, window, cx);
+                }
+            }
         }
     }
 }
@@ -1003,6 +1156,8 @@ impl IntoElement for RangeSlider {
             self.min,
             self.max,
             self.step,
+            self.min_distance,
+            self.max_distance,
             self.disabled,
             self.read_only,
             effective,
@@ -1014,6 +1169,8 @@ impl IntoElement for RangeSlider {
             self.min,
             self.max,
             self.step,
+            self.min_distance,
+            self.max_distance,
             self.disabled,
             self.read_only,
             effective,
@@ -1068,12 +1225,15 @@ impl IntoElement for RangeSlider {
                     1,
                     self.handle.clone(),
                     self.on_change.clone(),
+                    self.on_change_end.clone(),
                     active.clone(),
                     low_focus.clone(),
                     high_focus.clone(),
                     self.min,
                     self.max,
                     self.step,
+                    self.min_distance,
+                    self.max_distance,
                     self.disabled,
                     self.read_only,
                     effective,
@@ -1100,31 +1260,46 @@ impl IntoElement for RangeSlider {
                     0,
                     self.handle.clone(),
                     self.on_change.clone(),
+                    self.on_change_end.clone(),
                     active.clone(),
                     low_focus.clone(),
                     high_focus.clone(),
                     self.min,
                     self.max,
                     self.step,
+                    self.min_distance,
+                    self.max_distance,
                     self.disabled,
                     self.read_only,
                     effective,
                 ));
             }
         }
-        if !self.disabled && !self.read_only && (self.on_change.is_some() || self.handle.is_some())
+        if !self.disabled
+            && !self.read_only
+            && (self.on_change.is_some() || self.handle.is_some() || self.on_change_end.is_some())
         {
             let handler = self.on_change.clone();
+            let end_handler = self.on_change_end.clone();
             let slider_handle = self.handle.clone();
-            let (min, max, step) = (self.min, self.max, self.step);
+            let (min, max, step, min_distance, max_distance) = (
+                self.min,
+                self.max,
+                self.step,
+                self.min_distance,
+                self.max_distance,
+            );
             let value_at = RangeValueAt {
                 sink: bounds_sink.clone(),
                 min,
                 max,
                 step,
             };
+            let value_at_up = value_at.clone();
             let drag_active = active.clone();
             let drag_current = effective;
+            let range_grab: Rc<RefCell<Option<f32>>> = Rc::new(RefCell::new(None));
+            let range_drag_enabled = self.range_drag;
             element = element
                 .on_mouse_down(MouseButton::Left, {
                     let handler = handler.clone();
@@ -1132,6 +1307,7 @@ impl IntoElement for RangeSlider {
                     let value_at = value_at.clone();
                     let capture_owner = capture_owner.clone();
                     let drag_active = drag_active.clone();
+                    let range_grab = range_grab.clone();
                     move |event: &MouseDownEvent, window, cx| {
                         if !crate::pointer_capture::acquire(
                             window,
@@ -1141,6 +1317,22 @@ impl IntoElement for RangeSlider {
                             return;
                         }
                         if let Some(value) = value_at.compute(event.position) {
+                            // Pressing on the selected range (away
+                            // from both thumbs) grabs the range:
+                            // the pair then moves together.
+                            let thumb_dist = (value - drag_current.0)
+                                .abs()
+                                .min((value - drag_current.1).abs());
+                            let grab_threshold = step.unwrap_or(0.0).max((max - min) * 0.02);
+                            if range_drag_enabled
+                                && value > drag_current.0
+                                && value < drag_current.1
+                                && thumb_dist > grab_threshold
+                            {
+                                *range_grab.borrow_mut() = Some(value - drag_current.0);
+                                return;
+                            }
+                            *range_grab.borrow_mut() = None;
                             // Jump the nearer thumb.
                             let thumb = if (value - drag_current.0).abs()
                                 <= (value - drag_current.1).abs()
@@ -1150,7 +1342,16 @@ impl IntoElement for RangeSlider {
                                 1
                             };
                             drag_active.set(thumb);
-                            let next = move_thumb(min, max, step, drag_current, thumb, value);
+                            let next = move_thumb(
+                                min,
+                                max,
+                                step,
+                                min_distance,
+                                max_distance,
+                                drag_current,
+                                thumb,
+                                value,
+                            );
                             commit_pair(&slider_handle, &handler, drag_current, next, window, cx);
                         }
                     }
@@ -1162,6 +1363,7 @@ impl IntoElement for RangeSlider {
                     let handler = handler.clone();
                     let slider_handle = slider_handle.clone();
                     let drag_active = drag_active.clone();
+                    let range_grab = range_grab.clone();
                     let owner = capture_owner.clone();
                     move |event: &DragMoveEvent<RangeSliderDrag>, window, cx| {
                         if !crate::pointer_capture::is_owner(window, &owner) {
@@ -1170,19 +1372,122 @@ impl IntoElement for RangeSlider {
                         let Some(value) = value_at.compute(event.event.position) else {
                             return;
                         };
-                        let next =
-                            move_thumb(min, max, step, drag_current, drag_active.get(), value);
+                        let next = match *range_grab.borrow() {
+                            Some(grab_offset) => move_range(
+                                min,
+                                max,
+                                step,
+                                min_distance,
+                                max_distance,
+                                drag_current,
+                                grab_offset,
+                                value,
+                            ),
+                            None => move_thumb(
+                                min,
+                                max,
+                                step,
+                                min_distance,
+                                max_distance,
+                                drag_current,
+                                drag_active.get(),
+                                value,
+                            ),
+                        };
                         commit_pair(&slider_handle, &handler, drag_current, next, window, cx);
                     }
                 })
                 .on_mouse_up(MouseButton::Left, {
                     let capture_owner = capture_owner.clone();
-                    move |_event: &gpui::MouseUpEvent, window, _cx| {
-                        crate::pointer_capture::release(window, &capture_owner);
+                    let end_handler = end_handler.clone();
+                    let slider_handle = slider_handle.clone();
+                    let drag_current = drag_current;
+                    let drag_active = drag_active.clone();
+                    let range_grab = range_grab.clone();
+                    let value_at = value_at_up.clone();
+                    move |event: &gpui::MouseUpEvent, window, cx| {
+                        if crate::pointer_capture::release(window, &capture_owner) {
+                            if let Some(end_handler) = &end_handler {
+                                let pair = match &slider_handle {
+                                    Some(handle) => Some(handle.get()),
+                                    None => value_at.compute(event.position).map(|value| {
+                                        match *range_grab.borrow() {
+                                            Some(grab_offset) => move_range(
+                                                min,
+                                                max,
+                                                step,
+                                                min_distance,
+                                                max_distance,
+                                                drag_current,
+                                                grab_offset,
+                                                value,
+                                            ),
+                                            None => move_thumb(
+                                                min,
+                                                max,
+                                                step,
+                                                min_distance,
+                                                max_distance,
+                                                drag_current,
+                                                drag_active.get(),
+                                                value,
+                                            ),
+                                        }
+                                    }),
+                                };
+                                if let Some(pair) = pair {
+                                    end_handler(pair, window, cx);
+                                }
+                                *range_grab.borrow_mut() = None;
+                            }
+                        }
                     }
                 })
-                .on_mouse_up_out(MouseButton::Left, move |_, window, _| {
-                    crate::pointer_capture::release(window, &capture_owner);
+                .on_mouse_up_out(MouseButton::Left, {
+                    let capture_owner = capture_owner.clone();
+                    let end_handler = end_handler.clone();
+                    let slider_handle = slider_handle.clone();
+                    let drag_current = drag_current;
+                    let drag_active = drag_active.clone();
+                    let range_grab = range_grab.clone();
+                    let value_at = value_at_up.clone();
+                    move |event: &gpui::MouseUpEvent, window, cx| {
+                        if crate::pointer_capture::release(window, &capture_owner) {
+                            if let Some(end_handler) = &end_handler {
+                                let pair = match &slider_handle {
+                                    Some(handle) => Some(handle.get()),
+                                    None => value_at.compute(event.position).map(|value| {
+                                        match *range_grab.borrow() {
+                                            Some(grab_offset) => move_range(
+                                                min,
+                                                max,
+                                                step,
+                                                min_distance,
+                                                max_distance,
+                                                drag_current,
+                                                grab_offset,
+                                                value,
+                                            ),
+                                            None => move_thumb(
+                                                min,
+                                                max,
+                                                step,
+                                                min_distance,
+                                                max_distance,
+                                                drag_current,
+                                                drag_active.get(),
+                                                value,
+                                            ),
+                                        }
+                                    }),
+                                };
+                                if let Some(pair) = pair {
+                                    end_handler(pair, window, cx);
+                                }
+                                *range_grab.borrow_mut() = None;
+                            }
+                        }
+                    }
                 });
         }
         let element = self.styles.apply_all(element, &theme, self.disabled);

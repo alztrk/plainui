@@ -43,13 +43,14 @@ pub use data::{
     datagrid, fileexplorer, kanban, listview, propertygrid, scrollbar, table, treeview,
 };
 pub use display::{
-    alert, aspect_ratio, avatar, avatar_group, badge, card, carousel, chip, empty_state, image,
-    kbd, progress, rating, separator, skeleton, spinner, timeline, typography,
+    alert, aspect_ratio, avatar, avatar_group, badge, card, carousel, chip, circular_progress,
+    color_controls, empty_state, image, kbd, loading_overlay, progress, rating, separator,
+    skeleton, spinner, timeline, typography,
 };
 pub use forms::date_time;
 pub use forms::{
-    checkbox, label, listbox, number_input, radio, select, selectable_text, slider, switch,
-    text_input,
+    checkbox, field, label, listbox, number_input, radio, search_field, select, selectable_text,
+    slider, switch, text_input,
 };
 pub use navigation::{breadcrumb, collapsible, navigation_menu, pagination, stepper, tabs};
 pub(crate) use overlay_components::overlay_layer;
@@ -130,9 +131,15 @@ pub use display::badge::{Badge, BadgeConfig, BadgeSize, BadgeVariant};
 pub use display::card::{Card, CardConfig};
 pub use display::carousel::{Carousel, CarouselConfig, CarouselHandle, CarouselHandler};
 pub use display::chip::{Chip, ChipConfig, ChipRemoveHandler, ChipSize};
+pub use display::circular_progress::CircularProgress;
+pub use display::color_controls::{
+    ColorChangeHandler, ColorInput, ColorPalette, ColorPicker, ColorPickerHandle, ColorSwatch,
+    format_hex_color, normalize_color, parse_hex_color,
+};
 pub use display::empty_state::{EmptyState, EmptyStateConfig};
 pub use display::image::{Image, ImageConfig, ImageFit};
 pub use display::kbd::{Kbd, KbdConfig};
+pub use display::loading_overlay::LoadingOverlay;
 pub use display::progress::{ProgressBar, ProgressBarConfig};
 pub use display::rating::{Rating, RatingConfig, RatingHandle, RatingHandler, RatingPrecision};
 pub use display::separator::{Orientation, Separator, SeparatorConfig};
@@ -151,11 +158,18 @@ pub use forms::combobox::{
     ComboboxHighlightHandler, ComboboxOpenHandler,
 };
 pub use forms::date_time::{
-    Calendar, CalendarConfig, CalendarHandle, DateChangeHandler, DateClearHandler,
-    DateFocusChangeHandler, DateMonthChangeHandler, DatePicker, DatePickerConfig, DatePickerHandle,
-    DateRangeChangeHandler, DateRangeHandle, DateRangePicker, DateRangePickerConfig,
-    DateSelectHandler, DisabledDatePredicate, PendingStartHandler, PickerOpenHandler, PlainDate,
-    PlainTime, TimeChangeHandler, TimePicker, TimePickerConfig, TimePickerHandle, Weekday,
+    Calendar, CalendarConfig, CalendarHandle, CalendarView, CalendarViewChangeHandler,
+    CalendarViewHandle, DateChangeHandler, DateClearHandler, DateFocusChangeHandler,
+    DateMonthChangeHandler, DatePicker, DatePickerConfig, DatePickerHandle, DateRangeChangeHandler,
+    DateRangeHandle, DateRangePicker, DateRangePickerConfig, DateSelectHandler,
+    DisabledDatePredicate, PendingStartHandler, PickerOpenHandler, PlainDate, PlainTime,
+    TimeChangeHandler, TimePicker, TimePickerConfig, TimePickerHandle, Weekday,
+};
+pub use forms::editable_text::{EditableCommitHandler, EditableTextState};
+pub use forms::field::{Field, FieldGroup};
+pub use forms::file_input::{Dropzone, FileInputSelectHandler, FileInputState};
+pub use forms::hotkey_input::{
+    HotkeyChangeHandler, HotkeyInputState, format_hotkey, is_modifier_only,
 };
 pub use forms::input_group::{InputGroup, InputGroupConfig};
 pub use forms::label::{Label, LabelConfig};
@@ -168,16 +182,23 @@ pub use forms::multi_select::{
 pub use forms::number_input::{NumberHandler, NumberInputConfig, NumberInputState};
 pub use forms::otp_input::{OTPInput, OTPInputConfig};
 pub use forms::password_input::{PasswordInputConfig, PasswordInputState};
+pub use forms::pin_input::{PinInput, PinInputHandle};
 pub use forms::radio::{RadioButton, RadioConfig, RadioGroup, RadioGroupHandle};
 pub use forms::range_slider::{RangeSlider, RangeSliderConfig};
-pub use forms::select::{Select, SelectConfig, SelectHandle};
+pub use forms::search_field::{
+    SearchChangeHandler, SearchClearHandler, SearchFieldState, SearchSubmitHandler,
+};
+pub use forms::select::{Select, SelectConfig, SelectGroup, SelectHandle};
 pub use forms::selectable_text::{SelectableTextConfig, SelectableTextState};
 pub use forms::slider::{Slider, SliderConfig, SliderDragPolicy, SliderHandle};
 pub use forms::switch::{Switch, SwitchConfig, SwitchHandle};
+pub use forms::tags_input::{TagsChangeHandler, TagsInputState};
 pub use forms::text_input::{
     Input, TextInputConfig, TextInputState, Textarea, ValidationState,
     bind_keys as bind_text_input_keys,
 };
+pub use forms::transfer_list::{TransferChangeHandler, TransferListState};
+pub use forms::tree_select::{TreeSelectChangeHandler, TreeSelectState};
 pub use navigation::breadcrumb::{
     Breadcrumb, BreadcrumbClickHandler, BreadcrumbConfig, BreadcrumbItem,
 };

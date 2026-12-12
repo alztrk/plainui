@@ -1886,12 +1886,8 @@ impl GpuiElement for DataGridElement {
         let mut child = (self.build)(widths, order, id.cloned(), window, cx);
         let child_layout = child.request_layout(window, cx);
         self.child = Some(child);
-        let mut style = gpui::Style::default();
-        style.position = gpui::Position::Relative;
-        style.display = gpui::Display::Flex;
-        style.size.width = gpui::relative(1.0).into();
-        style.size.height = gpui::relative(1.0).into();
-        (window.request_layout(style, [child_layout], cx), ())
+        // Preserve the caller's bounds so the virtualized body receives a real viewport.
+        (child_layout, ())
     }
 
     fn prepaint(
@@ -3014,7 +3010,14 @@ impl IntoElement for DataGrid {
                         .id((comp_id.clone(), "scroll-x"))
                         .overflow_x_scroll()
                         .h_full()
-                        .child(div().w(content_width).h_full().child(main_column))
+                        .child(
+                            div()
+                                .w(content_width)
+                                .h_full()
+                                .flex()
+                                .flex_col()
+                                .child(main_column),
+                        )
                 } else {
                     let mut frozen_column = div()
                         .flex()
@@ -3044,7 +3047,12 @@ impl IntoElement for DataGrid {
                                 .min_h(px(0.0))
                                 .h_full()
                                 .child(
-                                    div().w(px(rest_width.max(1.0))).h_full().child(main_column),
+                                    div()
+                                        .w(px(rest_width.max(1.0)))
+                                        .h_full()
+                                        .flex()
+                                        .flex_col()
+                                        .child(main_column),
                                 ),
                         )
                 };

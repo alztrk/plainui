@@ -40,7 +40,7 @@ use gpui::{
     IntoElement, KeyDownEvent, ParentElement, Stateful, StatefulInteractiveElement, Styled, Window,
     div,
 };
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 // ---------------------------------------------------------------------------
@@ -662,6 +662,7 @@ pub struct CalShared {
     value: Option<PlainDate>,
     month: PlainDate,
     focused: PlainDate,
+    view: CalendarView,
 }
 
 impl CalShared {
@@ -671,10 +672,12 @@ impl CalShared {
             value,
             month: anchor.first_of_month(),
             focused: anchor,
+            view: CalendarView::Day,
         }
     }
 
     fn set_value(&mut self, value: Option<PlainDate>) {
+        self.view = CalendarView::Day;
         self.value = value;
         if let Some(date) = value {
             self.month = date.first_of_month();
@@ -810,6 +813,67 @@ impl DateRangeHandle {
 // Calendar core rendering (shared by Calendar and the pickers)
 // ---------------------------------------------------------------------------
 
+/// Calendar drill-down view: day grid, month picker, or year
+/// picker. Clicking the header cycles Day -> Month -> Year ->
+/// Day; in Month view the arrows step years and in Year view
+/// they step decades. Only single-calendar (`NavMode::Both`)
+/// surfaces switch views.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum CalendarView {
+    /// Day cells of one month (default).
+    #[default]
+    Day,
+    /// Twelve month cells of one year.
+    Month,
+    /// Twelve year cells around the current decade.
+    Year,
+}
+
+impl CalendarView {
+    /// Next drill level when the header is clicked.
+    #[must_use]
+    pub const fn next(self) -> CalendarView {
+        match self {
+            CalendarView::Day => CalendarView::Month,
+            CalendarView::Month => CalendarView::Year,
+            CalendarView::Year => CalendarView::Day,
+        }
+    }
+}
+
+/// View-change handler receiving the new [`CalendarView`].
+pub type CalendarViewChangeHandler = Rc<dyn Fn(CalendarView, &mut Window, &mut App) + 'static>;
+
+/// Shared view-mode state for controlled calendars/pickers
+/// (uncontrolled handles carry the view in their shared state).
+#[derive(Clone, Debug)]
+pub struct CalendarViewHandle(pub Rc<Cell<CalendarView>>);
+
+impl CalendarViewHandle {
+    /// New handle in day view.
+    #[must_use]
+    pub fn new() -> CalendarViewHandle {
+        CalendarViewHandle(Rc::new(Cell::new(CalendarView::Day)))
+    }
+
+    /// Current view.
+    #[must_use]
+    pub fn get(&self) -> CalendarView {
+        self.0.get()
+    }
+
+    /// Set the view.
+    pub fn set(&self, view: CalendarView) {
+        self.0.set(view);
+    }
+}
+
+impl Default for CalendarViewHandle {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// Which month-navigation buttons the header shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum NavMode {
@@ -841,6 +905,8 @@ struct CalCore {
     on_commit: Option<DateSelectHandler>,
     on_month_change: Option<DateMonthChangeHandler>,
     on_focus_change: Option<DateFocusChangeHandler>,
+    view_mode: CalendarView,
+    on_view_change: Option<CalendarViewChangeHandler>,
 }
 
 fn date_enabled(
@@ -901,19 +967,65 @@ fn render_calendar(core: CalCore) -> Stateful<Div> {
         on_commit,
         on_month_change,
         on_focus_change,
+        view_mode,
+        on_view_change,
     } = core;
     let tokens = &theme.tokens;
     let colors = &theme.colors;
     let month = month.first_of_month();
     let cell = tokens.spacing(8.0);
 
-    let prev_month = month.add_months(-1);
-    let next_month = month.add_months(1);
+    // Drill-down view (single calendars only): header arrows
+    // step months in Day view, years in Month view, decades in
+    // Year view.
+    let view = if nav == NavMode::Both {
+        view_mode
+    } else {
+        CalendarView::Day
+    };
+    let (prev_target_month, prev_target_focus, next_target_month, next_target_focus) = match view {
+        CalendarView::Day => (
+            month.add_months(-1),
+            find_enabled(
+                focused.add_months(-1),
+                -1,
+                min_date,
+                max_date,
+                &disabled_pred,
+            ),
+            month.add_months(1),
+            find_enabled(focused.add_months(1), 1, min_date, max_date, &disabled_pred),
+        ),
+        CalendarView::Month => (
+            month.add_years(-1),
+            find_enabled(
+                focused.add_years(-1),
+                -1,
+                min_date,
+                max_date,
+                &disabled_pred,
+            ),
+            month.add_years(1),
+            find_enabled(focused.add_years(1), 1, min_date, max_date, &disabled_pred),
+        ),
+        CalendarView::Year => (
+            month.add_years(-10),
+            find_enabled(
+                focused.add_years(-10),
+                -1,
+                min_date,
+                max_date,
+                &disabled_pred,
+            ),
+            month.add_years(10),
+            find_enabled(focused.add_years(10), 1, min_date, max_date, &disabled_pred),
+        ),
+    };
     let prev_disabled = disabled
-        || min_date.is_some_and(|lo| prev_month.last_of_month() < lo)
+        || min_date.is_some_and(|lo| prev_target_month.last_of_month() < lo)
         || on_month_change.is_none();
     let next_disabled = disabled
-        || max_date.is_some_and(|hi| next_month.first_of_month() > hi)
+        || max_date.is_some_and(|hi| next_target_month.first_of_month() > hi)
         || on_month_change.is_none();
 
     let header = div()
@@ -925,14 +1037,8 @@ fn render_calendar(core: CalCore) -> Stateful<Div> {
             NavMode::Both | NavMode::PrevOnly => {
                 let handler = on_month_change.clone();
                 let focus_handler = on_focus_change.clone();
-                let target_month = prev_month;
-                let target_focused = find_enabled(
-                    focused.add_months(-1),
-                    -1,
-                    min_date,
-                    max_date,
-                    &disabled_pred,
-                );
+                let target_month = prev_target_month;
+                let target_focused = prev_target_focus;
                 crate::components::button::Button::with_id((id.clone(), "prev"), "‹")
                     .theme(theme.clone())
                     .variant(crate::components::button::ButtonVariant::Ghost)
@@ -950,29 +1056,52 @@ fn render_calendar(core: CalCore) -> Stateful<Div> {
             }
             NavMode::NextOnly => div().w(cell).h(cell).into_any_element(),
         })
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .justify_center()
-                .typography_token(tokens, TextSize::Base, Weight::Normal, LineHeight::Snug)
-                .text_theme(
-                    &theme,
-                    if disabled {
-                        SemanticColor::DisabledForeground
-                    } else {
-                        SemanticColor::Foreground
-                    },
-                )
-                .child(month.format_month_year()),
-        )
+        .child({
+            let decade_start = month.year - month.year.rem_euclid(10);
+            let label = match view {
+                CalendarView::Day => month.format_month_year(),
+                CalendarView::Month => month.year.to_string(),
+                CalendarView::Year => format!("{decade_start} \u{2013} {}", decade_start + 9),
+            };
+            let base = || {
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .typography_token(tokens, TextSize::Base, Weight::Normal, LineHeight::Snug)
+                    .text_theme(
+                        &theme,
+                        if disabled {
+                            SemanticColor::DisabledForeground
+                        } else {
+                            SemanticColor::Foreground
+                        },
+                    )
+                    .child(label.clone())
+            };
+            if !disabled && let Some(handler) = &on_view_change {
+                let handler = handler.clone();
+                let next_view = view.next();
+                let hover_bg = colors.get(SemanticColor::Muted);
+                base()
+                    .id((id.clone(), "view-switch"))
+                    .px(tokens.spacing(2.0))
+                    .py(tokens.spacing(0.5))
+                    .rounded_token(tokens, Radius::Sm)
+                    .cursor(gpui::CursorStyle::PointingHand)
+                    .hover(move |style| style.bg(hover_bg))
+                    .on_click(move |_event, window, cx| handler(next_view, window, cx))
+                    .into_any_element()
+            } else {
+                base().into_any_element()
+            }
+        })
         .child(match nav {
             NavMode::Both | NavMode::NextOnly => {
                 let handler = on_month_change.clone();
                 let focus_handler = on_focus_change.clone();
-                let target_month = next_month;
-                let target_focused =
-                    find_enabled(focused.add_months(1), 1, min_date, max_date, &disabled_pred);
+                let target_month = next_target_month;
+                let target_focused = next_target_focus;
                 crate::components::button::Button::with_id((id.clone(), "next"), "›")
                     .theme(theme.clone())
                     .variant(crate::components::button::ButtonVariant::Ghost)
@@ -1174,18 +1303,294 @@ fn render_calendar(core: CalCore) -> Stateful<Div> {
         }
     }
 
+    // Body by view: day grid, month picker, or year picker.
+    // Month/year cells reuse the day-cell colour language
+    // (primary = current period, primary border = today).
+    let body_grid: Div = match view {
+        CalendarView::Day => div().flex().flex_col().child(weekday_row).child(grid),
+        CalendarView::Month => {
+            let mut mg = div().flex().flex_col().gap(tokens.spacing(1.0));
+            for row_i in 0..4_u32 {
+                let mut r = div().flex().flex_row().gap(tokens.spacing(1.0));
+                for col_i in 0..3_u32 {
+                    let m = row_i * 3 + col_i + 1;
+                    let first = PlainDate {
+                        year: month.year,
+                        month: m,
+                        day: 1,
+                    };
+                    let last = first.last_of_month();
+                    let cell_disabled = disabled
+                        || max_date.is_some_and(|hi| first > hi)
+                        || min_date.is_some_and(|lo| last < lo);
+                    let is_view_month = m == month.month;
+                    let is_today_month = today.year == month.year && today.month == m;
+                    let (bg, fg, border) = if cell_disabled {
+                        (
+                            Hsla {
+                                a: 0.0,
+                                ..colors.primary
+                            },
+                            colors.get(SemanticColor::DisabledForeground),
+                            Hsla {
+                                a: 0.0,
+                                ..colors.focus_ring
+                            },
+                        )
+                    } else if is_view_month {
+                        (
+                            colors.primary,
+                            colors.primary_foreground,
+                            Hsla {
+                                a: 0.0,
+                                ..colors.focus_ring
+                            },
+                        )
+                    } else if is_today_month {
+                        (
+                            Hsla {
+                                a: 0.0,
+                                ..colors.primary
+                            },
+                            colors.get(SemanticColor::Foreground),
+                            colors.primary,
+                        )
+                    } else {
+                        (
+                            Hsla {
+                                a: 0.0,
+                                ..colors.primary
+                            },
+                            colors.get(SemanticColor::Foreground),
+                            Hsla {
+                                a: 0.0,
+                                ..colors.focus_ring
+                            },
+                        )
+                    };
+                    let mut cell_el = div()
+                        .id((id.clone(), format!("month-{m}")))
+                        .w(cell * 2.25)
+                        .h(cell)
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded_token(tokens, Radius::Sm)
+                        .border_1()
+                        .border_color(border)
+                        .bg(bg)
+                        .typography_token(tokens, TextSize::Base, Weight::Normal, LineHeight::Snug)
+                        .text_color(fg)
+                        .cursor(if cell_disabled {
+                            gpui::CursorStyle::OperationNotAllowed
+                        } else {
+                            gpui::CursorStyle::PointingHand
+                        })
+                        .child(MONTH_NAMES[(m - 1) as usize][..3].to_string());
+                    if !cell_disabled {
+                        let hover_bg = colors.get(SemanticColor::Muted);
+                        cell_el = cell_el.hover(move |style| style.bg(hover_bg));
+                        let month_handler = on_month_change.clone();
+                        let focus_handler = on_focus_change.clone();
+                        let view_handler = on_view_change.clone();
+                        let target_month = first;
+                        let target_focused = find_enabled(
+                            PlainDate {
+                                year: month.year,
+                                month: m,
+                                day: focused.day.min(last.day),
+                            },
+                            1,
+                            min_date,
+                            max_date,
+                            &disabled_pred,
+                        );
+                        cell_el = cell_el.on_click(move |_event, window, cx| {
+                            if let Some(h) = &month_handler {
+                                h(target_month, window, cx);
+                            }
+                            if let Some(h) = &focus_handler {
+                                h(target_focused, window, cx);
+                            }
+                            if let Some(h) = &view_handler {
+                                h(CalendarView::Day, window, cx);
+                            }
+                        });
+                    }
+                    let mut info = AccessibilityInfo::for_role(SemanticRole::GridCell);
+                    info.name =
+                        Some(format!("{} {}", MONTH_NAMES[(m - 1) as usize], month.year).into());
+                    info.selected = Some(is_view_month);
+                    info.disabled = cell_disabled;
+                    let cell_el = crate::accessibility::wrap_accessible(
+                        cell_el.into_any_element(),
+                        info,
+                        None,
+                    );
+                    r = r.child(cell_el);
+                }
+                mg = mg.child(r);
+            }
+            mg
+        }
+        CalendarView::Year => {
+            let decade_start = month.year - month.year.rem_euclid(10);
+            let mut yg = div().flex().flex_col().gap(tokens.spacing(1.0));
+            for row_i in 0..4_u32 {
+                let mut r = div().flex().flex_row().gap(tokens.spacing(1.0));
+                for col_i in 0..3_u32 {
+                    let y = decade_start - 1 + (row_i * 3 + col_i) as i32;
+                    let first = PlainDate {
+                        year: y,
+                        month: 1,
+                        day: 1,
+                    };
+                    let last = PlainDate {
+                        year: y,
+                        month: 12,
+                        day: 31,
+                    };
+                    let cell_disabled = disabled
+                        || max_date.is_some_and(|hi| first > hi)
+                        || min_date.is_some_and(|lo| last < lo);
+                    let out_of_decade = y < decade_start || y > decade_start + 9;
+                    let is_current_year = y == month.year;
+                    let is_today_year = y == today.year;
+                    let (bg, fg, border) = if cell_disabled {
+                        (
+                            Hsla {
+                                a: 0.0,
+                                ..colors.primary
+                            },
+                            colors.get(SemanticColor::DisabledForeground),
+                            Hsla {
+                                a: 0.0,
+                                ..colors.focus_ring
+                            },
+                        )
+                    } else if is_current_year {
+                        (
+                            colors.primary,
+                            colors.primary_foreground,
+                            Hsla {
+                                a: 0.0,
+                                ..colors.focus_ring
+                            },
+                        )
+                    } else if is_today_year {
+                        (
+                            Hsla {
+                                a: 0.0,
+                                ..colors.primary
+                            },
+                            colors.get(SemanticColor::Foreground),
+                            colors.primary,
+                        )
+                    } else if out_of_decade {
+                        (
+                            Hsla {
+                                a: 0.0,
+                                ..colors.primary
+                            },
+                            colors.get(SemanticColor::MutedForeground),
+                            Hsla {
+                                a: 0.0,
+                                ..colors.focus_ring
+                            },
+                        )
+                    } else {
+                        (
+                            Hsla {
+                                a: 0.0,
+                                ..colors.primary
+                            },
+                            colors.get(SemanticColor::Foreground),
+                            Hsla {
+                                a: 0.0,
+                                ..colors.focus_ring
+                            },
+                        )
+                    };
+                    let mut cell_el = div()
+                        .id((id.clone(), format!("year-{y}")))
+                        .w(cell * 2.25)
+                        .h(cell)
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded_token(tokens, Radius::Sm)
+                        .border_1()
+                        .border_color(border)
+                        .bg(bg)
+                        .typography_token(tokens, TextSize::Base, Weight::Normal, LineHeight::Snug)
+                        .text_color(fg)
+                        .cursor(if cell_disabled {
+                            gpui::CursorStyle::OperationNotAllowed
+                        } else {
+                            gpui::CursorStyle::PointingHand
+                        })
+                        .child(y.to_string());
+                    if !cell_disabled {
+                        let hover_bg = colors.get(SemanticColor::Muted);
+                        cell_el = cell_el.hover(move |style| style.bg(hover_bg));
+                        let month_handler = on_month_change.clone();
+                        let focus_handler = on_focus_change.clone();
+                        let view_handler = on_view_change.clone();
+                        let target_month = PlainDate {
+                            year: y,
+                            month: month.month,
+                            day: 1,
+                        };
+                        let target_focused = find_enabled(
+                            focused.add_years(y - focused.year),
+                            1,
+                            min_date,
+                            max_date,
+                            &disabled_pred,
+                        );
+                        cell_el = cell_el.on_click(move |_event, window, cx| {
+                            if let Some(h) = &month_handler {
+                                h(target_month, window, cx);
+                            }
+                            if let Some(h) = &focus_handler {
+                                h(target_focused, window, cx);
+                            }
+                            if let Some(h) = &view_handler {
+                                h(CalendarView::Month, window, cx);
+                            }
+                        });
+                    }
+                    let mut info = AccessibilityInfo::for_role(SemanticRole::GridCell);
+                    info.name = Some(y.to_string().into());
+                    info.selected = Some(is_current_year);
+                    info.disabled = cell_disabled;
+                    let cell_el = crate::accessibility::wrap_accessible(
+                        cell_el.into_any_element(),
+                        info,
+                        None,
+                    );
+                    r = r.child(cell_el);
+                }
+                yg = yg.child(r);
+            }
+            yg
+        }
+    };
+
     let mut container = div()
         .id(id.clone())
         .flex()
         .flex_col()
         .gap(tokens.spacing(1.0))
         .child(header)
-        .child(weekday_row)
-        .child(grid);
+        .child(body_grid);
 
     // Keyboard: arrows move by day/week, PageUp/PageDown by month,
     // Home/End to month bounds, Enter/Space selects the focused day.
-    if !disabled && let Some(handle) = &focus_handle {
+    if !disabled
+        && view == CalendarView::Day
+        && let Some(handle) = &focus_handle
+    {
         container = container.track_focus(handle).tab_stop(true);
         let ring = colors.focus_ring;
         container = container.focus(move |style| style.border_color(ring));
@@ -1330,6 +1735,31 @@ fn wrap_focus_for_cal(
         }
         (None, user) => user.clone(),
     }
+}
+
+/// Wrap a user view-change handler so uncontrolled handle /
+/// view-handle state is updated first (mirrors the other
+/// calendar wrappers).
+fn wrap_view_for_cal(
+    handle: Option<CalendarHandle>,
+    view_handle: Option<CalendarViewHandle>,
+    user: Option<CalendarViewChangeHandler>,
+) -> Option<CalendarViewChangeHandler> {
+    if handle.is_none() && view_handle.is_none() && user.is_none() {
+        return None;
+    }
+    Some(Rc::new(move |view, window, cx| {
+        if let Some(h) = &handle {
+            h.0.borrow_mut().view = view;
+        }
+        if let Some(vh) = &view_handle {
+            vh.set(view);
+        }
+        if let Some(u) = &user {
+            u(view, window, cx);
+        }
+        crate::motion::request_frame_coalesced(window);
+    }))
 }
 
 fn wrap_commit_for_cal(
@@ -1518,6 +1948,8 @@ pub struct Calendar {
     on_select: Option<DateSelectHandler>,
     on_month_change: Option<DateMonthChangeHandler>,
     on_focus_date_change: Option<DateFocusChangeHandler>,
+    view_handle: Option<CalendarViewHandle>,
+    on_view_change: Option<CalendarViewChangeHandler>,
     styles: StyleProps,
     accessibility: AccessibilityInfo,
     motion: Option<(
@@ -1557,6 +1989,8 @@ impl Calendar {
             on_select: None,
             on_month_change: None,
             on_focus_date_change: None,
+            view_handle: None,
+            on_view_change: None,
             styles: StyleProps::default(),
             accessibility: AccessibilityInfo::for_role(SemanticRole::Grid),
             motion: None,
@@ -1592,6 +2026,27 @@ impl Calendar {
     }
 
     common_builders!(Calendar);
+
+    /// Shared view-mode state for controlled use (day/month/year
+    /// drill-down). Uncontrolled calendars carry the view in
+    /// their handle and ignore this.
+    #[must_use]
+    pub fn view_handle(mut self, handle: CalendarViewHandle) -> Calendar {
+        self.view_handle = Some(handle);
+        self
+    }
+
+    /// View-change handler (header click cycles day -> month ->
+    /// year). Also fired in uncontrolled mode after the handle
+    /// state updates.
+    #[must_use]
+    pub fn on_view_change(
+        mut self,
+        handler: impl Fn(CalendarView, &mut Window, &mut App) + 'static,
+    ) -> Calendar {
+        self.on_view_change = Some(std::rc::Rc::new(handler));
+        self
+    }
 
     /// Apply a reusable [`CalendarConfig`]: only set fields are applied;
     /// later builders override the config. Constructors auto-apply the
@@ -1738,6 +2193,18 @@ impl IntoElement for Calendar {
         let on_month_change = wrap_month_for_cal(self.handle.clone(), self.on_month_change.clone());
         let on_focus_change =
             wrap_focus_for_cal(self.handle.clone(), self.on_focus_date_change.clone());
+        let view_mode = if let Some(handle) = &self.handle {
+            handle.0.borrow().view
+        } else if let Some(view_handle) = &self.view_handle {
+            view_handle.get()
+        } else {
+            CalendarView::Day
+        };
+        let on_view_change = wrap_view_for_cal(
+            self.handle.clone(),
+            self.view_handle.clone(),
+            self.on_view_change.clone(),
+        );
 
         let mut a11y_info = self.accessibility.clone();
         a11y_info.disabled = self.disabled;
@@ -1762,6 +2229,8 @@ impl IntoElement for Calendar {
             on_commit,
             on_month_change,
             on_focus_change,
+            view_mode,
+            on_view_change,
         });
         let core = self.styles.apply_all(core, &theme, self.disabled);
         let comp_id = self.id.clone();
@@ -2131,6 +2600,8 @@ pub struct DatePicker {
     on_open_change: Option<PickerOpenHandler>,
     on_month_change: Option<DateMonthChangeHandler>,
     on_focus_date_change: Option<DateFocusChangeHandler>,
+    view_handle: Option<CalendarViewHandle>,
+    on_view_change: Option<CalendarViewChangeHandler>,
     styles: StyleProps,
     accessibility: AccessibilityInfo,
     motion: Option<(
@@ -2174,6 +2645,8 @@ impl DatePicker {
             on_open_change: None,
             on_month_change: None,
             on_focus_date_change: None,
+            view_handle: None,
+            on_view_change: None,
             styles: StyleProps::default(),
             accessibility: AccessibilityInfo::for_role(SemanticRole::ComboBox),
             motion: None,
@@ -2212,6 +2685,24 @@ impl DatePicker {
     }
 
     common_builders!(DatePicker);
+
+    /// Shared view-mode state for controlled use (see `Calendar`).
+    #[must_use]
+    pub fn view_handle(mut self, handle: CalendarViewHandle) -> DatePicker {
+        self.view_handle = Some(handle);
+        self
+    }
+
+    /// View-change handler (header click cycles day -> month ->
+    /// year in the popup calendar).
+    #[must_use]
+    pub fn on_view_change(
+        mut self,
+        handler: impl Fn(CalendarView, &mut Window, &mut App) + 'static,
+    ) -> DatePicker {
+        self.on_view_change = Some(std::rc::Rc::new(handler));
+        self
+    }
 
     /// Apply a reusable [`DatePickerConfig`]: only set fields are applied;
     /// later builders override the config. Constructors auto-apply the
@@ -2402,10 +2893,18 @@ impl IntoElement for DatePicker {
         // Month/focus wrappers for the popover calendar.
         let dp_handle = self.handle.clone().map(|h| CalendarHandle(h.0.clone()));
         let on_month_change = wrap_month_for_cal(dp_handle.clone(), self.on_month_change.clone());
-        let on_focus_change = wrap_focus_for_cal(dp_handle, self.on_focus_date_change.clone());
+        let on_focus_change =
+            wrap_focus_for_cal(dp_handle.clone(), self.on_focus_date_change.clone());
 
         let pop_id = self.id.clone();
         let cal_id: ElementId = (pop_id.clone(), "calendar").into();
+        let view_handle_dp = self.view_handle.clone();
+        let on_view_change_dp = wrap_view_for_cal(
+            dp_handle.clone(),
+            self.view_handle.clone(),
+            self.on_view_change.clone(),
+        );
+        let dp_view_handle = dp_handle.clone();
         let min_date = self.min_date;
         let max_date = self.max_date;
         let pred = self.disabled_pred.clone();
@@ -2425,6 +2924,13 @@ impl IntoElement for DatePicker {
                             );
                         })
                     });
+                let view_mode = if let Some(handle) = &dp_view_handle {
+                    handle.0.borrow().view
+                } else if let Some(view_handle) = &view_handle_dp {
+                    view_handle.get()
+                } else {
+                    CalendarView::Day
+                };
                 let core = render_calendar(CalCore {
                     id: cal_id.clone(),
                     theme: ctx.theme.clone(),
@@ -2444,6 +2950,8 @@ impl IntoElement for DatePicker {
                     on_commit: commit,
                     on_month_change: on_month_change.clone(),
                     on_focus_change: on_focus_change.clone(),
+                    view_mode,
+                    on_view_change: on_view_change_dp.clone(),
                 });
                 let mut element = picker_panel(&ctx.theme)
                     .child(core.into_any_element())
@@ -3725,6 +4233,8 @@ impl IntoElement for DateRangePicker {
                     on_commit: Some(commit.clone()),
                     on_month_change: on_month_change.clone(),
                     on_focus_change: on_focus_change.clone(),
+                    view_mode: CalendarView::Day,
+                    on_view_change: None,
                 });
                 let right = render_calendar(CalCore {
                     id: right_id.clone(),
@@ -3745,6 +4255,8 @@ impl IntoElement for DateRangePicker {
                     on_commit: Some(commit),
                     on_month_change: on_month_change.clone(),
                     on_focus_change: on_focus_change.clone(),
+                    view_mode: CalendarView::Day,
+                    on_view_change: None,
                 });
 
                 let mut panel = picker_panel(theme)

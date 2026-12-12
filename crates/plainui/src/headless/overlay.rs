@@ -955,9 +955,38 @@ pub enum OverlayKind {
 }
 
 struct StackEntry {
-    path: Vec<ElementId>,
+    /// Stable identity: the layer's element path with GPUI's
+    /// per-frame generated segments (`"plainui-generated"`
+    /// positional counters, which shift whenever the tree shape
+    /// changes) removed. Explicit ids and entity `View` segments
+    /// are stable across renders, so two `Select("language")`
+    /// controls under different stable parents (explicit ids or
+    /// entity views) get distinct keys without any global manual
+    /// id generation. When every segment is generated, the key
+    /// falls back to the full path (previous behaviour).
+    /// Reusable containers should carry a stable id or be entity
+    /// views for full separation — the same rule GPUI element
+    /// state already imposes.
+    key: Vec<ElementId>,
     kind: OverlayKind,
     generation: u64,
+}
+
+fn is_generated_segment(id: &ElementId) -> bool {
+    matches!(id, ElementId::NamedInteger(name, _) if name.as_ref() == "plainui-generated")
+}
+
+fn stack_key(path: &[ElementId]) -> Vec<ElementId> {
+    let stable: Vec<ElementId> = path
+        .iter()
+        .filter(|segment| !is_generated_segment(segment))
+        .cloned()
+        .collect();
+    if stable.is_empty() {
+        path.to_vec()
+    } else {
+        stable
+    }
 }
 
 thread_local! {
@@ -966,18 +995,24 @@ thread_local! {
 }
 
 /// Push an overlay onto its window's stack (called on open
-/// transition). Re-pushing the same path is a no-op touch.
+/// transition). Re-pushing the same identity is a no-op touch.
 pub(crate) fn stack_push(window_id: WindowId, path: Vec<ElementId>, kind: OverlayKind) {
     let generation = crate::lifecycle::current_generation();
+    let key = stack_key(&path);
     OVERLAY_STACK.with(|stack| {
         let mut stack = stack.borrow_mut();
         let entries = stack.entry(window_id).or_default();
-        if let Some(existing) = entries.iter_mut().find(|e| e.path == path) {
+        if let Some(pos) = entries.iter().position(|e| e.key == key) {
+            // Re-push moves the entry to the end: the most recently
+            // opened/touched overlay is the topmost by definition,
+            // even if stale entries from unmounted layers linger.
+            let mut existing = entries.remove(pos);
             existing.generation = generation;
             existing.kind = kind;
+            entries.push(existing);
         } else {
             entries.push(StackEntry {
-                path,
+                key,
                 kind,
                 generation,
             });
@@ -988,33 +1023,106 @@ pub(crate) fn stack_push(window_id: WindowId, path: Vec<ElementId>, kind: Overla
 /// Touch an open overlay's stack entry (per-frame while visible).
 pub(crate) fn stack_touch(window_id: WindowId, path: &[ElementId]) {
     let generation = crate::lifecycle::current_generation();
+    let key = stack_key(path);
     OVERLAY_STACK.with(|stack| {
         if let Some(entries) = stack.borrow_mut().get_mut(&window_id) {
-            if let Some(entry) = entries.iter_mut().find(|e| e.path == path) {
+            if let Some(entry) = entries.iter_mut().find(|e| e.key == key) {
                 entry.generation = generation;
             }
         }
     });
 }
 
-/// Remove an overlay from the stack (close transition completed).
-pub(crate) fn stack_pop(window_id: WindowId, path: &[ElementId]) {
+/// Remove the topmost overlay whose key ends with `key` (last
+/// path segment). Used by owners that unmount a child overlay
+/// (menus' submenu layers) whose own advance will never run
+/// again to pop. Only the last match is removed, so identically
+/// keyed overlays owned elsewhere keep their entries.
+pub(crate) fn stack_pop_key(window_id: WindowId, key: &ElementId) {
     OVERLAY_STACK.with(|stack| {
         if let Some(entries) = stack.borrow_mut().get_mut(&window_id) {
-            entries.retain(|e| e.path != path);
+            if let Some(pos) = entries.iter().rposition(|e| e.key.last() == Some(key)) {
+                entries.remove(pos);
+            }
+        }
+    });
+}
+
+/// Register window-closed cleanup for the overlay stack (once
+/// per window). Uses `App::on_window_closed` (a multi-observer
+/// subscription list) — deliberately NOT
+/// `Window::on_window_should_close`: the Windows backend stores
+/// that callback in a single slot, so registering ours would
+/// silently replace the host application's own close guard
+/// (e.g. an unsaved-changes prompt), and vice versa. The
+/// subscription is kept in the registry until the window actually
+/// closes, then dropped, so closed windows leave no residue in
+/// either registry.
+pub(crate) fn ensure_window_close_cleanup(window: &gpui::Window, cx: &gpui::App) {
+    thread_local! {
+        static REGISTERED: RefCell<std::collections::HashMap<WindowId, gpui::Subscription>> =
+            RefCell::new(std::collections::HashMap::new());
+    }
+    let window_id = window.window_handle().window_id();
+    let fresh = REGISTERED.with(|map| !map.borrow().contains_key(&window_id));
+    if fresh {
+        let subscription = cx.on_window_closed(move |_app, closed_id| {
+            if closed_id == window_id {
+                stack_clear(window_id);
+                REGISTERED.with(|map| {
+                    map.borrow_mut().remove(&window_id);
+                });
+            }
+        });
+        REGISTERED.with(|map| {
+            map.borrow_mut().insert(window_id, subscription);
+        });
+    }
+}
+
+/// Remove an overlay from the stack (close transition
+/// completed), cascading to entries activated after it: a layer
+/// that closes unmounts its descendant overlays with it, and
+/// their own advance may never run again to pop them (the
+/// unmount-while-open leak). Truncation is safe here because
+/// activation order means everything after the popped entry was
+/// opened inside it.
+pub(crate) fn stack_pop(window_id: WindowId, path: &[ElementId]) {
+    let key = stack_key(path);
+    OVERLAY_STACK.with(|stack| {
+        if let Some(entries) = stack.borrow_mut().get_mut(&window_id) {
+            if let Some(pos) = entries.iter().position(|e| e.key == key) {
+                entries.truncate(pos);
+            }
         }
     });
 }
 
 /// Whether `path` is the topmost overlay for its window.
+///
+/// Topmost = last by *activation* order (push/re-push position).
+/// Render generation (`stack_touch`) deliberately does NOT
+/// participate: GPUI skips prepaint for clean subtrees, so a live
+/// child overlay may stop being touched while its parent keeps
+/// redrawing — generation recency would then wrongly promote the
+/// parent above the still-open child (e.g. Escape dismissing a
+/// Dialog while its Select popup is open). Stale entries are *not*
+/// handled by recency either: owners pop explicitly when a layer
+/// closes (`stack_pop` at close-complete in the layer advance) or
+/// when they unmount a child layer whose advance will never run
+/// again (`stack_pop_key`, used for menu submenus). A layer that is
+/// unmounted while open without going through its close transition
+/// can leave one stale entry behind; it is bounded (push dedupes by
+/// key) and removed on window close (`stack_clear`).
 #[must_use]
 pub(crate) fn stack_is_top(window_id: WindowId, path: &[ElementId]) -> bool {
+    let key = stack_key(path);
     OVERLAY_STACK.with(|stack| {
-        stack
-            .borrow()
-            .get(&window_id)
-            .and_then(|entries| entries.last())
-            .is_some_and(|top| top.path == path)
+        let stack = stack.borrow();
+        let Some(entries) = stack.get(&window_id) else {
+            return false;
+        };
+        entries.last().is_some_and(|top| top.key == key)
     })
 }
 
@@ -1032,12 +1140,13 @@ pub fn stack_clear(window_id: WindowId) {
 }
 
 /// Lifecycle sweep: drop entries whose overlays stopped rendering.
-pub(crate) fn sweep_overlays(generation: u64) {
-    OVERLAY_STACK.with(|stack| {
-        let mut stack = stack.borrow_mut();
-        stack.retain(|_, entries| {
-            entries.retain(|e| generation.saturating_sub(e.generation) <= 1);
-            !entries.is_empty()
-        });
-    });
+pub(crate) fn sweep_overlays(_generation: u64) {
+    // Intentionally a no-op for the overlay stack. Entries are
+    // removed by `stack_pop` when an overlay finishes closing.
+    // Generation-based eviction is unsound here: GPUI skips
+    // prepaint for clean subtrees across many frames, so a visible
+    // layer's entry stops being touched while it is still open and
+    // was evicted within 2 frames, permanently breaking
+    // `stack_is_top` (outside-click/Escape dismissal). Retention is
+    // bounded by distinct layer identities (push dedupes by key).
 }

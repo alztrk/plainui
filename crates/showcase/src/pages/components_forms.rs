@@ -50,7 +50,6 @@ impl Showcase {
             .flex()
             .flex_col()
             .gap(theme.tokens.spacing(6.0))
-            .child(self.event_line())
             .child(
                 self.section(
                     "Save action · form footer or dialog",
@@ -222,7 +221,6 @@ impl Showcase {
             .flex()
             .flex_col()
             .gap(theme.tokens.spacing(6.0))
-            .child(self.event_line())
             .child(self.section("Variants", self.preview(row(theme).children(rows))))
             .child(self.section("Sizes", self.preview(row(theme).children(sizes))))
             .child(
@@ -249,7 +247,6 @@ impl Showcase {
             .flex()
             .flex_col()
             .gap(theme.tokens.spacing(6.0))
-            .child(self.event_line())
             .child(self.section(
                 "Text group",
                 self.preview(row(theme).child(ButtonGroup::new(vec![
@@ -314,7 +311,6 @@ impl Showcase {
             .flex()
             .flex_col()
             .gap(theme.tokens.spacing(6.0))
-            .child(self.event_line())
             .child(
                 self.section(
                     "Split button",
@@ -423,7 +419,6 @@ impl Showcase {
             .flex()
             .flex_col()
             .gap(theme.tokens.spacing(6.0))
-            .child(self.event_line())
             .child(
                 self.section(
                     "Toggle",
@@ -438,6 +433,52 @@ impl Showcase {
                                         cx.notify();
                                     });
                                 }),
+                        ),
+                    ),
+                ),
+            )
+            .child(
+                self.section(
+                    "Segmented control",
+                    self.preview(
+                        row(&theme).child(
+                            SegmentedControl::new(self.segmented_selected)
+                                .option("seg-day", "Day")
+                                .option("seg-week", "Week")
+                                .option("seg-month", "Month")
+                                .on_change({
+                                    let weak_seg = Self::weak(cx);
+                                    move |index, _window, app| {
+                                        let _ = weak_seg.update(app, |this, cx| {
+                                            this.segmented_selected = index;
+                                            cx.notify();
+                                        });
+                                    }
+                                }),
+                        ),
+                    ),
+                ),
+            )
+            .child(
+                self.section(
+                    "Toggle group",
+                    self.preview(
+                        row(&theme).child(
+                            ToggleGroup::new(vec![
+                                ("tg-left".into(), "Left".into()),
+                                ("tg-center".into(), "Center".into()),
+                                ("tg-right".into(), "Right".into()),
+                            ])
+                            .selected(self.toggle_group_selected.clone())
+                            .on_change({
+                                let weak_tg = Self::weak(cx);
+                                move |selected, _window, app| {
+                                    let _ = weak_tg.update(app, |this, cx| {
+                                        this.toggle_group_selected = selected;
+                                        cx.notify();
+                                    });
+                                }
+                            }),
                         ),
                     ),
                 ),
@@ -541,6 +582,66 @@ impl Showcase {
                     ),
                 ),
             )
+            .child(
+                self.section(
+                    "Input group (prefix/suffix)",
+                    self.preview(
+                        div().w(px(360.0)).child(
+                            InputGroup::new()
+                                .prefix(Label::new("$"))
+                                .child(self.input_group_input.clone())
+                                .suffix(Label::new(".00")),
+                        ),
+                    ),
+                ),
+            )
+            .child(
+                self.section(
+                    "OTP input",
+                    self.preview(
+                        col(&theme)
+                            .child(
+                                OTPInput::uncontrolled("otp-main", self.otp_handle.clone())
+                                    .length(4),
+                            )
+                            .child(
+                                div()
+                                    .typography_token(
+                                        &theme.tokens,
+                                        TextSize::Sm,
+                                        Weight::Normal,
+                                        LineHeight::Snug,
+                                    )
+                                    .text_theme(&theme, SemanticColor::MutedForeground)
+                                    .child(format!("Code: {}", self.otp_handle.get())),
+                            ),
+                    ),
+                ),
+            )
+            .child(
+                self.section(
+                    "Dates and times",
+                    self.preview(
+                        col(&theme)
+                            .child(Calendar::uncontrolled(
+                                "cal-main",
+                                self.calendar_handle.clone(),
+                            ))
+                            .child(DatePicker::uncontrolled(
+                                "date-main",
+                                self.date_picker_handle.clone(),
+                            ))
+                            .child(TimePicker::uncontrolled(
+                                "time-main",
+                                self.time_picker_handle.clone(),
+                            ))
+                            .child(DateRangePicker::uncontrolled(
+                                "range-main",
+                                self.date_range_handle.clone(),
+                            )),
+                    ),
+                ),
+            )
     }
 
     pub(crate) fn textarea_page(&self, _cx: &mut Context<Self>) -> Div {
@@ -554,6 +655,16 @@ impl Showcase {
                     "Resize horizontally and vertically",
                     self.preview(self.textarea_input.clone())
                         .max_w(plainui::gpui::relative(1.0)),
+                ),
+            )
+            .child(
+                self.section(
+                    "Auto-growing (2–6 rows, 120 char limit)",
+                    self.preview(
+                        div()
+                            .w(px(420.0))
+                            .child(col(theme).child(self.autogrow_input.clone())),
+                    ),
                 ),
             )
     }
@@ -579,10 +690,16 @@ impl Showcase {
                     ),
                 ),
             )
-            .child(self.section(
-                "Selectable text",
-                self.preview(col(theme).child(self.selectable_para.clone())),
-            ))
+            .child(
+                self.section(
+                    "Selectable text",
+                    self.preview(
+                        div()
+                            .w(px(420.0))
+                            .child(col(theme).child(self.selectable_para.clone())),
+                    ),
+                ),
+            )
             .child(
                 self.section(
                     "Unselectable text",
@@ -595,9 +712,7 @@ impl Showcase {
                                 LineHeight::Normal,
                             )
                             .text_theme(theme, SemanticColor::Foreground)
-                            .child(
-                                "This sentence is plain text: dragging over it does not select.",
-                            ),
+                            .child("This text cannot be selected."),
                     ),
                 ),
             )
@@ -611,7 +726,6 @@ impl Showcase {
             .flex()
             .flex_col()
             .gap(theme.tokens.spacing(6.0))
-            .child(self.event_line())
             .child(
                 self.section(
                     "Controlled checkboxes",
@@ -680,7 +794,6 @@ impl Showcase {
             .flex()
             .flex_col()
             .gap(theme.tokens.spacing(6.0))
-            .child(self.event_line())
             .child(
                 self.section(
                     "Radio group",
@@ -724,7 +837,6 @@ impl Showcase {
             .flex()
             .flex_col()
             .gap(theme.tokens.spacing(6.0))
-            .child(self.event_line())
             .child(
                 self.section(
                     "Switch",
@@ -756,41 +868,40 @@ impl Showcase {
         let weak = Self::weak(cx);
         let weak_step = Self::weak(cx);
         let weak_v = Self::weak(cx);
+        let weak_range = Self::weak(cx);
         div()
             .flex()
             .flex_col()
             .gap(theme.tokens.spacing(6.0))
-            .child(self.event_line())
             .child(
                 self.section(
                     "Value slider",
                     self.preview(
-                        col(&theme)
-                            .child(
-                                Slider::new("slider-main", 0.0, 100.0, self.slider_value)
-                                    .focus_handle(self.slider_focus.clone())
-                                    .on_change(move |value, _w, app| {
-                                        let _ = weak.update(app, |this, cx| {
-                                            this.slider_value = value;
-                                            this.last_event = format!("Slider: {value:.0}");
-                                            cx.notify();
-                                        });
-                                    }),
-                            )
-                            .child(
-                                div()
-                                    .typography_token(
-                                        &theme.tokens,
-                                        TextSize::Sm,
-                                        Weight::Normal,
-                                        LineHeight::Snug,
-                                    )
-                                    .text_theme(&theme, SemanticColor::MutedForeground)
-                                    .child(format!(
-                                        "{:.0} / 100 — drag, or focus and use arrow keys",
-                                        self.slider_value
-                                    )),
-                            ),
+                        div().w(px(320.0)).child(
+                            col(&theme)
+                                .child(
+                                    Slider::new("slider-main", 0.0, 100.0, self.slider_value)
+                                        .focus_handle(self.slider_focus.clone())
+                                        .on_change(move |value, _w, app| {
+                                            let _ = weak.update(app, |this, cx| {
+                                                this.slider_value = value;
+                                                this.last_event = format!("Slider: {value:.0}");
+                                                cx.notify();
+                                            });
+                                        }),
+                                )
+                                .child(
+                                    div()
+                                        .typography_token(
+                                            &theme.tokens,
+                                            TextSize::Sm,
+                                            Weight::Normal,
+                                            LineHeight::Snug,
+                                        )
+                                        .text_theme(&theme, SemanticColor::MutedForeground)
+                                        .child(format!("{:.0} / 100", self.slider_value)),
+                                ),
+                        ),
                     ),
                 ),
             )
@@ -798,21 +909,23 @@ impl Showcase {
                 self.section(
                     "Snapped slider (step 10)",
                     self.preview(
-                        Slider::new("slider-step", 0.0, 100.0, self.slider_snapped)
-                            .step(10.0)
-                            .on_change(move |value, _w, app| {
-                                let _ = weak_step.update(app, |this, cx| {
-                                    this.slider_snapped = value;
-                                    this.last_event = format!("Snapped slider: {value:.0}");
-                                    cx.notify();
-                                });
-                            }),
+                        div().w(px(320.0)).child(
+                            Slider::new("slider-step", 0.0, 100.0, self.slider_snapped)
+                                .step(10.0)
+                                .on_change(move |value, _w, app| {
+                                    let _ = weak_step.update(app, |this, cx| {
+                                        this.slider_snapped = value;
+                                        this.last_event = format!("Snapped slider: {value:.0}");
+                                        cx.notify();
+                                    });
+                                }),
+                        ),
                     ),
                 ),
             )
             .child(
                 self.section(
-                    "Vertical slider (syncs with the value slider above)",
+                    "Vertical",
                     self.preview(
                         div()
                             .w(px(64.0))
@@ -835,36 +948,106 @@ impl Showcase {
                     ),
                 ),
             )
-            .child(self.section(
-                "Disabled",
-                self.preview(Slider::new("slider-disabled", 0.0, 100.0, 50.0).disabled(true)),
-            ))
+            .child(
+                self.section(
+                    "Disabled",
+                    self.preview(
+                        div()
+                            .w(px(320.0))
+                            .child(Slider::new("slider-disabled", 0.0, 100.0, 50.0).disabled(true)),
+                    ),
+                ),
+            )
+            .child(
+                self.section(
+                    "Range slider",
+                    self.preview(
+                        div().w(px(320.0)).child(
+                            col(&theme)
+                                .child(
+                                    RangeSlider::uncontrolled(
+                                        "range-main",
+                                        0.0,
+                                        100.0,
+                                        self.range_handle.clone(),
+                                    )
+                                    .focus_handle(self.range_focus.clone())
+                                    .on_change(
+                                        move |(low, high), _w, app| {
+                                            let _ = weak_range.update(app, |this, cx| {
+                                                this.last_event =
+                                                    format!("Range: {low:.0}–{high:.0}");
+                                                cx.notify();
+                                            });
+                                        },
+                                    ),
+                                )
+                                .child(
+                                    div()
+                                        .typography_token(
+                                            &theme.tokens,
+                                            TextSize::Sm,
+                                            Weight::Normal,
+                                            LineHeight::Snug,
+                                        )
+                                        .text_theme(&theme, SemanticColor::MutedForeground)
+                                        .child(format!(
+                                            "{:.0} – {:.0}",
+                                            self.range_handle.get().0,
+                                            self.range_handle.get().1
+                                        )),
+                                ),
+                        ),
+                    ),
+                ),
+            )
+            .child(
+                self.section(
+                    "Marks, formatting and inverted direction",
+                    self.preview(
+                        col(&theme)
+                            .child(
+                                div().w(px(320.0)).child(
+                                    Slider::new("slider-marks", 0.0, 100.0, 50.0)
+                                        .marks(vec![
+                                            (0.0, "0".to_string()),
+                                            (50.0, "50".to_string()),
+                                            (100.0, "100".to_string()),
+                                        ])
+                                        .value_format(|v| format!("{v:.0} units")),
+                                ),
+                            )
+                            .child(div().w(px(320.0)).child(
+                                Slider::new("slider-inverted", 0.0, 100.0, 25.0).inverted(true),
+                            )),
+                    ),
+                ),
+            )
     }
 
     pub(crate) fn listbox_page(&self, cx: &mut Context<Self>) -> Div {
         let theme = self.theme.clone();
         let weak = Self::weak(cx);
         let weak_multi = Self::weak(cx);
-        let fruit = [
-            ListBoxItem::new("lb-apple", "Apple"),
-            ListBoxItem::new("lb-banana", "Banana"),
-            ListBoxItem::new("lb-cherry", "Cherry").disabled(true),
-            ListBoxItem::new("lb-date", "Date"),
-            ListBoxItem::new("lb-elderberry", "Elderberry"),
+        let options = [
+            ListBoxItem::new("lb-option-a", "Option A"),
+            ListBoxItem::new("lb-option-b", "Option B"),
+            ListBoxItem::new("lb-option-c", "Option C").disabled(true),
+            ListBoxItem::new("lb-option-d", "Option D"),
+            ListBoxItem::new("lb-option-e", "Option E"),
         ];
         div()
             .flex()
             .flex_col()
             .gap(theme.tokens.spacing(6.0))
-            .child(self.event_line())
             .child(
                 self.section(
-                    "Single selection (focus + arrows; selection follows focus)",
+                    "Single selection",
                     self.preview(
                         div().w(px(280.0)).child(
                             ListBox::uncontrolled(
                                 "listbox-single",
-                                fruit.to_vec(),
+                                options.to_vec(),
                                 self.listbox_handle.clone(),
                             )
                             .theme(theme.clone())
@@ -881,12 +1064,12 @@ impl Showcase {
             )
             .child(
                 self.section(
-                    "Multiple selection (arrows move, Space toggles)",
+                    "Multiple selection",
                     self.preview(
                         div().w(px(280.0)).child(
                             ListBox::uncontrolled(
                                 "listbox-multi",
-                                fruit.to_vec(),
+                                options.to_vec(),
                                 self.listbox_multi_handle.clone(),
                             )
                             .theme(theme.clone())
@@ -910,24 +1093,12 @@ impl Showcase {
             .flex()
             .flex_col()
             .gap(theme.tokens.spacing(6.0))
-            .child(self.event_line())
             .child(
                 self.section(
                     "Number input (step 5, range 0–100)",
                     self.preview(
                         col(&theme)
-                            .child(div().w(px(280.0)).child(self.number_input.clone()))
-                            .child(
-                                div()
-                                    .typography_token(
-                                        &theme.tokens,
-                                        TextSize::Sm,
-                                        Weight::Normal,
-                                        LineHeight::Snug,
-                                    )
-                                    .text_theme(&theme, SemanticColor::MutedForeground)
-                                    .child("Type a value and press arrows/steppers. Out-of-range or non-numeric text is marked invalid and never commits; steppers clamp by 5.".to_string()),
-                            ),
+                            .child(div().w(px(280.0)).child(self.number_input.clone())),
                     ),
                 ),
             )
@@ -951,18 +1122,17 @@ impl Showcase {
             .flex()
             .flex_col()
             .gap(theme.tokens.spacing(6.0))
-            .child(self.event_line())
             .child(
                 self.section(
-                    "Fruit select",
+                    "Single selection",
                     self.preview(
                         col(&theme).child(
                             div().w(px(320.0)).child(
-                                Select::new("fruit-select", self.select_value)
-                                    .placeholder("Choose a fruit…")
-                                    .option("apple", "Apple")
-                                    .option("pear", "Pear")
-                                    .option("plum", "Plum")
+                                Select::new("select-main", self.select_value)
+                                    .placeholder("Choose an option…")
+                                    .option("option-a", "Option A")
+                                    .option("option-b", "Option B")
+                                    .option("option-c", "Option C")
                                     .open(self.select_open)
                                     .highlighted(Some(self.select_highlight))
                                     .focus_handle(self.select_focus.clone())
@@ -986,6 +1156,147 @@ impl Showcase {
                                         });
                                     }),
                             ),
+                        ),
+                    ),
+                ),
+            )
+            .child(
+                self.section(
+                    "Combobox",
+                    self.preview(
+                        col(&theme).child(
+                            div().w(px(320.0)).child(
+                                Combobox::new(
+                                    "combo-main",
+                                    self.combo_value,
+                                    self.combobox_input.clone(),
+                                )
+                                .option("pear", "Pear")
+                                .option("apple", "Apple")
+                                .option("plum", "Plum")
+                                .open(self.combo_open)
+                                .highlighted(Some(self.combo_highlight))
+                                .on_change({
+                                    let weak_combo = Self::weak(cx);
+                                    move |value: &'static str, _w, app| {
+                                        let _ = weak_combo.update(app, |this, cx| {
+                                            this.combo_value = Some(value);
+                                            cx.notify();
+                                        });
+                                    }
+                                })
+                                .on_open_change({
+                                    let weak_combo = Self::weak(cx);
+                                    move |open, _w, app| {
+                                        let _ = weak_combo.update(app, |this, cx| {
+                                            this.combo_open = open;
+                                            cx.notify();
+                                        });
+                                    }
+                                })
+                                .on_highlight_change({
+                                    let weak_combo = Self::weak(cx);
+                                    move |index, _w, app| {
+                                        let _ = weak_combo.update(app, |this, cx| {
+                                            this.combo_highlight = index;
+                                            cx.notify();
+                                        });
+                                    }
+                                }),
+                            ),
+                        ),
+                    ),
+                ),
+            )
+            .child(
+                self.section(
+                    "Autocomplete",
+                    self.preview(
+                        col(&theme)
+                            .child(
+                                div().w(px(320.0)).child(
+                                    Autocomplete::uncontrolled(
+                                        "auto-main",
+                                        self.autocomplete_handle.clone(),
+                                        self.autocomplete_input.clone(),
+                                    )
+                                    .suggestion("Pear")
+                                    .suggestion("Peach")
+                                    .suggestion("Plum")
+                                    .suggestion("Apple"),
+                                ),
+                            )
+                            .child(
+                                div()
+                                    .typography_token(
+                                        &theme.tokens,
+                                        TextSize::Sm,
+                                        Weight::Normal,
+                                        LineHeight::Snug,
+                                    )
+                                    .text_theme(&theme, SemanticColor::MutedForeground)
+                                    .child(format!("Selected: {}", self.autocomplete_handle.get())),
+                            ),
+                    ),
+                ),
+            )
+            .child(
+                self.section(
+                    "Multi-select",
+                    self.preview(
+                        col(&theme)
+                            .child(
+                                div().w(px(320.0)).child(
+                                    MultiSelect::uncontrolled(
+                                        "multi-main",
+                                        self.multiselect_handle.clone(),
+                                    )
+                                    .placeholder("Choose fruits…")
+                                    .option("pear", "Pear")
+                                    .option("apple", "Apple")
+                                    .option("plum", "Plum")
+                                    .option("kiwi", "Kiwi"),
+                                ),
+                            )
+                            .child(
+                                div()
+                                    .typography_token(
+                                        &theme.tokens,
+                                        TextSize::Sm,
+                                        Weight::Normal,
+                                        LineHeight::Snug,
+                                    )
+                                    .text_theme(&theme, SemanticColor::MutedForeground)
+                                    .child(format!(
+                                        "Selected: {}",
+                                        self.multiselect_handle
+                                            .get()
+                                            .iter()
+                                            .copied()
+                                            .collect::<Vec<_>>()
+                                            .join(", ")
+                                    )),
+                            ),
+                    ),
+                ),
+            )
+            .child(
+                self.section(
+                    "Grouped options",
+                    self.preview(
+                        div().w(px(320.0)).child(
+                            Select::uncontrolled(
+                                "select-grouped",
+                                plainui::prelude::SelectHandle::new(Some("apple")),
+                            )
+                            .placeholder("Choose a fruit…")
+                            .option("apple", "Apple")
+                            .option("pear", "Pear")
+                            .option("plum", "Plum")
+                            .option("carrot", "Carrot")
+                            .option("beet", "Beet")
+                            .group("Fruit", vec!["apple", "pear", "plum"])
+                            .disabled_group("Vegetables (disabled)", vec!["carrot", "beet"]),
                         ),
                     ),
                 ),

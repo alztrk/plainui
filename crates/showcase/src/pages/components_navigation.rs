@@ -27,33 +27,33 @@ impl Showcase {
             .flex()
             .flex_col()
             .gap(theme.tokens.spacing(6.0))
-            .child(self.event_line())
             .child(
                 self.section(
-                    "Accordion (single-open, uncontrolled)",
+                    "Single-open",
                     self.preview(
                         Accordion::uncontrolled("acc-main", self.accordion_handle.clone())
                             .theme(theme.clone())
                             .on_change(move |indices, _w, app| {
                                 let _ = weak.update(app, |this, cx| {
-                                    this.last_event = format!("Accordion open indices: {indices:?}");
+                                    this.last_event =
+                                        format!("Accordion open indices: {indices:?}");
                                     cx.notify();
                                 });
                             })
                             .item(AccordionItem::new(
                                 "acc-shipping",
-                                "Shipping",
-                                body("Orders ship within two business days. Tracking is emailed once the parcel leaves the warehouse."),
+                                "First item",
+                                body("Content for the first accordion item."),
                             ))
                             .item(AccordionItem::new(
                                 "acc-returns",
-                                "Returns",
-                                body("Items can be returned within 30 days. Start a return from your order page; refunds land within five business days."),
+                                "Second item",
+                                body("Content for the second accordion item."),
                             ))
                             .item(
                                 AccordionItem::new(
                                     "acc-warranty",
-                                    "Warranty (disabled item)",
+                                    "Disabled item",
                                     body("This section is disabled in the demo."),
                                 )
                                 .disabled(true),
@@ -63,12 +63,21 @@ impl Showcase {
             )
             .child(
                 self.section(
-                    "Accordion (multiple-open, controlled first item)",
+                    "Multi-open",
                     self.preview(
                         Accordion::uncontrolled("acc-multi", self.multi_accordion.clone())
                             .theme(theme.clone())
                             .mode(AccordionMode::Multiple)
-                            .on_change(|_, window, _| window.refresh())
+                            .on_change({
+                                let weak_multi = Self::weak(cx);
+                                move |indices, _window, app| {
+                                    let _ = weak_multi.update(app, |this, cx| {
+                                        this.last_event =
+                                            format!("Multi accordion open: {indices:?}");
+                                        cx.notify();
+                                    });
+                                }
+                            })
                             .item(AccordionItem::new(
                                 "acc-multi-a",
                                 "First item",
@@ -76,27 +85,29 @@ impl Showcase {
                             ))
                             .item(AccordionItem::new(
                                 "acc-multi-b",
-                                "Second",
-                                body("Open both sections at once — controlled state is owned by this page's rebuild."),
+                                "Second item",
+                                body("Second section."),
                             )),
                     ),
                 ),
             )
             .child(
                 self.section(
-                    "Collapsible (uncontrolled handle)",
+                    "Collapsible",
                     self.preview(
                         Collapsible::uncontrolled(
                             "collapsible-demo",
-                            "Delivery details",
+                            "Details",
                             self.collapsible_handle.clone(),
                         )
                         .theme(theme.clone())
-                        .child(body("Delivered by courier with appointment tracking. The header is a ghost Button: focus it and press Enter/Space, or use the Expand/Collapse semantic actions."))
+                        .child(body("Collapsible content."))
                         .on_toggle(move |open, _w, app| {
                             let _ = weak_col.update(app, |this, cx| {
-                                this.last_event =
-                                    format!("Collapsible: {}", if open { "expanded" } else { "collapsed" });
+                                this.last_event = format!(
+                                    "Collapsible: {}",
+                                    if open { "expanded" } else { "collapsed" }
+                                );
                                 cx.notify();
                             });
                         }),
@@ -123,7 +134,6 @@ impl Showcase {
             .flex()
             .flex_col()
             .gap(theme.tokens.spacing(6.0))
-            .child(self.event_line())
             .child(
                 self.section(
                     "Underline tabs",
@@ -191,6 +201,40 @@ impl Showcase {
                                     });
                                 }
                             }),
+                    ),
+                ),
+            )
+            .child(
+                self.section(
+                    "Breadcrumb",
+                    self.preview(
+                        Breadcrumb::new()
+                            .item(BreadcrumbItem::new("Home"))
+                            .item(BreadcrumbItem::new("Library"))
+                            .item(BreadcrumbItem::current("PlainUI")),
+                    ),
+                ),
+            )
+            .child(self.section(
+                "Pagination",
+                self.preview(Pagination::new(10, self.pagination_current).on_change({
+                    let weak_page = Self::weak(cx);
+                    move |page, _w, app| {
+                        let _ = weak_page.update(app, |this, cx| {
+                            this.pagination_current = page;
+                            cx.notify();
+                        });
+                    }
+                })),
+            ))
+            .child(
+                self.section(
+                    "Stepper",
+                    self.preview(
+                        Stepper::new(1)
+                            .step(Step::new("Cart"))
+                            .step(Step::new("Shipping"))
+                            .step(Step::new("Payment")),
                     ),
                 ),
             )

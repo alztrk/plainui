@@ -43,6 +43,15 @@ pub struct TextInputState {
     pub(super) font_weight: Weight,
     pub(super) multiline: bool,
     pub(super) rows: usize,
+    /// Auto-grow bounds `(min_rows, max_rows)` for multiline inputs.
+    pub(super) auto_grow: Option<(usize, usize)>,
+    /// User dragged the resize grip; manual rows win over auto-grow.
+    pub(super) manual_rows: bool,
+    /// Grapheme limit for edits (`None` = unlimited).
+    pub(super) char_limit: Option<usize>,
+    pub(super) show_counter: bool,
+    pub(super) counter_remaining_mode: bool,
+    pub(super) counter_warning_threshold: Option<usize>,
     pub(super) resize_limits: Option<(usize, usize)>,
     pub(super) resize_width: Option<ResizeWidth>,
     pub(super) resize_origin: Option<ResizeOrigin>,
@@ -55,6 +64,12 @@ pub struct TextInputState {
     /// Smooth-caret animation: (line index, from x, target x, started).
     /// Same-line caret moves interpolate over ~120 ms; line changes snap.
     pub(super) caret_smooth: Option<(usize, f32, f32, std::time::Instant)>,
+    /// Display text as of the last paint; when it changes (typing,
+    /// paste, IME commit, programmatic set) the caret snaps to its
+    /// target instead of interpolating — restarting a 120 ms ease
+    /// on every keystroke left the caret permanently trailing
+    /// behind fast typing.
+    pub(super) last_paint_text: Option<String>,
     pub(super) blink_epoch: usize,
     pub(super) blink_task: Option<Task<()>>,
     pub(super) on_change: Option<ValueHandler>,
@@ -105,6 +120,12 @@ impl TextInputState {
                 .unwrap_or(Weight::Normal),
             multiline: false,
             rows: 1,
+            auto_grow: None,
+            manual_rows: false,
+            char_limit: None,
+            show_counter: false,
+            counter_remaining_mode: false,
+            counter_warning_threshold: None,
             resize_limits: None,
             resize_width: None,
             resize_origin: None,
@@ -115,6 +136,7 @@ impl TextInputState {
             focused: false,
             blink_visible: true,
             caret_smooth: None,
+            last_paint_text: None,
             blink_epoch: 0,
             blink_task: None,
             on_change: None,
@@ -182,6 +204,79 @@ impl TextInputState {
         self
     }
 
+    /// Grow the multiline visible height with content between
+    /// `min_rows` and `max_rows` (wrapped lines). Dragging the
+    /// resize grip switches to manual rows (see `resize_rows`);
+    /// programmatic `set_value` does not clear the manual choice.
+    #[must_use]
+    pub fn auto_grow(mut self, min_rows: usize, max_rows: usize) -> Self {
+        if self.multiline {
+            let min = min_rows.max(1);
+            let max = max_rows.max(min);
+            self.auto_grow = Some((min, max));
+            self.manual_rows = false;
+        }
+        self
+    }
+
+    /// Effective visible rows: auto-grown (from last shaped lines)
+    /// unless the user manually resized.
+    pub(super) fn effective_rows(&self) -> usize {
+        if let (Some((min, max)), false) = (self.auto_grow, self.manual_rows) {
+            return self.last_lines.len().max(1).clamp(min, max);
+        }
+        self.rows
+    }
+
+    /// Limit edits to `limit` graphemes (typing/paste/IME are
+    /// truncated at grapheme boundaries; `set_value` is not
+    /// truncated). `0` means unlimited.
+    #[must_use]
+    pub fn character_limit(mut self, limit: usize) -> Self {
+        self.char_limit = (limit > 0).then_some(limit);
+        self
+    }
+
+    /// Show a character counter below the field.
+    #[must_use]
+    pub fn show_character_count(mut self, show: bool) -> Self {
+        self.show_counter = show;
+        self
+    }
+
+    /// Counter shows remaining characters (`N remaining`)
+    /// instead of `count / limit` (requires a limit to differ;
+    /// without one it falls back to the plain count).
+    #[must_use]
+    pub fn counter_shows_remaining(mut self, remaining: bool) -> Self {
+        self.counter_remaining_mode = remaining;
+        self
+    }
+
+    /// Counter turns warning-coloured when at most `remaining`
+    /// characters are left (see `characters_remaining`).
+    #[must_use]
+    pub fn counter_warning_threshold(mut self, remaining: usize) -> Self {
+        self.counter_warning_threshold = Some(remaining);
+        self
+    }
+
+    /// Characters left before `character_limit` (None when
+    /// unlimited). Saturating at zero.
+    #[must_use]
+    pub fn characters_remaining(&self) -> Option<usize> {
+        self.char_limit
+            .map(|limit| limit.saturating_sub(self.character_count()))
+    }
+
+    /// Current grapheme count of the content.
+    #[must_use]
+    pub fn character_count(&self) -> usize {
+        crate::text_engine::grapheme_boundaries(&self.engine.content)
+            .len()
+            .saturating_sub(1)
+    }
+
     /// Enable horizontal resizing of a multiline input in logical pixels.
     /// Combine with `resize_rows` to resize both axes from the same corner.
     /// The parent can constrain the rendered width below the requested size.
@@ -225,6 +320,9 @@ impl TextInputState {
             .clamp(min, max);
             changed = next != self.rows;
             self.rows = next;
+            if changed {
+                self.manual_rows = true;
+            }
         }
         if let Some(width) = &mut self.resize_width {
             let next = (start.width + delta.x).clamp(width.min, width.max);
@@ -793,6 +891,22 @@ impl TextInputState {
         if self.readonly || self.disabled {
             return;
         }
+        let truncated;
+        let new_text = if let Some(limit) = self.char_limit {
+            let removed =
+                crate::text_engine::grapheme_boundaries(&self.engine.content[range.clone()])
+                    .len()
+                    .saturating_sub(1);
+            let current = self.character_count();
+            let allowed = limit.saturating_sub(current.saturating_sub(removed));
+            let bounds = crate::text_engine::grapheme_boundaries(new_text);
+            let take = allowed.min(bounds.len().saturating_sub(1));
+            let byte_len = bounds.get(take).copied().unwrap_or(new_text.len());
+            truncated = new_text[..byte_len].to_string();
+            &truncated
+        } else {
+            new_text
+        };
         let Some(value) = self.engine.replace_range(range, new_text, self.multiline) else {
             return;
         };

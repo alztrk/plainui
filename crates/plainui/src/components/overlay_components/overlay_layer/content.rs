@@ -2,9 +2,9 @@
 
 use crate::overlay::{OverlayConfig, OverlayFrame, compute_overlay};
 use gpui::{
-    AnyElement, App, Bounds, ContentMask, Display, Element, ElementId, GlobalElementId,
-    HitboxBehavior, InspectorElementId, LayoutId, Pixels, Position, Size, Style, Window, point, px,
-    size,
+    AbsoluteLength, AnyElement, App, Bounds, ContentMask, DefiniteLength, Display, Element,
+    ElementId, GlobalElementId, HitboxBehavior, InspectorElementId, LayoutId, Length, Pixels,
+    Position, Size, Style, Window, point, px, size,
 };
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -186,11 +186,28 @@ impl Element for OverlayContent {
         cx: &mut App,
     ) -> (LayoutId, OverlayContentState) {
         let content_layout = self.content.request_layout(window, cx);
-        let style = Style {
+        let mut style = Style {
             position: Position::Absolute,
             display: Display::Flex,
             ..Style::default()
         };
+        // Edge modes fill the viewport along the docked axis: give
+        // the container that definite size so `h_full()`/`w_full()`
+        // surfaces inside resolve against it (the frame size alone
+        // only clips; it does not size content layout).
+        match self.mode {
+            LayerMode::Edge(EdgeSide::Left | EdgeSide::Right) => {
+                style.size.height = Length::Definite(DefiniteLength::Absolute(
+                    AbsoluteLength::Pixels(window.viewport_size().height),
+                ));
+            }
+            LayerMode::Edge(EdgeSide::Top | EdgeSide::Bottom) => {
+                style.size.width = Length::Definite(DefiniteLength::Absolute(
+                    AbsoluteLength::Pixels(window.viewport_size().width),
+                ));
+            }
+            _ => {}
+        }
         let layout_id = window.request_layout(style, [content_layout], cx);
         (layout_id, OverlayContentState { content_layout })
     }

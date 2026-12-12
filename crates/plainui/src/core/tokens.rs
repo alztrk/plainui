@@ -34,6 +34,8 @@ pub enum Density {
     /// Default rhythm (`1.0×`).
     #[default]
     Comfortable,
+    /// Relaxed rhythm (`1.18×`) for touch-friendly interfaces.
+    Spacious,
     /// Caller-chosen multiplier (clamped to `0.5..=2.0` when applied).
     Custom(f32),
 }
@@ -45,6 +47,7 @@ impl Density {
         match self {
             Density::Compact => 0.85,
             Density::Comfortable => 1.0,
+            Density::Spacious => 1.18,
             Density::Custom(factor) => factor.clamp(0.5, 2.0),
         }
     }

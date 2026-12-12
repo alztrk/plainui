@@ -463,6 +463,7 @@ impl Render for NumberInputState {
         let key_core = core.clone();
         let key_input = input.clone();
         let row = div()
+            .w_full()
             .flex()
             .flex_row()
             .items_center()
@@ -480,7 +481,7 @@ impl Render for NumberInputState {
                     _ => {}
                 },
             )
-            .child(input.clone())
+            .child(div().flex_1().min_w(px(0.0)).child(input.clone()))
             .child(div().flex().flex_col().child(increase).child(decrease));
         // Root semantic node (range value): SetValue /
         // Increment / Decrement run the same RangeBehavior

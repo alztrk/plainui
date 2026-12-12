@@ -13,17 +13,6 @@ const POPOVER_CFG: PopoverConfig = PopoverConfig::new()
     .placement(OverlayPlacement::BottomStart)
     .gap_px(8.0);
 
-const INVERT_SHADER: &str = r#"
-float4 custom_fragment(float4 position : SV_Position, float2 src : TEXCOORD0, uint quad_id : TEXCOORD1) : SV_Target {
-    CustomQuad q = custom_quads[quad_id];
-    float2 uv = src / global_viewport_size;
-    float4 base = t_sprite.Sample(s_sprite, uv);
-    float amt = q.uniforms[0].x;
-    float3 rgb = lerp(base.rgb, 1.0 - base.rgb, amt);
-    return float4(rgb * base.a, base.a);
-}
-"#;
-
 /// Reusable static tooltip configuration, shared by several triggers
 /// below. Runtime state stays per-trigger; this is pure data.
 const SAVE_TOOLTIP: TooltipConfig = TooltipConfig::new("Save changes");
@@ -280,7 +269,6 @@ impl Showcase {
                             }
                         }),
                     )
-                    .child(demo_label(theme, &format!("Last event: {}", self.last_event))),
             ))
             .child(self.section(
                 "Transformed input (scale + rotate)",
@@ -318,7 +306,6 @@ impl Showcase {
             .flex()
             .flex_col()
             .gap(theme.tokens.spacing(6.0))
-            .child(self.event_line())
             .child(self.section(
                 "Popover",
                 div()
@@ -339,7 +326,7 @@ impl Showcase {
                     ),
             ))
             .child(self.section(
-                "Dropdown menu (+ submenu)",
+                "Dropdown menu",
                 div()
                     .flex()
                     .flex_col()
@@ -372,10 +359,6 @@ impl Showcase {
                                 }
                             }),
                     )
-                    .child(note(
-                        theme,
-                        "Arrow keys and typeahead navigate. Escape closes the top menu.",
-                    )),
             ))
             .child(self.section(
                 "Context menu",
@@ -420,13 +403,13 @@ impl Showcase {
                     ),
             ))
             .child(self.section(
-                "Dialog (modal, focus trap) + nested popover",
+                "Dialog",
                 div()
                     .flex()
                     .flex_col()
                     .gap(theme.tokens.spacing(3.0))
                     .child(
-                        Button::new("Open dialog").on_click({
+                        row(theme).child(Button::new("Open dialog").on_click({
                             let weak = weak_dialog.clone();
                             move |_event, _window, app| {
                                 let _ = weak.update(app, |this, cx| {
@@ -434,7 +417,7 @@ impl Showcase {
                                     cx.notify();
                                 });
                             }
-                        }),
+                        })),
                     )
                     .child(
                         Dialog::new()
@@ -449,17 +432,16 @@ impl Showcase {
                                 }
                             })
                             .title("Settings")
-                            .description("Dialog description")
                             .content(
                                 div()
                                     .flex()
                                     .flex_col()
                                     .gap(theme.tokens.spacing(3.0))
-                                    .child(Label::new("Body content lives in the content slot."))
+                                    .child(Label::new("Dialog body."))
                                     .child(
                                         Popover::new()
                                             .trigger(Button::new("Nested popover"))
-                                            .content(Label::new("Nested inside the dialog — closes independently.")),
+                                            .content(Label::new("Nested content")),
                                     ),
                             )
                             .actions(
@@ -474,19 +456,15 @@ impl Showcase {
                                 }),
                             ),
                     )
-                    .child(note(
-                        theme,
-                        "Tab stays inside while the dialog is open; closing restores focus.",
-                    )),
             ))
             .child(self.section(
-                "Alert dialog (destructive)",
+                "Alert dialog",
                 div()
                     .flex()
                     .flex_col()
                     .gap(theme.tokens.spacing(3.0))
                     .child(
-                        Button::new("Delete item").variant(ButtonVariant::Destructive).on_click({
+                        row(theme).child(Button::new("Delete item").variant(ButtonVariant::Destructive).on_click({
                             let weak = weak_alert.clone();
                             move |_event, _window, app| {
                                 let _ = weak.update(app, |this, cx| {
@@ -494,7 +472,7 @@ impl Showcase {
                                     cx.notify();
                                 });
                             }
-                        }),
+                        })),
                     )
                     .child(
                         AlertDialog::new()
@@ -534,13 +512,13 @@ impl Showcase {
                     ),
             ))
             .child(self.section(
-                "Drawer (right, backdrop blur)",
+                "Drawer",
                 div()
                     .flex()
                     .flex_col()
                     .gap(theme.tokens.spacing(3.0))
                     .child(
-                        Button::new("Open drawer").on_click({
+                        row(theme).child(Button::new("Open drawer").on_click({
                             let weak = weak_drawer.clone();
                             move |_event, _window, app| {
                                 let _ = weak.update(app, |this, cx| {
@@ -548,7 +526,7 @@ impl Showcase {
                                     cx.notify();
                                 });
                             }
-                        }),
+                        })),
                     )
                     .child(
                         Drawer::new()
@@ -573,7 +551,7 @@ impl Showcase {
                     ),
             ))
             .child(self.section(
-                "Toast notifications",
+                "Toast",
                 div()
                     .flex()
                     .flex_col()
@@ -585,44 +563,54 @@ impl Showcase {
                             .flex_wrap()
                             .gap(theme.tokens.spacing(3.0))
                             .child(
-                                Button::new("Notify success").on_click(
-                                    |_event, _window, cx| {
-                                        let _ = notify_toast(
-                                            cx,
-                                            ToastData::success("Success"),
-                                        );
-                                    },
-                                ),
+                                Button::new("Notify success").on_click({
+                                    let weak = weak_event.clone();
+                                    move |_event, _window, app| {
+                                        let _ = weak.update(app, |this, cx| {
+                                            this.last_event = "Toast: Success".to_string();
+                                            let _ = notify_toast(
+                                                cx,
+                                                ToastData::success("Success"),
+                                            );
+                                            cx.notify();
+                                        });
+                                    }
+                                }),
                             )
                             .child(
-                                Button::new("Notify persistent").on_click(
-                                    |_event, _window, cx| {
-                                        let _ = notify_toast(
-                                            cx,
-                                            ToastData::info("Information")
-                                                .persistent()
-                                                .action("Action", |_window, _cx| {}),
-                                        );
-                                    },
-                                ),
+                                Button::new("Notify persistent").on_click({
+                                    let weak = weak_event.clone();
+                                    move |_event, _window, app| {
+                                        let _ = weak.update(app, |this, cx| {
+                                            this.last_event = "Toast: Information".to_string();
+                                            let _ = notify_toast(
+                                                cx,
+                                                ToastData::info("Information")
+                                                    .persistent()
+                                                    .action("Action", |_window, _cx| {}),
+                                            );
+                                            cx.notify();
+                                        });
+                                    }
+                                }),
                             )
                             .child(
-                                Button::new("Notify loading").on_click(
-                                    |_event, _window, cx| {
-                                        let _ = notify_toast(
-                                            cx,
-                                            ToastData::loading("Loading…"),
-                                        );
-                                    },
-                                ),
+                                Button::new("Notify loading").on_click({
+                                    let weak = weak_event.clone();
+                                    move |_event, _window, app| {
+                                        let _ = weak.update(app, |this, cx| {
+                                            this.last_event = "Toast: Loading…".to_string();
+                                            let _ = notify_toast(
+                                                cx,
+                                                ToastData::loading("Loading…"),
+                                            );
+                                            cx.notify();
+                                        });
+                                    }
+                                }),
                             ),
                     )
-                    .child(Toast::success("Inline toast"))
                     .child(ToastHost::new())
-                    .child(note(
-                        theme,
-                        "ToastHost displays queued notifications; Toast also works inline.",
-                    )),
             ))
             .child(self.section(
                 "Hover card",
@@ -634,51 +622,46 @@ impl Showcase {
                                 .flex()
                                 .flex_col()
                                 .gap(theme.tokens.spacing(2.0))
-                                .child(Label::new("Rich hover content"))
-                .child(Label::new("The card stays open while hovered.")),
+                                .child(Label::new("Hover card content"))
+                                .child(Label::new("Stays open while hovered.")),
                         ),
                 ),
             ))
-            .child(self.section(
-                "Custom shader (DirectX)",
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(theme.tokens.spacing(3.0))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .w(px(220.0))
-                            .h(px(72.0))
-                            .rounded_token(&theme.tokens, Radius::Lg)
-                            .bg(theme.colors.get(SemanticColor::Primary))
-                            .text_color(theme.colors.get(SemanticColor::PrimaryForeground))
-                            .child("Shader-inverted")
-                            .effect(
-                                "showcase-custom-shader",
-                                EffectConfig::new().custom_shader(
-                                    ShaderConfig::new(INVERT_SHADER).uniform(0, [0.85, 0.0, 0.0, 0.0]),
-                                ),
+            .child(
+                self.section(
+                    "Command palette",
+                    div().flex().flex_col().gap(theme.tokens.spacing(3.0))
+                        .child(
+                            row(theme).child(
+                                Button::new("Open palette").on_click({
+                                    let weak = weak_event.clone();
+                                    move |_event, _window, app| {
+                                        let _ = weak.update(app, |this, cx| {
+                                            this.palette_open = true;
+                                            cx.notify();
+                                        });
+                                    }
+                                }),
                             ),
-                    )
-                    .child(note(
-                        theme,
-                        "User HLSL fragment shader compiled at runtime on DirectX (pipeline cache by source hash). On Blade/Metal the custom shader is skipped and the plain surface renders — capability-gated, never faked. See SHADERS.md for the binding contract.",
-                    )),
-            ))
-            .child(self.section(
-                "Nested overlays & intersections",
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(theme.tokens.spacing(3.0))
-                    .child(demo_label(
-                        theme,
-                        "Try: Dialog → nested Popover (above) · Menu → Submenu · Drawer + Tooltip on its close button · Popover anchored to a transformed button (Effects page). Escape closes only the topmost overlay; outside clicks inside a child overlay never dismiss its parent.",
-                    )),
-            ))
+                        )
+                        .child(
+                            CommandPalette::new()
+                                .open(self.palette_open)
+                                .item(CommandPaletteItem::new("open-file", "Open file"))
+                                .item(CommandPaletteItem::new("new-file", "New file"))
+                                .item(CommandPaletteItem::new("save", "Save"))
+                                .on_select({
+                                    let weak = weak_event.clone();
+                                    move |_id, _window, app| {
+                                        let _ = weak.update(app, |this, cx| {
+                                            this.palette_open = false;
+                                            cx.notify();
+                                        });
+                                    }
+                                }),
+                        ),
+                ),
+            )
     }
 
     pub(crate) fn tooltip_page(&self) -> Div {
@@ -689,7 +672,7 @@ impl Showcase {
             .gap(theme.tokens.spacing(6.0))
             .child(
                 self.section(
-                    "Adaptive Auto placement (default)",
+                    "Automatic placement",
                     self.preview(
                         row(theme)
                             .child(
@@ -698,20 +681,19 @@ impl Showcase {
                                     .tooltip("Save changes"),
                             )
                             .child(
-                                Button::new("Hover me — scroll me to the top edge")
+                                Button::new("Hover near edge")
                                     .variant(ButtonVariant::Secondary)
-                                    .tooltip("Auto flips/shifts to stay in the viewport"),
+                                    .tooltip("Stays within the window"),
                             )
                             .child(
-                                Badge::new("Badge")
-                                    .tooltip("Any component can carry a tooltip"),
+                                Badge::new("Badge").tooltip("Any component can carry a tooltip"),
                             ),
                     ),
                 ),
             )
             .child(
                 self.section(
-                    "Preferred placement (may flip/shift)",
+                    "Preferred placement",
                     self.preview(
                         row(theme)
                             .child(
@@ -740,7 +722,7 @@ impl Showcase {
             )
             .child(
                 self.section(
-                    "Fixed placement (never changes side)",
+                    "Fixed placement",
                     self.preview(
                         row(theme)
                             .child(
@@ -761,7 +743,7 @@ impl Showcase {
             )
             .child(
                 self.section(
-                    "Custom placement, gap and offsets",
+                    "Custom placement",
                     self.preview(
                         row(theme)
                             .child(
@@ -783,7 +765,7 @@ impl Showcase {
             )
             .child(
                 self.section(
-                    "Hover & hide delays",
+                    "Show and hide delays",
                     self.preview(
                         row(theme)
                             .child(
@@ -814,7 +796,7 @@ impl Showcase {
             )
             .child(
                 self.section(
-                    "Reusable const config on many triggers",
+                    "Shared config",
                     self.preview(
                         row(theme)
                             .child(
@@ -844,11 +826,13 @@ impl Showcase {
                                 Button::new("Rich tooltip")
                                     .variant(ButtonVariant::Secondary)
                                     .tooltip(
-                                        Tooltip::text("Exported")
-                                            .content(
-                                                div().flex().flex_col().child("Exported report")
-                                                    .child("12 MB · just now"),
-                                            ),
+                                        Tooltip::text("Custom content").content(
+                                            div()
+                                                .flex()
+                                                .flex_col()
+                                                .child("Content slot")
+                                                .child("Secondary line"),
+                                        ),
                                     ),
                             )
                             .child(
@@ -864,13 +848,13 @@ impl Showcase {
             )
             .child(
                 self.section(
-                    "Window-edge triggers",
+                    "Edge placement",
                     self.preview(
                         div()
                             .flex()
                             .flex_row()
                             .justify_between()
-                            .w_full()
+                            .w(px(420.0))
                             .child(
                                 Button::new("Top-left corner")
                                     .variant(ButtonVariant::Secondary)
@@ -890,6 +874,5 @@ impl Showcase {
                     ),
                 ),
             )
-            .child(self.section("Notes", self.preview(div().typography_token(&theme.tokens, TextSize::Sm, Weight::Normal, LineHeight::Normal).text_theme(theme, SemanticColor::MutedForeground).child("Default is Adaptive Auto: the side is chosen from real trigger bounds, bubble size, and viewport space, with an 8px gap. Fixed placements never change side; when no side has usable room the bubble shrinks or hides — it never covers its trigger. Tooltips appear on hover or keyboard focus; show/hide delays are configurable (default immediate) and pending timers cancel when the pointer leaves or focus moves away. GPUI 0.2.2 has no focus-visible distinction, so focus shows the tooltip just like hover."))))
     }
 }

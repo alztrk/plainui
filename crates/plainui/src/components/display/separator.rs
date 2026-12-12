@@ -392,7 +392,10 @@ impl IntoElement for Separator {
         let colour = theme.colors.get(self.role);
         let element = match self.orientation {
             Orientation::Horizontal => div().w_full().h(px(1.0)).bg(colour),
-            Orientation::Vertical => div().h_full().w(px(1.0)).bg(colour),
+            // h_full() against an auto-height flex row resolves to 0
+            // (percentage of indefinite parent); stretch fills the
+            // row's cross size instead, even under items_center.
+            Orientation::Vertical => div().w(px(1.0)).self_stretch().bg(colour),
         };
         crate::accessibility::wrap_accessible(
             crate::motion::wrap_config_motion_effect(

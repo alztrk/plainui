@@ -465,6 +465,25 @@ impl RangeBehavior {
         self.request_set(self.value() - delta)
     }
 
+    /// Page increment: ten steps (or 10% of range when no step is
+    /// set) — the PageUp key behaviour.
+    pub fn page_increment(&mut self) -> Option<f32> {
+        let delta = self
+            .step
+            .map(|step| step * 10.0)
+            .unwrap_or((self.max - self.min) / 10.0);
+        self.request_set(self.value() + delta)
+    }
+
+    /// Page decrement (PageDown).
+    pub fn page_decrement(&mut self) -> Option<f32> {
+        let delta = self
+            .step
+            .map(|step| step * 10.0)
+            .unwrap_or((self.max - self.min) / 10.0);
+        self.request_set(self.value() - delta)
+    }
+
     /// Jump to minimum.
     pub fn home(&mut self) -> Option<f32> {
         self.request_set(self.min)

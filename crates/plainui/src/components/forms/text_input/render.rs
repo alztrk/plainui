@@ -89,7 +89,7 @@ impl Render for TextInputState {
         if self.multiline && !self.last_lines.is_empty() {
             // Keep the caret inside the viewport on both axes: adjust
             // the scroll offset (positive amount = -offset) when needed.
-            let viewport_h = f32::from(line_height_px * self.rows.max(1));
+            let viewport_h = f32::from(line_height_px * self.effective_rows().max(1));
             let viewport_w = f32::from(self.scroll_handle.bounds().size.width);
             let cursor = self.cursor_offset();
             if let Some(index) = self
@@ -150,7 +150,7 @@ impl Render for TextInputState {
             .text_color(theme.colors.get(SemanticColor::InputForeground));
         if self.multiline {
             element = element
-                .h(line_height_px * self.rows.max(1) + tokens.spacing(4.0))
+                .h(line_height_px * self.effective_rows().max(1) + tokens.spacing(4.0))
                 .overflow_y_scroll()
                 .overflow_x_scroll()
                 .track_scroll(&self.scroll_handle);
@@ -207,6 +207,43 @@ impl Render for TextInputState {
             .apply_all(element, &theme, self.disabled)
             .into_any_element();
         let field = self.resizable_field(field, &theme, line_height_px, cx);
+        let field = if self.show_counter {
+            let count = self.character_count();
+            let remaining = self.characters_remaining();
+            let label = match (self.char_limit, remaining) {
+                (Some(limit), Some(left)) if self.counter_remaining_mode => {
+                    format!("{left} remaining")
+                }
+                (Some(limit), _) => format!("{count} / {limit}"),
+                _ => format!("{count}"),
+            };
+            let counter_color = match (remaining, self.counter_warning_threshold) {
+                (Some(left), Some(threshold)) if left <= threshold => SemanticColor::Warning,
+                _ => SemanticColor::MutedForeground,
+            };
+            div()
+                .flex()
+                .flex_col()
+                .child(field)
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .justify_end()
+                        .pt(tokens.spacing(1.0))
+                        .typography_token(
+                            &tokens,
+                            crate::tokens::TextSize::Sm,
+                            crate::tokens::Weight::Normal,
+                            LineHeight::Snug,
+                        )
+                        .text_theme(&theme, counter_color)
+                        .child(label),
+                )
+                .into_any_element()
+        } else {
+            field
+        };
         let input_entity = cx.entity();
         let semantic_entity = cx.entity();
         crate::accessibility::AccessibleElement::with_dynamic(
@@ -330,7 +367,7 @@ impl TextInputState {
             .absolute()
             .right_0()
             .bottom_0()
-            .size(tokens.spacing(5.0))
+            .size(tokens.spacing(6.0))
             .cursor(cursor)
             .occlude()
             .on_mouse_down(

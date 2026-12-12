@@ -12,7 +12,10 @@ use crate::slots::Slot;
 use crate::styling::TokenStyleExt;
 use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{LineHeight, Radius, TextSize, Weight};
-use gpui::{App, ElementId, FocusHandle, IntoElement, ParentElement, Styled, Window, div, px};
+use gpui::{
+    App, ElementId, FocusHandle, InteractiveElement, IntoElement, ParentElement, Styled, Window,
+    div, px,
+};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -542,6 +545,11 @@ impl IntoElement for Dialog {
                         .gap(theme.tokens.spacing(2.0))
                         .child(actions_el),
                 );
+            }
+            // Track the layer container focus so key dispatch
+            // (Escape/tab) reaches this layer while open.
+            if let Some(handle) = &ctx.focus_handle {
+                col = col.track_focus(handle).tab_stop(true);
             }
             wrap_content(
                 col.into_any_element(),

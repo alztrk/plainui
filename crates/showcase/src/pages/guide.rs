@@ -92,7 +92,6 @@ impl Showcase {
             .flex()
             .flex_col()
             .gap(theme.tokens.spacing(8.0))
-            .child(self.event_line())
             .child(self.section(
                 "plainui.toml (schema v1)",
                 snippet(theme, "schema = 1\n\n[theme]\ndefault = \"system\"\n\n[colors.light]\nprimary = \"#2563EB\"\n\n[radius]\nmd = 8\n\n[spacing]\nunit = 4\n\n[typography]\nfont_family = \"Segoe UI\"\nfont_size = 14\nline_height = 1.5\n\n[tooltip]\nplacement = \"auto\"\ngap = 8\nhover_delay = 300\n\n[components.button]\nvariant = \"solid\"\nsize = \"md\"\n\n[styles.primary_button]\nbackground = \"#2563EB\"\nforeground = \"#FFFFFF\"\nradius = \"lg\"\npadding_x = 16\npadding_y = 8\n\n[styles.primary_button.hover]\nbackground = \"#1D4ED8\"\n\n[tooltips.save]\ntext = \"Save your changes\"\nplacement = \"auto\"\ngap = 8\nhover_delay = 300"),

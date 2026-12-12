@@ -25,7 +25,6 @@ impl Showcase {
             .flex()
             .flex_col()
             .gap(theme.tokens.spacing(8.0))
-            .child(self.event_line())
             .child(self.section(
                 "Button events (click / enter / leave / focus / blur / keys)",
                 div()
@@ -107,7 +106,6 @@ impl Showcase {
             .flex()
             .flex_col()
             .gap(theme.tokens.spacing(8.0))
-            .child(self.event_line())
             .child(self.section(
                 "Lengths (rem / auto) & logical properties",
                 div()
@@ -604,7 +602,6 @@ impl Showcase {
             .flex()
             .flex_col()
             .gap(theme.tokens.spacing(8.0))
-            .child(self.event_line())
             .child(
                 self.section(
                     "Settings card (real components, uncontrolled handles)",
@@ -1087,7 +1084,6 @@ impl Showcase {
             .flex()
             .flex_col()
             .gap(theme.tokens.spacing(8.0))
-            .child(self.event_line())
             .child(
                 self.section(
                     "Signal + derived signal",
@@ -1207,7 +1203,6 @@ impl Showcase {
             .flex()
             .flex_col()
             .gap(theme.tokens.spacing(8.0))
-            .child(self.event_line())
             .child(
                 self.section(
                     "Command buttons (click, semantic Invoke, or keys Ctrl+I / Ctrl+D / Ctrl+0)",
@@ -1303,7 +1298,6 @@ impl Showcase {
             .flex()
             .flex_col()
             .gap(theme.tokens.spacing(8.0))
-            .child(self.event_line())
             .child(
                 self.section(
                     "Router state",
@@ -1413,7 +1407,6 @@ impl Showcase {
             .flex()
             .flex_col()
             .gap(theme.tokens.spacing(8.0))
-            .child(self.event_line())
             .child(
                 self.section(
                     "Menu bar (items dispatch registry commands; hints + enablement are live)",
@@ -1487,7 +1480,6 @@ impl Showcase {
             .flex()
             .flex_col()
             .gap(theme.tokens.spacing(8.0))
-            .child(self.event_line())
             .child(
                 self.section(
                     "Asset chain (embedded → memory, first hit wins)",
@@ -1548,7 +1540,6 @@ impl Showcase {
             .flex()
             .flex_col()
             .gap(theme.tokens.spacing(8.0))
-            .child(self.event_line())
             .child(
                 self.section(
                     "Diagnostics (live registry + renderer facts)",
@@ -1643,7 +1634,6 @@ impl Showcase {
             .flex()
             .flex_col()
             .gap(theme.tokens.spacing(8.0))
-            .child(self.event_line())
             .child(note(theme, "Dark bases: DesignSystem::preset_dark(kind). Lookup: DesignSystem::preset_named(\"material\"). Headless: Plain Modern tokens with the no-visual-opinion contract — restyle via StyleProps/custom variants."))
             .child(systems)
     }
@@ -1756,7 +1746,6 @@ impl Showcase {
             .flex()
             .flex_col()
             .gap(theme.tokens.spacing(8.0))
-            .child(self.event_line())
             .child(note(theme, "Recipes are complete specialized designs built only from public PlainUI API — copyable patterns, not core components. Sliders below are mouse-draggable; previews update live."))
             .child(
                 self.section(
@@ -2273,7 +2262,6 @@ impl Showcase {
             .flex()
             .flex_col()
             .gap(theme.tokens.spacing(8.0))
-            .child(self.event_line())
             .child(self.section(
                 "SplitButton: one outer shape, square junction",
                 div()

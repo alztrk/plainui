@@ -201,6 +201,7 @@ pub struct Slider {
     focus_handle: Option<FocusHandle>,
     cursor: Option<gpui::CursorStyle>,
     on_change: Option<SliderHandler>,
+    on_change_end: Option<SliderHandler>,
     handle: Option<SliderHandle>,
     tooltip: Option<TooltipSpec>,
     styles: StyleProps,
@@ -217,6 +218,9 @@ pub struct Slider {
     read_only: bool,
     orientation: Orientation,
     drag_policy: SliderDragPolicy,
+    marks: Vec<(f32, String)>,
+    inverted: bool,
+    value_format: Option<std::rc::Rc<dyn Fn(f32) -> String + 'static>>,
     accessibility: crate::accessibility::AccessibilityInfo,
 }
 
@@ -252,6 +256,7 @@ impl Slider {
             focus_handle: None,
             cursor: None,
             on_change: None,
+            on_change_end: None,
             handle: None,
             tooltip: None,
             styles: StyleProps::default(),
@@ -268,6 +273,9 @@ impl Slider {
             read_only: false,
             orientation: Orientation::Horizontal,
             drag_policy: SliderDragPolicy::JumpToPosition,
+            marks: Vec::new(),
+            inverted: false,
+            value_format: None,
         };
         let defaults = crate::config::current().slider.clone();
         if let Some(v) = defaults.orientation {
@@ -593,6 +601,45 @@ impl Slider {
         self
     }
 
+    /// Tick marks at `(value, label)` positions: a tick is
+    /// painted on the track at each value (clamped into range);
+    /// non-empty labels render under a horizontal track at their
+    /// fraction. Marks do not snap the thumb.
+    #[must_use]
+    pub fn marks(mut self, marks: Vec<(f32, String)>) -> Slider {
+        self.marks = marks;
+        self
+    }
+
+    /// Invert the visual direction: maximum at the left/bottom,
+    /// fill grows from that side, pointer and arrow-key mapping
+    /// mirror accordingly. Semantic values are unaffected.
+    #[must_use]
+    pub fn inverted(mut self, inverted: bool) -> Slider {
+        self.inverted = inverted;
+        self
+    }
+
+    /// Custom formatter for the accessible value text (defaults
+    /// to the plain number).
+    #[must_use]
+    pub fn value_format(mut self, format: impl Fn(f32) -> String + 'static) -> Slider {
+        self.value_format = Some(std::rc::Rc::new(format));
+        self
+    }
+
+    /// Completion handler: fires once per completed interaction —
+    /// on pointer release after a drag/click, and immediately
+    /// after each keyboard adjustment (discrete commits).
+    #[must_use]
+    pub fn on_change_end(
+        mut self,
+        handler: impl Fn(f32, &mut Window, &mut App) + 'static,
+    ) -> Slider {
+        self.on_change_end = Some(Rc::new(handler));
+        self
+    }
+
     fn fraction(&self) -> f32 {
         self.behavior().normalized()
     }
@@ -600,6 +647,11 @@ impl Slider {
     /// Value at a normalised `0.0..=1.0` track fraction (step-snapped).
     #[must_use]
     pub fn value_at_fraction(&self, fraction: f32) -> f32 {
+        let fraction = if self.inverted {
+            1.0 - fraction.clamp(0.0, 1.0)
+        } else {
+            fraction
+        };
         snap_value(self.min, self.max, self.step, fraction)
     }
 }
@@ -647,6 +699,7 @@ struct SliderValueAt {
     max: f32,
     step: Option<f32>,
     orientation: Orientation,
+    inverted: bool,
 }
 
 impl SliderValueAt {
@@ -668,6 +721,11 @@ impl SliderValueAt {
                 1.0 - (f32::from(position.y - bounds.top()) / f32::from(bounds.size.height))
                     .clamp(0.0, 1.0)
             }
+        };
+        let fraction = if self.inverted {
+            1.0 - fraction
+        } else {
+            fraction
         };
         Some(snap_value(self.min, self.max, self.step, fraction))
     }
@@ -693,6 +751,7 @@ struct SliderPaint {
     fraction: f32,
     disabled: bool,
     orientation: Orientation,
+    marks: Vec<f32>,
     bounds_sink: Rc<RefCell<Option<Bounds<Pixels>>>>,
 }
 
@@ -810,6 +869,26 @@ impl GpuiElement for SliderPaint {
             }
         };
         window.paint_quad(gpui::fill(track_bounds, track_colour).corner_radii(px(2.0)));
+        // Tick marks under/beside the track at exact fractions.
+        for mark_fraction in &self.marks {
+            let tick = match self.orientation {
+                Orientation::Horizontal => Bounds::new(
+                    point(
+                        track_bounds.left() + track_bounds.size.width * *mark_fraction - px(0.5),
+                        track_bounds.bottom() + px(2.0),
+                    ),
+                    size(px(1.0), px(6.0)),
+                ),
+                Orientation::Vertical => Bounds::new(
+                    point(
+                        track_bounds.right() + px(2.0),
+                        track_bounds.bottom() - track_bounds.size.height * *mark_fraction - px(3.0),
+                    ),
+                    size(px(6.0), px(1.0)),
+                ),
+            };
+            window.paint_quad(gpui::fill(tick, track_colour));
+        }
         let fill_nonempty = fill_bounds.size.width > px(0.0) && fill_bounds.size.height > px(0.0);
         if fill_nonempty {
             window.paint_quad(gpui::fill(fill_bounds, fill_colour).corner_radii(px(2.0)));
@@ -831,7 +910,10 @@ impl IntoElement for Slider {
         a11y_info.value_min = Some(f64::from(self.min));
         a11y_info.value_max = Some(f64::from(self.max));
         a11y_info.value_now = Some(f64::from(self.effective_value()));
-        a11y_info.value_text = Some(format!("{}", self.effective_value()).into());
+        a11y_info.value_text = Some(match &self.value_format {
+            Some(format) => format(self.effective_value()).into(),
+            None => format!("{}", self.effective_value()).into(),
+        });
         a11y_info.disabled = self.disabled;
         a11y_info.read_only = self.read_only;
         let semantic_handler: crate::semantic_actions::SemanticActionHandler = {
@@ -871,9 +953,25 @@ impl IntoElement for Slider {
             .control_height(crate::tokens::ControlSize::Sm);
         let paint = SliderPaint {
             theme: resolve_theme(self.theme.clone()),
-            fraction: self.fraction(),
+            fraction: if self.inverted {
+                1.0 - self.fraction()
+            } else {
+                self.fraction()
+            },
             disabled: self.disabled,
             orientation: self.orientation,
+            marks: self
+                .marks
+                .iter()
+                .map(|(value, _label)| {
+                    let f = if self.max > self.min {
+                        ((value - self.min) / (self.max - self.min)).clamp(0.0, 1.0)
+                    } else {
+                        0.0
+                    };
+                    if self.inverted { 1.0 - f } else { f }
+                })
+                .collect(),
             bounds_sink: bounds_sink.clone(),
         };
         let mut element = match self.orientation {
@@ -902,15 +1000,47 @@ impl IntoElement for Slider {
             let ring = resolve_theme(self.theme.clone()).colors.focus_ring;
             element = element.focus(move |style| style.border_color(ring));
             let keyboard_handle = self.handle.clone();
+            let inverted = self.inverted;
             let behavior = self.behavior();
             let handler = self.on_change.clone();
+            let end_handler = self.on_change_end.clone();
             let key_peer = self.peer_id.clone();
-            if !self.disabled && (self.on_change.is_some() || self.handle.is_some()) {
+            if !self.disabled
+                && (self.on_change.is_some()
+                    || self.handle.is_some()
+                    || self.on_change_end.is_some())
+            {
                 element = element.on_key_down(move |event: &KeyDownEvent, window, cx| {
                     let mut behavior = behavior;
                     let next = match event.keystroke.key.as_str() {
-                        "left" | "down" => behavior.decrement(),
-                        "right" | "up" => behavior.increment(),
+                        "left" | "down" => {
+                            if inverted {
+                                behavior.increment()
+                            } else {
+                                behavior.decrement()
+                            }
+                        }
+                        "right" | "up" => {
+                            if inverted {
+                                behavior.decrement()
+                            } else {
+                                behavior.increment()
+                            }
+                        }
+                        "pageup" => {
+                            if inverted {
+                                behavior.page_decrement()
+                            } else {
+                                behavior.page_increment()
+                            }
+                        }
+                        "pagedown" => {
+                            if inverted {
+                                behavior.page_increment()
+                            } else {
+                                behavior.page_decrement()
+                            }
+                        }
                         "home" => behavior.home(),
                         "end" => behavior.end(),
                         _ => None,
@@ -927,13 +1057,19 @@ impl IntoElement for Slider {
                         if let Some(handler) = &handler {
                             handler(next, window, cx);
                         }
+                        if let Some(end_handler) = &end_handler {
+                            end_handler(next, window, cx);
+                        }
                     }
                 });
             }
         }
-        if !self.disabled && !self.read_only && (self.on_change.is_some() || self.handle.is_some())
+        if !self.disabled
+            && !self.read_only
+            && (self.on_change.is_some() || self.handle.is_some() || self.on_change_end.is_some())
         {
             let handler = self.on_change.clone();
+            let end_handler = self.on_change_end.clone();
             let sink = bounds_sink.clone();
             let (min, max, step) = (self.min, self.max, self.step);
             let slider_handle = self.handle.clone();
@@ -943,11 +1079,17 @@ impl IntoElement for Slider {
                 max,
                 step,
                 orientation: self.orientation,
+                inverted: self.inverted,
             };
+            let value_at_up = value_at.clone();
             let capture_owner = format!("slider:{comp_id:?}");
             let drag_policy = self.drag_policy;
             let orientation = self.orientation;
-            let thumb_fraction = self.fraction();
+            let thumb_fraction = if self.inverted {
+                1.0 - self.fraction()
+            } else {
+                self.fraction()
+            };
             element = element
                 .on_mouse_down(MouseButton::Left, {
                     let handler = handler.clone();
@@ -1027,12 +1169,41 @@ impl IntoElement for Slider {
                 })
                 .on_mouse_up(MouseButton::Left, {
                     let capture_owner = capture_owner.clone();
-                    move |_event: &gpui::MouseUpEvent, window, _cx| {
-                        crate::pointer_capture::release(window, &capture_owner);
+                    let end_handler = end_handler.clone();
+                    let slider_handle = slider_handle.clone();
+                    let value_at = value_at_up.clone();
+                    move |event: &gpui::MouseUpEvent, window, cx| {
+                        if crate::pointer_capture::release(window, &capture_owner) {
+                            if let Some(end_handler) = &end_handler {
+                                let value = match &slider_handle {
+                                    Some(handle) => Some(handle.get()),
+                                    None => value_at.compute(event.position),
+                                };
+                                if let Some(value) = value {
+                                    end_handler(value, window, cx);
+                                }
+                            }
+                        }
                     }
                 })
-                .on_mouse_up_out(MouseButton::Left, move |_, window, _| {
-                    crate::pointer_capture::release(window, &capture_owner);
+                .on_mouse_up_out(MouseButton::Left, {
+                    let capture_owner = capture_owner.clone();
+                    let end_handler = end_handler.clone();
+                    let slider_handle = slider_handle.clone();
+                    let value_at = value_at_up.clone();
+                    move |event: &gpui::MouseUpEvent, window, cx| {
+                        if crate::pointer_capture::release(window, &capture_owner) {
+                            if let Some(end_handler) = &end_handler {
+                                let value = match &slider_handle {
+                                    Some(handle) => Some(handle.get()),
+                                    None => value_at.compute(event.position),
+                                };
+                                if let Some(value) = value {
+                                    end_handler(value, window, cx);
+                                }
+                            }
+                        }
+                    }
                 });
         }
         let element =
@@ -1075,6 +1246,53 @@ impl IntoElement for Slider {
             )
             .into_any_element(),
             None => element.into_any_element(),
+        };
+        // Mark labels under a horizontal track, positioned at
+        // their exact fractions (ticks are painted on the track
+        // itself for both orientations).
+        let wrapped = if self.orientation == Orientation::Horizontal
+            && self.marks.iter().any(|(_value, label)| !label.is_empty())
+        {
+            use crate::styling::TokenStyleExt as _;
+            let label_theme = resolve_theme(self.theme.clone());
+            let label_tokens = label_theme.tokens.clone();
+            let mut labels = div().relative().w_full().h(px(16.0)).flex_none();
+            for (value, label) in &self.marks {
+                if label.is_empty() {
+                    continue;
+                }
+                let fraction = if self.max > self.min {
+                    ((value - self.min) / (self.max - self.min)).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                let fraction = if self.inverted {
+                    1.0 - fraction
+                } else {
+                    fraction
+                };
+                labels = labels.child(
+                    div()
+                        .absolute()
+                        .left(gpui::relative(fraction))
+                        .typography_token(
+                            &label_tokens,
+                            crate::tokens::TextSize::Sm,
+                            crate::tokens::Weight::Normal,
+                            crate::tokens::LineHeight::Snug,
+                        )
+                        .text_theme(&label_theme, SemanticColor::MutedForeground)
+                        .child(label.clone()),
+                );
+            }
+            div()
+                .flex()
+                .flex_col()
+                .child(wrapped)
+                .child(labels)
+                .into_any_element()
+        } else {
+            wrapped
         };
         crate::accessibility::wrap_accessible_with_actions(
             crate::motion::wrap_config_motion_effect(

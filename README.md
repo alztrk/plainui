@@ -138,6 +138,45 @@ Implemented today (foundation + core, summarised):
   resizing in whole rows. Use `.resize_width(px(420.0), px(200.0)..=px(720.0))`
   for horizontal resizing in logical pixels. Combine both builders for a
   two-axis corner grip. Each axis stays fixed unless enabled.
+  `auto_grow(min, max)` grows with content (manual drag wins afterwards);
+  `character_limit(n)` truncates edits (not `set_value`) at grapheme
+  boundaries, and the counter supports remaining-mode
+  (`counter_shows_remaining(true)`) plus a warning threshold
+  (`counter_warning_threshold(k)`).
+- Form composition and selection families: `Field`/`FieldGroup`
+  (label + control + description/error), `SearchField` (icon, clear,
+  loading), `TagsInput` (chip tags, Enter/delimiters, limits),
+  `PinInput` (masked OTP boxes), `FileInput`/`Dropzone` (native
+  dialog + external drops; paths only, nothing is uploaded),
+  `EditableText`, `HotkeyInput` (focus-scoped shortcut capture),
+  `TreeSelect`, `TransferList`, colour controls (`ColorSwatch`,
+  `ColorPalette`, `ColorInput`, `ColorPicker` + hex helpers),
+  `CircularProgress`, and region-scoped `LoadingOverlay`.
+  `Slider::marks(..)`/`value_format(..)`/`inverted(..)` (plus
+  PageUp/PageDown page-step on both sliders),
+  `RangeSlider::min_distance(..)`/`max_distance(..)`,
+  `MultiSelect::max_selections(..)`, and `Select::group(..)`/
+  `disabled_group(..)` option groups complete the
+  range/selection families. The showcase gives every component a dedicated page
+  with normalized search (see sidebar groups).
+- Overlay stack contract: identity is the layer's element path
+  with GPUI's per-frame generated segments removed (explicit ids
+  and entity views are stable, so same-id controls under
+  different stable parents stay distinct; reusable containers
+  should carry a stable id or be entity views); topmost means
+  most recently *activated* (render generation never reorders
+  the stack); closing a layer cascades the pop to overlays
+  activated inside it, owners pop unmounted child layers
+  (`stack_pop_key` for menu submenus), and cleanup runs from
+  `App::on_window_closed` — never `on_window_should_close`,
+  whose single Windows slot belongs to the host application
+  (e.g. an unsaved-changes guard).
+- Design System 2.0: semantic colours (canvas/surface/elevated/
+  sunken, foreground tiers, subtle/default/strong borders, error,
+  focus, success/warning/info), `Theme::with_accent` accent
+  families, `Density::{Compact, Comfortable, Spacious}` profiles
+  (plus `Custom`), and the token typography/spacing/radius scales.
+  The built-in dark theme is a cool neutral (no yellow/brown tint).
 - `Spinner::new("loading").variant(SpinnerVariant::Dots)` selects dots.
   Other variants are `Spokes` and `Bars`. Both `Spinner` and `Skeleton`
   accept `.duration(std::time::Duration::from_millis(1200))`.

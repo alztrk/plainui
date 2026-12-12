@@ -299,7 +299,7 @@ impl Element for AnchoredLayer {
                 .is_some_and(|handle| handle.is_focused(window));
         let may_show = effective_open || prev_visible || hover_active || focus_active;
         let content_layout = if may_show {
-            if matches!(self.kind, OverlayKind::Menu) && self.menu_focus.is_none() {
+            if self.menu_focus.is_none() {
                 self.menu_focus = Some(cx.focus_handle());
             }
             let actions = self.actions_for(id, window);
@@ -370,6 +370,7 @@ impl Element for AnchoredLayer {
         cx: &mut App,
     ) -> gpui::Hitbox {
         crate::lifecycle::touch_frame(window);
+        crate::overlay::ensure_window_close_cleanup(window, cx);
         let trigger_bounds = window.layout_bounds(request_layout.trigger_layout);
         let current = window.current_transform();
         let forward = crate::rendering::Transform2D {
@@ -597,7 +598,23 @@ impl Element for AnchoredLayer {
                             crate::focus::focus_index(window, cx, trap.initial_index);
                         }
                     }
-                    if matches!(kind, OverlayKind::Menu) {
+                    // Only menu surfaces whose builder tracks
+                    // `menu_focus` on the panel (DropdownMenu /
+                    // ContextMenu, stack_name "menu") should steal
+                    // focus. Select-family layers keep focus on their
+                    // trigger, whose key handler owns navigation;
+                    // focusing the dangling menu handle deadened
+                    // Enter/Escape/arrows after open.
+                    if matches!(kind, OverlayKind::Menu) && stack_name == "menu" {
+                        if let Some(handle) = &menu_focus {
+                            handle.focus(window, cx);
+                        }
+                    } else if (modal || trap.enabled) && focus_handles.is_empty() {
+                        // Modal surfaces without explicit focus
+                        // handles (Dialog/Drawer/Sheet) focus their
+                        // container handle so key dispatch reaches
+                        // this layer (Escape/tab handling lives on
+                        // the window capture path through it).
                         if let Some(handle) = &menu_focus {
                             handle.focus(window, cx);
                         }

@@ -1,0 +1,945 @@
+//! Colour selection family: [`ColorSwatch`], [`ColorPalette`],
+//! [`ColorInput`] and [`ColorPicker`], plus hex/RGB conversion
+//! helpers. One `Hsla` value is the single source of truth;
+//! `ColorPickerHandle` carries it between renders for
+//! uncontrolled use.
+//!
+//! The picker edits hue with a slider-style track and saturation
+//! through a slider, saturation/value through dedicated sliders
+//! (see [`ColorPicker`]); hex text is editable through
+//! [`ColorInput`]. All conversions go through the helpers here
+//! so repeated round-trips do not drift.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use gpui::{
+    AnyElement, App, Bounds, ClickEvent, Entity, Hsla, InteractiveElement, IntoElement,
+    MouseButton, ParentElement, Pixels, Point, Rgba, StatefulInteractiveElement, Styled, Window,
+    canvas, div, point, px, size,
+};
+
+use crate::components::forms::text_input::TextInputState;
+use crate::semantic::SemanticColor;
+use crate::styling::TokenStyleExt;
+use crate::theme::{Theme, resolve_theme};
+use crate::tokens::{LineHeight, Radius, TextSize, Weight};
+
+/// Clamp an Hsla into the valid ranges (hue wraps into 0..1).
+#[must_use]
+pub fn normalize_color(color: Hsla) -> Hsla {
+    Hsla {
+        h: color.h.rem_euclid(1.0),
+        s: color.s.clamp(0.0, 1.0),
+        l: color.l.clamp(0.0, 1.0),
+        a: color.a.clamp(0.0, 1.0),
+    }
+}
+
+/// Format a colour as `#RRGGBB` (or `#RRGGBBAA` when alpha < 1).
+#[must_use]
+pub fn format_hex_color(color: Hsla) -> String {
+    let rgba: Rgba = color.into();
+    if rgba.a < 0.999 {
+        format!(
+            "#{:02X}{:02X}{:02X}{:02X}",
+            (rgba.r * 255.0).round() as u32,
+            (rgba.g * 255.0).round() as u32,
+            (rgba.b * 255.0).round() as u32,
+            (rgba.a * 255.0).round() as u32
+        )
+    } else {
+        format!(
+            "#{:02X}{:02X}{:02X}",
+            (rgba.r * 255.0).round() as u32,
+            (rgba.g * 255.0).round() as u32,
+            (rgba.b * 255.0).round() as u32
+        )
+    }
+}
+
+/// Parse `#RGB`, `#RRGGBB` or `#RRGGBBAA` (leading `#` optional).
+#[must_use]
+pub fn parse_hex_color(text: &str) -> Option<Hsla> {
+    let digits = text.trim().strip_prefix('#').unwrap_or(text.trim());
+    let expand = |pair: &str| u32::from_str_radix(pair, 16).ok();
+    let (r, g, b, a) = match digits.len() {
+        3 => {
+            let mut it = digits.chars();
+            let r = it.next()?.to_digit(16)?;
+            let g = it.next()?.to_digit(16)?;
+            let b = it.next()?.to_digit(16)?;
+            (r * 17, g * 17, b * 17, 255)
+        }
+        6 => (
+            expand(&digits[0..2])?,
+            expand(&digits[2..4])?,
+            expand(&digits[4..6])?,
+            255,
+        ),
+        8 => (
+            expand(&digits[0..2])?,
+            expand(&digits[2..4])?,
+            expand(&digits[4..6])?,
+            expand(&digits[6..8])?,
+        ),
+        _ => return None,
+    };
+    Some(Hsla::from(gpui::Rgba {
+        r: r as f32 / 255.0,
+        g: g as f32 / 255.0,
+        b: b as f32 / 255.0,
+        a: a as f32 / 255.0,
+    }))
+}
+
+/// Colour change handler receiving the new colour.
+pub type ColorChangeHandler = Rc<dyn Fn(Hsla, &mut Window, &mut App) + 'static>;
+
+/// Shared uncontrolled colour state for [`ColorPicker`].
+#[derive(Clone, Debug)]
+pub struct ColorPickerHandle {
+    color: Rc<RefCell<Hsla>>,
+}
+
+impl ColorPickerHandle {
+    /// New handle holding `color`.
+    #[must_use]
+    pub fn new(color: Hsla) -> ColorPickerHandle {
+        ColorPickerHandle {
+            color: Rc::new(RefCell::new(normalize_color(color))),
+        }
+    }
+
+    /// Current colour.
+    #[must_use]
+    pub fn get(&self) -> Hsla {
+        *self.color.borrow()
+    }
+
+    /// Set the colour.
+    pub fn set(&self, color: Hsla) {
+        *self.color.borrow_mut() = normalize_color(color);
+    }
+}
+
+/// Colour preview square (checkerboard when fully transparent).
+pub struct ColorSwatch {
+    theme: Option<Theme>,
+    color: Hsla,
+    size: gpui::Pixels,
+    selected: bool,
+    disabled: bool,
+}
+
+impl std::fmt::Debug for ColorSwatch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ColorSwatch")
+            .field("color", &self.color)
+            .field("selected", &self.selected)
+            .finish_non_exhaustive()
+    }
+}
+
+impl ColorSwatch {
+    /// New swatch showing `color` (default 24px).
+    #[must_use]
+    pub fn new(color: Hsla) -> ColorSwatch {
+        ColorSwatch {
+            theme: None,
+            color: normalize_color(color),
+            size: px(24.0),
+            selected: false,
+            disabled: false,
+        }
+    }
+
+    /// Swatch edge size in px.
+    #[must_use]
+    pub fn size(mut self, size: gpui::Pixels) -> ColorSwatch {
+        self.size = size.max(px(8.0));
+        self
+    }
+
+    /// Selected ring (focus-ring colour outline).
+    #[must_use]
+    pub fn selected(mut self, selected: bool) -> ColorSwatch {
+        self.selected = selected;
+        self
+    }
+
+    /// Disabled presentation (dimmed).
+    #[must_use]
+    pub fn disabled(mut self, disabled: bool) -> ColorSwatch {
+        self.disabled = disabled;
+        self
+    }
+
+    /// Theme.
+    #[must_use]
+    pub fn theme(mut self, theme: Theme) -> ColorSwatch {
+        self.theme = Some(theme);
+        self
+    }
+}
+
+impl IntoElement for ColorSwatch {
+    type Element = AnyElement;
+
+    fn into_element(self) -> AnyElement {
+        let theme = resolve_theme(self.theme.clone());
+        let tokens = &theme.tokens;
+        let mut color = self.color;
+        if self.disabled {
+            color.a *= 0.45;
+        }
+        let fill: AnyElement = if self.color.a < 0.02 {
+            // Transparent: 2x2 checkerboard of sunken/white.
+            let mut rows = div().flex().flex_col().w(self.size).h(self.size);
+            for row in 0..2 {
+                let mut cells = div().flex().flex_row().flex_1();
+                for col in 0..2 {
+                    let checker = (row + col) % 2 == 0;
+                    cells = cells.child(div().flex_1().h_full().bg(if checker {
+                        theme.colors.get(SemanticColor::Surface)
+                    } else {
+                        theme.colors.get(SemanticColor::SurfaceSunken)
+                    }));
+                }
+                rows = rows.child(cells);
+            }
+            rows.into_any_element()
+        } else {
+            div().w(self.size).h(self.size).bg(color).into_any_element()
+        };
+        let mut swatch = div()
+            .w(self.size)
+            .h(self.size)
+            .rounded_token(tokens, Radius::Sm)
+            .border_1()
+            .border_theme(
+                &theme,
+                if self.selected {
+                    SemanticColor::FocusRing
+                } else {
+                    SemanticColor::Border
+                },
+            )
+            .overflow_hidden()
+            .child(fill);
+        if self.selected {
+            swatch = swatch.border_2();
+        }
+        let mut info = crate::accessibility::AccessibilityInfo::for_role(
+            crate::accessibility::SemanticRole::Label,
+        );
+        info.name = Some(format_hex_color(self.color).into());
+        if self.disabled {
+            info.disabled = true;
+        }
+        crate::accessibility::wrap_accessible(swatch.into_any_element(), info, None)
+    }
+}
+
+/// Grid of selectable colour swatches.
+pub struct ColorPalette {
+    theme: Option<Theme>,
+    colors: Vec<Hsla>,
+    selected: Option<Hsla>,
+    swatch_size: gpui::Pixels,
+    on_select: Option<ColorChangeHandler>,
+}
+
+impl Default for ColorPalette {
+    fn default() -> Self {
+        Self::new(Vec::new())
+    }
+}
+
+impl ColorPalette {
+    /// New palette over `colors`.
+    #[must_use]
+    pub fn new(colors: Vec<Hsla>) -> ColorPalette {
+        ColorPalette {
+            theme: None,
+            colors,
+            selected: None,
+            swatch_size: px(24.0),
+            on_select: None,
+        }
+    }
+
+    /// Currently selected colour (ring highlight).
+    #[must_use]
+    pub fn selected(mut self, color: Hsla) -> ColorPalette {
+        self.selected = Some(normalize_color(color));
+        self
+    }
+
+    /// Swatch size in px.
+    #[must_use]
+    pub fn swatch_size(mut self, size: gpui::Pixels) -> ColorPalette {
+        self.swatch_size = size;
+        self
+    }
+
+    /// Selection handler.
+    #[must_use]
+    pub fn on_select(
+        mut self,
+        handler: impl Fn(Hsla, &mut Window, &mut App) + 'static,
+    ) -> ColorPalette {
+        self.on_select = Some(Rc::new(handler));
+        self
+    }
+
+    /// Theme.
+    #[must_use]
+    pub fn theme(mut self, theme: Theme) -> ColorPalette {
+        self.theme = Some(theme);
+        self
+    }
+}
+
+impl IntoElement for ColorPalette {
+    type Element = AnyElement;
+
+    fn into_element(self) -> AnyElement {
+        let theme = resolve_theme(self.theme.clone());
+        let mut root = div()
+            .flex()
+            .flex_row()
+            .flex_wrap()
+            .gap(px(6.0))
+            .max_w(px(320.0));
+        let selected = self.selected;
+        let on_select = self.on_select.clone();
+        for (index, color) in self.colors.iter().enumerate() {
+            let color = *color;
+            let is_selected = selected.is_some_and(|s| colors_close(s, color));
+            let mut cell = div()
+                .id(("color-palette-cell", index))
+                .cursor(gpui::CursorStyle::PointingHand)
+                .child(
+                    ColorSwatch::new(color)
+                        .size(self.swatch_size)
+                        .selected(is_selected)
+                        .theme(theme.clone()),
+                );
+            if let Some(handler) = &on_select {
+                let handler = handler.clone();
+                cell = cell.on_click(move |_event: &ClickEvent, window, app| {
+                    handler(color, window, app);
+                });
+            }
+            root = root.child(cell);
+        }
+        root.into_any_element()
+    }
+}
+
+fn colors_close(a: Hsla, b: Hsla) -> bool {
+    (a.h - b.h).abs() < 0.004
+        && (a.s - b.s).abs() < 0.004
+        && (a.l - b.l).abs() < 0.004
+        && (a.a - b.a).abs() < 0.004
+}
+
+/// Swatch + editable hex text field. The text field is
+/// caller-owned (a `TextInputState` entity, like `Input`); Enter
+/// parses the hex and fires `on_change` when valid.
+pub struct ColorInput {
+    theme: Option<Theme>,
+    color: Hsla,
+    input: Entity<TextInputState>,
+    show_alpha: bool,
+    on_change: Option<ColorChangeHandler>,
+}
+
+impl ColorInput {
+    /// New colour input showing `color` with hex editor `input`.
+    #[must_use]
+    pub fn new(color: Hsla, input: Entity<TextInputState>) -> ColorInput {
+        ColorInput {
+            theme: None,
+            color: normalize_color(color),
+            input,
+            show_alpha: false,
+            on_change: None,
+        }
+    }
+
+    /// Include the alpha byte in the hex text (`#RRGGBBAA`).
+    #[must_use]
+    pub fn show_alpha(mut self, show: bool) -> ColorInput {
+        self.show_alpha = show;
+        self
+    }
+
+    /// Change handler (fires with the parsed colour on a valid
+    /// Enter; invalid text is ignored).
+    #[must_use]
+    pub fn on_change(
+        mut self,
+        handler: impl Fn(Hsla, &mut Window, &mut App) + 'static,
+    ) -> ColorInput {
+        self.on_change = Some(Rc::new(handler));
+        self
+    }
+
+    /// Theme.
+    #[must_use]
+    pub fn theme(mut self, theme: Theme) -> ColorInput {
+        self.theme = Some(theme);
+        self
+    }
+}
+
+/// HSLA picker: preview swatch, hex label, and hue /
+/// saturation / lightness (and optional alpha) sliders.
+/// Controlled (`new`) or uncontrolled (`uncontrolled` with a
+/// [`ColorPickerHandle`]); `on_change` fires on every slider
+/// movement with the full new colour.
+pub struct ColorPicker {
+    id: gpui::ElementId,
+    theme: Option<Theme>,
+    value: Hsla,
+    handle: Option<ColorPickerHandle>,
+    show_alpha: bool,
+    on_change: Option<ColorChangeHandler>,
+}
+
+impl std::fmt::Debug for ColorPicker {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ColorPicker")
+            .field("color", &format_hex_color(self.value))
+            .finish_non_exhaustive()
+    }
+}
+
+impl ColorPicker {
+    /// New controlled picker holding `value`.
+    #[must_use]
+    pub fn new(id: impl Into<gpui::ElementId>, value: Hsla) -> ColorPicker {
+        ColorPicker {
+            id: id.into(),
+            theme: None,
+            value: normalize_color(value),
+            handle: None,
+            show_alpha: false,
+            on_change: None,
+        }
+    }
+
+    /// Uncontrolled picker backed by a shared handle.
+    #[must_use]
+    pub fn uncontrolled(id: impl Into<gpui::ElementId>, handle: ColorPickerHandle) -> ColorPicker {
+        ColorPicker {
+            id: id.into(),
+            theme: None,
+            value: handle.get(),
+            handle: Some(handle),
+            show_alpha: false,
+            on_change: None,
+        }
+    }
+
+    /// Show the alpha slider.
+    #[must_use]
+    pub fn show_alpha(mut self, show: bool) -> ColorPicker {
+        self.show_alpha = show;
+        self
+    }
+
+    /// Change handler.
+    #[must_use]
+    pub fn on_change(
+        mut self,
+        handler: impl Fn(Hsla, &mut Window, &mut App) + 'static,
+    ) -> ColorPicker {
+        self.on_change = Some(Rc::new(handler));
+        self
+    }
+
+    /// Theme.
+    #[must_use]
+    pub fn theme(mut self, theme: Theme) -> ColorPicker {
+        self.theme = Some(theme);
+        self
+    }
+}
+
+impl IntoElement for ColorPicker {
+    type Element = AnyElement;
+
+    fn into_element(self) -> AnyElement {
+        let theme = resolve_theme(self.theme.clone());
+        let tokens = theme.tokens.clone();
+        let current = match &self.handle {
+            Some(handle) => handle.get(),
+            None => self.value,
+        };
+        let base_id = self.id.clone();
+        let commit = |next: Hsla,
+                      handle: &Option<ColorPickerHandle>,
+                      handler: &Option<ColorChangeHandler>,
+                      window: &mut Window,
+                      app: &mut App| {
+            let next = normalize_color(next);
+            if let Some(handle) = handle {
+                handle.set(next);
+            }
+            if let Some(handler) = handler {
+                handler(next, window, app);
+            }
+        };
+
+        let mut rows = div()
+            .flex()
+            .flex_col()
+            .gap(tokens.spacing(3.0))
+            .w(px(280.0));
+
+        let header = div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(tokens.spacing(3.0))
+            .child(
+                ColorSwatch::new(current)
+                    .size(px(40.0))
+                    .theme(theme.clone()),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.0))
+                    .child(
+                        div()
+                            .typography_token(
+                                &tokens,
+                                TextSize::Base,
+                                Weight::SemiBold,
+                                LineHeight::Snug,
+                            )
+                            .text_theme(&theme, SemanticColor::Foreground)
+                            .child(format_hex_color(current)),
+                    )
+                    .child(
+                        div()
+                            .typography_token(
+                                &tokens,
+                                TextSize::Sm,
+                                Weight::Normal,
+                                LineHeight::Snug,
+                            )
+                            .text_theme(&theme, SemanticColor::MutedForeground)
+                            .child({
+                                let rgba: Rgba = current.into();
+                                format!(
+                                    "RGB {} {} {} · HSLA {:.0}° {:.0}% {:.0}% {:.0}%",
+                                    (rgba.r * 255.0).round() as u32,
+                                    (rgba.g * 255.0).round() as u32,
+                                    (rgba.b * 255.0).round() as u32,
+                                    current.h * 360.0,
+                                    current.s * 100.0,
+                                    current.l * 100.0,
+                                    current.a * 100.0
+                                )
+                            }),
+                    ),
+            );
+        rows = rows.child(header);
+
+        // Saturation/value field: canvas grid at the current hue
+        // with a marker at the current (s, v); pointer drag moves
+        // the marker (pointer capture, released on mouse-up).
+        {
+            let (hue, sat, val) = hsla_to_hsv(current);
+            let alpha = current.a;
+            let bounds_sink: Rc<RefCell<Option<Bounds<Pixels>>>> = Rc::new(RefCell::new(None));
+            let paint_sink = bounds_sink.clone();
+            let field = canvas(
+                move |bounds: Bounds<Pixels>, _window, _cx| {
+                    *paint_sink.borrow_mut() = Some(bounds);
+                },
+                move |bounds: Bounds<Pixels>, _state, window: &mut Window, _cx| {
+                    let cols = 28_u32;
+                    let rows_n = 14_u32;
+                    let cell_w = bounds.size.width / cols as f32;
+                    let cell_h = bounds.size.height / rows_n as f32;
+                    for iy in 0..rows_n {
+                        let v = 1.0 - (iy as f32 + 0.5) / rows_n as f32;
+                        for ix in 0..cols {
+                            let s = (ix as f32 + 0.5) / cols as f32;
+                            let color = hsv_to_hsla(hue, s, v, alpha);
+                            let x = bounds.left() + cell_w * ix as f32;
+                            let y = bounds.top() + cell_h * iy as f32;
+                            window.paint_quad(gpui::fill(
+                                Bounds::new(point(x, y), size(cell_w + px(1.0), cell_h + px(1.0))),
+                                color,
+                            ));
+                        }
+                    }
+                    // Marker: white ring + current-colour core.
+                    let cxp: Point<Pixels> = point(
+                        bounds.left() + bounds.size.width * sat,
+                        bounds.top() + bounds.size.height * (1.0 - val),
+                    );
+                    let ring = Bounds::new(
+                        point(cxp.x - px(6.0), cxp.y - px(6.0)),
+                        size(px(12.0), px(12.0)),
+                    );
+                    window.paint_quad(
+                        gpui::fill(
+                            ring,
+                            Hsla {
+                                h: 0.0,
+                                s: 0.0,
+                                l: 1.0,
+                                a: 1.0,
+                            },
+                        )
+                        .corner_radii(px(6.0)),
+                    );
+                    let core = Bounds::new(
+                        point(cxp.x - px(4.0), cxp.y - px(4.0)),
+                        size(px(8.0), px(8.0)),
+                    );
+                    window.paint_quad(
+                        gpui::fill(core, hsv_to_hsla(hue, sat, val, alpha)).corner_radii(px(4.0)),
+                    );
+                },
+            )
+            .w(px(280.0))
+            .h(px(140.0));
+
+            let owner: Rc<str> = format!("color-picker-sv:{base_id:?}").into();
+            let handle_down = self.handle.clone();
+            let handler_down = self.on_change.clone();
+            let sink_down = bounds_sink.clone();
+            let owner_down = owner.clone();
+            let current_down = current;
+            let apply_at = {
+                let handle = handle_down.clone();
+                let handler = handler_down.clone();
+                let sink = sink_down.clone();
+                let owner_mv = owner_down.clone();
+                move |position: Point<Pixels>, window: &mut Window, app: &mut App| {
+                    let _ = &owner_mv;
+                    if let Some(bounds) = *sink.borrow() {
+                        if bounds.size.width > px(0.0) && bounds.size.height > px(0.0) {
+                            let s = ((f32::from(position.x - bounds.left()))
+                                / f32::from(bounds.size.width))
+                            .clamp(0.0, 1.0);
+                            let v = 1.0
+                                - ((f32::from(position.y - bounds.top()))
+                                    / f32::from(bounds.size.height))
+                                .clamp(0.0, 1.0);
+                            let next =
+                                hsv_to_hsla(hsla_to_hsv(current_down).0, s, v, current_down.a);
+                            commit_color(next, &handle, &handler, window, app);
+                        }
+                    }
+                }
+            };
+            let apply_move = {
+                let apply_at_mv = apply_at.clone();
+                let owner_mv = owner.clone();
+                move |position: Point<Pixels>, window: &mut Window, app: &mut App| {
+                    if crate::pointer_capture::is_owner(window, &owner_mv) {
+                        apply_at_mv(position, window, app);
+                    }
+                }
+            };
+            let owner_up = owner.clone();
+            let sv_area = div()
+                .id((base_id.clone(), "sv"))
+                .rounded_token(&tokens, Radius::Md)
+                .border_1()
+                .border_theme(&theme, SemanticColor::Border)
+                .overflow_hidden()
+                .cursor(gpui::CursorStyle::Crosshair)
+                .child(field)
+                .on_mouse_down(
+                    MouseButton::Left,
+                    move |event: &gpui::MouseDownEvent, window, app| {
+                        if crate::pointer_capture::acquire(
+                            window,
+                            owner_down.to_string(),
+                            |_window, _cx| {},
+                        ) {
+                            apply_at(event.position, window, app);
+                        }
+                    },
+                )
+                .on_mouse_move(move |event: &gpui::MouseMoveEvent, window, app| {
+                    apply_move(event.position, window, app);
+                })
+                .on_mouse_up(
+                    MouseButton::Left,
+                    move |_event: &gpui::MouseUpEvent, window, _cx| {
+                        let _ = crate::pointer_capture::release(window, &owner_up);
+                    },
+                )
+                .on_mouse_up_out(
+                    MouseButton::Left,
+                    move |_event: &gpui::MouseUpEvent, window, _cx| {
+                        let _ = crate::pointer_capture::release(window, &owner);
+                    },
+                );
+            rows = rows.child(sv_area);
+        }
+
+        let slider_row = |label: &'static str,
+                          id_suffix: &'static str,
+                          min: f32,
+                          max: f32,
+                          value: f32,
+                          base_id: gpui::ElementId,
+                          theme: Theme,
+                          tokens: crate::tokens::Tokens,
+                          handle: Option<ColorPickerHandle>,
+                          handler: Option<ColorChangeHandler>,
+                          apply: Rc<dyn Fn(Hsla, f32) -> Hsla + 'static>|
+         -> AnyElement {
+            let handle_for_change = handle.clone();
+            let handler_for_change = handler.clone();
+            let apply_for_change = apply.clone();
+            let current_for_change = value;
+            let _ = current_for_change;
+            let slider = crate::components::forms::slider::Slider::new(
+                (base_id, id_suffix),
+                min,
+                max,
+                value,
+            )
+            .theme(theme.clone())
+            .on_change(move |next_value, window, app| {
+                let next = apply_for_change(_current_placeholder(), next_value);
+                let handler_ref = &handler_for_change;
+                let handle_ref = &handle_for_change;
+                commit_color(next, handle_ref, handler_ref, window, app);
+            });
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(tokens.spacing(2.0))
+                .child(
+                    div()
+                        .w(px(56.0))
+                        .typography_token(&tokens, TextSize::Sm, Weight::Medium, LineHeight::Snug)
+                        .text_theme(&theme, SemanticColor::MutedForeground)
+                        .child(label),
+                )
+                .child(div().flex_1().child(slider))
+                .into_any_element()
+        };
+
+        // Hue
+        {
+            let current_h = current;
+            let apply: Rc<dyn Fn(Hsla, f32) -> Hsla + 'static> =
+                Rc::new(move |_base, hue_degrees| Hsla {
+                    h: (hue_degrees / 360.0).clamp(0.0, 1.0),
+                    ..current_h
+                });
+            rows = rows.child(slider_row(
+                "Hue",
+                "hue",
+                0.0,
+                360.0,
+                current.h * 360.0,
+                base_id.clone(),
+                theme.clone(),
+                tokens.clone(),
+                self.handle.clone(),
+                self.on_change.clone(),
+                apply,
+            ));
+        }
+        // Saturation
+        {
+            let current_s = current;
+            let apply: Rc<dyn Fn(Hsla, f32) -> Hsla + 'static> =
+                Rc::new(move |_base, percent| Hsla {
+                    s: (percent / 100.0).clamp(0.0, 1.0),
+                    ..current_s
+                });
+            rows = rows.child(slider_row(
+                "Saturation",
+                "saturation",
+                0.0,
+                100.0,
+                current.s * 100.0,
+                base_id.clone(),
+                theme.clone(),
+                tokens.clone(),
+                self.handle.clone(),
+                self.on_change.clone(),
+                apply,
+            ));
+        }
+        // Lightness
+        {
+            let current_l = current;
+            let apply: Rc<dyn Fn(Hsla, f32) -> Hsla + 'static> =
+                Rc::new(move |_base, percent| Hsla {
+                    l: (percent / 100.0).clamp(0.0, 1.0),
+                    ..current_l
+                });
+            rows = rows.child(slider_row(
+                "Lightness",
+                "lightness",
+                0.0,
+                100.0,
+                current.l * 100.0,
+                base_id.clone(),
+                theme.clone(),
+                tokens.clone(),
+                self.handle.clone(),
+                self.on_change.clone(),
+                apply,
+            ));
+        }
+        if self.show_alpha {
+            let current_a = current;
+            let apply: Rc<dyn Fn(Hsla, f32) -> Hsla + 'static> =
+                Rc::new(move |_base, percent| Hsla {
+                    a: (percent / 100.0).clamp(0.0, 1.0),
+                    ..current_a
+                });
+            rows = rows.child(slider_row(
+                "Alpha",
+                "alpha",
+                0.0,
+                100.0,
+                current.a * 100.0,
+                base_id.clone(),
+                theme.clone(),
+                tokens.clone(),
+                self.handle.clone(),
+                self.on_change.clone(),
+                apply,
+            ));
+        }
+
+        let _ = commit;
+        rows.into_any_element()
+    }
+}
+
+fn _current_placeholder() -> Hsla {
+    Hsla {
+        h: 0.0,
+        s: 0.0,
+        l: 0.0,
+        a: 1.0,
+    }
+}
+
+/// Hsla -> (hue, saturation, value), all 0..=1 (hue wraps).
+fn hsla_to_hsv(color: Hsla) -> (f32, f32, f32) {
+    let rgba: Rgba = color.into();
+    let max = rgba.r.max(rgba.g).max(rgba.b);
+    let min = rgba.r.min(rgba.g).min(rgba.b);
+    let delta = max - min;
+    let hue = if delta <= f32::EPSILON {
+        0.0
+    } else if (max - rgba.r).abs() <= f32::EPSILON {
+        ((rgba.g - rgba.b) / delta).rem_euclid(6.0) / 6.0
+    } else if (max - rgba.g).abs() <= f32::EPSILON {
+        ((rgba.b - rgba.r) / delta + 2.0) / 6.0
+    } else {
+        ((rgba.r - rgba.g) / delta + 4.0) / 6.0
+    };
+    let saturation = if max <= f32::EPSILON {
+        0.0
+    } else {
+        delta / max
+    };
+    (
+        hue.rem_euclid(1.0),
+        saturation.clamp(0.0, 1.0),
+        max.clamp(0.0, 1.0),
+    )
+}
+
+/// (hue, saturation, value, alpha) -> Hsla (all inputs 0..=1).
+fn hsv_to_hsla(hue: f32, saturation: f32, value: f32, alpha: f32) -> Hsla {
+    let h = hue.rem_euclid(1.0) * 6.0;
+    let c = value * saturation;
+    let x = c * (1.0 - (h % 2.0 - 1.0).abs());
+    let m = value - c;
+    let (r, g, b) = if h < 1.0 {
+        (c, x, 0.0)
+    } else if h < 2.0 {
+        (x, c, 0.0)
+    } else if h < 3.0 {
+        (0.0, c, x)
+    } else if h < 4.0 {
+        (0.0, x, c)
+    } else if h < 5.0 {
+        (x, 0.0, c)
+    } else {
+        (c, 0.0, x)
+    };
+    Hsla::from(Rgba {
+        r: r + m,
+        g: g + m,
+        b: b + m,
+        a: alpha.clamp(0.0, 1.0),
+    })
+}
+
+fn commit_color(
+    next: Hsla,
+    handle: &Option<ColorPickerHandle>,
+    handler: &Option<ColorChangeHandler>,
+    window: &mut Window,
+    app: &mut App,
+) {
+    let next = normalize_color(next);
+    if let Some(handle) = handle {
+        handle.set(next);
+    }
+    if let Some(handler) = handler {
+        handler(next, window, app);
+    }
+}
+
+impl IntoElement for ColorInput {
+    type Element = AnyElement;
+
+    fn into_element(self) -> AnyElement {
+        let theme = resolve_theme(self.theme.clone());
+        let tokens = theme.tokens.clone();
+        let swatch = ColorSwatch::new(self.color)
+            .size(tokens.control_height(crate::tokens::ControlSize::Md))
+            .theme(theme.clone());
+        let input = self.input.clone();
+        let on_change = self.on_change.clone();
+        let mut row = div()
+            .id("color-input-root")
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(tokens.spacing(2.0))
+            .child(swatch)
+            .child(div().flex_1().child(self.input.clone()));
+        if let Some(handler) = &on_change {
+            let handler = handler.clone();
+            row = row.on_key_down(move |event, window, app| {
+                if event.keystroke.key == "enter" {
+                    let text = input.read(app).value().to_string();
+                    if let Some(color) = parse_hex_color(&text) {
+                        handler(color, window, app);
+                    }
+                }
+            });
+        }
+        row.into_any_element()
+    }
+}

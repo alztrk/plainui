@@ -31,5 +31,5 @@ pub type SelectOptionRenderer<V> = Rc<dyn Fn(&V, &str, usize, bool, bool) -> Any
 mod builder;
 mod config;
 mod render;
-pub use builder::{Select, SelectHandle};
+pub use builder::{Select, SelectGroup, SelectHandle};
 pub use config::SelectConfig;

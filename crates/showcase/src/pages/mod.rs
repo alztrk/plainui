@@ -7,6 +7,8 @@ pub(crate) mod components_forms;
 pub(crate) mod components_navigation;
 pub(crate) mod data;
 pub(crate) mod engines;
+pub(crate) mod explorer;
+pub(crate) mod explorer_more;
 pub(crate) mod foundation;
 pub(crate) mod gpu;
 pub(crate) mod guide;

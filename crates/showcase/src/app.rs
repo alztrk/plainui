@@ -84,6 +84,78 @@ pub enum Page {
     Canvas,
     Accessibility,
     Overlays,
+    Field,
+    SearchField,
+    TagsInput,
+    PinInput,
+    OtpInput,
+    FileInput,
+    EditableText,
+    HotkeyInput,
+    PasswordInput,
+    MaskedInput,
+    InputGroup,
+    Calendar,
+    DatePicker,
+    DateRangePicker,
+    TimePicker,
+    Rating,
+    SegmentedControl,
+    ToggleGroup,
+    Breadcrumb,
+    Pagination,
+    Stepper,
+    CommandPalette,
+    TreeViewPage,
+    ListViewPage,
+    PropertyGridPage,
+    KanbanPage,
+    DataTablePage,
+    TablePage,
+    TreeSelect,
+    TransferList,
+    CircularProgress,
+    LoadingOverlay,
+    EmptyState,
+    Alert,
+    Banner,
+    Chip,
+    Kbd,
+    Timeline,
+    AspectRatio,
+    Combobox,
+    Autocomplete,
+    MultiSelect,
+    AvatarGroup,
+    RangeSlider,
+    HoverCard,
+    Popover,
+    DropdownMenu,
+    ContextMenu,
+    DialogPage,
+    AlertDialog,
+    DrawerPage,
+    SheetPage,
+    ToastPage,
+    ImagePage,
+    Carousel,
+    Toolbar,
+    SplitPanel,
+    ResizablePanel,
+    TreeGridPage,
+    SidebarPage,
+    MenuBarPage,
+    StatusBar,
+    TitleBar,
+    DockablePanelPage,
+    FileExplorerPage,
+    NavigationMenu,
+    DataGridPage,
+    Dropzone,
+    ColorSwatchPage,
+    ColorPalettePage,
+    ColorInputPage,
+    ColorPickerPage,
 }
 
 impl Page {
@@ -144,61 +216,240 @@ impl Page {
         Page::NumberInput,
     ];
 
-    pub const NAVIGATION: [Page; 3] = [Page::Tabs, Page::Accordion, Page::ListBox];
-
-    pub const DISPLAY: [Page; 7] = [
-        Page::Badge,
-        Page::Avatar,
-        Page::Card,
-        Page::Separator,
-        Page::Progress,
-        Page::Spinner,
-        Page::Skeleton,
-    ];
-
-    pub const OVERLAY_COMPONENTS: [Page; 3] = [Page::Tooltip, Page::Overlays, Page::Accessibility];
-
-    pub const DATA: [Page; 6] = [
-        Page::ScrollArea,
-        Page::DragDrop,
-        Page::Virtualization,
-        Page::Charts,
-        Page::TextContent,
-        Page::Canvas,
-    ];
-
-    pub const COMPONENTS: [Page; 31] = [
-        Page::Button,
-        Page::IconButton,
-        Page::ButtonGroup,
-        Page::SplitButton,
-        Page::ToggleButton,
+    pub const INPUTS: [Page; 22] = [
         Page::Input,
+        Page::Field,
+        Page::SearchField,
+        Page::TagsInput,
+        Page::PinInput,
+        Page::OtpInput,
+        Page::FileInput,
+        Page::Dropzone,
+        Page::EditableText,
+        Page::HotkeyInput,
+        Page::PasswordInput,
+        Page::MaskedInput,
+        Page::InputGroup,
         Page::Textarea,
         Page::Label,
         Page::Checkbox,
         Page::Radio,
         Page::Switch,
         Page::Slider,
+        Page::RangeSlider,
+        Page::NumberInput,
+        Page::Rating,
+    ];
+
+    pub const SELECTION: [Page; 9] = [
         Page::Select,
-        Page::Badge,
+        Page::MultiSelect,
+        Page::Combobox,
+        Page::Autocomplete,
+        Page::ListBox,
+        Page::SegmentedControl,
+        Page::ToggleGroup,
+        Page::TreeSelect,
+        Page::TransferList,
+    ];
+
+    pub const DATE_TIME: [Page; 4] = [
+        Page::Calendar,
+        Page::DatePicker,
+        Page::DateRangePicker,
+        Page::TimePicker,
+    ];
+
+    pub const NAVIGATION: [Page; 7] = [
+        Page::Accordion,
+        Page::Breadcrumb,
+        Page::Pagination,
+        Page::Tabs,
+        Page::Stepper,
+        Page::NavigationMenu,
+        Page::CommandPalette,
+    ];
+
+    pub const DISPLAY: [Page; 11] = [
         Page::Avatar,
+        Page::AvatarGroup,
+        Page::Badge,
         Page::Card,
+        Page::Chip,
+        Page::Kbd,
         Page::Separator,
+        Page::Timeline,
+        Page::TextContent,
+        Page::AspectRatio,
+        Page::Label,
+    ];
+
+    pub const FEEDBACK: [Page; 9] = [
+        Page::Alert,
+        Page::Banner,
+        Page::EmptyState,
         Page::Progress,
+        Page::CircularProgress,
         Page::Spinner,
         Page::Skeleton,
-        Page::Tabs,
+        Page::ToastPage,
+        Page::LoadingOverlay,
+    ];
+
+    pub const OVERLAY_COMPONENTS: [Page; 2] = [Page::Tooltip, Page::Overlays];
+
+    pub const FLOATING_UI: [Page; 9] = [
         Page::Tooltip,
+        Page::HoverCard,
+        Page::Popover,
+        Page::DropdownMenu,
+        Page::ContextMenu,
+        Page::DialogPage,
+        Page::AlertDialog,
+        Page::DrawerPage,
+        Page::SheetPage,
+    ];
+
+    pub const DATA: [Page; 10] = [
+        Page::Virtualization,
+        Page::DataTablePage,
+        Page::TablePage,
+        Page::DataGridPage,
+        Page::ListViewPage,
+        Page::TreeViewPage,
+        Page::TreeGridPage,
+        Page::PropertyGridPage,
+        Page::KanbanPage,
+        Page::Charts,
+    ];
+
+    pub const LAYOUT: [Page; 8] = [
         Page::ScrollArea,
-        Page::Accordion,
-        Page::ListBox,
+        Page::ResizablePanel,
+        Page::SplitPanel,
+        Page::DockablePanelPage,
+        Page::SidebarPage,
+        Page::Toolbar,
+        Page::StatusBar,
+        Page::TitleBar,
+    ];
+
+    pub const MEDIA: [Page; 4] = [Page::Carousel, Page::ImagePage, Page::Canvas, Page::Charts];
+
+    pub const INTERACTION: [Page; 1] = [Page::DragDrop];
+
+    pub const COLOR: [Page; 4] = [
+        Page::ColorPickerPage,
+        Page::ColorInputPage,
+        Page::ColorPalettePage,
+        Page::ColorSwatchPage,
+    ];
+
+    pub const COMPONENTS: [Page; 104] = [
+        Page::Button,
+        Page::IconButton,
+        Page::ButtonGroup,
+        Page::SplitButton,
+        Page::ToggleButton,
+        Page::Input,
+        Page::Field,
+        Page::SearchField,
+        Page::TagsInput,
+        Page::PinInput,
+        Page::OtpInput,
+        Page::FileInput,
+        Page::Dropzone,
+        Page::EditableText,
+        Page::HotkeyInput,
+        Page::PasswordInput,
+        Page::MaskedInput,
+        Page::InputGroup,
+        Page::Textarea,
+        Page::Label,
+        Page::Checkbox,
+        Page::Radio,
+        Page::Switch,
+        Page::Slider,
+        Page::RangeSlider,
         Page::NumberInput,
+        Page::Rating,
+        Page::Select,
+        Page::MultiSelect,
+        Page::Combobox,
+        Page::Autocomplete,
+        Page::ListBox,
+        Page::SegmentedControl,
+        Page::ToggleGroup,
+        Page::TreeSelect,
+        Page::TransferList,
+        Page::Calendar,
+        Page::DatePicker,
+        Page::DateRangePicker,
+        Page::TimePicker,
+        Page::Accordion,
+        Page::Breadcrumb,
+        Page::Pagination,
+        Page::Tabs,
+        Page::Stepper,
+        Page::NavigationMenu,
+        Page::CommandPalette,
+        Page::Avatar,
+        Page::AvatarGroup,
+        Page::Badge,
+        Page::Card,
+        Page::Chip,
+        Page::Kbd,
+        Page::Separator,
+        Page::Timeline,
+        Page::TextContent,
+        Page::AspectRatio,
+        Page::Alert,
+        Page::Banner,
+        Page::EmptyState,
+        Page::Progress,
+        Page::CircularProgress,
+        Page::Spinner,
+        Page::Skeleton,
+        Page::ToastPage,
+        Page::LoadingOverlay,
+        Page::ColorPickerPage,
+        Page::ColorInputPage,
+        Page::ColorPalettePage,
+        Page::ColorSwatchPage,
+        Page::Tooltip,
+        Page::HoverCard,
+        Page::Popover,
+        Page::DropdownMenu,
+        Page::ContextMenu,
+        Page::DialogPage,
+        Page::AlertDialog,
+        Page::DrawerPage,
+        Page::SheetPage,
+        Page::Overlays,
+        Page::ScrollArea,
+        Page::ResizablePanel,
+        Page::SplitPanel,
+        Page::DockablePanelPage,
+        Page::SidebarPage,
+        Page::Toolbar,
+        Page::StatusBar,
+        Page::TitleBar,
+        Page::Carousel,
+        Page::ImagePage,
+        Page::Canvas,
+        Page::Charts,
         Page::DragDrop,
         Page::Virtualization,
-        Page::Charts,
-        Page::TextContent,
-        Page::Canvas,
+        Page::DataTablePage,
+        Page::TablePage,
+        Page::DataGridPage,
+        Page::ListViewPage,
+        Page::TreeViewPage,
+        Page::TreeGridPage,
+        Page::PropertyGridPage,
+        Page::KanbanPage,
+        Page::FileExplorerPage,
+        Page::MenuBarPage,
     ];
 
     #[must_use]
@@ -268,6 +519,78 @@ impl Page {
             Page::Canvas => "Canvas & Vector",
             Page::Accessibility => "Accessibility",
             Page::Overlays => "Overlays",
+            Page::Field => "Field",
+            Page::SearchField => "Search Field",
+            Page::TagsInput => "Tags Input",
+            Page::PinInput => "PIN Input",
+            Page::OtpInput => "OTP Input",
+            Page::FileInput => "File Input",
+            Page::EditableText => "Editable Text",
+            Page::HotkeyInput => "Hotkey Input",
+            Page::PasswordInput => "Password Input",
+            Page::MaskedInput => "Masked Input",
+            Page::InputGroup => "Input Group",
+            Page::Calendar => "Calendar",
+            Page::DatePicker => "Date Picker",
+            Page::DateRangePicker => "Date Range Picker",
+            Page::TimePicker => "Time Picker",
+            Page::Rating => "Rating",
+            Page::SegmentedControl => "Segmented Control",
+            Page::ToggleGroup => "Toggle Group",
+            Page::Breadcrumb => "Breadcrumb",
+            Page::Pagination => "Pagination",
+            Page::Stepper => "Stepper",
+            Page::CommandPalette => "Command Palette",
+            Page::TreeViewPage => "Tree View",
+            Page::ListViewPage => "List View",
+            Page::PropertyGridPage => "Property Grid",
+            Page::KanbanPage => "Kanban",
+            Page::DataTablePage => "Data Table",
+            Page::TablePage => "Table",
+            Page::TreeSelect => "Tree Select",
+            Page::TransferList => "Transfer List",
+            Page::CircularProgress => "Circular Progress",
+            Page::LoadingOverlay => "Loading Overlay",
+            Page::EmptyState => "Empty State",
+            Page::Alert => "Alert",
+            Page::Banner => "Banner",
+            Page::Chip => "Chip",
+            Page::Kbd => "Kbd",
+            Page::Timeline => "Timeline",
+            Page::AspectRatio => "Aspect Ratio",
+            Page::Combobox => "Combobox",
+            Page::Autocomplete => "Autocomplete",
+            Page::MultiSelect => "Multi Select",
+            Page::AvatarGroup => "Avatar Group",
+            Page::RangeSlider => "Range Slider",
+            Page::HoverCard => "Hover Card",
+            Page::Popover => "Popover",
+            Page::DropdownMenu => "Dropdown Menu",
+            Page::ContextMenu => "Context Menu",
+            Page::DialogPage => "Dialog",
+            Page::AlertDialog => "Alert Dialog",
+            Page::DrawerPage => "Drawer",
+            Page::SheetPage => "Sheet",
+            Page::ToastPage => "Toast",
+            Page::ImagePage => "Image",
+            Page::Carousel => "Carousel",
+            Page::Toolbar => "Toolbar",
+            Page::SplitPanel => "Split Panel",
+            Page::ResizablePanel => "Resizable Panel",
+            Page::TreeGridPage => "Tree Grid",
+            Page::SidebarPage => "Sidebar",
+            Page::MenuBarPage => "Menu Bar",
+            Page::StatusBar => "Status Bar",
+            Page::TitleBar => "Title Bar",
+            Page::DockablePanelPage => "Dockable Panel",
+            Page::FileExplorerPage => "File Explorer",
+            Page::NavigationMenu => "Navigation Menu",
+            Page::DataGridPage => "Data Grid",
+            Page::Dropzone => "Dropzone",
+            Page::ColorSwatchPage => "Color Swatch",
+            Page::ColorPalettePage => "Color Palette",
+            Page::ColorInputPage => "Color Input",
+            Page::ColorPickerPage => "Color Picker",
         }
     }
 
@@ -386,7 +709,171 @@ impl Page {
             Page::Canvas => "Native drawing with paths and shapes.",
             Page::Accessibility => "Accessible names, states and tree inspection.",
             Page::Overlays => "Menus, popovers, dialogs, drawers and toasts.",
+            Page::Field => "Label, control, description and error layout.",
+            Page::SearchField => "Search icon, clear action and loading state.",
+            Page::TagsInput => "Chip tags with keyboard entry and limits.",
+            Page::PinInput => "Masked PIN boxes over the OTP engine.",
+            Page::OtpInput => "Six-box digit entry with paste support.",
+            Page::FileInput => "Native file dialog selection.",
+            Page::EditableText => "Click-to-edit inline text with validation.",
+            Page::HotkeyInput => "Focus-scoped shortcut capture.",
+            Page::PasswordInput => "Masked password field with visibility toggle.",
+            Page::MaskedInput => "Pattern-formatted text entry.",
+            Page::InputGroup => "Prefix/suffix addons around an input.",
+            Page::Calendar => "Month grid with keyboard navigation.",
+            Page::DatePicker => "Calendar popup date selection.",
+            Page::DateRangePicker => "Start/end range selection.",
+            Page::TimePicker => "Hour/minute selection.",
+            Page::Rating => "Star rating with thresholds.",
+            Page::SegmentedControl => "Mutually exclusive segment choice.",
+            Page::ToggleGroup => "Grouped toggle buttons.",
+            Page::Breadcrumb => "Hierarchical path navigation.",
+            Page::Pagination => "Paged navigation with boundaries.",
+            Page::Stepper => "Ordered steps indicator.",
+            Page::CommandPalette => "Keyboard-first command search popup.",
+            Page::TreeViewPage => "Hierarchical expandable rows.",
+            Page::ListViewPage => "Virtualised plain list.",
+            Page::PropertyGridPage => "Name/value property editor rows.",
+            Page::KanbanPage => "Draggable card columns.",
+            Page::DataTablePage => "Paged data table.",
+            Page::TablePage => "Static data table.",
+            Page::TreeSelect => "Hierarchical selection popup.",
+            Page::TransferList => "Move items between two columns.",
+            Page::CircularProgress => "Ring progress with centre label.",
+            Page::LoadingOverlay => "Region-scoped busy scrim.",
+            Page::EmptyState => "Empty-content placeholder.",
+            Page::Alert => "Inline status alert.",
+            Page::Banner => "Prominent page-level banner.",
+            Page::Chip => "Compact removable label.",
+            Page::Kbd => "Keyboard key cap.",
+            Page::Timeline => "Chronological events.",
+            Page::AspectRatio => "Ratio-constrained boxes.",
+            Page::Combobox => "Editable combo selection.",
+            Page::Autocomplete => "Text suggestions with highlighting.",
+            Page::MultiSelect => "Multi-value dropdown with chips.",
+            Page::AvatarGroup => "Overlapping avatar stack.",
+            Page::RangeSlider => "Two-thumb range selection.",
+            Page::HoverCard => "Preview card that follows hover.",
+            Page::Popover => "Anchored floating content.",
+            Page::DropdownMenu => "Menu with submenus, shortcuts and checks.",
+            Page::ContextMenu => "Right-click menu.",
+            Page::DialogPage => "Modal dialog with focus trap.",
+            Page::AlertDialog => "Destructive-action confirmation.",
+            Page::DrawerPage => "Edge-anchored sliding panel.",
+            Page::SheetPage => "Edge sheet surface.",
+            Page::ToastPage => "Transient notifications.",
+            Page::ImagePage => "Local image sources and fit policies.",
+            Page::Carousel => "Paged slides with indicators.",
+            Page::Toolbar => "Action groups with separators.",
+            Page::SplitPanel => "Two-pane split with draggable divider.",
+            Page::ResizablePanel => "Ratio-based resizable panes.",
+            Page::TreeGridPage => "Hierarchical rows with columns.",
+            Page::SidebarPage => "Application navigation sidebar.",
+            Page::MenuBarPage => "Top-level application menus.",
+            Page::StatusBar => "Bottom status strip.",
+            Page::TitleBar => "Window title area.",
+            Page::DockablePanelPage => "Dockable, pinnable panel.",
+            Page::FileExplorerPage => "Read-only project file listing.",
+            Page::NavigationMenu => "Grouped navigation list.",
+            Page::DataGridPage => "Sortable virtualized grid.",
+            Page::Dropzone => "Drag-and-drop file area.",
+            Page::ColorSwatchPage => "Single-colour preview.",
+            Page::ColorPalettePage => "Selectable colour grid.",
+            Page::ColorInputPage => "Swatch plus editable hex.",
+            Page::ColorPickerPage => "HSLA picker with preview.",
         }
+    }
+}
+
+/// Normalize a search string for matching: lowercase alphanumerics
+/// only, so "range slider", "range-slider" and "rangeslider" all
+/// compare equal.
+fn normalize_search(text: &str) -> String {
+    text.chars()
+        .filter(|ch| ch.is_ascii_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+fn page_matches_query(page: Page, normalized_query: &str) -> bool {
+    if normalized_query.is_empty() {
+        return true;
+    }
+    if normalize_search(page.label()).contains(normalized_query) {
+        return true;
+    }
+    page_aliases(page)
+        .iter()
+        .any(|alias| normalize_search(alias).contains(normalized_query))
+}
+
+/// Extra search keywords for nested demos hosted on a page
+/// (e.g. HoverCard lives on the Overlays page). Sidebar filter
+/// and search-submit both match against these.
+fn page_aliases(page: Page) -> &'static [&'static str] {
+    match page {
+        Page::Overlays => &[
+            "hovercard",
+            "hover card",
+            "context menu",
+            "contextmenu",
+            "dropdown",
+            "dropdown menu",
+            "popover",
+            "dialog",
+            "alert dialog",
+            "drawer",
+            "toast",
+            "menu",
+        ],
+        Page::Avatar => &["avatargroup", "avatar group"],
+        Page::Slider => &["rangeslider", "range slider"],
+        Page::Select => &["combobox", "autocomplete", "multiselect", "multi-select"],
+        Page::Input => &["password input", "masked input", "password"],
+        Page::ScrollArea => &["scrollbar"],
+        Page::Virtualization => &["datagrid", "data grid", "virtual list", "table"],
+        Page::Tabs => &["segmented"],
+        Page::Accordion => &["collapsible"],
+        Page::DragDrop => &["drag", "drop"],
+        Page::Field => &["form field", "fieldgroup", "field group"],
+        Page::PinInput => &["pin", "otp", "pininput"],
+        Page::OtpInput => &["otp", "one-time code", "otpinput"],
+        Page::PasswordInput => &["password", "passwordinput"],
+        Page::MaskedInput => &["masked", "maskedinput", "mask"],
+        Page::SearchField => &["search", "searchfield", "search field"],
+        Page::TagsInput => &["tags", "tagsinput", "tag input"],
+        Page::FileInput => &["file", "dropzone", "upload", "fileinput"],
+        Page::EditableText => &["editable", "inline edit"],
+        Page::HotkeyInput => &["hotkey", "shortcut", "keybinding"],
+        Page::TreeSelect => &["treeselect", "tree select"],
+        Page::TransferList => &["transfer", "transferlist", "dual list"],
+        Page::ColorPickerPage => &["color", "colour", "picker"],
+        Page::CircularProgress => &["circular", "ring progress", "progressring"],
+        Page::LoadingOverlay => &["loading overlay", "busy"],
+        Page::Combobox => &["combobox", "combo box"],
+        Page::Autocomplete => &["autocomplete", "suggest"],
+        Page::MultiSelect => &["multiselect", "multi-select", "multi select"],
+        Page::SegmentedControl => &["segmented", "segmentedcontrol"],
+        Page::ToggleGroup => &["togglegroup", "toggle group"],
+        Page::RangeSlider => &["rangeslider", "range slider", "range-slider"],
+        Page::HoverCard => &["hovercard", "hover card", "hover"],
+        Page::DropdownMenu => &["dropdown", "dropdownmenu", "dropdown menu"],
+        Page::ContextMenu => &["contextmenu", "context menu"],
+        Page::DialogPage => &["dialog", "modal"],
+        Page::AlertDialog => &["alertdialog", "alert dialog"],
+        Page::DrawerPage => &["drawer"],
+        Page::SheetPage => &["sheet"],
+        Page::ToastPage => &["toast", "notification"],
+        Page::ImagePage => &["image", "picture"],
+        Page::TreeGridPage => &["treegrid", "tree grid"],
+        Page::DataGridPage => &["datagrid", "data grid"],
+        Page::Dropzone => &["dropzone", "file drop"],
+        Page::ColorPickerPage => &["colorpicker", "color picker", "colour picker"],
+        Page::ColorInputPage => &["colorinput", "color input", "hex"],
+        Page::ColorPalettePage => &["colorpalette", "palette"],
+        Page::ColorSwatchPage => &["colorswatch", "swatch"],
+        Page::Canvas => &["vector", "drawing"],
+        _ => &[],
     }
 }
 
@@ -590,6 +1077,49 @@ pub struct Showcase {
     pub(crate) password_open: bool,
     pub(crate) nav_scroll: ScrollHandle,
     pub(crate) content_scroll: ScrollHandle,
+    /// Narrow-window sidebar overlay state (ignored at wide widths).
+    pub(crate) nav_open: bool,
+    pub(crate) range_handle: plainui::components::forms::RangeSliderHandle,
+    pub(crate) range_focus: FocusHandle,
+    pub(crate) combobox_input: Entity<TextInputState>,
+    pub(crate) combo_value: Option<&'static str>,
+    pub(crate) combo_open: bool,
+    pub(crate) combo_highlight: usize,
+    pub(crate) autocomplete_input: Entity<TextInputState>,
+    pub(crate) autocomplete_handle: AutocompleteHandle,
+    pub(crate) multiselect_handle: MultiSelectHandle<&'static str>,
+    pub(crate) input_group_input: Entity<TextInputState>,
+    pub(crate) otp_handle: plainui::components::forms::OTPInputHandle,
+    pub(crate) segmented_selected: usize,
+    pub(crate) toggle_group_selected: Vec<usize>,
+    pub(crate) rating_handle: RatingHandle,
+    pub(crate) calendar_handle: CalendarHandle,
+    pub(crate) date_picker_handle: DatePickerHandle,
+    pub(crate) time_picker_handle: TimePickerHandle,
+    pub(crate) date_range_handle: DateRangeHandle,
+    pub(crate) pagination_current: usize,
+    pub(crate) listview_handle: ListViewHandle,
+    pub(crate) treeview_handle: TreeViewHandle,
+    pub(crate) palette_open: bool,
+    pub(crate) search_field: Entity<SearchFieldState>,
+    pub(crate) search_field_disabled: Entity<SearchFieldState>,
+    pub(crate) tags_input: Entity<TagsInputState>,
+    pub(crate) editable_text: Entity<EditableTextState>,
+    pub(crate) hotkey_input: Entity<HotkeyInputState>,
+    pub(crate) file_input: Entity<FileInputState>,
+    pub(crate) tree_select: Entity<TreeSelectState>,
+    pub(crate) transfer_list: Entity<TransferListState>,
+    pub(crate) password_state: Entity<PasswordInputState>,
+    pub(crate) masked_state: Entity<MaskedInputState>,
+    pub(crate) pin_handle: PinInputHandle,
+    pub(crate) pin_focus: FocusHandle,
+    pub(crate) color_handle: ColorPickerHandle,
+    pub(crate) color_input: Entity<TextInputState>,
+    pub(crate) field_input: Entity<TextInputState>,
+    pub(crate) loading_demo: bool,
+    pub(crate) sheet_open: bool,
+    pub(crate) carousel_handle: CarouselHandle,
+    pub(crate) autogrow_input: Entity<TextInputState>,
     pub(crate) toggle_focus: FocusHandle,
     pub(crate) switch_focus: FocusHandle,
     pub(crate) tabs_focus: FocusHandle,
@@ -727,7 +1257,35 @@ impl Showcase {
                 plainui::gpui::KeyBinding::new("ctrl-v", Paste, Some("ShowcaseCustomEditor")),
             ]);
         }
-        let search_input = cx.new(|cx| TextInputState::new(cx).placeholder("Search components…"));
+        let search_weak = Self::weak(cx);
+        let search_input = cx.new(|cx| {
+            TextInputState::new(cx)
+                .placeholder("Search components…")
+                .on_submit(move |value, _window, app| {
+                    let query = normalize_search(value);
+                    if query.is_empty() {
+                        return;
+                    }
+                    let _ = search_weak.update(app, |this, cx| {
+                        let order: Vec<Page> = Page::COMPONENTS.iter().copied().collect();
+                        let target = order
+                            .iter()
+                            .find(|page| normalize_search(page.label()) == query)
+                            .or_else(|| {
+                                order.iter().find(|page| page_matches_query(**page, &query))
+                            })
+                            .copied();
+                        if let Some(page) = target {
+                            this.page = page;
+                            this.nav_open = false;
+                            this.last_event.clear();
+                            this.content_scroll
+                                .set_offset(plainui::gpui::point(px(0.0), px(0.0)));
+                            cx.notify();
+                        }
+                    });
+                })
+        });
         let name_input = cx.new(|cx| TextInputState::new(cx).placeholder("Type something…"));
         let icon_search_input =
             cx.new(|cx| TextInputState::new(cx).placeholder("Search icons by name…"));
@@ -752,6 +1310,17 @@ impl Showcase {
                 .resize_width(px(420.0), px(200.0)..=px(720.0))
                 .initial_value("Two editable lines.\nContinue typing here.")
                 .placeholder("Write something…")
+        });
+        let combobox_input = cx.new(|cx| TextInputState::new(cx).placeholder("Search fruits…"));
+        let autocomplete_input =
+            cx.new(|cx| TextInputState::new(cx).placeholder("Start typing a fruit…"));
+        let input_group_input = cx.new(|cx| TextInputState::new(cx).placeholder("0.00"));
+        let autogrow_input = cx.new(|cx| {
+            TextInputState::multiline(cx, 2)
+                .auto_grow(2, 6)
+                .character_limit(120)
+                .show_character_count(true)
+                .placeholder("Type to grow (max 6 rows, 120 chars)…")
         });
         // RTL demos: Auto direction resolves from the first
         // strong character (Hebrew -> RTL, right-aligned);
@@ -923,13 +1492,8 @@ impl Showcase {
                 .leading(slot_leading.clone())
                 .trailing(slot_trailing.clone())
         });
-        let selectable_para = cx.new(|cx| {
-            SelectableTextState::new(
-                cx,
-                "This paragraph is selectable: drag across it, double-click a word, then copy with Ctrl/Cmd+C. Plain labels stay unselectable unless backed by this entity.",
-            )
-
-        });
+        let selectable_para =
+            cx.new(|cx| SelectableTextState::new(cx, "Drag across this sample text to select it."));
         for entity in [
             &search_input,
             &name_input,
@@ -943,6 +1507,88 @@ impl Showcase {
             cx.observe(entity, |_this, _entity, cx| cx.notify())
                 .detach();
         }
+        let search_field = cx.new(|cx| SearchFieldState::new(cx).placeholder("Search components…"));
+        let search_field_disabled = cx.new(|cx| {
+            SearchFieldState::new(cx)
+                .placeholder("Search")
+                .disabled(true)
+        });
+        let tags_input = cx.new(|cx| {
+            TagsInputState::new(cx, vec!["design".to_string(), "rust".to_string()])
+                .max_tags(8)
+                .max_length(24)
+        });
+        let editable_text = cx.new(|cx| EditableTextState::new(cx, "Inline editable title"));
+        let hotkey_input = cx.new(|cx| HotkeyInputState::new(cx));
+        let file_input = cx.new(|cx| FileInputState::new(cx).multiple(true));
+        let tree_select = cx.new(|cx| {
+            TreeSelectState::new(
+                cx,
+                "tree-select-demo",
+                vec![
+                    TreeItem::with_children(
+                        "docs",
+                        "Documentation",
+                        vec![
+                            TreeItem::new("guide", "Guide"),
+                            TreeItem::new("api", "API Reference"),
+                        ],
+                    ),
+                    TreeItem::with_children(
+                        "components",
+                        "Components",
+                        vec![
+                            TreeItem::new("button", "Button"),
+                            TreeItem::new("dialog", "Dialog"),
+                            TreeItem::new("slider", "Slider"),
+                        ],
+                    ),
+                ],
+            )
+            .initial_value(vec!["api".to_string()])
+        });
+        let transfer_list = cx.new(|cx| {
+            TransferListState::new(
+                cx,
+                vec![
+                    "Alpha".to_string(),
+                    "Beta".to_string(),
+                    "Gamma".to_string(),
+                    "Delta".to_string(),
+                ],
+                vec!["Omega".to_string()],
+            )
+            .disabled_items(vec!["Beta".to_string()])
+        });
+        let password_state = cx.new(|cx| PasswordInputState::new(cx).placeholder("Password"));
+        let masked_state =
+            cx.new(|cx| MaskedInputState::new(cx, "0000-00").placeholder("Serial number"));
+        let color_input = cx.new(|cx| TextInputState::new(cx).placeholder("#RRGGBB"));
+        let field_input = cx.new(|cx| TextInputState::new(cx).placeholder("ada@example.com"));
+        cx.observe(&search_field, |_this, _entity, cx| cx.notify())
+            .detach();
+        cx.observe(&search_field_disabled, |_this, _entity, cx| cx.notify())
+            .detach();
+        cx.observe(&tags_input, |_this, _entity, cx| cx.notify())
+            .detach();
+        cx.observe(&editable_text, |_this, _entity, cx| cx.notify())
+            .detach();
+        cx.observe(&hotkey_input, |_this, _entity, cx| cx.notify())
+            .detach();
+        cx.observe(&file_input, |_this, _entity, cx| cx.notify())
+            .detach();
+        cx.observe(&tree_select, |_this, _entity, cx| cx.notify())
+            .detach();
+        cx.observe(&transfer_list, |_this, _entity, cx| cx.notify())
+            .detach();
+        cx.observe(&password_state, |_this, _entity, cx| cx.notify())
+            .detach();
+        cx.observe(&masked_state, |_this, _entity, cx| cx.notify())
+            .detach();
+        cx.observe(&color_input, |_this, _entity, cx| cx.notify())
+            .detach();
+        cx.observe(&field_input, |_this, _entity, cx| cx.notify())
+            .detach();
         // Optional deep link for testing/screenshots:
         // PLAINUI_SHOWCASE_PAGE=<label> (case-insensitive, e.g. "Input").
         let initial_page = std::env::var("PLAINUI_SHOWCASE_PAGE")
@@ -953,6 +1599,7 @@ impl Showcase {
                     .chain(Page::FOUNDATION.iter())
                     .chain(Page::COMPONENTS.iter())
                     .chain(Page::OVERLAY_COMPONENTS.iter())
+                    .chain(std::iter::once(&Page::Accessibility))
                     .find(|page| page.label().eq_ignore_ascii_case(name.trim()))
                     .copied()
             })
@@ -982,7 +1629,7 @@ impl Showcase {
             slider_value: 40.0,
             vertical_value: 40.0,
             slider_snapped: 60.0,
-            select_value: Some("pear"),
+            select_value: Some("option-b"),
             select_open: false,
             select_highlight: 1,
             tabs_selected: 0,
@@ -992,6 +1639,53 @@ impl Showcase {
             password_open: false,
             nav_scroll: ScrollHandle::new(),
             content_scroll: ScrollHandle::new(),
+            nav_open: false,
+            range_handle: plainui::components::forms::RangeSliderHandle::new((20.0, 80.0)),
+            range_focus: cx.focus_handle(),
+            combobox_input,
+            combo_value: None,
+            combo_open: false,
+            combo_highlight: 0,
+            autocomplete_input,
+            autocomplete_handle: AutocompleteHandle::new(String::new()),
+            multiselect_handle: MultiSelectHandle::new(Vec::new()),
+            input_group_input,
+            otp_handle: plainui::components::forms::OTPInputHandle::new(String::new()),
+            segmented_selected: 0,
+            toggle_group_selected: vec![0],
+            rating_handle: RatingHandle::new(3.0),
+            calendar_handle: CalendarHandle::new(Some(PlainDate::today())),
+            date_picker_handle: DatePickerHandle::new(None),
+            time_picker_handle: TimePickerHandle::new(None),
+            date_range_handle: DateRangeHandle::new(None),
+            pagination_current: 1,
+            listview_handle: ListViewHandle::new(),
+            treeview_handle: TreeViewHandle::new(),
+            palette_open: false,
+            search_field,
+            search_field_disabled,
+            tags_input,
+            editable_text,
+            hotkey_input,
+            file_input,
+            tree_select,
+            transfer_list,
+            password_state,
+            masked_state,
+            pin_handle: PinInputHandle::new(String::new()),
+            pin_focus: cx.focus_handle(),
+            color_handle: ColorPickerHandle::new(Hsla {
+                h: 0.58,
+                s: 0.65,
+                l: 0.55,
+                a: 1.0,
+            }),
+            color_input,
+            field_input,
+            loading_demo: false,
+            sheet_open: false,
+            carousel_handle: CarouselHandle::new(0),
+            autogrow_input,
             toggle_focus: cx.focus_handle(),
             switch_focus: cx.focus_handle(),
             tabs_focus: cx.focus_handle(),
@@ -1213,22 +1907,6 @@ impl Showcase {
             .child(body)
     }
 
-    pub(crate) fn event_line(&self) -> Div {
-        if self.last_event.is_empty() {
-            return div().hidden();
-        }
-        let theme = &self.theme;
-        div()
-            .typography_token(
-                &theme.tokens,
-                TextSize::Sm,
-                Weight::Normal,
-                LineHeight::Snug,
-            )
-            .text_theme(theme, SemanticColor::MutedForeground)
-            .child(self.last_event.clone())
-    }
-
     fn nav_item(&self, cx: &mut Context<Self>, page: Page) -> Stateful<Div> {
         let theme = self.theme.clone();
         let active = self.page == page;
@@ -1276,6 +1954,7 @@ impl Showcase {
             .on_click(move |_event: &ClickEvent, _window, app| {
                 let _ = weak.update(app, |this, cx| {
                     this.page = page;
+                    this.nav_open = false;
                     this.last_event.clear();
                     scroll.set_offset(point(px(0.0), px(0.0)));
                     cx.notify();
@@ -1285,16 +1964,24 @@ impl Showcase {
 
     fn sidebar(&mut self, cx: &mut Context<Self>) -> Div {
         let theme = self.theme.clone();
-        let query = self.search_input.read(cx).value().to_lowercase();
-        let matches = |page: Page| query.is_empty() || page.label().to_lowercase().contains(&query);
+        let raw_query = self.search_input.read(cx).value().to_string();
+        let query = normalize_search(&raw_query);
+        let matches = |page: Page| page_matches_query(page, &query);
         let mut nav = div().flex().flex_col().gap(theme.tokens.spacing(0.5));
         for (caption, pages) in [
             ("Actions", &Page::ACTIONS[..]),
-            ("Forms", &Page::FORMS[..]),
+            ("Inputs", &Page::INPUTS[..]),
+            ("Selection", &Page::SELECTION[..]),
+            ("Date and Time", &Page::DATE_TIME[..]),
             ("Navigation", &Page::NAVIGATION[..]),
             ("Display", &Page::DISPLAY[..]),
-            ("Data and text", &Page::DATA[..]),
-            ("Overlays and accessibility", &Page::OVERLAY_COMPONENTS[..]),
+            ("Color", &Page::COLOR[..]),
+            ("Feedback", &Page::FEEDBACK[..]),
+            ("Floating UI", &Page::FLOATING_UI[..]),
+            ("Data", &Page::DATA[..]),
+            ("Layout", &Page::LAYOUT[..]),
+            ("Media", &Page::MEDIA[..]),
+            ("Interaction", &Page::INTERACTION[..]),
         ] {
             if !pages.iter().any(|page| matches(*page)) {
                 continue;
@@ -1357,7 +2044,7 @@ impl Showcase {
                             .id("showcase-component-nav-viewport")
                             .absolute()
                             .inset_0()
-                            .pr(px(12.0))
+                            .pr(px(14.0))
                             .overflow_y_scroll()
                             .track_scroll(&self.nav_scroll.clone())
                             .child(
@@ -1373,8 +2060,8 @@ impl Showcase {
                             .top_0()
                             .right_0()
                             .bottom_0()
-                            .w(px(12.0))
-                            .bg(theme.colors.get(SemanticColor::Border))
+                            .w(px(14.0))
+                            .bg(theme.colors.get(SemanticColor::Muted))
                             .child(
                                 Scrollbar::vertical(
                                     "showcase-component-nav-scrollbar",
@@ -1382,19 +2069,36 @@ impl Showcase {
                                 )
                                 .theme(theme.clone())
                                 .visibility(ScrollbarVisibility::Always)
-                                .thickness(px(10.0))
-                                .track_color(theme.colors.get(SemanticColor::Border))
-                                .thumb_color(theme.colors.get(SemanticColor::Primary)),
+                                .thickness(px(12.0)),
                             ),
                     ),
             )
     }
 
     #[allow(clippy::too_many_lines)] // header assembly in one pass
-    fn header(&self, cx: &mut Context<Self>) -> Div {
+    fn header(&self, cx: &mut Context<Self>, narrow: bool) -> Div {
         let theme = &self.theme;
         let mode = theme.mode;
         let density = theme.tokens.density;
+        let mut title = div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(theme.tokens.spacing(2.5));
+        if narrow {
+            let weak_nav = Self::weak(cx);
+            title = title.child(
+                Button::with_id("showcase-nav-toggle", "Menu")
+                    .size(ButtonSize::Sm)
+                    .variant(ButtonVariant::Ghost)
+                    .on_click(move |_event, _window, app| {
+                        let _ = weak_nav.update(app, |this, cx| {
+                            this.nav_open = !this.nav_open;
+                            cx.notify();
+                        });
+                    }),
+            );
+        }
         div()
             .flex()
             .flex_row()
@@ -1407,7 +2111,7 @@ impl Showcase {
             .border_theme(theme, SemanticColor::Border)
             .bg(theme.colors.get(SemanticColor::Surface))
             .child(
-                div()
+                title
                     .flex()
                     .flex_row()
                     .items_baseline()
@@ -1424,65 +2128,138 @@ impl Showcase {
                             .child("PlainUI"),
                     ),
             )
-            .child(
-                div()
+            .child({
+                // Appearance popover: mode, density, accent and
+                // reset in one compact surface (Design System 2.0).
+                let mut panel = div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme.tokens.spacing(3.0))
+                    .w(px(260.0));
+                let heading = |text: &'static str| {
+                    div()
+                        .typography_token(
+                            &theme.tokens,
+                            TextSize::Sm,
+                            Weight::SemiBold,
+                            LineHeight::Snug,
+                        )
+                        .text_theme(theme, SemanticColor::MutedForeground)
+                        .child(text)
+                };
+                // Mode
+                let mut mode_row = div().flex().flex_row().gap(theme.tokens.spacing(1.5));
+                for (label, target) in [
+                    ("Light", Some(ThemeMode::Light)),
+                    ("Dark", Some(ThemeMode::Dark)),
+                    ("System", None),
+                ] {
+                    let weak_mode = Self::weak(cx);
+                    mode_row = mode_row.child(
+                        Button::with_id(format!("appearance-mode-{label}"), label)
+                            .size(ButtonSize::Sm)
+                            .variant(if target == Some(mode) {
+                                ButtonVariant::Solid
+                            } else {
+                                ButtonVariant::Ghost
+                            })
+                            .on_click(move |_event, _window, app| {
+                                let _ = weak_mode.update(app, |this, cx| {
+                                    let resolved = target.unwrap_or_else(|| Theme::system(cx).mode);
+                                    let next = showcase_theme(resolved).with_density(density);
+                                    this.apply_theme(&next, cx);
+                                });
+                            }),
+                    );
+                }
+                panel = panel.child(heading("Mode")).child(mode_row);
+                // Density
+                let mut density_row = div().flex().flex_row().gap(theme.tokens.spacing(1.5));
+                for (label, d) in [
+                    ("Compact", plainui::tokens::Density::Compact),
+                    ("Default", plainui::tokens::Density::Comfortable),
+                    ("Spacious", plainui::tokens::Density::Spacious),
+                ] {
+                    let weak_density = Self::weak(cx);
+                    density_row = density_row.child(
+                        Button::with_id(format!("appearance-density-{label}"), label)
+                            .size(ButtonSize::Sm)
+                            .variant(if density == d {
+                                ButtonVariant::Solid
+                            } else {
+                                ButtonVariant::Ghost
+                            })
+                            .on_click(move |_event, _window, app| {
+                                let _ = weak_density.update(app, |this, cx| {
+                                    let next = showcase_theme(this.theme.mode).with_density(d);
+                                    this.apply_theme(&next, cx);
+                                });
+                            }),
+                    );
+                }
+                panel = panel.child(heading("Density")).child(density_row);
+                // Accent
+                let mut accent_row = div()
                     .flex()
                     .flex_row()
-                    .gap(theme.tokens.spacing(2.0))
-                    .child(
-                        Button::with_id("showcase-theme-light", "Light")
-                            .size(ButtonSize::Sm)
-                            .variant(if mode == ThemeMode::Light {
-                                ButtonVariant::Solid
-                            } else {
-                                ButtonVariant::Ghost
-                            })
-                            .on_click({
-                                let weak = Self::weak(cx);
-                                move |_event, _window, app| {
-                                    let _ = weak.update(app, |this, cx| {
-                                        let next =
-                                            showcase_theme(ThemeMode::Light).with_density(density);
-                                        this.apply_theme(&next, cx);
-                                    });
-                                }
+                    .items_center()
+                    .gap(theme.tokens.spacing(2.0));
+                for (name, hue) in [
+                    ("blue", 0.58_f32),
+                    ("indigo", 0.72),
+                    ("violet", 0.78),
+                    ("green", 0.38),
+                    ("orange", 0.07),
+                    ("rose", 0.96),
+                ] {
+                    let weak_accent = Self::weak(cx);
+                    let accent = Hsla {
+                        h: hue,
+                        s: 0.65,
+                        l: 0.55,
+                        a: 1.0,
+                    };
+                    accent_row = accent_row.child(
+                        div()
+                            .id(format!("appearance-accent-{name}"))
+                            .w(px(16.0))
+                            .h(px(16.0))
+                            .rounded_full()
+                            .bg(accent)
+                            .cursor(CursorStyle::PointingHand)
+                            .on_click(move |_event, _window, app| {
+                                let _ = weak_accent.update(app, |this, cx| {
+                                    let next = this.theme.clone().with_accent(accent);
+                                    this.apply_theme(&next, cx);
+                                });
                             }),
-                    )
-                    .child(
-                        Button::with_id("showcase-theme-dark", "Dark")
-                            .size(ButtonSize::Sm)
-                            .variant(if mode == ThemeMode::Dark {
-                                ButtonVariant::Solid
-                            } else {
-                                ButtonVariant::Ghost
-                            })
-                            .on_click({
-                                let weak = Self::weak(cx);
-                                move |_event, _window, app| {
-                                    let _ = weak.update(app, |this, cx| {
-                                        let next =
-                                            showcase_theme(ThemeMode::Dark).with_density(density);
-                                        this.apply_theme(&next, cx);
-                                    });
-                                }
-                            }),
-                    )
-                    .child(
-                        Button::with_id("showcase-theme-system", "System")
+                    );
+                }
+                panel = panel.child(heading("Accent")).child(accent_row);
+                // Reset (default dark theme, comfortable density)
+                let weak_reset = Self::weak(cx);
+                panel = panel.child(
+                    div().flex().flex_row().justify_end().child(
+                        Button::with_id("appearance-reset", "Reset")
                             .size(ButtonSize::Sm)
                             .variant(ButtonVariant::Ghost)
-                            .on_click({
-                                let weak = Self::weak(cx);
-                                move |_event, _window, app| {
-                                    let _ = weak.update(app, |this, cx| {
-                                        let mode = Theme::system(cx).mode;
-                                        let next = showcase_theme(mode).with_density(density);
-                                        this.apply_theme(&next, cx);
-                                    });
-                                }
+                            .on_click(move |_event, _window, app| {
+                                let _ = weak_reset.update(app, |this, cx| {
+                                    let next = showcase_theme(ThemeMode::Dark)
+                                        .with_density(plainui::tokens::Density::Comfortable);
+                                    this.apply_theme(&next, cx);
+                                });
                             }),
                     ),
-            )
+                );
+                Popover::new()
+                    .trigger(
+                        Button::with_id("showcase-appearance", "Appearance").size(ButtonSize::Sm),
+                    )
+                    .header(Label::new("Appearance").theme(theme.clone()))
+                    .content(panel)
+                    .theme(theme.clone())
+            })
     }
 
     fn page_content(&mut self, cx: &mut Context<Self>) -> Div {
@@ -1550,6 +2327,78 @@ impl Showcase {
             Page::TextContent => self.textcontent_page(cx),
             Page::Canvas => self.canvas_page(cx),
             Page::Accessibility => self.accessibility_page(cx),
+            Page::Field => self.field_page(cx),
+            Page::SearchField => self.search_field_page(cx),
+            Page::TagsInput => self.tags_input_page(cx),
+            Page::PinInput => self.pin_input_page(cx),
+            Page::OtpInput => self.otp_page(cx),
+            Page::FileInput => self.file_input_page(cx),
+            Page::EditableText => self.editable_text_page(cx),
+            Page::HotkeyInput => self.hotkey_page(cx),
+            Page::PasswordInput => self.password_input_page(cx),
+            Page::MaskedInput => self.masked_input_page(cx),
+            Page::InputGroup => self.input_group_page(cx),
+            Page::Calendar => self.calendar_page(cx),
+            Page::DatePicker => self.date_picker_page(cx),
+            Page::DateRangePicker => self.date_range_picker_page(cx),
+            Page::TimePicker => self.time_picker_page(cx),
+            Page::Rating => self.rating_page(cx),
+            Page::SegmentedControl => self.segmented_control_page(cx),
+            Page::ToggleGroup => self.toggle_group_page(cx),
+            Page::Breadcrumb => self.breadcrumb_page(cx),
+            Page::Pagination => self.pagination_page(cx),
+            Page::Stepper => self.stepper_page(cx),
+            Page::CommandPalette => self.command_palette_page(cx),
+            Page::TreeViewPage => self.tree_view_page(cx),
+            Page::ListViewPage => self.list_view_page(cx),
+            Page::PropertyGridPage => self.property_grid_page(cx),
+            Page::KanbanPage => self.kanban_page(cx),
+            Page::DataTablePage => self.data_table_page(cx),
+            Page::TablePage => self.table_page(cx),
+            Page::TreeSelect => self.tree_select_page(cx),
+            Page::TransferList => self.transfer_list_page(cx),
+            Page::CircularProgress => self.circular_progress_page(cx),
+            Page::LoadingOverlay => self.loading_overlay_page(cx),
+            Page::EmptyState => self.empty_state_page(cx),
+            Page::Alert => self.alert_page(cx),
+            Page::Banner => self.banner_page(cx),
+            Page::Chip => self.chip_page(cx),
+            Page::Kbd => self.kbd_page(cx),
+            Page::Timeline => self.timeline_page(cx),
+            Page::AspectRatio => self.aspect_ratio_page(cx),
+            Page::Combobox => self.combobox_page(cx),
+            Page::Autocomplete => self.autocomplete_page(cx),
+            Page::MultiSelect => self.multi_select_page(cx),
+            Page::AvatarGroup => self.avatar_group_page(cx),
+            Page::RangeSlider => self.range_slider_page(cx),
+            Page::HoverCard => self.hover_card_page(cx),
+            Page::Popover => self.popover_page(cx),
+            Page::DropdownMenu => self.dropdown_menu_page(cx),
+            Page::ContextMenu => self.context_menu_page(cx),
+            Page::DialogPage => self.dialog_page(cx),
+            Page::AlertDialog => self.alert_dialog_page(cx),
+            Page::DrawerPage => self.drawer_page(cx),
+            Page::SheetPage => self.sheet_page(cx),
+            Page::ToastPage => self.toast_page(cx),
+            Page::ImagePage => self.image_page(cx),
+            Page::Carousel => self.carousel_page(cx),
+            Page::Toolbar => self.toolbar_page(cx),
+            Page::SplitPanel => self.split_panel_page(cx),
+            Page::ResizablePanel => self.resizable_panel_page(cx),
+            Page::TreeGridPage => self.tree_grid_page(cx),
+            Page::SidebarPage => self.sidebar_page(),
+            Page::MenuBarPage => self.menu_bar_page(cx),
+            Page::StatusBar => self.status_bar_page(),
+            Page::TitleBar => self.title_bar_page(),
+            Page::DockablePanelPage => self.dockable_panel_page(),
+            Page::FileExplorerPage => self.file_explorer_page(),
+            Page::NavigationMenu => self.navigation_menu_page(cx),
+            Page::DataGridPage => self.data_grid_page(cx),
+            Page::Dropzone => self.dropzone_page(cx),
+            Page::ColorSwatchPage => self.color_swatch_page(cx),
+            Page::ColorPalettePage => self.color_palette_page(cx),
+            Page::ColorInputPage => self.color_input_page(cx),
+            Page::ColorPickerPage => self.color_picker_page(cx),
             Page::Overlays => self.overlays_page(cx),
         }
     }
@@ -1560,6 +2409,23 @@ impl Render for Showcase {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.window_id_cached = Some(window.window_handle().window_id());
         let theme = self.theme.clone();
+        // Below 760px the sidebar becomes an overlay toggled from
+        // the header, so content keeps the full window width.
+        let narrow = window.viewport_size().width < px(760.0);
+        let mut row = div().flex_1().min_h_0().flex().flex_row().relative();
+        if !narrow {
+            row = row.child(self.sidebar(cx));
+        } else if self.nav_open {
+            row = row.child(
+                div()
+                    .absolute()
+                    .left_0()
+                    .top_0()
+                    .bottom_0()
+                    .z_index(50)
+                    .child(self.sidebar(cx)),
+            );
+        }
         // Inputs retain the theme captured at creation. `apply_theme`
         // updates their entities when the user switches the showcase theme.
         div()
@@ -1568,35 +2434,29 @@ impl Render for Showcase {
             .flex_col()
             .bg(theme.colors.get(SemanticColor::Background))
             .text_color(theme.colors.get(SemanticColor::Foreground))
-            .child(self.header(cx))
+            .child(self.header(cx, narrow))
             .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .flex()
-                    .flex_row()
-                    .child(self.sidebar(cx))
-                    .child(
-                        div()
-                            .id("showcase-content-scroll")
-                            .flex_1()
-                            .min_w_0()
-                            .overflow_y_scroll()
-                            .track_scroll(&self.content_scroll.clone())
-                            .child(
-                                div()
-                                    .w_full()
-                                    .max_w(px(920.0))
-                                    .mx_auto()
-                                    .px(theme.tokens.spacing(6.0))
-                                    .py(theme.tokens.spacing(6.0))
-                                    .flex()
-                                    .flex_col()
-                                    .gap(theme.tokens.spacing(6.0))
-                                    .child(self.page_header(self.page))
-                                    .child(self.page_content(cx)),
-                            ),
-                    ),
+                row.child(
+                    div()
+                        .id("showcase-content-scroll")
+                        .flex_1()
+                        .min_w_0()
+                        .overflow_y_scroll()
+                        .track_scroll(&self.content_scroll.clone())
+                        .child(
+                            div()
+                                .w_full()
+                                .max_w(px(920.0))
+                                .mx_auto()
+                                .px(theme.tokens.spacing(6.0))
+                                .py(theme.tokens.spacing(6.0))
+                                .flex()
+                                .flex_col()
+                                .gap(theme.tokens.spacing(6.0))
+                                .child(self.page_header(self.page))
+                                .child(self.page_content(cx)),
+                        ),
+                ),
             )
     }
 }

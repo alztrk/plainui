@@ -17,7 +17,6 @@ impl Showcase {
             .flex()
             .flex_col()
             .gap(theme.tokens.spacing(6.0))
-            .child(self.event_line())
             .child(
                 self.section(
                     "Rich text (styled spans in one paragraph)",
@@ -109,25 +108,25 @@ impl Showcase {
                                 Callout::new(CalloutVariant::Info)
                                     .theme(theme.clone())
                                     .title("Did you know?")
-                                    .child(div().child("RichText spans share one paragraph layout — wrapping is GPUI's text engine, not manual line breaks.".to_string())),
+                                    .child(div().child("Styled spans share one paragraph.".to_string())),
                             )
                             .child(
                                 Callout::new(CalloutVariant::Success)
                                     .theme(theme.clone())
                                     .title("Saved")
-                                    .child(div().child("Changes were written to the store.".to_string())),
+                                    .child(div().child("Operation completed.".to_string())),
                             )
                             .child(
                                 Callout::new(CalloutVariant::Warning)
                                     .theme(theme.clone())
                                     .title("Check the range")
-                                    .child(div().child("Values outside 0–100 are clamped by the range behaviour.".to_string())),
+                                    .child(div().child("Review this value.".to_string())),
                             )
                             .child(
                                 Callout::new(CalloutVariant::Destructive)
                                     .theme(theme.clone())
                                     .title("Delete failed")
-                                    .child(div().child("The item is locked by another window.".to_string())),
+                                    .child(div().child("Operation failed.".to_string())),
                             ),
                     ),
                 ),
@@ -173,6 +172,73 @@ impl Showcase {
                     ),
                 ),
             )
+            .child(
+                self.section(
+                    "Rating",
+                    self.preview(
+                        col(theme).child(
+                            Rating::uncontrolled("rating-main", self.rating_handle.clone())
+                                .show_value(true),
+                        ),
+                    ),
+                ),
+            )
+            .child(
+                self.section(
+                    "Alerts and banners",
+                    self.preview(
+                        col(theme)
+                            .child(
+                                Alert::new(AlertVariant::Info)
+                                    .title("Heads up")
+                                    .description("A new version is available."),
+                            )
+                            .child(
+                                Alert::new(AlertVariant::Success)
+                                    .title("Saved")
+                                    .description("Your changes are live."),
+                            )
+                            .child(
+                                Banner::new(AlertVariant::Warning)
+                                    .title("Maintenance window")
+                                    .description("The service is read-only tonight."),
+                            ),
+                    ),
+                ),
+            )
+            .child(
+                self.section(
+                    "Chips and keyboard hints",
+                    self.preview(
+                        row(theme)
+                            .child(Chip::new("Design"))
+                            .child(Chip::new("Docs").icon(Label::new("★")))
+                            .child(Kbd::new("Ctrl"))
+                            .child(Kbd::new("K")),
+                    ),
+                ),
+            )
+            .child(
+                self.section(
+                    "Empty state",
+                    self.preview(
+                        EmptyState::new()
+                            .title("No items yet")
+                            .description("Create your first item to get started."),
+                    ),
+                ),
+            )
+            .child(
+                self.section(
+                    "Timeline",
+                    self.preview(
+                        Timeline::new()
+                            .event(TimelineEvent::new("Order placed"))
+                            .event(TimelineEvent::new("Shipped"))
+                            .event(TimelineEvent::new("Delivered")),
+                    ),
+                ),
+            )
     }
 
     pub(crate) fn avatar_page(&self) -> Div {
@@ -186,11 +252,11 @@ impl Showcase {
                     "Sizes",
                     self.preview(
                         row(theme)
-                            .child(Avatar::new("AB").size(AvatarSize::Xs))
-                            .child(Avatar::new("CD").size(AvatarSize::Sm))
-                            .child(Avatar::new("EF").size(AvatarSize::Md))
-                            .child(Avatar::new("GH").size(AvatarSize::Lg))
-                            .child(Avatar::new("JK").size(AvatarSize::Xl)),
+                            .child(Avatar::new("UX").size(AvatarSize::Xs))
+                            .child(Avatar::new("AM").size(AvatarSize::Sm))
+                            .child(Avatar::new("KW").size(AvatarSize::Md))
+                            .child(Avatar::new("HD").size(AvatarSize::Lg))
+                            .child(Avatar::new("PD").size(AvatarSize::Xl)),
                     ),
                 ),
             )
@@ -229,7 +295,6 @@ impl Showcase {
             .flex()
             .flex_col()
             .gap(theme.tokens.spacing(6.0))
-            .child(self.event_line())
             .child(
                 self.section(
                     "Default card",
@@ -270,6 +335,25 @@ impl Showcase {
                                 )
                                 .text_theme(&theme, SemanticColor::Foreground)
                                 .child("Content slot"),
+                        ),
+                    ),
+                ),
+            )
+            .child(
+                self.section(
+                    "Aspect ratio",
+                    self.preview(
+                        div().w(px(320.0)).child(
+                            AspectRatio::new(16.0 / 9.0).child(
+                                div()
+                                    .w_full()
+                                    .h_full()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .bg(theme.colors.get(SemanticColor::Muted))
+                                    .child(Label::new("16 : 9")),
+                            ),
                         ),
                     ),
                 ),
@@ -338,47 +422,55 @@ impl Showcase {
                 self.section(
                     "Determinate",
                     self.preview(
-                        col(&theme)
-                            .child(
-                                ProgressBar::percent("progress-demo", self.progress_percent)
-                                    .show_label(true),
-                            )
-                            .child(
-                                row(&theme)
-                                    .child(
-                                        Button::with_id("progress-dec", "−10")
-                                            .size(ButtonSize::Sm)
-                                            .variant(ButtonVariant::Soft)
-                                            .on_click(move |_e, _w, app| {
-                                                let _ = weak_dec.update(app, |this, cx| {
-                                                    this.progress_percent = (this.progress_percent
-                                                        - 10.0)
-                                                        .clamp(0.0, 100.0);
-                                                    cx.notify();
-                                                });
-                                            }),
-                                    )
-                                    .child(
-                                        Button::with_id("progress-inc", "+10")
-                                            .size(ButtonSize::Sm)
-                                            .variant(ButtonVariant::Soft)
-                                            .on_click(move |_e, _w, app| {
-                                                let _ = weak_inc.update(app, |this, cx| {
-                                                    this.progress_percent = (this.progress_percent
-                                                        + 10.0)
-                                                        .clamp(0.0, 100.0);
-                                                    cx.notify();
-                                                });
-                                            }),
-                                    ),
-                            ),
+                        div().w(px(340.0)).child(
+                            col(&theme)
+                                .child(
+                                    ProgressBar::percent("progress-demo", self.progress_percent)
+                                        .show_label(true),
+                                )
+                                .child(
+                                    row(&theme)
+                                        .child(
+                                            Button::with_id("progress-dec", "−10")
+                                                .size(ButtonSize::Sm)
+                                                .variant(ButtonVariant::Soft)
+                                                .on_click(move |_e, _w, app| {
+                                                    let _ = weak_dec.update(app, |this, cx| {
+                                                        this.progress_percent =
+                                                            (this.progress_percent - 10.0)
+                                                                .clamp(0.0, 100.0);
+                                                        cx.notify();
+                                                    });
+                                                }),
+                                        )
+                                        .child(
+                                            Button::with_id("progress-inc", "+10")
+                                                .size(ButtonSize::Sm)
+                                                .variant(ButtonVariant::Soft)
+                                                .on_click(move |_e, _w, app| {
+                                                    let _ = weak_inc.update(app, |this, cx| {
+                                                        this.progress_percent =
+                                                            (this.progress_percent + 10.0)
+                                                                .clamp(0.0, 100.0);
+                                                        cx.notify();
+                                                    });
+                                                }),
+                                        ),
+                                ),
+                        ),
                     ),
                 ),
             )
-            .child(self.section(
-                "Indeterminate",
-                self.preview(ProgressBar::indeterminate("progress-ind")),
-            ))
+            .child(
+                self.section(
+                    "Indeterminate",
+                    self.preview(
+                        div()
+                            .w(px(340.0))
+                            .child(ProgressBar::indeterminate("progress-ind")),
+                    ),
+                ),
+            )
     }
 
     fn loading_speed(&self, cx: &Context<Self>) -> Div {

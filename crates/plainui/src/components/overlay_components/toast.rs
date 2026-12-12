@@ -80,6 +80,9 @@ pub struct ToastData {
     pub description: Option<String>,
     /// Auto-dismiss duration (`None` = persistent until dismissed).
     pub duration: Option<Duration>,
+    /// Explicitly persistent (never auto-dismisses, even when a
+    /// host/config default duration exists).
+    pub persistent: bool,
     /// Deduplication key (re-notify with the same key updates in place).
     pub dedup_key: Option<String>,
     /// Action button label.
@@ -99,6 +102,7 @@ impl ToastData {
             title: title.into(),
             description: None,
             duration: Some(Duration::from_millis(4000)),
+            persistent: false,
             dedup_key: None,
             action_label: None,
             on_action: None,
@@ -149,6 +153,7 @@ impl ToastData {
         ToastData {
             variant: ToastVariant::Loading,
             duration: None,
+            persistent: true,
             ..ToastData::new(title)
         }
     }
@@ -163,6 +168,7 @@ impl ToastData {
     /// Auto-dismiss duration (`None` = persistent).
     #[must_use]
     pub fn duration(mut self, duration: Option<Duration>) -> ToastData {
+        self.persistent = duration.is_none();
         self.duration = duration;
         self
     }
@@ -170,6 +176,7 @@ impl ToastData {
     /// Persistent (no auto-dismiss).
     #[must_use]
     pub fn persistent(mut self) -> ToastData {
+        self.persistent = true;
         self.duration = None;
         self
     }
@@ -611,6 +618,10 @@ fn build_toast_layer(
     )
     .controlled(None, Some(on_open_change))
     .trigger_mode(TriggerMode::Programmatic)
+    .id_hint(Some(gpui::ElementId::NamedInteger(
+        gpui::SharedString::from("toast"),
+        manager_entry.map(|(_, id)| id).unwrap_or(0),
+    )))
     .initial_open(true)
     .auto_close(data.duration.or(config.duration))
     .pause_on_hover(config.pause_on_hover)
@@ -922,7 +933,11 @@ impl Element for ToastHostElement {
         for (index, (id, data)) in entries.into_iter().enumerate() {
             let config = ToastConfig {
                 position: self.position,
-                duration: data.duration.or(self.duration),
+                duration: if data.persistent {
+                    None
+                } else {
+                    data.duration.or(self.duration)
+                },
                 pause_on_hover: self.pause_on_hover,
                 motion: None,
                 effect: None,

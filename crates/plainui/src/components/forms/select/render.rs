@@ -20,6 +20,26 @@ where
 
     #[allow(clippy::too_many_lines)] // trigger + panel assembly in one pass
     fn into_element(mut self) -> AnyElement {
+        // Disabled groups merge into the disabled set so every
+        // consumer (highlight init, keyboard, rows, semantics)
+        // sees one uniform disabled list.
+        for group in &self.groups {
+            if group.disabled {
+                self.disabled_values.extend(group.values.iter().cloned());
+            }
+        }
+        // Group headers: flat option index -> header label for
+        // the first row of each group (in option order).
+        let group_headers: Vec<(usize, gpui::SharedString)> = self
+            .groups
+            .iter()
+            .filter_map(|group| {
+                self.options
+                    .iter()
+                    .position(|(value, _label)| group.values.contains(value))
+                    .map(|index| (index, group.label.clone()))
+            })
+            .collect();
         // Uncontrolled: effective value reads from the handle and
         // selections write through it (before the user handler).
         if let Some(handle) = &self.handle {
@@ -321,6 +341,7 @@ where
         let item_renderer = self.item_renderer.clone();
         let selection_rows = selection.clone();
         let row_peer = self.peer_id.clone();
+        let group_headers_rows = group_headers.clone();
         let builder: crate::components::overlay_layer::OverlayContentBuilder = std::rc::Rc::new(
             move |ctx: &crate::components::overlay_layer::LayerContext| {
                 let theme = &ctx.theme;
@@ -343,6 +364,28 @@ where
                     .shadow_theme(theme, crate::tokens::ShadowLevel::Lg)
                     .p(tokens.spacing(1.0));
                 for (index, (value, label)) in options.iter().enumerate() {
+                    if let Some((_idx, group_label)) = group_headers_rows
+                        .iter()
+                        .find(|(header_index, _label)| *header_index == index)
+                    {
+                        panel = panel.child(
+                            div()
+                                .sticky()
+                                .top_0()
+                                .bg(colors.get(SemanticColor::SurfaceElevated))
+                                .px(tokens.spacing(2.0))
+                                .pt(tokens.spacing(2.5))
+                                .pb(tokens.spacing(1.0))
+                                .typography_token(
+                                    tokens,
+                                    TextSize::Sm,
+                                    Weight::SemiBold,
+                                    LineHeight::Snug,
+                                )
+                                .text_theme(theme, SemanticColor::MutedForeground)
+                                .child(group_label.clone()),
+                        );
+                    }
                     let is_selected = Some(value) == value_now.as_ref();
                     let is_disabled = disabled_values.contains(value);
                     let is_highlighted = index == highlight_now && !is_disabled;

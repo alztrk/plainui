@@ -115,6 +115,93 @@ cx.new(|cx| NumberInputState::new(cx, 0.0, 100.0, 25.0)
   `on_change`); `value()` reads the committed value.
 - TOML: `[components.number_input] disabled/read_only/step`.
 
+## Field / FieldGroup, SearchField, TagsInput, PinInput
+
+Entity components built on `TextInputState` (create with
+`cx.new`, embed the entity like `Input`):
+
+```rust
+cx.new(|cx| SearchFieldState::new(cx)
+    .placeholder("Search")
+    .on_change(|text, _w, _cx| { /* live text */ })
+    .on_submit(|text, _w, _cx| { /* Enter */ }));
+
+cx.new(|cx| TagsInputState::new(cx, vec!["rust".into()])
+    .max_tags(8).max_length(24)
+    .on_change(|tags, _w, _cx| { /* full list */ }));
+
+Field::new("Email").required(true)
+    .description("We never share your address.")
+    .control(email_input)          // any control element
+    .error("Enter a valid address."); // optional, destructive colour
+```
+
+- `Field`/`FieldGroup` are layout + presentation only; business
+  validation stays with the application (pass the message to
+  `.error(..)`). The error also becomes the accessibility
+  description.
+- `SearchField` shows a leading search icon, a clear button
+  while non-empty (Escape clears with `.clear_on_escape(..)`),
+  and a spinner with `.loading(true)`.
+- `TagsInput`: Enter (or a pasted delimiter-separated list)
+  adds trimmed tags; duplicates rejected unless
+  `.allow_duplicates(true)`; Backspace on an empty entry
+  removes the last tag; chips are removable.
+- `PinInput` shares the `OTPInput` engine with masking and a
+  4-box default (`OTPInput::masked(true)` gives the same boxes
+  at any length).
+
+## FileInput / Dropzone, TreeSelect, TransferList
+
+- `FileInputState` owns selected paths and opens the platform
+  dialog (`App::prompt_for_paths`) from its Browse button;
+  cancellation keeps the previous selection. No file contents
+  are read or uploaded. `Dropzone` accepts `ExternalPaths`
+  drops and offers an accessible Browse button.
+- `TreeSelectState` composes `TreeView` in an anchored popup
+  with optional search filtering (ancestors of matches kept),
+  single/multi selection, and a clear button outside the layer
+  trigger.
+- `TransferListState` moves labelled items between two columns
+  (click to mark, arrow buttons move marked/all, per-column
+  search, `.disabled_items(..)`).
+
+## Colour, circular progress, loading overlay
+
+```rust
+ColorPicker::uncontrolled("picker", handle).show_alpha(true);
+ColorSwatch::new(color).selected(true);
+parse_hex_color("#2878C8");        // -> Hsla
+format_hex_color(color);           // -> "#2878C8"
+CircularProgress::new("cp", 0.0, 100.0, 72.0).show_percent(true);
+LoadingOverlay::new("busy", content).loading(true).description("Loading…");
+```
+
+- One `Hsla` value is the source of truth (`ColorPickerHandle`
+  for uncontrolled use); conversions go through
+  `parse_hex_color`/`format_hex_color`/`normalize_color`.
+  The picker edits saturation/value in a two-dimensional field
+  (canvas grid at the current hue, drag with pointer capture)
+  plus hue/saturation/lightness/alpha sliders; the header shows
+  hex and RGB/HSLA readings.
+- `CircularProgress` is a canvas ring: determinate arc,
+  optional centre label/percent, or an indeterminate pulsing
+  arc; range semantics are exposed to accessibility.
+- `LoadingOverlay` covers only its child region (themed scrim
+  + spinner) and blocks pointer input there while loading.
+
+## Slider marks/format, RangeSlider distance, MultiSelect limit
+
+- `Slider::marks(vec![(0.0, "0".into()), (50.0, "50".into())])`
+  paints exact-fraction ticks (labels under horizontal tracks);
+  `.value_format(|v| format!("{v:.0} units"))` customizes the
+  accessible value text.
+- `RangeSlider::min_distance(..)` / `.max_distance(..)` bound
+  the thumb gap during drag, keyboard and semantic actions;
+  crossing is still impossible and both thumbs stay in range.
+- `MultiSelect::max_selections(n)` ignores adds beyond `n`
+  (removals always allowed).
+
 ## Conventions shared by these components
 
 - Controlled vs uncontrolled is explicit; requested changes

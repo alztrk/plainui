@@ -52,11 +52,17 @@ fn toggled<V: PartialEq + Clone>(
     options: &[(V, gpui::SharedString)],
     current: &[V],
     value: &V,
+    max_selections: Option<usize>,
 ) -> Vec<V> {
     let mut members: Vec<V> = current.to_vec();
     if let Some(position) = members.iter().position(|member| member == value) {
         members.remove(position);
     } else {
+        if let Some(max) = max_selections {
+            if members.len() >= max {
+                return current.to_vec();
+            }
+        }
         members.push(value.clone());
     }
     options
@@ -258,6 +264,8 @@ pub struct MultiSelect<V> {
     effect: Option<crate::effects::EffectConfig>,
     leading_slot: Option<AnyElement>,
     trailing_slot: Option<AnyElement>,
+    max_selections: Option<usize>,
+    groups: Vec<crate::components::forms::select::SelectGroup<V>>,
     trigger_renderer: Option<MultiSelectTriggerRenderer>,
     item_renderer: Option<MultiSelectOptionRenderer<V>>,
 }
@@ -305,6 +313,8 @@ impl<V> MultiSelect<V> {
             effect: None,
             leading_slot: None,
             trailing_slot: None,
+            max_selections: None,
+            groups: Vec::new(),
             trigger_renderer: None,
             item_renderer: None,
         })
@@ -553,6 +563,40 @@ impl<V> MultiSelect<V> {
         self
     }
 
+    /// Maximum number of simultaneous selections (adding beyond
+    /// the limit is ignored; removals always work). `0` means
+    /// unlimited.
+    #[must_use]
+    pub fn max_selections(mut self, max: usize) -> MultiSelect<V> {
+        self.max_selections = (max > 0).then_some(max);
+        self
+    }
+
+    /// Labelled option group (header row in the popup; values
+    /// keep flat indexes). Mirrors `Select::group`.
+    #[must_use]
+    pub fn group(mut self, label: impl Into<gpui::SharedString>, values: Vec<V>) -> MultiSelect<V> {
+        self.groups
+            .push(crate::components::forms::select::SelectGroup::new(
+                label, values,
+            ));
+        self
+    }
+
+    /// Disabled variant of [`Self::group`].
+    #[must_use]
+    pub fn disabled_group(
+        mut self,
+        label: impl Into<gpui::SharedString>,
+        values: Vec<V>,
+    ) -> MultiSelect<V> {
+        self.groups
+            .push(crate::components::forms::select::SelectGroup::disabled(
+                label, values,
+            ));
+        self
+    }
+
     /// Popup dismissal behaviour.
     #[must_use]
     pub fn dismiss(mut self, dismiss: crate::overlay::DismissConfig) -> MultiSelect<V> {
@@ -569,6 +613,21 @@ where
 
     #[allow(clippy::too_many_lines)] // trigger (chips) + panel assembly in one pass
     fn into_element(mut self) -> AnyElement {
+        for group in &self.groups {
+            if group.disabled {
+                self.disabled_values.extend(group.values.iter().cloned());
+            }
+        }
+        let group_headers: Vec<(usize, gpui::SharedString)> = self
+            .groups
+            .iter()
+            .filter_map(|group| {
+                self.options
+                    .iter()
+                    .position(|(value, _label)| group.values.contains(value))
+                    .map(|index| (index, group.label.clone()))
+            })
+            .collect();
         // Uncontrolled: effective values read from the handle and
         // changes write through it (before the user handler).
         if let Some(handle) = &self.handle {
@@ -582,6 +641,7 @@ where
                 }
             }));
         }
+        let max_selections = self.max_selections;
         let mut a11y_info = self.accessibility.clone();
         a11y_info.expanded = Some(self.open);
         a11y_info.disabled = self.disabled;
@@ -695,7 +755,12 @@ where
                                 cx.stop_propagation();
                                 if let Some(handler) = &handler {
                                     handler(
-                                        toggled(&options_snapshot, &current, &remove_value),
+                                        toggled(
+                                            &options_snapshot,
+                                            &current,
+                                            &remove_value,
+                                            max_selections,
+                                        ),
                                         window,
                                         cx,
                                     );
@@ -805,6 +870,7 @@ where
                                             &options_snapshot,
                                             &values_key,
                                             &options_snapshot[current].0,
+                                            max_selections,
                                         ),
                                         window,
                                         cx,
@@ -834,6 +900,7 @@ where
         let select_id = self.id.clone();
         let on_change_row = self.on_change.clone();
         let item_renderer = self.item_renderer.clone();
+        let group_headers_rows = group_headers.clone();
         let builder: crate::components::overlay_layer::OverlayContentBuilder = Rc::new(
             move |ctx: &crate::components::overlay_layer::LayerContext| {
                 let theme = &ctx.theme;
@@ -856,6 +923,28 @@ where
                     .shadow_theme(theme, ShadowLevel::Lg)
                     .p(tokens.spacing(1.0));
                 for (index, (value, label)) in options.iter().enumerate() {
+                    if let Some((_idx, group_label)) = group_headers_rows
+                        .iter()
+                        .find(|(header_index, _label)| *header_index == index)
+                    {
+                        panel = panel.child(
+                            div()
+                                .sticky()
+                                .top_0()
+                                .bg(colors.get(SemanticColor::SurfaceElevated))
+                                .px(tokens.spacing(2.0))
+                                .pt(tokens.spacing(2.5))
+                                .pb(tokens.spacing(1.0))
+                                .typography_token(
+                                    tokens,
+                                    TextSize::Sm,
+                                    Weight::SemiBold,
+                                    LineHeight::Snug,
+                                )
+                                .text_theme(theme, SemanticColor::MutedForeground)
+                                .child(group_label.clone()),
+                        );
+                    }
                     let is_selected = values_now.contains(value);
                     let is_disabled = disabled_values.contains(value);
                     let is_highlighted = index == highlight_now && !is_disabled;
@@ -909,7 +998,12 @@ where
                             row = row
                                 .on_click(move |_event, window, cx| {
                                     handler(
-                                        toggled(&options_snapshot, &current, &option_value),
+                                        toggled(
+                                            &options_snapshot,
+                                            &current,
+                                            &option_value,
+                                            max_selections,
+                                        ),
                                         window,
                                         cx,
                                     );
@@ -942,7 +1036,12 @@ where
                                 return Err(crate::semantic_actions::ActionError::Unsupported);
                             };
                             handler(
-                                toggled(&options_snapshot, &current, &semantic_value),
+                                toggled(
+                                    &options_snapshot,
+                                    &current,
+                                    &semantic_value,
+                                    max_selections,
+                                ),
                                 window,
                                 cx,
                             );

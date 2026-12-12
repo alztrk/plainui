@@ -251,29 +251,41 @@ impl gpui::Element for TextPaintElement {
             });
         }
         // Smooth caret: interpolate same-line moves over ~120 ms.
+        // Content edits (typing/paste/IME/set) snap instantly: with
+        // fast typing, restarting the ease on every keystroke left
+        // the caret permanently trailing behind the text.
+        let text_changed = state.last_paint_text.as_deref() != Some(display_text.as_str());
+        let paint_text_snapshot = display_text.clone();
         if let Some((line_ix, target_x, line_bounds)) = cursor_target {
             let (shown_x, animating) = self.input.update(cx, |state, _cx| {
                 let now = std::time::Instant::now();
+                state.last_paint_text = Some(paint_text_snapshot);
                 const ANIM_MS: f32 = 120.0;
                 let ease_out_cubic = |t: f32| 1.0 - (1.0 - t).powi(3);
-                let shown = match state.caret_smooth {
-                    Some((l, from, to, started)) if l == line_ix => {
-                        let t = ((now.duration_since(started).as_secs_f32() * 1000.0) / ANIM_MS)
-                            .clamp(0.0, 1.0);
-                        let cur = from + (to - from) * ease_out_cubic(t);
-                        if (to - target_x).abs() > 0.01 {
-                            state.caret_smooth = Some((line_ix, cur, target_x, now));
-                            cur
-                        } else if t >= 1.0 {
+                let shown = if text_changed {
+                    state.caret_smooth = Some((line_ix, target_x, target_x, now));
+                    target_x
+                } else {
+                    match state.caret_smooth {
+                        Some((l, from, to, started)) if l == line_ix => {
+                            let t = ((now.duration_since(started).as_secs_f32() * 1000.0)
+                                / ANIM_MS)
+                                .clamp(0.0, 1.0);
+                            let cur = from + (to - from) * ease_out_cubic(t);
+                            if (to - target_x).abs() > 0.01 {
+                                state.caret_smooth = Some((line_ix, cur, target_x, now));
+                                cur
+                            } else if t >= 1.0 {
+                                state.caret_smooth = Some((line_ix, target_x, target_x, now));
+                                target_x
+                            } else {
+                                cur
+                            }
+                        }
+                        _ => {
                             state.caret_smooth = Some((line_ix, target_x, target_x, now));
                             target_x
-                        } else {
-                            cur
                         }
-                    }
-                    _ => {
-                        state.caret_smooth = Some((line_ix, target_x, target_x, now));
-                        target_x
                     }
                 };
                 let animating = (shown - target_x).abs() > 0.01

@@ -1,9 +1,8 @@
 //! element (split from `mod.rs`; see the parent module docs).
 
 use gpui::{
-    AnyElement, App, Bounds, Display, Element, ElementId, FocusHandle, GlobalElementId,
-    InspectorElementId, IntoElement, LayoutId, Pixels, Position, Style as GpuiStyle, Window, point,
-    px,
+    AnyElement, App, Bounds, Element, ElementId, FocusHandle, GlobalElementId, InspectorElementId,
+    IntoElement, LayoutId, Pixels, Window, point, px,
 };
 
 use super::config::*;
@@ -97,15 +96,9 @@ impl Element for AccessibleElement {
         window: &mut Window,
         cx: &mut App,
     ) -> (LayoutId, gpui::LayoutId) {
+        // Keep the semantic layer transparent so parent constraints reach flex children.
         let child_layout = self.child.request_layout(window, cx);
-        let style = GpuiStyle {
-            position: Position::Relative,
-            display: Display::Flex,
-            flex_direction: gpui::FlexDirection::Column,
-            ..GpuiStyle::default()
-        };
-        let layout_id = window.request_layout(style, [child_layout], cx);
-        (layout_id, child_layout)
+        (child_layout, child_layout)
     }
 
     fn prepaint(

@@ -319,7 +319,7 @@ impl Page {
                 "preset · with_accent",
                 "Apply a custom accent to the base design system.",
                 DesignSystem::preset(DesignSystemKind::PlainModern)
-                    .with_accent(Theme::dark().colors.primary),
+                    .with_accent(theme.colors.primary),
             ),
             // Foundation
             Self::Colors => example!(
@@ -1062,7 +1062,7 @@ impl Page {
             Self::ColorPalettePage => example!(
                 "swatch_size · on_select",
                 "Provide colors in display order and handle selection changes.",
-                ColorPalette::new(vec![theme.colors.primary, Theme::dark().colors.primary])
+                ColorPalette::new(vec![theme.colors.primary, theme.colors.accent])
                     .swatch_size(gpui::px(24.0)),
             ),
             Self::ColorSwatchPage => example!(

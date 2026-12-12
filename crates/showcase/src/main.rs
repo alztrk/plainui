@@ -1,3 +1,5 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 //! Native PlainUI docs, component directory and interactive examples.
 mod app;
 mod custom_editor;

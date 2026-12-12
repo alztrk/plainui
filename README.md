@@ -17,8 +17,8 @@ layout, text, and event systems. There is:
 ## Status: v1.0 (API stabilized)
 
 > **PlainUI 1.0 is API-stabilized** — the full roadmap through
-> multi-design systems, recipes gallery and local Pages
-> preparation is delivered (compile-verified; runtime behaviour
+> multi-design systems and the recipes gallery is delivered
+> (compile-verified; runtime behaviour
 > is owner-verified manually in the native showcase — agents
 > never run tests or the showcase). Foundation & core components,
 > CSS/layout/typography completion, headless behaviours, the
@@ -30,8 +30,7 @@ layout, text, and event systems. There is:
 > the recipes gallery all ship behind the one published crate.
 > Documented remaining limits are platform-bound (Linux/macOS
 > bridges are metadata-only until verified hosts exist; Blade
-> capture parity is foundation-only) —
-> see [`ROADMAP.md`](ROADMAP.md) and `.dev/docs/research/PLATFORM_SUPPORT.md`.
+> capture parity is foundation-only).
 > The crate is not yet published to crates.io (owner gate);
 > consume it from this repository.
 
@@ -94,7 +93,7 @@ Implemented today (foundation + core, summarised):
   colour-filter/subtree-transform/inner-shadow via the vendored
   GPUI fx capture patch (DirectX/Blade), honestly
   capability-reported elsewhere. See [`EFFECTS.md`](docs/engines/EFFECTS.md)
-  and `.dev/docs/research/RENDERING_CAPABILITIES.md`.
+  and `RENDERING_CAPABILITIES.md`.
 - Independent Glass Engine (`glass`): optical materials
   (Liquid/Frosted/Clear/Acrylic/Smoked/Prismatic) with real
   backdrop blur, edge refraction, chromatic aberration,
@@ -187,26 +186,17 @@ Implemented today (foundation + core, summarised):
 - Rustfmt, Clippy, EditorConfig, `.gitignore`, and GitHub Actions CI
   (format/lint/build/test; Windows is the required gate, macOS/Linux are
   best-effort until their native dependencies are verified).
-- Documentation: `.dev/docs/architecture/ARCHITECTURE.md`,
-  `.dev/docs/policies/DESIGN_PRINCIPLES.md`,
-  `.dev/docs/research/GPUI_CAPABILITIES.md`, [`ROADMAP.md`](ROADMAP.md),
-  [`CONFIGURATION.md`](docs/app-platform/CONFIGURATION.md), [`MOTION.md`](docs/engines/MOTION.md),
-  [`EFFECTS.md`](docs/engines/EFFECTS.md), `.dev/docs/research/RENDERING_CAPABILITIES.md`,
-  [`ACCESSIBILITY.md`](docs/components/ACCESSIBILITY.md), [`OVERLAYS.md`](docs/components/OVERLAYS.md),
-  [`FOCUS.md`](docs/components/FOCUS.md), [`COMPONENT_IDENTITY.md`](docs/foundation/COMPONENT_IDENTITY.md),
-  [`CUSTOM_VARIANTS.md`](docs/foundation/CUSTOM_VARIANTS.md), [`SLOTS.md`](docs/app-platform/SLOTS.md),
-  [`SHADERS.md`](docs/engines/SHADERS.md), [`GLASS.md`](docs/engines/GLASS.md), `.dev/docs/research/PLATFORM_SUPPORT.md`,
-  [`ICONS.md`](docs/app-platform/ICONS.md), [`COMPONENTS.md`](docs/components/COMPONENTS.md), [`REACTIVE.md`](docs/app-platform/REACTIVE.md), [`COMMAND.md`](docs/components/COMMAND.md), [`ROUTING.md`](docs/app-platform/ROUTING.md), [`DRAGDROP.md`](docs/components/DRAGDROP.md), [`VIRTUALIZATION.md`](docs/data-text/VIRTUALIZATION.md), [`CHARTS.md`](docs/data-text/CHARTS.md), [`RICHTEXT.md`](docs/data-text/RICHTEXT.md), [`CANVAS.md`](docs/data-text/CANVAS.md), [`RECIPES.md`](docs/recipes/RECIPES.md), [`SEMANTIC_ACTIONS.md`](docs/components/SEMANTIC_ACTIONS.md),
-  [`POINTER_CAPTURE.md`](docs/components/POINTER_CAPTURE.md),
-  `.dev/docs/policies/PERFORMANCE_POLICY.md`,
-  `.dev/docs/policies/DEPENDENCY_POLICY.md`,
-  `.dev/docs/policies/COMPOSITION.md`, `.dev/docs/roadmaps/RECIPES_ROADMAP.md`,
-  `.dev/docs/roadmaps/DESIGN_SYSTEMS_ROADMAP.md`,
-  `.dev/docs/roadmaps/GLASS_ROADMAP.md`,
-  `.dev/docs/roadmaps/DOCUMENTATION_ROADMAP.md`,
-  `.dev/docs/roadmaps/STUDIO_ROADMAP.md`,
-  [`THIRD_PARTY_ICONS.md`](docs/app-platform/THIRD_PARTY_ICONS.md),
-  [`CONTRIBUTING.md`](CONTRIBUTING.md), [`AGENTS.md`](AGENTS.md).
+- Public guides under `docs/`: configuration
+  ([`CONFIGURATION.md`](docs/app-platform/CONFIGURATION.md)), motion
+  ([`MOTION.md`](docs/engines/MOTION.md)), effects
+  ([`EFFECTS.md`](docs/engines/EFFECTS.md)), glass
+  ([`GLASS.md`](docs/engines/GLASS.md)), accessibility
+  ([`ACCESSIBILITY.md`](docs/components/ACCESSIBILITY.md)), the component
+  catalogue ([`COMPONENTS.md`](docs/components/COMPONENTS.md)), and icons
+  ([`ICONS.md`](docs/app-platform/ICONS.md),
+  [`THIRD_PARTY_ICONS.md`](docs/app-platform/THIRD_PARTY_ICONS.md)).
+  See [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`AGENTS.md`](AGENTS.md)
+  for the development rules.
 
 ## Project structure
 
@@ -219,24 +209,21 @@ Implemented today (foundation + core, summarised):
 │  │  ├─ Cargo.toml
 │  │  ├─ examples/
 │  │  │  └─ hello_world.rs    # GPUI-wiring smoke example (not a component demo)
-│  │  ├─ src/
-│  │  │  ├─ lib.rs            # entry point; re-exports `gpui`
-│  │  │  ├─ colors.rs         # OKLCH colour system + conversions/manipulation
-│  │  │  ├─ colors_palette_data.rs  # compile-time palette constants
-│  │  │  ├─ tokens.rs         # spacing/typography/radii/shadows/motion/…
-│  │  │  ├─ semantic.rs       # 38 semantic colour roles (light/dark)
-│  │  │  ├─ theme.rs          # light/dark/system/custom themes, overrides
-│  │  │  ├─ motion.rs         # Motion Engine (easings/springs/keyframes/presence)
-│  │  │  ├─ effects.rs        # Effects Engine (gradients/shadows/glass/glow)
-│  │  │  └─ styling.rs        # tokens/themes → GPUI Styled bridge
+│  │  ├─ src/                # lib.rs entry point (re-exports `gpui`), plus
+│  │  │                      #   core/, components/, layout_engine/, headless/,
+│  │  │                      #   graphics/, glass/, motion/effects/accessibility…,
+│  │  │                      #   icons/ + icon_packs/ (generated, feature-gated)
 │  │  └─ tests/
 │  │     └─ foundation.rs     # dependency-wiring tests
 │  └─ showcase/               # native GPUI showcase binary (not published)
-│     └─ src/main.rs          # Colors/Semantic/Typography/Spacing/Radius/
-│                             # Shadows/Themes/Tokens pages, live theming
+│     └─ src/                 # gallery pages exercising the public API
+├─ vendor/                    # vendored GPUI 0.3.0 core + Windows siblings
+│                             #   (see vendor/gpui/README-PLAINUI.md)
+├─ docs/                      # public guides (see docs/README.md)
+├─ examples/plainui.toml      # example configuration (schema v1)
+├─ scripts/generate_icon_packs.py  # regenerate icon packs (do not hand-edit)
 ├─ .github/workflows/ci.yml
-├─ README.md / AGENTS.md / CONTRIBUTING.md
-├─ .dev/docs/architecture/ARCHITECTURE.md / ROADMAP.md / .dev/docs/policies/DESIGN_PRINCIPLES.md / .dev/docs/research/GPUI_CAPABILITIES.md
+├─ README.md / AGENTS.md / CONTRIBUTING.md / CHANGELOG.md / LICENSE
 ├─ rustfmt.toml / clippy.toml / .editorconfig / .gitignore
 ```
 
@@ -244,8 +231,8 @@ Future systems (colours, tokens, theme, styling, layout, responsive,
 primitives, events, focus, cursor, typography, motion, effects,
 accessibility, icons, platform, showcase) are planned as **modules inside
 the single `plainui` crate** — not as a fragmented crate per subsystem — so
-users keep one dependency and one coherent public API. See
-`.dev/docs/architecture/ARCHITECTURE.md` for the module map and dependency rules.
+users keep one dependency and one coherent public API. The dependency
+rules are summarized in `AGENTS.md` and `CONTRIBUTING.md`.
 
 ## Quick start (Phase 0 reality check)
 
@@ -253,7 +240,7 @@ Prerequisites: a stable Rust toolchain. The GPUI 0.3.0 migration was
 verified with **rustc 1.100.1 on Windows**; that is the declared baseline
 (`rust-version = "1.100"`) until CI proves lower versions. Windows is the
 primary development platform; macOS and Linux are supported by design but
-not yet verified in CI (see `.dev/docs/research/GPUI_CAPABILITIES.md` §12).
+not yet verified in CI (see `GPUI_CAPABILITIES.md` §12).
 
 ```sh
 git clone <this-repository>
@@ -327,12 +314,12 @@ patches live in those vendored trees. 0.3.0 requires rustc 1.100.0
 capabilities PlainUI previously tracked on `main` — physical springs,
 container queries, `App::reduce_motion`, an AccessKit accessibility
 tree, and the split `gpui_platform` crate. The full, source-verified
-comparison is in `.dev/docs/research/GPUI_CAPABILITIES.md`. Do not float
+comparison is in `GPUI_CAPABILITIES.md`. Do not float
 GPUI with `version = "*"` in your own projects if you depend on this pin.
 
 ## Design commitments
 
-Summarised from `.dev/docs/policies/DESIGN_PRINCIPLES.md`:
+Summarised from `DESIGN_PRINCIPLES.md`:
 
 1. Native GPUI rendering and events only — reuse GPUI's layout (Taffy),
    text, windowing, and event systems instead of reimplementing them.
@@ -349,7 +336,7 @@ Summarised from `.dev/docs/policies/DESIGN_PRINCIPLES.md`:
    upstream GPUI 0.3.0 adds an AccessKit accessibility tree and
    `App::reduce_motion`; PlainUI also carries its own semantic tree and a
    Windows UIA bridge in the vendored patch series (see
-   `.dev/docs/research/GPUI_CAPABILITIES.md` §11 and `ACCESSIBILITY.md`).
+   `GPUI_CAPABILITIES.md` §11 and `ACCESSIBILITY.md`).
 7. Evolve in verified phases — no placeholder APIs, dummy components, or
    dead code shipped as if it worked.
 
@@ -360,23 +347,24 @@ PlainUI is licensed under the **MIT License** — see the
 MIT from the options evaluated during Phase 0 (MIT, Apache-2.0, and
 MIT OR Apache-2.0); change the licence only with owner approval.
 
-The repository is not shared publicly yet: licensing and publication are
-separate decisions, and no public repository or crates.io release will be
-created until the owner explicitly approves it.
+The crate is not yet published to crates.io: licensing and crates.io
+publication are separate decisions, and no crates.io release will be
+created until the owner explicitly approves it. Until then, consume
+PlainUI from this repository (see “Quick start” above).
 
 ## Contributing
 
-See [`CONTRIBUTING.md`](CONTRIBUTING.md) for setup, the required checks
+See `CONTRIBUTING.md` for setup, the required checks
 (format, Clippy, check, test), and the Phase 0 scope guardrails.
-Contributors and AI coding agents should also read [`AGENTS.md`](AGENTS.md).
+Contributors and AI coding agents should also read `AGENTS.md`.
 
 ## Documentation map
 
 | Document | Purpose |
 | --- | --- |
-| `.dev/docs/architecture/ARCHITECTURE.md` | Workspace layout, module map, dependency rules, Phase 0 decisions |
-| [`ROADMAP.md`](ROADMAP.md) | Phased plan from Foundation to Showcase, with exit criteria |
-| `.dev/docs/policies/DESIGN_PRINCIPLES.md` | The principles every future API must satisfy |
-| `.dev/docs/research/GPUI_CAPABILITIES.md` | Source-verified GPUI capability/gap research for the pinned version vs `main` |
+| [`README.md`](README.md) | Overview, quick start, feature summary |
+| [`docs/README.md`](docs/README.md) | Index of the public guides under `docs/` |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | Developer setup and quality gates |
+| [`CHANGELOG.md`](CHANGELOG.md) | Notable changes per release |
 | [`AGENTS.md`](AGENTS.md) | Instructions for AI agents working in this repository |
+| [`LICENSE`](LICENSE) | MIT licence text (PlainUI); vendored GPUI is Apache-2.0, see `vendor/` |

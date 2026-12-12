@@ -1,9 +1,12 @@
 # AGENTS.md — working in the PlainUI repository
 
 Instructions for AI coding agents (and humans acting as such) in this
-repository. If any instruction here conflicts with `.dev/docs/policies/DESIGN_PRINCIPLES.md`
-or `.dev/docs/research/GPUI_CAPABILITIES.md`, stop and surface the conflict instead of
-picking silently.
+repository. If any instruction here conflicts with `DESIGN_PRINCIPLES.md`
+or `GPUI_CAPABILITIES.md`, stop and surface the conflict instead of
+picking silently. Internal architecture, policy, research and roadmap
+documents referenced by basename in this file are kept locally by the
+project owner and are intentionally not part of this public repository;
+the public documentation is `README.md` and the guides under `docs/`.
 
 ## Project in one paragraph
 
@@ -28,9 +31,8 @@ and nine optional built-in icon packs sit behind Cargo features
 public API. Component builders are exported via `plainui::prelude`;
 keep simple construction 1–3 lines (label-only `Button::new`,
 uncontrolled handles) and preserve explicit escape hatches. Read
-`README.md`,
-`.dev/docs/architecture/ARCHITECTURE.md`, `.dev/docs/policies/DESIGN_PRINCIPLES.md`, `ROADMAP.md`, and
-`.dev/docs/research/GPUI_CAPABILITIES.md` before changing anything substantive.
+`README.md` and the public guides under `docs/` before changing anything
+substantive.
 
 ## Hard scope rules
 
@@ -56,7 +58,7 @@ uncontrolled handles) and preserve explicit escape hatches. Read
    (see `vendor/gpui/README-PLAINUI.md` inventory) only when a
    capability cannot be built on public GPUI APIs. Any version bump
    requires the project owner's approval, updated source research in
-   `.dev/docs/research/GPUI_CAPABILITIES.md`, and a full green check run.
+   `GPUI_CAPABILITIES.md`, and a full green check run.
    The 0.3.0 core is platform-agnostic: PlainUI vendors it plus the
    Windows siblings `gpui_renderer_d3d11` and `gpui_platform_windows`
    and unifies the graph via `[patch.crates-io]` (one `gpui` in the
@@ -95,21 +97,21 @@ uncontrolled handles) and preserve explicit escape hatches. Read
 ## Permanent policies (all packages)
 
 - **Performance & memory are design-time criteria**
-  (`.dev/docs/policies/PERFORMANCE_POLICY.md`): event-driven rendering via the shared
+  (`PERFORMANCE_POLICY.md`): event-driven rendering via the shared
   frame scheduler, no idle timers/polling/background loops, dirty
   tracking over recomputation, borrowed/static data first, every
   cache bounded (entries and/or bytes), lazy initialization of
   optional engines/packs, window/component lifecycle cleanup.
   Never present unmeasured numbers (exe size, RAM, FPS) as results.
-- **Dependencies are minimized** (`.dev/docs/policies/DEPENDENCY_POLICY.md`):
+- **Dependencies are minimized** (`DEPENDENCY_POLICY.md`):
   stdlib → GPUI APIs → PlainUI engines → existing deps → small
   local implementation → justified new dependency (purpose,
   license, alternatives, direct + transitive cost). Heavy/optional
   capability goes behind Cargo features.
-- **Composition-first** (`.dev/docs/policies/COMPOSITION.md`): core holds general
+- **Composition-first** (`COMPOSITION.md`): core holds general
   primitives/engines; specialized designs (editors, pickers,
   docks, players, dashboards) are Recipes built from public API
-  (`.dev/docs/roadmaps/RECIPES_ROADMAP.md`), never core components and never recipe-specific
+  (`RECIPES_ROADMAP.md`), never core components and never recipe-specific
   hacks. If a recipe needs a private shortcut, fix the core API.
 - **One activation contract**: mouse/keyboard/accessibility/
   programmatic input all funnel through the Semantic Action Engine
@@ -134,7 +136,7 @@ uncontrolled handles) and preserve explicit escape hatches. Read
   `InteractiveElement` events, actions/keymap capture-bubble dispatch +
   `stop_propagation`, `FocusHandle`/tab stops, clipboard,
   `EntityInputHandler` (IME), `AnimationExt::with_animation`. Check
-  `.dev/docs/research/GPUI_CAPABILITIES.md` verdicts before building anything new; respect
+  `GPUI_CAPABILITIES.md` verdicts before building anything new; respect
   its “not found in inspected source” wording — do not upgrade
   unverified claims into facts, and do not downgrade verified ones.
 - **Original design only.** No copying Tailwind palettes/classes,
@@ -158,7 +160,7 @@ uncontrolled handles) and preserve explicit escape hatches. Read
   add blanket allows. A narrow, commented exception needs explicit
   justification in the change description.
 - **No new dependencies** by default. GPUI is the only Phase 0
-  dependency; additions must clear the bars in `.dev/docs/architecture/ARCHITECTURE.md` §5.
+  dependency; additions must clear the bars in `ARCHITECTURE.md` §5.
 - **One published crate.** Future subsystems are modules inside
   `crates/plainui`, added only with their real implementation. The
   showcase, when its phase comes, is a separate non-published binary.
@@ -169,11 +171,11 @@ uncontrolled handles) and preserve explicit escape hatches. Read
 ## Documentation rules
 
 - Documentation is in English. Update the affected doc in the same change
-  as the code (`.dev/docs/architecture/ARCHITECTURE.md`, `ROADMAP.md`, `.dev/docs/research/GPUI_CAPABILITIES.md`,
-  `.dev/docs/policies/DESIGN_PRINCIPLES.md`, `README.md`).
+  as the code (`ARCHITECTURE.md`, `ROADMAP.md`, `GPUI_CAPABILITIES.md`,
+  `DESIGN_PRINCIPLES.md`, `README.md`).
 - Preserve facts and commitments when rewriting existing docs; a warmer
   or shorter rewrite must not invent new promises, owners, or deadlines.
-- `.dev/docs/research/GPUI_CAPABILITIES.md` entries need source references (crate/module/
+- `GPUI_CAPABILITIES.md` entries need source references (crate/module/
   symbol) and a baseline tag: *pinned 0.3.0*, *newer than pin*, *partial*, or
   *not found in inspected source*.
 

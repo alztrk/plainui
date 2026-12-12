@@ -1,58 +1,29 @@
-# GitHub Pages sources (local preparation — not deployed)
+# PlainUI documentation
 
-Static site sources for a future GitHub Pages deployment.
-**No deployment, remote or push happens without explicit
-owner approval** (separate gate — see `AGENTS.md`). This
-folder is prepared locally only.
+Public guides for the PlainUI library. Start with the repository
+[`README.md`](../README.md) for the overview and quick start.
 
-## Layout
+## Guides
 
-- `index.html` — landing page (hand-maintained).
-- `components.html` — component index generated from
-  `crates/plainui/src/platform/metadata.rs` (single source of truth;
-  regenerate, don't hand-edit the table).
-- `assets/style.css` — shared stylesheet (system fonts,
-  light/dark via `prefers-color-scheme`, no frameworks).
-- `<category>/*.md` — canonical public topic guides grouped by
-  responsibility (`foundation`, `layout`, `components`, `engines`,
-  `data-text`, `app-platform`, `recipes`). The generator copies
-  the repository-root project files (`ROADMAP.md`, `CHANGELOG.md`,
-  `AGENTS.md`, `CONTRIBUTING.md`, `MIGRATION.md`) into this folder
-  and checks the category guides in place; regenerate before
-  deploying.
+| Guide | Covers |
+| --- | --- |
+| [`app-platform/CONFIGURATION.md`](app-platform/CONFIGURATION.md) | `plainui.toml`, programmatic config, presets, scoped themes |
+| [`components/COMPONENTS.md`](components/COMPONENTS.md) | Component catalogue |
+| [`components/ACCESSIBILITY.md`](components/ACCESSIBILITY.md) | Semantic tree, focus, Windows UI Automation bridge |
+| [`engines/MOTION.md`](engines/MOTION.md) | Motion Engine: easings, springs, keyframes, presence |
+| [`engines/EFFECTS.md`](engines/EFFECTS.md) | Effects Engine: gradients, shadows, blur, shaders |
+| [`engines/GLASS.md`](engines/GLASS.md) | Glass Engine optical materials |
+| [`app-platform/ICONS.md`](app-platform/ICONS.md) | Icon engine and optional built-in icon packs |
+| [`app-platform/THIRD_PARTY_ICONS.md`](app-platform/THIRD_PARTY_ICONS.md) | Third-party icon pack licences and provenance |
 
-## Regenerate
+## Other documents
 
-```sh
-python scripts/generate_pages.py          # copy guides + rebuild table
-python scripts/generate_pages.py --check  # drift check only (CI-friendly)
-```
+- [`../CONTRIBUTING.md`](../CONTRIBUTING.md) — developer setup and
+  quality gates.
+- [`../CHANGELOG.md`](../CHANGELOG.md) — notable changes per release.
+- [`../AGENTS.md`](../AGENTS.md) — rules for AI coding agents working
+  in this repository.
 
-The generator rewrites `.dev/docs/<category>/…` links (internal docs are
-not published) and warns about them — review warnings before
-deploying.
-
-## Deployment (owner gate)
-
-When the owner approves publication:
-
-1. Run the generator and review the output.
-2. Configure GitHub Pages to serve this `docs/` folder
-   (repository Settings → Pages → branch `/docs`), or copy
-   `docs/` to the publishing branch of a `.github.io`
-   repository.
-3. Verify every guide link resolves (the generator copies the
-   root project files and checks the category guides; internal
-   `.dev` docs stay out).
-
-## Honesty rules
-
-- Pages are static hosting: they never run GPUI. Web
-  previews are illustrations; the native Showcase binary is
-  the rendering reference and must be described as such.
-- No heavy frontend frameworks, minimal JavaScript (a small
-  filter on the components page), offline-capable assets,
-  responsive layout, light/dark via system preference.
-- PlainUI is not yet published to crates.io: the site must
-  not claim a crates.io dependency works until the owner
-  publishes.
+Internal architecture, policy, research and roadmap documents are kept
+locally by the project owner and are intentionally not published in
+this repository.

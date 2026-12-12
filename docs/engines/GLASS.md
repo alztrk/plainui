@@ -66,7 +66,7 @@ non-finite/negative/out-of-range values; resolving sanitizes
 
 - **DirectX** (`custom_optics`): the full optical fragment
   runs on the backdrop custom-quad path (see `GPU_ARCHITECTURE.md`
-  pipeline notes in `.dev/docs/`).
+  pipeline notes in ``).
 - **Blade** (`backdrop_blur` only): the fx backdrop-blur
   composition renders (real blur + tint/border/shadow); the
   optics terms (refraction/dispersion/Fresnel) do not — custom

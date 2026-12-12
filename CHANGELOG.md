@@ -29,14 +29,14 @@ compile verification is reported per change in `ROADMAP.md`.
   `TaskExt::detach_and_log_err`, `FocusHandle::focus(window, cx)`,
   `ShapedLine::paint` signature, blanket `IntoElement`, etc.); runtime
   behaviour remains owner-verified. See
-  `.dev/docs/research/GPUI_0_3_0_MIGRATION.md` and `ROADMAP.md`.
+  `GPUI_0_3_0_MIGRATION.md` and `ROADMAP.md`.
 - Bidi/RTL is native on 0.3.0 (Windows): DirectWrite runs the
   Unicode Bidi Algorithm and the core data model is bidi-aware
   (`GlyphIndexOrder`, `ShapedLineCursor`, paint-order caret
   mapping) — the "full bidi embedding blocked (GPUI)" limit from
   the 1.0.0 notes no longer applies. Base direction stays
   content-derived (no `SetReadingDirection` exposure);
-  macOS/Linux unverified. See `.dev/docs/research/
+  macOS/Linux unverified. See `
   GPUI_CAPABILITIES.md` §6.
 
 ### Post-migration roadmap rounds
@@ -76,8 +76,7 @@ compile verification is reported per change in `ROADMAP.md`.
   repository root; topic guides moved from duplicated root copies
   to canonical `docs/<category>/` folders (`foundation`, `layout`,
   `components`, `engines`, `data-text`, `app-platform`, `recipes`);
-  internal documents grouped under `.dev/docs/<architecture|
-  policies|research|roadmaps>/`. Pages links, component metadata
+  internal documents grouped under ``. Pages links, component metadata
   paths and internal references updated; link audit clean.
 
 ## 1.0.0 — 2026-12-08
@@ -323,7 +322,7 @@ See `ROADMAP.md` for per-item delivery notes.
 
 - Internal technical documents (architecture, policies, capability
   research, coverage matrices) moved from the repository root to the
-  local, gitignored `.dev/docs/` directory. Public documentation,
+  local, gitignored `` directory. Public documentation,
   the Rust doc comments, `README.md`, `AGENTS.md`, `ROADMAP.md`,
   `CONTRIBUTING.md`, `LICENSE`, and third-party notices stay
   tracked at the root; references to moved documents were updated.

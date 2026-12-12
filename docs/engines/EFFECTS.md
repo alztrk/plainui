@@ -12,7 +12,7 @@ reported, never faked.** A config may *carry* scale/rotation/
 blur/filter values (so TOML and code stay forward-compatible),
 but rendering ignores the unsupported parts and
 [`EffectCapabilities::current()`] says so in machine-readable form.
-The full matrix is in `.dev/docs/research/RENDERING_CAPABILITIES.md`.
+The full matrix is in `RENDERING_CAPABILITIES.md`.
 
 | Capability | Rendered? | Notes |
 | --- | --- | --- |

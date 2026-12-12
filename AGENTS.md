@@ -11,28 +11,17 @@ the public documentation is `README.md` and the guides under `docs/`.
 ## Project in one paragraph
 
 PlainUI is an original, native Rust UI library built **on GPUI** (pinned
-`gpui = "=0.3.0"`, vendored at `vendor/gpui` together with the Windows
-`gpui_renderer_d3d11` / `gpui_platform_windows` siblings, with minimal
-separately-committed renderer patches), inspired by Tailwind CSS utilities/responsive design,
-shadcn/ui's customisable components, and modern animation libraries —
-with no HTML/CSS/JS, no WebView/browser engine, no runtime CSS parser, and
-no dependence on other UI component libraries. The design system
-(tokens/semantic colours/theme/styling bridge), core components, layout/
-responsive/container engines, Motion and Effects engines, the Native GPU
-Renderer (fx capture/composite, procedural gradients, custom shaders on
-DirectX), the Accessibility Engine (semantic tree + Windows UI
-Automation bridge; other platforms metadata-only), and the Advanced Overlay Engine
-(popover/menus/dialog/drawer/toast/hover-card on one shared layer) all
-exist; the Semantic Action Engine (`semantic_actions`) and Pointer
-Capture Engine (`pointer_capture`) are the shared activation/drag
-infrastructure, Windows UIA is bridged from the same semantic tree,
-and nine optional built-in icon packs sit behind Cargo features
-(`ICONS.md`); the showcase is a docs-style gallery exercising the
-public API. Component builders are exported via `plainui::prelude`;
-keep simple construction 1–3 lines (label-only `Button::new`,
-uncontrolled handles) and preserve explicit escape hatches. Read
-`README.md` and the public guides under `docs/` before changing anything
-substantive.
+`gpui = "=0.3.0"`, vendored at `vendor/gpui` with the Windows
+`gpui_renderer_d3d11` / `gpui_platform_windows` siblings and minimal
+separately-committed renderer patches) — no HTML/CSS/JS, no WebView, no
+runtime CSS parser, no other UI library dependency. The feature set
+(design system, components, layout/responsive, motion/effects/glass,
+GPU renderer, accessibility + Windows UIA, overlays, nine optional icon
+packs) is summarized in `README.md`; the architecture rules below are
+the binding part. Component builders are exported via `plainui::prelude`;
+keep simple construction 1–3 lines (label-only `Button::new`, uncontrolled
+handles) and preserve explicit escape hatches. Read `README.md` and the
+public guides under `docs/` before changing anything substantive.
 
 ## Hard scope rules
 

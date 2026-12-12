@@ -11,7 +11,7 @@ use plainui::gpui::{
 };
 use plainui::prelude::*;
 use plainui::styling::TokenStyleExt;
-use plainui::tokens::{Density, IconSize};
+use plainui::tokens::{BorderWidth, Density, IconSize, LineHeight, ShadowLevel};
 
 const IMPORT: &str = "use plainui::prelude::*;";
 const SIDEBAR_WIDTH: f32 = 252.0;
@@ -129,15 +129,90 @@ fn badge(text: impl Into<gpui::SharedString>) -> Badge {
     Badge::new(text).variant(BadgeVariant::Soft)
 }
 
-/// Count badge in a fixed-width, centred slot so single- and
-/// double-digit counts align optically in a column.
-fn count_badge(text: impl Into<gpui::SharedString>) -> Div {
+/// Plain token-styled text in a semantic foreground role. Used
+/// where a `Label`'s fixed Foreground colour would fight the
+/// shell hierarchy (captions, nav rows, descriptions).
+fn text_token(
+    theme: &Theme,
+    size: TextSize,
+    weight: Weight,
+    line_height: LineHeight,
+    role: SemanticColor,
+    text: impl Into<gpui::SharedString>,
+) -> Div {
+    div()
+        .typography_token(&theme.tokens, size, weight, line_height)
+        .text_theme(theme, role)
+        .child(text.into())
+}
+
+/// Muted micro-caption ("Filter pages", "On this page", group
+/// headers): Xs SemiBold in MutedForeground. Text stays as
+/// written (title-case from the catalog); `typography_token`
+/// has no letter-spacing hook, so no tracking is applied.
+fn micro_caption(theme: &Theme, text: impl Into<gpui::SharedString>) -> Div {
+    text_token(
+        theme,
+        TextSize::Xs,
+        Weight::SemiBold,
+        LineHeight::Snug,
+        SemanticColor::MutedForeground,
+        text,
+    )
+}
+
+/// Section heading inside the article (Preview/Usage/Related/API):
+/// Small SemiBold in Foreground.
+fn section_heading(theme: &Theme, text: impl Into<gpui::SharedString>) -> Div {
+    text_token(
+        theme,
+        TextSize::Sm,
+        Weight::SemiBold,
+        LineHeight::Snug,
+        SemanticColor::Foreground,
+        text,
+    )
+}
+
+/// Border-only pill for quiet metadata (version, "Docs"): Xs
+/// muted text, no fill.
+fn mono_pill(theme: &Theme, text: impl Into<gpui::SharedString>) -> Div {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .rounded_token(&theme.tokens, Radius::Full)
+        .border_1()
+        .border_theme(theme, SemanticColor::Border)
+        .px(theme.tokens.spacing(2.0))
+        .py(theme.tokens.spacing(0.5))
+        .child(text_token(
+            theme,
+            TextSize::Xs,
+            Weight::Normal,
+            LineHeight::Snug,
+            SemanticColor::MutedForeground,
+            text,
+        ))
+}
+
+/// Count in a fixed-width, right-aligned slot so single- and
+/// double-digit counts align optically in a column: Xs muted
+/// text, no pill fill.
+fn count_badge(theme: &Theme, text: impl Into<gpui::SharedString>) -> Div {
     div()
         .min_w(px(28.0))
         .flex()
-        .justify_center()
+        .justify_end()
         .flex_none()
-        .child(badge(text))
+        .child(text_token(
+            theme,
+            TextSize::Xs,
+            Weight::Normal,
+            LineHeight::Snug,
+            SemanticColor::MutedForeground,
+            text,
+        ))
 }
 
 impl Showcase {
@@ -205,8 +280,54 @@ impl Showcase {
             })
     }
 
-    fn header(&self, cx: &mut Context<Self>, width: f32) -> Div {
-        let narrow = width < 760.0;
+    /// Brand lockup: Layers glyph in a primary-tinted rounded
+    /// square + Md SemiBold wordmark.
+    fn brand_button(&self, cx: &mut Context<Self>) -> Button {
+        let theme = &self.theme;
+        Button::with_id("docs-home", "PlainUI")
+            .variant(ButtonVariant::Ghost)
+            .content(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(theme.tokens.spacing(2.5))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_none()
+                            .items_center()
+                            .justify_center()
+                            .w(theme.tokens.spacing(8.0))
+                            .h(theme.tokens.spacing(8.0))
+                            .rounded_token(&theme.tokens, Radius::Lg)
+                            .bg(gpui::Hsla {
+                                a: 0.12,
+                                ..theme.colors.get(SemanticColor::Primary)
+                            })
+                            .child(
+                                Icon::from(plainui::icons::lucide::Layers)
+                                    .size(f32::from(theme.tokens.icon_size(IconSize::Md)))
+                                    .semantic_color(SemanticColor::Primary),
+                            ),
+                    )
+                    .child(text_token(
+                        theme,
+                        TextSize::Md,
+                        Weight::SemiBold,
+                        LineHeight::Snug,
+                        SemanticColor::Foreground,
+                        "PlainUI",
+                    )),
+            )
+            .focus_visible(|style| style.border_semantic(SemanticColor::FocusRing))
+            .on_click(cx.listener(|this, _, _, cx| this.navigate(Page::ComponentsOverview, cx)))
+    }
+
+    /// Pill-shaped search trigger (SurfaceElevated fill, Border
+    /// ring, muted icon/text, Ctrl+K chips at the right edge).
+    /// Narrow widths collapse to an icon-led button. Click and
+    /// keyboard behaviour are unchanged (`open_search`).
+    fn search_trigger(&self, cx: &mut Context<Self>, narrow: bool) -> Div {
         let theme = &self.theme;
         let icon_md = f32::from(theme.tokens.icon_size(IconSize::Md));
         let mut search = Button::with_id(
@@ -219,32 +340,66 @@ impl Showcase {
         )
         .variant(ButtonVariant::Outline)
         .size(ButtonSize::Sm)
+        .radius_token(Radius::Full)
+        .style_override(ButtonStyleOverride {
+            background: Some(theme.colors.get(SemanticColor::SurfaceElevated)),
+            foreground: Some(theme.colors.get(SemanticColor::MutedForeground)),
+            border_color: Some(theme.colors.get(SemanticColor::Border)),
+            hover_background: Some(
+                theme
+                    .colors
+                    .hover_over(theme.colors.get(SemanticColor::SurfaceElevated)),
+            ),
+            ..Default::default()
+        })
         .tooltip("Search documentation (Ctrl+K)")
         .focus_visible(|style| style.border_semantic(SemanticColor::FocusRing))
         .on_click(cx.listener(|this, _, window, cx| this.open_search(window, cx)));
         if narrow {
             search = search.leading(Icon::Search.size(icon_md));
+            div().flex().flex_none().child(search)
+        } else {
+            div()
+                .flex()
+                .flex_none()
+                .w(theme.tokens.spacing(64.0))
+                .child(
+                    search.full_width(true).content(
+                        div()
+                            .flex()
+                            .flex_1()
+                            .min_w_0()
+                            .items_center()
+                            .gap(theme.tokens.spacing(3.0))
+                            .child(
+                                Icon::Search
+                                    .size(icon_md)
+                                    .semantic_color(SemanticColor::MutedForeground),
+                            )
+                            .child(div().flex_1().min_w_0().child(text_token(
+                                theme,
+                                TextSize::Sm,
+                                Weight::Normal,
+                                LineHeight::Snug,
+                                SemanticColor::MutedForeground,
+                                "Search documentation…",
+                            )))
+                            .child(Kbd::combo(&["Ctrl", "K"])),
+                    ),
+                )
         }
-        let brand = Button::with_id("docs-home", "PlainUI")
-            .variant(ButtonVariant::Ghost)
-            .content(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        Icon::from(plainui::icons::lucide::Layers)
-                            .size(f32::from(theme.tokens.icon_size(IconSize::Lg))),
-                    )
-                    .child(heading("PlainUI")),
-            )
-            .focus_visible(|style| style.border_semantic(SemanticColor::FocusRing))
-            .on_click(cx.listener(|this, _, _, cx| this.navigate(Page::ComponentsOverview, cx)));
+    }
+
+    fn header(&self, cx: &mut Context<Self>, width: f32) -> Div {
+        let narrow = width < 760.0;
+        let theme = &self.theme;
+        let brand = self.brand_button(cx);
+        let search_slot = self.search_trigger(cx, narrow);
         div()
             .flex()
             .items_center()
             .flex_none()
-            .gap_3()
+            .gap(theme.tokens.spacing(3.0))
             .h(theme.tokens.spacing(16.0))
             .px(theme.tokens.spacing(if narrow { 2.5 } else { 5.5 }))
             .border_b_1()
@@ -254,6 +409,7 @@ impl Showcase {
                 row.child(
                     IconButton::new("docs-menu", Icon::Menu)
                         .variant(ButtonVariant::Ghost)
+                        .size(ButtonSize::Sm)
                         .accessible_label("Open navigation")
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.nav_open = true;
@@ -262,7 +418,7 @@ impl Showcase {
                 )
             })
             .child(brand)
-            .when(width >= 540.0, |row| row.child(badge("Docs")))
+            .when(width >= 540.0, |row| row.child(mono_pill(theme, "Docs")))
             .child(div().flex_1())
             .when_else(
                 width < 450.0,
@@ -270,30 +426,17 @@ impl Showcase {
                     row.child(
                         IconButton::new("docs-find", Icon::Search)
                             .variant(ButtonVariant::Ghost)
+                            .size(ButtonSize::Sm)
                             .accessible_label("Search docs")
                             .on_click(
                                 cx.listener(|this, _, window, cx| this.open_search(window, cx)),
                             ),
                     )
                 },
-                |row| {
-                    row.child(if narrow {
-                        search
-                    } else {
-                        search.content(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap_3()
-                                .child(Icon::Search.size(icon_md))
-                                .child(Label::new("Search documentation…").size(TextSize::Sm))
-                                .child(Kbd::combo(&["Ctrl", "K"])),
-                        )
-                    })
-                },
+                |row| row.child(search_slot),
             )
             .when(!narrow, |row| {
-                row.child(badge(concat!("v", env!("CARGO_PKG_VERSION"))))
+                row.child(mono_pill(theme, concat!("v", env!("CARGO_PKG_VERSION"))))
             })
             .child(self.appearance(cx))
     }
@@ -372,6 +515,7 @@ impl Showcase {
             .trigger(
                 IconButton::new("appearance-toggle", Icon::Settings)
                     .variant(ButtonVariant::Ghost)
+                    .size(ButtonSize::Sm)
                     .accessible_label("Appearance")
                     .tooltip("Appearance"),
             )
@@ -401,9 +545,96 @@ impl Showcase {
             )
     }
 
+    /// One sidebar nav row: rounded-Lg Button at px3/py1.5
+    /// rhythm; active rows carry a primary-tint fill plus a
+    /// 2px primary indicator bar overlaid on the row edge.
+    fn sidebar_row(&self, cx: &mut Context<Self>, page: Page) -> Div {
+        let theme = &self.theme;
+        let active = page == self.page;
+        let row = Button::with_id(("docs-nav", page as usize), page.label())
+            .theme(theme.clone())
+            .variant(if active {
+                ButtonVariant::Soft
+            } else {
+                ButtonVariant::Ghost
+            })
+            .size(ButtonSize::Sm)
+            .full_width(true)
+            .radius_token(Radius::Lg)
+            .style(
+                Style::new()
+                    .px(f32::from(theme.tokens.spacing(3.0)))
+                    .py(f32::from(theme.tokens.spacing(1.5))),
+            )
+            .style_override(ButtonStyleOverride {
+                background: Some(if active {
+                    gpui::Hsla {
+                        a: 0.12,
+                        ..theme.colors.get(SemanticColor::Primary)
+                    }
+                } else {
+                    theme.colors.get(SemanticColor::Surface)
+                }),
+                foreground: Some(theme.colors.get(if active {
+                    SemanticColor::Primary
+                } else {
+                    SemanticColor::SecondaryForeground
+                })),
+                hover_background: Some(if active {
+                    gpui::Hsla {
+                        a: 0.16,
+                        ..theme.colors.get(SemanticColor::Primary)
+                    }
+                } else {
+                    theme
+                        .colors
+                        .hover_over(theme.colors.get(SemanticColor::Surface))
+                }),
+                ..Default::default()
+            })
+            .content(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .typography_token(
+                        &theme.tokens,
+                        TextSize::Sm,
+                        if active {
+                            Weight::Medium
+                        } else {
+                            Weight::Normal
+                        },
+                        LineHeight::Snug,
+                    )
+                    .child(page.label()),
+            )
+            .on_click(cx.listener(move |this, _, _, cx| this.navigate(page, cx)));
+        let mut row_wrap = div().relative().min_w_0().child(row);
+        if active {
+            row_wrap = row_wrap.child(
+                div()
+                    .absolute()
+                    .left(px(0.0))
+                    .top(theme.tokens.spacing(1.5))
+                    .bottom(theme.tokens.spacing(1.5))
+                    .w(theme.tokens.border_width(BorderWidth::Thick))
+                    .rounded_token(&theme.tokens, Radius::Full)
+                    .bg(theme.colors.get(SemanticColor::Primary)),
+            );
+        }
+        row_wrap
+    }
+
     fn sidebar(&self, cx: &mut Context<Self>) -> Div {
+        let theme = &self.theme;
         let query = normalize_search(self.search_input.read(cx).value());
-        let mut nav = div().flex().flex_col().pb_4();
+        let mut nav = div()
+            .flex()
+            .flex_col()
+            .gap(theme.tokens.spacing(4.0))
+            .px(theme.tokens.spacing(2.0))
+            .pb(theme.tokens.spacing(4.0));
         let mut total = 0;
         for (category, pages) in groups() {
             let visible: Vec<_> = pages
@@ -415,31 +646,29 @@ impl Showcase {
                 continue;
             }
             total += visible.len();
-            let mut section = SidebarSection::new();
-            for page in &visible {
-                section = section.item(SidebarItem::new(page.label(), page.label()));
-            }
-            let active = visible.iter().position(|&page| page == self.page);
-            let weak = Self::weak(cx);
-            let group = Sidebar::new(category, active)
-                .width(SIDEBAR_WIDTH)
-                .style(Style::new().h_auto().border_width(0.0))
-                .header_slot(
+            // Rows are built locally (not via the library `Sidebar`,
+            // whose row padding/radius/active fill are hard-coded):
+            // rounded-Lg rows at px3/py1.5 rhythm, active row in a
+            // primary tint at ~12% over Surface with a 2px primary
+            // indicator bar that overlays the row edge (no text shift).
+            let mut group = div()
+                .flex()
+                .flex_col()
+                .gap(theme.tokens.spacing(1.0))
+                .child(
                     div()
                         .flex()
                         .items_center()
                         .justify_between()
-                        .px_2()
-                        .pt_2()
-                        .child(Label::new(category).size(TextSize::Sm).weight(Weight::Bold))
-                        .child(count_badge(visible.len().to_string())),
-                )
-                .section(section)
-                .on_select(move |index, _, app| {
-                    if let Some(&page) = visible.get(index) {
-                        let _ = weak.update(app, |this, cx| this.navigate(page, cx));
-                    }
-                });
+                        .px(theme.tokens.spacing(3.0))
+                        .pt(theme.tokens.spacing(2.0))
+                        .pb(theme.tokens.spacing(1.0))
+                        .child(micro_caption(theme, category))
+                        .child(count_badge(theme, visible.len().to_string())),
+                );
+            for &page in &visible {
+                group = group.child(self.sidebar_row(cx, page));
+            }
             nav = nav.child(group);
         }
         if total == 0 {
@@ -465,11 +694,7 @@ impl Showcase {
                     .flex_col()
                     .gap(self.theme.tokens.spacing(1.0))
                     .p(self.theme.tokens.spacing(3.0))
-                    .child(
-                        Label::new("Filter pages")
-                            .size(TextSize::Xs)
-                            .weight(Weight::SemiBold),
-                    )
+                    .child(micro_caption(&self.theme, "Filter pages"))
                     .child(self.docs.filter.clone()),
             )
             .child(
@@ -484,14 +709,37 @@ impl Showcase {
             )
     }
 
-    fn page_header(&self, cx: &mut Context<Self>) -> Div {
+    /// Xs breadcrumb trail: Primary category segment, muted
+    /// separator, SecondaryForeground current page.
+    fn breadcrumb_trail(&self, cx: &mut Context<Self>) -> Div {
         let page = self.page;
-        let weak = Self::weak(cx);
-        let trail = Breadcrumb::new()
-            .separator_text("/")
-            .item(
-                BreadcrumbItem::new(page.category()).on_click(move |_, app| {
-                    let _ = weak.update(app, |this, cx| {
+        let theme = &self.theme;
+        // Xs breadcrumb (the library `Breadcrumb` is fixed at Sm):
+        // primary first segment, muted separator, secondary current.
+        // Click behaviour is identical to the previous trail.
+        div()
+            .flex()
+            .items_center()
+            .gap(theme.tokens.spacing(1.5))
+            .child(
+                Button::with_id("docs-breadcrumb-category", page.category())
+                    .theme(theme.clone())
+                    .variant(ButtonVariant::Ghost)
+                    .size(ButtonSize::Xs)
+                    .radius_token(Radius::Sm)
+                    .style_override(ButtonStyleOverride {
+                        foreground: Some(theme.colors.get(SemanticColor::Primary)),
+                        ..Default::default()
+                    })
+                    .content(text_token(
+                        theme,
+                        TextSize::Xs,
+                        Weight::Medium,
+                        LineHeight::Snug,
+                        SemanticColor::Primary,
+                        page.category(),
+                    ))
+                    .on_click(cx.listener(move |this, _, _, cx| {
                         this.docs.scope = if Page::GUIDE.contains(&page) {
                             1
                         } else if Page::FOUNDATION.contains(&page) {
@@ -508,26 +756,53 @@ impl Showcase {
                             filter.set_value(category, cx);
                         });
                         this.navigate(Page::ComponentsOverview, cx);
-                    });
-                }),
+                    })),
             )
-            .item(BreadcrumbItem::current(page.label()));
+            .child(text_token(
+                theme,
+                TextSize::Xs,
+                Weight::Normal,
+                LineHeight::Snug,
+                SemanticColor::MutedForeground,
+                "/",
+            ))
+            .child(text_token(
+                theme,
+                TextSize::Xs,
+                Weight::Medium,
+                LineHeight::Snug,
+                SemanticColor::SecondaryForeground,
+                page.label(),
+            ))
+    }
+
+    fn page_header(&self, cx: &mut Context<Self>) -> Div {
+        let page = self.page;
+        let theme = &self.theme;
+        let trail = self.breadcrumb_trail(cx);
         div()
             .flex()
             .flex_col()
-            .gap_3()
+            .gap(theme.tokens.spacing(3.0))
             .child(trail)
             .child(
                 Label::new(page.label())
                     .size(TextSize::TwoXl)
-                    .weight(Weight::Bold),
+                    .weight(Weight::SemiBold),
             )
-            .child(note(&self.theme, page.description()))
+            .child(text_token(
+                theme,
+                TextSize::Base,
+                Weight::Normal,
+                LineHeight::Normal,
+                SemanticColor::SecondaryForeground,
+                page.description(),
+            ))
             .child(
                 div()
                     .flex()
                     .flex_wrap()
-                    .gap_2()
+                    .gap(theme.tokens.spacing(2.0))
                     .child(
                         Button::with_id("copy-prelude", IMPORT)
                             .size(ButtonSize::Sm)
@@ -561,52 +836,15 @@ impl Showcase {
             )
     }
 
-    fn page_link(
+    /// Transparent full-size overlay button for a page-link
+    /// card: hover/focus communicate via Primary border and
+    /// a small shadow only (no fill over the card text).
+    fn page_link_overlay(
         &self,
         cx: &mut Context<Self>,
         page: Page,
         direction: Option<&'static str>,
-    ) -> impl IntoElement {
-        let (caption, icon) = match direction {
-            Some("Previous") => ("Previous", Icon::ArrowLeft),
-            Some(_) => ("Next", Icon::ArrowRight),
-            None => (page.category(), Icon::ChevronRight),
-        };
-        let chevron = div()
-            .flex_none()
-            .text_color(self.theme.colors.get(SemanticColor::Foreground))
-            .child(icon.size(f32::from(self.theme.tokens.icon_size(IconSize::Md))));
-        // Directory tiles render inside their category group, whose
-        // heading already names the category — repeating it as a
-        // per-card pill would duplicate the label. Prev/next cards
-        // stand alone, so they keep the caption badge.
-        let header = if direction.is_none() {
-            div().flex().items_center().justify_end().child(chevron)
-        } else {
-            div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .child(badge(caption))
-                .child(chevron)
-        };
-        // Title (+ description on directory tiles) in one tightly
-        // gapped column, so the card's own gap only separates the
-        // header row from the text block.
-        let mut body = div()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .min_w_0()
-            .child(Label::new(page.label()).weight(Weight::SemiBold));
-        if direction.is_none() {
-            body = body.child(note(&self.theme, page.description()));
-        }
-        let card = Card::new()
-            .padding_steps(3.0)
-            .style(Style::new().size_full())
-            .header(header)
-            .child(body);
+    ) -> Button {
         // A full-size semantic button overlays the card. Keeping the card out
         // of the button's icon row lets descriptions wrap at the grid width.
         let focus = match direction {
@@ -619,15 +857,18 @@ impl Showcase {
             page.label(),
         )
         .variant(ButtonVariant::Ghost)
+        .radius_token(Radius::Xl)
         .content(div())
         .style(Style::new().size_full().p(0.0))
         // Transparent hover/pressed/focus backgrounds: the Ghost
         // variant's translucent hover fill would wash the whole
         // card (and its text) out. Hover is communicated by the
-        // primary border alone; focus mirrors it.
+        // primary border + a small shadow alone (no fill);
+        // focus mirrors the border.
         .hover(|style| {
             style
                 .border_semantic(SemanticColor::Primary)
+                .shadow(ShadowLevel::Sm)
                 .bg(StyleColor::Custom(gpui::Hsla {
                     h: 0.0,
                     s: 0.0,
@@ -649,7 +890,103 @@ impl Showcase {
         if let Some(focus) = focus {
             link = link.focus_handle(focus.clone());
         }
+        link
+    }
+
+    fn page_link(
+        &self,
+        cx: &mut Context<Self>,
+        page: Page,
+        direction: Option<&'static str>,
+    ) -> impl IntoElement {
+        let (caption, icon) = match direction {
+            Some("Previous") => ("Previous", Icon::ArrowLeft),
+            Some(_) => ("Next", Icon::ArrowRight),
+            None => (page.category(), Icon::ChevronRight),
+        };
+        let theme = &self.theme;
+        let group_name = format!(
+            "docs-card-{}-{}",
+            direction.unwrap_or("tile"),
+            page as usize
+        );
+        let primary = theme.colors.get(SemanticColor::Primary);
+        // Chevron recolors to Primary on card hover (group hover:
+        // colour only, no layout change).
+        let chevron = div()
+            .id(format!(
+                "docs-chevron-{}-{}",
+                direction.unwrap_or("tile"),
+                page as usize
+            ))
+            .flex_none()
+            .text_color(theme.colors.get(SemanticColor::Foreground))
+            .group_hover(group_name.clone(), move |style| style.text_color(primary))
+            .child(icon.size(f32::from(theme.tokens.icon_size(IconSize::Md))));
+        // Directory tiles render inside their category group, whose
+        // heading already names the category — repeating it as a
+        // per-card pill would duplicate the label. Prev/next cards
+        // stand alone, so they keep the caption badge.
+        let header = if direction.is_none() {
+            div().flex().items_center().justify_end().child(chevron)
+        } else {
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .child(badge(caption))
+                .child(chevron)
+        };
+        // Title (+ description on directory tiles) in one tightly
+        // gapped column, so the card's own gap only separates the
+        // header row from the text block.
+        let mut body = div()
+            .flex()
+            .flex_col()
+            .gap(theme.tokens.spacing(1.0))
+            .min_w_0()
+            .child(text_token(
+                theme,
+                if direction.is_none() {
+                    TextSize::Base
+                } else {
+                    TextSize::Sm
+                },
+                Weight::SemiBold,
+                LineHeight::Snug,
+                SemanticColor::Foreground,
+                page.label(),
+            ));
+        if direction.is_none() {
+            body = body.child(text_token(
+                theme,
+                TextSize::Sm,
+                Weight::Normal,
+                LineHeight::Normal,
+                SemanticColor::SecondaryForeground,
+                page.description(),
+            ));
+        }
+        let card = Card::new()
+            .theme(theme.clone())
+            .padding_steps(if direction.is_none() { 5.0 } else { 4.0 })
+            .style(
+                Style::new()
+                    .size_full()
+                    .rounded(f32::from(theme.tokens.radius(Radius::Xl)))
+                    .bg_semantic(SemanticColor::Surface)
+                    .border_semantic(SemanticColor::Border),
+            )
+            .header(header)
+            .child(body);
+        let link = self.page_link_overlay(cx, page, direction);
         div()
+            .id(format!(
+                "docs-card-head-{}-{}",
+                direction.unwrap_or("tile"),
+                page as usize
+            ))
+            .group(group_name)
             .relative()
             .min_w_0()
             .child(card)
@@ -688,23 +1025,22 @@ impl Showcase {
         let mut directory = div()
             .flex()
             .flex_col()
-            .gap_5()
+            .gap(self.theme.tokens.spacing(5.0))
             .child(
                 div()
                     .flex()
                     .flex_col()
-                    .gap_2()
-                    .child(
-                        Label::new("Search this directory")
-                            .size(TextSize::Xs)
-                            .weight(Weight::SemiBold),
-                    )
+                    .gap(self.theme.tokens.spacing(2.0))
+                    .child(micro_caption(&self.theme, "Search this directory"))
                     .child(self.docs.directory_filter.clone()),
             )
             .child(tabs);
         let mut count = 0;
         for (category, pages) in groups() {
-            let mut grid = div().grid().grid_cols(self.docs.columns).gap_3();
+            let mut grid = div()
+                .grid()
+                .grid_cols(self.docs.columns)
+                .gap(self.theme.tokens.spacing(3.0));
             let mut matches = 0;
             for &page in pages {
                 if in_scope(page, self.docs.scope) && page_matches_query(page, &query) {
@@ -718,10 +1054,17 @@ impl Showcase {
                     .child(
                         div()
                             .flex()
-                            .gap_2()
+                            .gap(self.theme.tokens.spacing(2.0))
                             .items_center()
-                            .child(heading(category))
-                            .child(count_badge(matches.to_string())),
+                            .child(text_token(
+                                &self.theme,
+                                TextSize::Base,
+                                Weight::SemiBold,
+                                LineHeight::Snug,
+                                SemanticColor::Foreground,
+                                category,
+                            ))
+                            .child(count_badge(&self.theme, matches.to_string())),
                     )
                     .child(grid);
             }
@@ -755,13 +1098,13 @@ impl Showcase {
         div()
             .flex()
             .flex_col()
-            .gap_3()
+            .gap(self.theme.tokens.spacing(3.0))
             .child(
                 div()
                     .flex()
                     .items_center()
                     .justify_between()
-                    .child(heading("Usage"))
+                    .child(section_heading(&self.theme, "Usage"))
                     .child(toggle),
             )
             .when(self.docs.code_visible, |col| {
@@ -777,7 +1120,7 @@ impl Showcase {
     }
 
     fn related(&self, cx: &mut Context<Self>) -> Div {
-        let mut links = div().flex().flex_wrap().gap_2();
+        let mut links = div().flex().flex_wrap().gap(self.theme.tokens.spacing(2.0));
         let peers = groups()
             .find(|(name, _)| *name == self.page.category())
             .map_or(&[][..], |(_, pages)| pages);
@@ -796,12 +1139,27 @@ impl Showcase {
                     .on_click(cx.listener(move |this, _, _, cx| this.navigate(page, cx))),
             );
         }
-        self.section("Related examples", links)
+        self.shell_section("Related examples", links)
+    }
+
+    /// Docs-shell section (Sm heading, spacing(2) rhythm). Local
+    /// to the shell because the shared `app::section` is Lg and
+    /// used by every gallery page, which must not change here.
+    fn shell_section(&self, title: &str, body: impl IntoElement) -> Div {
+        div()
+            .flex()
+            .flex_col()
+            .gap(self.theme.tokens.spacing(2.0))
+            .child(section_heading(&self.theme, title))
+            .child(body)
     }
 
     fn footer(&self, cx: &mut Context<Self>) -> Div {
         let (prev, next) = self.page.neighbors();
-        let mut links = div().grid().grid_cols(self.docs.columns.min(2)).gap_3();
+        let mut links = div()
+            .grid()
+            .grid_cols(self.docs.columns.min(2))
+            .gap(self.theme.tokens.spacing(3.0));
         if let Some(page) = prev {
             links = links.child(self.page_link(cx, page, Some("Previous")));
         }
@@ -811,8 +1169,8 @@ impl Showcase {
         div()
             .flex()
             .flex_col()
-            .gap_5()
-            .pb_8()
+            .gap(self.theme.tokens.spacing(5.0))
+            .pb(self.theme.tokens.spacing(8.0))
             .child(Separator::new())
             .child(links)
     }
@@ -827,12 +1185,12 @@ impl Showcase {
             .border_theme(&self.theme, SemanticColor::Border)
             .px(self.theme.tokens.spacing(3.0))
             .pt(self.theme.tokens.spacing(6.0))
+            .gap(self.theme.tokens.spacing(1.0))
             .child(
-                div().w_full().pb(self.theme.tokens.spacing(2.0)).child(
-                    Label::new("On this page")
-                        .size(TextSize::Base)
-                        .weight(Weight::SemiBold),
-                ),
+                div()
+                    .w_full()
+                    .pb(self.theme.tokens.spacing(2.0))
+                    .child(micro_caption(&self.theme, "On this page")),
             );
         for (index, title) in SECTIONS.iter().copied().enumerate() {
             let title = if index == 0 && self.page == Page::ComponentsOverview {
@@ -841,14 +1199,43 @@ impl Showcase {
                 title
             };
             let active = self.docs.active_section == index;
-            let mut outline_button = Button::with_id(("outline", index), title)
+            let theme = &self.theme;
+            let outline_button = Button::with_id(("outline", index), title)
+                .theme(theme.clone())
                 .size(ButtonSize::Sm)
                 .full_width(true)
-                .variant(if active {
-                    ButtonVariant::Soft
-                } else {
-                    ButtonVariant::Ghost
+                .radius_token(Radius::Md)
+                .variant(ButtonVariant::Ghost)
+                .style_override(ButtonStyleOverride {
+                    foreground: Some(theme.colors.get(if active {
+                        SemanticColor::Primary
+                    } else {
+                        SemanticColor::MutedForeground
+                    })),
+                    hover_background: Some(
+                        theme
+                            .colors
+                            .hover_over(theme.colors.get(SemanticColor::Background)),
+                    ),
+                    ..Default::default()
                 })
+                .content(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .typography_token(
+                            &theme.tokens,
+                            TextSize::Sm,
+                            if active {
+                                Weight::SemiBold
+                            } else {
+                                Weight::Normal
+                            },
+                            LineHeight::Snug,
+                        )
+                        .child(title),
+                )
                 .focus_visible(|style| style.border_semantic(SemanticColor::FocusRing))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if title == "Usage" {
@@ -858,28 +1245,41 @@ impl Showcase {
                     this.content_scroll.scroll_to_top_of_item(index + 1);
                     cx.notify();
                 }));
+            // No overflow_hidden here: the active bar overlaps the
+            // container's left border rail (negative left offset by
+            // the container's px + the 1px rail).
+            let mut item_wrap = div().relative().w_full().min_w_0().child(outline_button);
             if active {
-                outline_button = outline_button.style_override(ButtonStyleOverride {
-                    foreground: Some(self.theme.colors.get(SemanticColor::Primary)),
-                    ..Default::default()
-                });
+                let rail_offset = -(f32::from(theme.tokens.spacing(3.0))
+                    + f32::from(theme.tokens.border_width(BorderWidth::Thin)));
+                item_wrap = item_wrap.child(
+                    div()
+                        .absolute()
+                        .left(px(rail_offset))
+                        .top(theme.tokens.spacing(1.0))
+                        .bottom(theme.tokens.spacing(1.0))
+                        .w(theme.tokens.border_width(BorderWidth::Thick))
+                        .rounded_token(&theme.tokens, Radius::Full)
+                        .bg(theme.colors.get(SemanticColor::Primary)),
+                );
             }
-            list = list.child(
-                div()
-                    .w_full()
-                    .min_w_0()
-                    .overflow_hidden()
-                    .child(outline_button),
-            );
+            list = list.child(item_wrap);
         }
         list
     }
 
     fn article(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let example = self.page.example();
-        let api = self.section(
+        let api = self.shell_section(
             "API quick reference",
             Card::new()
+                .theme(self.theme.clone())
+                .style(
+                    Style::new()
+                        .rounded(f32::from(self.theme.tokens.radius(Radius::Xl)))
+                        .bg_semantic(SemanticColor::Surface)
+                        .border_semantic(SemanticColor::Border),
+                )
                 .child(Label::new(example.methods).weight(Weight::SemiBold))
                 .child(note(&self.theme, example.note)),
         );
@@ -890,13 +1290,13 @@ impl Showcase {
             div()
                 .flex()
                 .flex_col()
-                .gap_4()
+                .gap(self.theme.tokens.spacing(4.0))
                 .child(
                     div()
                         .flex()
                         .items_center()
-                        .gap_2()
-                        .child(heading("Preview"))
+                        .gap(self.theme.tokens.spacing(2.0))
+                        .child(section_heading(&self.theme, "Preview"))
                         .child(badge("Live")),
                 )
                 .child(body)

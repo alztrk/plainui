@@ -292,7 +292,10 @@ impl SemanticColors {
             foreground: hsla(palette::INK.get(Shade::S900)),
             surface: hsla(WHITE),
             surface_foreground: hsla(palette::INK.get(Shade::S900)),
-            surface_elevated: hsla(WHITE),
+            // One step tinted (INK 50, `#f5f7f9`) so elevated surfaces
+            // are distinct from the white `Surface` (E4); still AA with
+            // `surface_elevated_foreground` (INK 950 on INK 50 ≈ 15.9:1).
+            surface_elevated: hsla(palette::INK.get(Shade::S50)),
             surface_elevated_foreground: hsla(palette::INK.get(Shade::S950)),
             surface_sunken: hsla(palette::MIST.get(Shade::S100)),
             primary: hsla(palette::AZURE.get(Shade::S700)),
@@ -303,11 +306,18 @@ impl SemanticColors {
             accent_foreground: hsla(WHITE),
             muted: hsla(palette::INK.get(Shade::S100)),
             muted_foreground: hsla(palette::INK.get(Shade::S700)),
-            border: hsla(palette::INK.get(Shade::S300)),
-            divider: hsla_alpha(palette::INK.get(Shade::S300), 0.6),
-            input: hsla(WHITE),
+            // Borders target >= ~2.5:1 against their surfaces (E3):
+            // INK 500 ≈ 3.29:1 on white and ≈ 3.06:1 on the tinted
+            // elevated/input surfaces (one step, INK 400, only reached
+            // ≈ 2.35:1, so two steps from the former INK 300).
+            border: hsla(palette::INK.get(Shade::S500)),
+            divider: hsla_alpha(palette::INK.get(Shade::S500), 0.6),
+            // Own near-white tint (STONE 50, `#f9f6f4`) so inputs are
+            // distinct from both `Surface` (white) and `Background`
+            // (MIST 50) without relying on the border alone (E4).
+            input: hsla(palette::STONE.get(Shade::S50)),
             input_foreground: hsla(palette::INK.get(Shade::S900)),
-            input_border: hsla(palette::INK.get(Shade::S400)),
+            input_border: hsla(palette::INK.get(Shade::S600)),
             focus_ring: hsla(palette::AZURE.get(Shade::S600)),
             selection: hsla(palette::AZURE.get(Shade::S200)),
             selection_foreground: hsla(palette::INK.get(Shade::S950)),
@@ -341,20 +351,36 @@ impl SemanticColors {
             surface_foreground: hsla(palette::MIST.get(Shade::S50)),
             surface_elevated: hsla(palette::MIST.get(Shade::S800)),
             surface_elevated_foreground: hsla(palette::MIST.get(Shade::S50)),
-            surface_sunken: hsla(palette::MIST.get(Shade::S950)),
+            // INK 950 (`#181c21`): the darkest step in the palette,
+            // one step beyond `Background` (MIST 950) so sunken wells
+            // are distinct from the window background (E4).
+            surface_sunken: hsla(palette::INK.get(Shade::S950)),
             primary: hsla(palette::AZURE.get(Shade::S400)),
             primary_foreground: hsla(palette::INK.get(Shade::S950)),
-            secondary: hsla(palette::INK.get(Shade::S800)),
+            // Same-step MIST shades (E17): dark surfaces are warm
+            // MIST, so these roles stay in-family instead of mixing
+            // cool INK fills. Contrast improves too: MIST 300 on
+            // MIST 800 (`muted_foreground` on `muted`) ≈ 5.81:1 (was
+            // INK 300 on INK 800 ≈ 4.06:1); MIST 100 on MIST 800
+            // (`secondary_foreground` on `secondary`) ≈ 8.54:1.
+            secondary: hsla(palette::MIST.get(Shade::S800)),
             secondary_foreground: hsla(palette::MIST.get(Shade::S100)),
             accent: hsla(palette::LAGOON.get(Shade::S400)),
             accent_foreground: hsla(palette::INK.get(Shade::S950)),
-            muted: hsla(palette::INK.get(Shade::S800)),
-            muted_foreground: hsla(palette::INK.get(Shade::S300)),
-            border: hsla(palette::MIST.get(Shade::S700)),
-            divider: hsla_alpha(palette::MIST.get(Shade::S700), 0.6),
-            input: hsla(palette::MIST.get(Shade::S900)),
+            muted: hsla(palette::MIST.get(Shade::S800)),
+            muted_foreground: hsla(palette::MIST.get(Shade::S300)),
+            // Borders target >= ~2.5:1 against their surfaces (E3):
+            // MIST 500 ≈ 3.03:1 on `SurfaceElevated` (MIST 800) and
+            // ≈ 4.14:1 on the input surface (one step, MIST 600, only
+            // reached ≈ 2.11:1 on elevated, so two steps from the
+            // former MIST 700).
+            border: hsla(palette::MIST.get(Shade::S500)),
+            divider: hsla_alpha(palette::MIST.get(Shade::S500), 0.6),
+            // INK 900 (`#292e35`): one step cooler/darker than
+            // `Surface` (MIST 900) so inputs are distinct from it (E4).
+            input: hsla(palette::INK.get(Shade::S900)),
             input_foreground: hsla(palette::MIST.get(Shade::S50)),
-            input_border: hsla(palette::MIST.get(Shade::S700)),
+            input_border: hsla(palette::MIST.get(Shade::S400)),
             focus_ring: hsla(palette::AZURE.get(Shade::S400)),
             selection: hsla(palette::AZURE.get(Shade::S800)),
             selection_foreground: hsla(palette::AZURE.get(Shade::S100)),

@@ -17,7 +17,7 @@
 //! assert_ne!(theme.tokens.spacing(4.0), scoped.tokens.spacing(4.0));
 //! ```
 
-use crate::colors::{BLACK, ColorFamily, Shade, WHITE, manipulate};
+use crate::colors::{BLACK, ColorFamily, Oklch, Shade, WHITE, manipulate};
 use crate::semantic::SemanticColors;
 use crate::tokens::Tokens;
 
@@ -219,22 +219,21 @@ impl Theme {
     }
 
     /// Recolour the theme around `accent`: primary, focus ring, link,
-    /// and selection follow the accent hue; the primary foreground is
-    /// chosen for contrast against the accent.
+    /// and selection follow the accent hue, and the sibling roles are
+    /// derived from the accent's own OKLCH coordinates (see
+    /// `apply_accent_family`) so no stale hue from the previous theme
+    /// leaks in (E6). Foregrounds are chosen for contrast.
     #[must_use]
     pub fn with_accent(mut self, accent: Hsla) -> Theme {
-        let accent_rgba = Rgba::from(accent);
-        self.colors.primary = accent;
-        self.colors.primary_foreground = best_foreground(accent_rgba).into();
-        self.colors.focus_ring = accent;
-        self.colors.link = accent;
-        self.colors.selection = Hsla { a: 0.28, ..accent };
-        self.colors.selection_foreground = self.colors.foreground;
+        self.apply_accent_family(accent);
         self
     }
 
     /// Recolour primary from a whole colour family (light step in light
-    /// themes, dark step in dark themes), preserving contrast.
+    /// themes, dark step in dark themes), preserving contrast. Like
+    /// [`Self::with_accent`] this also updates selection and the
+    /// derived Accent/Info/Secondary roles (E6), so both re-skin
+    /// paths stay consistent.
     #[must_use]
     pub fn with_primary_family(mut self, family: &ColorFamily) -> Theme {
         let (shade, foreground) = match self.mode {
@@ -244,9 +243,50 @@ impl Theme {
         let primary = family.get(shade);
         self.colors.primary = primary.into();
         self.colors.primary_foreground = foreground.into();
-        self.colors.focus_ring = primary.into();
-        self.colors.link = primary.into();
+        self.apply_accent_family(primary.into());
+        // `apply_accent_family` recomputes the primary foreground via
+        // `best_foreground`; restore the family's mode-step foreground
+        // (identical in practice for the built-in families).
+        self.colors.primary_foreground = foreground.into();
         self
+    }
+
+    /// Shared accent-family derivation (E6): primary/focus/link/
+    /// selection follow `accent`; `Accent` is the same lightness with
+    /// hue rotated +60° and chroma muted ×0.85, `Info` is hue rotated
+    /// +180° at ×0.9 chroma, and `Secondary` is the desaturated
+    /// primary (×0.35 chroma, same hue/lightness). Derivation in
+    /// OKLCH keeps the roles harmonious for any accent hue (a neutral
+    /// accent yields neutral siblings) and each foreground is picked
+    /// by `best_foreground`, which always reaches AA (≥ ~4.58:1)
+    /// against any solid background.
+    fn apply_accent_family(&mut self, accent: Hsla) {
+        let accent_rgba = Rgba::from(accent);
+        self.colors.primary = accent;
+        self.colors.primary_foreground = best_foreground(accent_rgba).into();
+        self.colors.focus_ring = accent;
+        self.colors.link = accent;
+        self.colors.selection = Hsla { a: 0.28, ..accent };
+        self.colors.selection_foreground = self.colors.foreground;
+        let base = Oklch::from_hsla(accent);
+        let derived = |hue_shift: f32, chroma_factor: f32| -> Hsla {
+            let mut colour = Oklch::new(
+                base.l,
+                base.c * chroma_factor,
+                (base.h + hue_shift).rem_euclid(360.0),
+            );
+            colour.alpha = 1.0;
+            colour.to_hsla()
+        };
+        let accent_role = derived(60.0, 0.85);
+        self.colors.accent = accent_role;
+        self.colors.accent_foreground = best_foreground(Rgba::from(accent_role)).into();
+        let info_role = derived(180.0, 0.9);
+        self.colors.info = info_role;
+        self.colors.info_foreground = best_foreground(Rgba::from(info_role)).into();
+        let secondary_role = derived(0.0, 0.35);
+        self.colors.secondary = secondary_role;
+        self.colors.secondary_foreground = best_foreground(Rgba::from(secondary_role)).into();
     }
 
     /// Apply `overrides` to a clone of this theme (inheritance +

@@ -418,6 +418,37 @@ impl EffectConfig {
             )
     }
 
+    /// Theme-aware [`Self::glass`]: the tint is derived from the
+    /// theme's `SurfaceElevated` role at the same 0.55 alpha, the
+    /// border from its `Border` role at 0.35, the shadow colour
+    /// from its `Shadow` role (E8), and the 12px radius is scaled
+    /// by the theme's `Md` radius token relative to the default
+    /// 6px (E7). The theme-less [`Self::glass`] literals are kept
+    /// for compatibility.
+    #[must_use]
+    pub fn glass_themed(theme: &Theme) -> EffectConfig {
+        let md = f32::from(theme.tokens.radius(crate::tokens::Radius::Md));
+        let scale = if md.is_finite() {
+            (md / 6.0).clamp(0.0, 4.0)
+        } else {
+            1.0
+        };
+        EffectConfig::new()
+            .background(StyleColor::Custom(Hsla {
+                a: 0.55,
+                ..theme.colors.surface_elevated
+            }))
+            .border(
+                StyleColor::Custom(Hsla {
+                    a: 0.35,
+                    ..theme.colors.border
+                }),
+                1.0,
+            )
+            .radius(12.0 * scale)
+            .shadow(ShadowConfig::new().offset(0.0, 4.0).blur(16.0))
+    }
+
     /// Glow composition: layered same-colour shadows (wide,
     /// soft halo). No blur primitive is involved — the halo is
     /// GPUI box-shadow blur, which is real.

@@ -111,7 +111,30 @@ impl Element for EffectView {
         let theme = crate::theme::resolve_theme(self.theme.clone());
         let child_layout = self.child.request_layout(window, cx);
         let mut refinement = StyleRefinement::default();
-        if let Some(background) = self.config.to_background(&theme) {
+        // Tint-only compensation (E2): a glass-style config (backdrop
+        // blur and/or custom shader) on a window without the fx
+        // backdrop path would otherwise degrade to its faint preset
+        // tint (e.g. Liquid 0.12 / Clear 0.06) and nearly vanish.
+        // Raise the solid background to a visible alpha >= 0.85 and
+        // re-derive default-white literals from the theme's
+        // `SurfaceElevated` role, matching
+        // `GlassMaterial::resolve_with_capabilities`.
+        let tint_only_glass = !window.fx_supported()
+            && (self.config.backdrop_blur.is_some() || self.config.custom_shader.is_some())
+            && self.config.gradient.is_none()
+            && self.config.mesh_gradient.is_none()
+            && self.config.advanced_gradient.is_none();
+        if tint_only_glass && let Some(color) = self.config.background {
+            let mut resolved = color.resolve(&theme);
+            if resolved.s < 0.05 && resolved.l > 0.85 {
+                resolved = gpui::Hsla {
+                    a: resolved.a,
+                    ..theme.colors.surface_elevated
+                };
+            }
+            resolved.a = resolved.a.max(0.85);
+            refinement.background = Some(gpui::Fill::Color(resolved.into()));
+        } else if let Some(background) = self.config.to_background(&theme) {
             refinement.background = Some(gpui::Fill::Color(background));
         }
         let shadows = self.config.resolved_shadows(&theme);

@@ -237,6 +237,37 @@ const fn hsla(h: f32, s: f32, l: f32, a: f32) -> StyleColor {
     StyleColor::Custom(Hsla { h, s, l, a })
 }
 
+/// Whether `colour` is one of the built-in preset "white" literals
+/// (achromatic, near-white). Explicit chromatic or dark tints
+/// (smoked black, prismatic blue, user colours) are *not* defaults
+/// and are preserved verbatim by the theme-aware paths (E1/E8).
+fn is_default_white(colour: Hsla) -> bool {
+    colour.s < 0.05 && colour.l > 0.85
+}
+
+/// Radius scale from the theme's `Md` radius token relative to the
+/// default token (6px), so preset radius factors (E7) reach glass:
+/// a Fluent preset (0.7×) shrinks glass corners, Cupertino (2×)
+/// grows them, Retro (0×) squares them. Clamped to `0.0..=4.0`;
+/// non-finite token values fall back to `1.0`.
+fn glass_radius_scale(theme: &Theme) -> f32 {
+    let md = f32::from(theme.tokens.radius(crate::tokens::Radius::Md));
+    if md.is_finite() {
+        (md / 6.0).clamp(0.0, 4.0)
+    } else {
+        1.0
+    }
+}
+
+fn scaled_glass_radius(theme: &Theme, radius: f32) -> f32 {
+    let clean = crate::motion::sanitize(radius).max(0.0);
+    if clean.is_finite() {
+        clean * glass_radius_scale(theme)
+    } else {
+        clean
+    }
+}
+
 impl GlassMaterial {
     /// Frosted default: 18px blur, white tint at 35% mix,
     /// saturation 1.15, mild refraction/Fresnel, 12px radius,
@@ -619,11 +650,49 @@ impl GlassMaterial {
         Ok(())
     }
 
+    /// Theme-aware tint (E1/E8): a built-in default-white tint is
+    /// re-derived from the theme's `SurfaceElevated` role (dark in
+    /// dark mode, light-tinted in light mode), keeping the preset's
+    /// alpha as the mix strength. Explicit chromatic/dark tints
+    /// resolve verbatim.
+    #[must_use]
+    pub fn themed_tint(&self, theme: &Theme) -> Option<Hsla> {
+        self.tint.map(|color| {
+            let resolved = color.resolve(theme);
+            if is_default_white(resolved) {
+                Hsla {
+                    a: resolved.a,
+                    ..theme.colors.surface_elevated
+                }
+            } else {
+                resolved
+            }
+        })
+    }
+
+    /// Theme-aware border colour (E8): a built-in default-white
+    /// border is re-derived from the theme's `Border` role at the
+    /// preset alpha; explicit colours resolve verbatim.
+    #[must_use]
+    pub fn themed_border(&self, theme: &Theme) -> Option<StyleColor> {
+        self.border_color.map(|color| {
+            let resolved = color.resolve(theme);
+            if is_default_white(resolved) {
+                StyleColor::Custom(Hsla {
+                    a: resolved.a,
+                    ..theme.colors.border
+                })
+            } else {
+                color
+            }
+        })
+    }
+
     /// Resolved custom shader for this material (tint resolved
     /// against `theme`; numeric fields sanitized/clamped).
     #[must_use]
     pub fn to_shader(&self, theme: &Theme) -> ShaderConfig {
-        let tint = self.tint.map_or_default(|color| color.resolve(theme));
+        let tint = self.themed_tint(theme).unwrap_or_default();
         let rgba: crate::gpui::Rgba = tint.into();
         let clean = |value: f32, lo: f32, hi: f32| -> f32 {
             if value.is_finite() {
@@ -674,15 +743,22 @@ impl GlassMaterial {
 
     /// Resolve to an opaque reduced-transparency effect: tinted
     /// surface (alpha lifted to at least 0.92), border, radius,
-    /// shadow — no backdrop sampling of any kind.
+    /// shadow — no backdrop sampling of any kind. Default-white
+    /// preset tints/borders are re-derived from the theme's
+    /// `SurfaceElevated`/`Border` roles (E1), so reduced glass is
+    /// dark-tinted in dark mode instead of locking to white.
     #[must_use]
     pub fn to_effect_reduced(&self, theme: &Theme) -> EffectConfig {
-        let mut tint = self.tint.map_or_default(|color| color.resolve(theme));
-        tint.a = tint.a.max(0.92);
+        self.reduced_effect(theme, 0.92)
+    }
+
+    fn reduced_effect(&self, theme: &Theme, min_alpha: f32) -> EffectConfig {
+        let mut tint = self.themed_tint(theme).unwrap_or_default();
+        tint.a = tint.a.max(min_alpha);
         let mut effect = EffectConfig::new()
             .background(StyleColor::Custom(tint))
-            .radius(crate::motion::sanitize(self.radius).max(0.0));
-        if let Some(color) = self.border_color {
+            .radius(scaled_glass_radius(theme, self.radius));
+        if let Some(color) = self.themed_border(theme) {
             effect = effect.border(color, crate::motion::sanitize(self.border_width).max(0.0));
         }
         if let Some(shadow) = self.shadow {
@@ -712,11 +788,11 @@ impl GlassMaterial {
             .backdrop_blur(trigger)
             .blur_quality(self.quality.blur_quality())
             .custom_shader(self.to_shader(theme))
-            .radius(crate::motion::sanitize(self.radius).max(0.0));
-        if let Some(tint) = self.tint {
-            effect = effect.background(tint);
+            .radius(scaled_glass_radius(theme, self.radius));
+        if let Some(tint) = self.themed_tint(theme) {
+            effect = effect.background(StyleColor::Custom(tint));
         }
-        if let Some(color) = self.border_color {
+        if let Some(color) = self.themed_border(theme) {
             effect = effect.border(color, crate::motion::sanitize(self.border_width).max(0.0));
         }
         if let Some(shadow) = self.shadow {
@@ -730,6 +806,26 @@ impl GlassMaterial {
     #[must_use]
     pub fn to_effect(&self, theme: &Theme) -> EffectConfig {
         self.resolve(theme, false)
+    }
+
+    /// Capability-aware resolve (E2): when `capabilities` report
+    /// `tint_only` (no fx backdrop path on the window), the blur +
+    /// shader terms cannot render, so instead of silently leaving
+    /// the preset's faint tint (Liquid 0.12, Clear 0.06) the surface
+    /// is compensated to a visible `SurfaceElevated`-derived tint at
+    /// alpha >= 0.85. With backdrop support this is exactly
+    /// [`Self::resolve`].
+    #[must_use]
+    pub fn resolve_with_capabilities(
+        &self,
+        theme: &Theme,
+        reduced_transparency: bool,
+        capabilities: GlassCapabilities,
+    ) -> EffectConfig {
+        if capabilities.tint_only && !reduced_transparency && !self.reduced_transparency {
+            return self.reduced_effect(theme, 0.85);
+        }
+        self.resolve(theme, reduced_transparency)
     }
 
     /// Interpolate toward `other` (numeric fields and colours
@@ -793,15 +889,9 @@ impl Interpolate for GlassMaterial {
 }
 
 fn default_glass_shadow() -> ShadowConfig {
-    ShadowConfig::new()
-        .color(StyleColor::Custom(Hsla {
-            h: 0.0,
-            s: 0.0,
-            l: 0.0,
-            a: 0.12,
-        }))
-        .offset(0.0, 4.0)
-        .blur(16.0)
+    // No explicit colour (E8): resolves to the theme's `Shadow` role
+    // (0.18 light / 0.5 dark) instead of a baked black 0.12 literal.
+    ShadowConfig::new().offset(0.0, 4.0).blur(16.0)
 }
 
 /// Which glass optical terms actually render on `window`

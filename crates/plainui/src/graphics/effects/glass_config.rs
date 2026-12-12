@@ -2,6 +2,7 @@
 
 use crate::motion::sanitize;
 use crate::style::StyleColor;
+use crate::theme::Theme;
 use gpui::Hsla;
 
 use super::config::*;
@@ -124,6 +125,65 @@ impl GlassConfig {
             effect = effect.border(color, 1.0);
         }
         if let Some(shadow) = self.shadow {
+            effect = effect.shadow(shadow);
+        }
+        effect
+    }
+
+    /// Theme-aware [`Self::to_effect`] (E7/E8): the default white
+    /// tint/border literals are re-derived from the theme's
+    /// `SurfaceElevated`/`Border` roles, the baked black 0.12
+    /// default shadow colour falls back to the theme `Shadow` role,
+    /// and the radius is scaled by the theme's `Md` radius token
+    /// relative to the default 6px. Explicit user colours are kept
+    /// verbatim. The theme-less [`Self::to_effect`] is unchanged.
+    #[must_use]
+    pub fn to_effect_themed(self, theme: &Theme) -> EffectConfig {
+        let is_default_white = |color: StyleColor| -> bool {
+            let resolved = color.resolve(theme);
+            resolved.s < 0.05 && resolved.l > 0.85
+        };
+        let with_role_alpha =
+            |base: Hsla, alpha: f32| StyleColor::Custom(Hsla { a: alpha, ..base });
+        let tint = match self.tint {
+            Some(color) if !is_default_white(color) => color,
+            _ => with_role_alpha(theme.colors.surface_elevated, 0.55),
+        };
+        let md = f32::from(theme.tokens.radius(crate::tokens::Radius::Md));
+        let scale = if md.is_finite() {
+            (md / 6.0).clamp(0.0, 4.0)
+        } else {
+            1.0
+        };
+        let mut effect = EffectConfig::new()
+            .background(tint)
+            .opacity(self.opacity)
+            .radius(self.radius * scale)
+            .backdrop_blur(self.backdrop_blur);
+        if self.saturation.is_finite() && (self.saturation - 1.0).abs() > f32::EPSILON {
+            effect = effect.color_filter(
+                ColorFilterConfig::new().saturate(sanitize(self.saturation).max(0.0)),
+            );
+        }
+        if let Some(color) = self.border_color {
+            let border = if is_default_white(color) {
+                with_role_alpha(theme.colors.border, color.resolve(theme).a)
+            } else {
+                color
+            };
+            effect = effect.border(border, 1.0);
+        }
+        if let Some(mut shadow) = self.shadow {
+            // The baked preset shadow (black 0.12) defers to the
+            // theme `Shadow` role; explicit colours are kept.
+            if let Some(StyleColor::Custom(colour)) = shadow.color
+                && colour.h.abs() < f32::EPSILON
+                && colour.s.abs() < f32::EPSILON
+                && colour.l.abs() < f32::EPSILON
+                && (colour.a - 0.12).abs() < 1e-6
+            {
+                shadow.color = None;
+            }
             effect = effect.shadow(shadow);
         }
         effect

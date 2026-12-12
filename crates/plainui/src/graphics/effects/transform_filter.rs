@@ -6,9 +6,13 @@ use crate::theme::Theme;
 use crate::tokens::ShadowLevel;
 use gpui::{BoxShadow, Pixels, Point, point, px};
 
-/// One box shadow (static data). `level` (when set) resolves
-/// through the theme's shadow tokens using `color`; explicit
-/// geometry fields win when the level is `None`.
+/// One box shadow (static data). `level` (when set) provides the
+/// geometry defaults from the theme's shadow tokens; explicit
+/// non-zero geometry fields (offset/blur/spread) override the
+/// level values (E9) — the same non-zero convention the offset
+/// overrides always used, so a level shadow that only tweaks its
+/// blur is no longer silently dropped. `color` is the theme shadow
+/// role when `None` at resolve.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ShadowConfig {
     /// Theme shadow-token level (`None` = explicit geometry).
@@ -84,9 +88,11 @@ impl ShadowConfig {
         self
     }
 
-    /// Resolve against `theme` (level shadows come from the
-    /// theme tokens; explicit shadows use the supplied geometry
-    /// and the theme shadow colour unless `color` is set).
+    /// Resolve against `theme`: level shadows take their geometry
+    /// from the theme tokens with non-zero explicit offset/blur/
+    /// spread overrides winning (E9); explicit shadows use the
+    /// supplied geometry. The colour is the theme shadow role
+    /// unless `color` is set.
     #[must_use]
     pub fn resolve(self, theme: &Theme) -> Vec<BoxShadow> {
         let color = self.color.map_or(theme.colors.shadow, |c| c.resolve(theme));
@@ -98,6 +104,12 @@ impl ShadowConfig {
                 }
                 if sanitize(self.offset_y) != 0.0 {
                     shadow.offset.y = px(sanitize(self.offset_y));
+                }
+                if sanitize(self.blur) != 0.0 {
+                    shadow.blur_radius = px(sanitize(self.blur).max(0.0));
+                }
+                if sanitize(self.spread) != 0.0 {
+                    shadow.spread_radius = px(sanitize(self.spread));
                 }
             }
             return shadows;

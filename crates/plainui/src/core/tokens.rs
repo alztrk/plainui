@@ -26,7 +26,10 @@
 use gpui::{BoxShadow, Corners, CursorStyle, FontWeight, Pixels, point, px};
 use std::time::Duration;
 
-/// Component density: scales spacing and control heights.
+/// Component density: scales spacing, control heights, font sizes,
+/// radii, and icon sizes by [`Density::factor`] (E5). Border widths
+/// deliberately stay unscaled on the 1px grid — fractional borders
+/// would alias inconsistently across DPIs.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Density {
     /// Tighter spacing (`0.85×`) for data-dense interfaces.
@@ -41,7 +44,7 @@ pub enum Density {
 }
 
 impl Density {
-    /// Effective multiplier for spacing/control sizing.
+    /// Effective multiplier for spacing/control/font/radius/icon sizing.
     #[must_use]
     pub fn factor(self) -> f32 {
         match self {
@@ -562,9 +565,12 @@ impl Default for ShadowTokens {
                 blur_radius: 2.0,
                 spread_radius: 0.0,
             },
+            // Widened from offset 1 / blur 3 (E9): Xs is offset 1 /
+            // blur 2, so Sm now separates by 1px of offset and 2px of
+            // blur and the two levels are distinguishable side by side.
             sm: ShadowSpec {
-                offset_y: 1.0,
-                blur_radius: 3.0,
+                offset_y: 2.0,
+                blur_radius: 4.0,
                 spread_radius: 0.0,
             },
             md: ShadowSpec {
@@ -808,7 +814,12 @@ pub struct Tokens {
     pub opacity_disabled: f32,
     /// Opacity: muted content.
     pub opacity_muted: f32,
-    /// Opacity: overlay scrim.
+    /// Opacity: overlay scrim. Defaults mirror the *light* semantic
+    /// alphas (`hover` 0.06, `pressed` 0.12, overlay 0.45 — E16); the
+    /// dark semantic alphas differ by mode (hover 0.08, pressed 0.16,
+    /// overlay 0.6) and theme construction is the mode-aware source —
+    /// components that need mode-accurate state overlays should use
+    /// the `SemanticColors` roles, not these polarity-neutral tokens.
     pub opacity_overlay: f32,
     /// Opacity: hover overlay.
     pub opacity_hover_overlay: f32,
@@ -871,7 +882,7 @@ impl Default for Tokens {
             control_xl: 52.0,
             opacity_disabled: 0.45,
             opacity_muted: 0.65,
-            opacity_overlay: 0.5,
+            opacity_overlay: 0.45,
             opacity_hover_overlay: 0.06,
             opacity_pressed_overlay: 0.12,
             duration_instant_ms: 0,
@@ -897,11 +908,13 @@ impl Tokens {
         px((self.spacing_unit * self.density.factor() * steps).max(0.0))
     }
 
-    /// Font size for a [`TextSize`] step.
+    /// Font size for a [`TextSize`] step (density-adjusted by the
+    /// full [`Density::factor`]; the built-in presets are mild —
+    /// 0.85×/1.0×/1.18× — so type tracks spacing/control growth).
     #[must_use]
     pub fn font_size(&self, size: TextSize) -> Pixels {
         let t = &self.typography;
-        px(match size {
+        let base = match size {
             TextSize::Xs => t.size_xs,
             TextSize::Sm => t.size_sm,
             TextSize::Base => t.size_base,
@@ -910,7 +923,8 @@ impl Tokens {
             TextSize::Xl => t.size_xl,
             TextSize::TwoXl => t.size_2xl,
             TextSize::ThreeXl => t.size_3xl,
-        })
+        };
+        px((base * self.density.factor()).max(0.0))
     }
 
     /// Line-height ratio for a [`LineHeight`] step.
@@ -954,17 +968,21 @@ impl Tokens {
         px(self.letter_spacing_em(spacing) * f32::from(self.font_size(size)))
     }
 
-    /// Corner radius in px for a [`Radius`] step.
+    /// Corner radius in px for a [`Radius`] step (density-adjusted
+    /// by the full [`Density::factor`], already clamped to
+    /// `0.5..=2.0`; `None` stays square and the `Full` sentinel is
+    /// unscaled).
     #[must_use]
     pub fn radius(&self, radius: Radius) -> Pixels {
+        let factor = self.density.factor();
         px(match radius {
             Radius::None => self.radius_none,
-            Radius::Xs => self.radius_xs,
-            Radius::Sm => self.radius_sm,
-            Radius::Md => self.radius_md,
-            Radius::Lg => self.radius_lg,
-            Radius::Xl => self.radius_xl,
-            Radius::TwoXl => self.radius_2xl,
+            Radius::Xs => (self.radius_xs * factor).max(0.0),
+            Radius::Sm => (self.radius_sm * factor).max(0.0),
+            Radius::Md => (self.radius_md * factor).max(0.0),
+            Radius::Lg => (self.radius_lg * factor).max(0.0),
+            Radius::Xl => (self.radius_xl * factor).max(0.0),
+            Radius::TwoXl => (self.radius_2xl * factor).max(0.0),
             // Large sentinel: GPUI clamps radii to the element bounds.
             Radius::Full => 9999.0,
         })
@@ -982,7 +1000,9 @@ impl Tokens {
         }
     }
 
-    /// Border width in px for a [`BorderWidth`] step.
+    /// Border width in px for a [`BorderWidth`] step. Deliberately
+    /// *not* density-scaled (E5): widths stay on the 1px grid so
+    /// hairlines/thin borders render identically at every density.
     #[must_use]
     pub fn border_width(&self, width: BorderWidth) -> Pixels {
         px(match width {
@@ -1016,15 +1036,17 @@ impl Tokens {
         }]
     }
 
-    /// Icon size in px for an [`IconSize`] step.
+    /// Icon size in px for an [`IconSize`] step (density-adjusted
+    /// by the full [`Density::factor`], clamped to `0.5..=2.0`).
     #[must_use]
     pub fn icon_size(&self, size: IconSize) -> Pixels {
+        let factor = self.density.factor();
         px(match size {
-            IconSize::Xs => self.icon_xs,
-            IconSize::Sm => self.icon_sm,
-            IconSize::Md => self.icon_md,
-            IconSize::Lg => self.icon_lg,
-            IconSize::Xl => self.icon_xl,
+            IconSize::Xs => (self.icon_xs * factor).max(0.0),
+            IconSize::Sm => (self.icon_sm * factor).max(0.0),
+            IconSize::Md => (self.icon_md * factor).max(0.0),
+            IconSize::Lg => (self.icon_lg * factor).max(0.0),
+            IconSize::Xl => (self.icon_xl * factor).max(0.0),
         })
     }
 

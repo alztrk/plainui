@@ -386,8 +386,7 @@ impl Showcase {
                                     });
                                 }
                             })),
-                    )
-                    .child(ToastHost::new()),
+                    ),
             ),
         )
     }

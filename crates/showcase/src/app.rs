@@ -1,10 +1,10 @@
 //! Showcase shell: page enum, application state, navigation,
 //! and the page-dispatch render path.
 
+use crate::docs::Docs;
 use plainui::gpui::{
-    App, AppContext, ClickEvent, Context, CursorStyle, Div, Entity, FocusHandle, Hsla,
-    InteractiveElement, ParentElement, Render, ScrollHandle, Stateful, StatefulInteractiveElement,
-    Styled, WeakEntity, Window, div, point, prelude::*, px,
+    App, AppContext, ClickEvent, Context, Div, Entity, FocusHandle, Hsla, IntoElement,
+    ParentElement, ScrollHandle, Styled, WeakEntity, Window, div, px,
 };
 use plainui::prelude::*;
 use plainui::semantic::SemanticColor;
@@ -17,6 +17,18 @@ use crate::custom_editor::{CustomEditor, IconGlyphView};
 /// Showcase page (foundation topics + one page per component).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Page {
+    ComponentsOverview,
+    FieldGroup,
+    RadioGroup,
+    Collapsible,
+    SelectableText,
+    TypographyText,
+    CodeBlock,
+    TextLink,
+    Callout,
+    Scrollbar,
+    VirtualList,
+    RichText,
     // Guide
     GettingStarted,
     Configuration,
@@ -159,290 +171,21 @@ pub enum Page {
 }
 
 impl Page {
-    pub const GUIDE: [Page; 17] = [
-        Page::GettingStarted,
-        Page::Configuration,
-        Page::Styling,
-        Page::Layout,
-        Page::Responsive,
-        Page::Icons,
-        Page::Interaction,
-        Page::Utilities,
-        Page::Compositions,
-        Page::Reactive,
-        Page::Command,
-        Page::Routing,
-        Page::Shell,
-        Page::Assets,
-        Page::DevTools,
-        Page::DesignSystems,
-        Page::Recipes,
-    ];
-
-    pub const FOUNDATION: [Page; 14] = [
-        Page::Colors,
-        Page::SemanticColors,
-        Page::Typography,
-        Page::Spacing,
-        Page::Radius,
-        Page::Shadows,
-        Page::Themes,
-        Page::Tokens,
-        Page::Motion,
-        Page::Effects,
-        Page::Connected,
-        Page::NativeRendering,
-        Page::GpuPlayground,
-        Page::Glass,
-    ];
-
-    pub const ACTIONS: [Page; 5] = [
-        Page::Button,
-        Page::IconButton,
-        Page::ButtonGroup,
-        Page::SplitButton,
-        Page::ToggleButton,
-    ];
-
-    pub const INPUTS: [Page; 22] = [
-        Page::Input,
-        Page::Field,
-        Page::SearchField,
-        Page::TagsInput,
-        Page::PinInput,
-        Page::OtpInput,
-        Page::FileInput,
-        Page::Dropzone,
-        Page::EditableText,
-        Page::HotkeyInput,
-        Page::PasswordInput,
-        Page::MaskedInput,
-        Page::InputGroup,
-        Page::Textarea,
-        Page::Label,
-        Page::Checkbox,
-        Page::Radio,
-        Page::Switch,
-        Page::Slider,
-        Page::RangeSlider,
-        Page::NumberInput,
-        Page::Rating,
-    ];
-
-    pub const SELECTION: [Page; 9] = [
-        Page::Select,
-        Page::MultiSelect,
-        Page::Combobox,
-        Page::Autocomplete,
-        Page::ListBox,
-        Page::SegmentedControl,
-        Page::ToggleGroup,
-        Page::TreeSelect,
-        Page::TransferList,
-    ];
-
-    pub const DATE_TIME: [Page; 4] = [
-        Page::Calendar,
-        Page::DatePicker,
-        Page::DateRangePicker,
-        Page::TimePicker,
-    ];
-
-    pub const NAVIGATION: [Page; 7] = [
-        Page::Accordion,
-        Page::Breadcrumb,
-        Page::Pagination,
-        Page::Tabs,
-        Page::Stepper,
-        Page::NavigationMenu,
-        Page::CommandPalette,
-    ];
-
-    pub const DISPLAY: [Page; 11] = [
-        Page::Avatar,
-        Page::AvatarGroup,
-        Page::Badge,
-        Page::Card,
-        Page::Chip,
-        Page::Kbd,
-        Page::Separator,
-        Page::Timeline,
-        Page::TextContent,
-        Page::AspectRatio,
-        Page::Label,
-    ];
-
-    pub const FEEDBACK: [Page; 9] = [
-        Page::Alert,
-        Page::Banner,
-        Page::EmptyState,
-        Page::Progress,
-        Page::CircularProgress,
-        Page::Spinner,
-        Page::Skeleton,
-        Page::ToastPage,
-        Page::LoadingOverlay,
-    ];
-
-    pub const OVERLAY_COMPONENTS: [Page; 2] = [Page::Tooltip, Page::Overlays];
-
-    pub const FLOATING_UI: [Page; 9] = [
-        Page::Tooltip,
-        Page::HoverCard,
-        Page::Popover,
-        Page::DropdownMenu,
-        Page::ContextMenu,
-        Page::DialogPage,
-        Page::AlertDialog,
-        Page::DrawerPage,
-        Page::SheetPage,
-    ];
-
-    pub const DATA: [Page; 10] = [
-        Page::Virtualization,
-        Page::DataTablePage,
-        Page::TablePage,
-        Page::DataGridPage,
-        Page::ListViewPage,
-        Page::TreeViewPage,
-        Page::TreeGridPage,
-        Page::PropertyGridPage,
-        Page::KanbanPage,
-        Page::Charts,
-    ];
-
-    pub const LAYOUT: [Page; 8] = [
-        Page::ScrollArea,
-        Page::ResizablePanel,
-        Page::SplitPanel,
-        Page::DockablePanelPage,
-        Page::SidebarPage,
-        Page::Toolbar,
-        Page::StatusBar,
-        Page::TitleBar,
-    ];
-
-    pub const MEDIA: [Page; 4] = [Page::Carousel, Page::ImagePage, Page::Canvas, Page::Charts];
-
-    pub const INTERACTION: [Page; 1] = [Page::DragDrop];
-
-    pub const COLOR: [Page; 4] = [
-        Page::ColorPickerPage,
-        Page::ColorInputPage,
-        Page::ColorPalettePage,
-        Page::ColorSwatchPage,
-    ];
-
-    pub const COMPONENTS: [Page; 104] = [
-        Page::Button,
-        Page::IconButton,
-        Page::ButtonGroup,
-        Page::SplitButton,
-        Page::ToggleButton,
-        Page::Input,
-        Page::Field,
-        Page::SearchField,
-        Page::TagsInput,
-        Page::PinInput,
-        Page::OtpInput,
-        Page::FileInput,
-        Page::Dropzone,
-        Page::EditableText,
-        Page::HotkeyInput,
-        Page::PasswordInput,
-        Page::MaskedInput,
-        Page::InputGroup,
-        Page::Textarea,
-        Page::Label,
-        Page::Checkbox,
-        Page::Radio,
-        Page::Switch,
-        Page::Slider,
-        Page::RangeSlider,
-        Page::NumberInput,
-        Page::Rating,
-        Page::Select,
-        Page::MultiSelect,
-        Page::Combobox,
-        Page::Autocomplete,
-        Page::ListBox,
-        Page::SegmentedControl,
-        Page::ToggleGroup,
-        Page::TreeSelect,
-        Page::TransferList,
-        Page::Calendar,
-        Page::DatePicker,
-        Page::DateRangePicker,
-        Page::TimePicker,
-        Page::Accordion,
-        Page::Breadcrumb,
-        Page::Pagination,
-        Page::Tabs,
-        Page::Stepper,
-        Page::NavigationMenu,
-        Page::CommandPalette,
-        Page::Avatar,
-        Page::AvatarGroup,
-        Page::Badge,
-        Page::Card,
-        Page::Chip,
-        Page::Kbd,
-        Page::Separator,
-        Page::Timeline,
-        Page::TextContent,
-        Page::AspectRatio,
-        Page::Alert,
-        Page::Banner,
-        Page::EmptyState,
-        Page::Progress,
-        Page::CircularProgress,
-        Page::Spinner,
-        Page::Skeleton,
-        Page::ToastPage,
-        Page::LoadingOverlay,
-        Page::ColorPickerPage,
-        Page::ColorInputPage,
-        Page::ColorPalettePage,
-        Page::ColorSwatchPage,
-        Page::Tooltip,
-        Page::HoverCard,
-        Page::Popover,
-        Page::DropdownMenu,
-        Page::ContextMenu,
-        Page::DialogPage,
-        Page::AlertDialog,
-        Page::DrawerPage,
-        Page::SheetPage,
-        Page::Overlays,
-        Page::ScrollArea,
-        Page::ResizablePanel,
-        Page::SplitPanel,
-        Page::DockablePanelPage,
-        Page::SidebarPage,
-        Page::Toolbar,
-        Page::StatusBar,
-        Page::TitleBar,
-        Page::Carousel,
-        Page::ImagePage,
-        Page::Canvas,
-        Page::Charts,
-        Page::DragDrop,
-        Page::Virtualization,
-        Page::DataTablePage,
-        Page::TablePage,
-        Page::DataGridPage,
-        Page::ListViewPage,
-        Page::TreeViewPage,
-        Page::TreeGridPage,
-        Page::PropertyGridPage,
-        Page::KanbanPage,
-        Page::FileExplorerPage,
-        Page::MenuBarPage,
-    ];
-
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {
+            Page::ComponentsOverview => "Components",
+            Page::FieldGroup => "Field Group",
+            Page::RadioGroup => "Radio Group",
+            Page::Collapsible => "Collapsible",
+            Page::SelectableText => "Selectable Text",
+            Page::TypographyText => "Typography Component",
+            Page::CodeBlock => "Code Block",
+            Page::TextLink => "Text Link",
+            Page::Callout => "Callout",
+            Page::Scrollbar => "Scrollbar",
+            Page::VirtualList => "Virtual List",
+            Page::RichText => "Rich Text",
             Page::GettingStarted => "Getting Started",
             Page::Configuration => "Configuration",
             Page::Styling => "Styling",
@@ -585,6 +328,20 @@ impl Page {
     #[must_use]
     pub const fn description(self) -> &'static str {
         match self {
+            Page::ComponentsOverview => {
+                "Browse native PlainUI components, try the live examples and copy the Rust code."
+            }
+            Page::FieldGroup => "Group related fields under one title and description.",
+            Page::RadioGroup => "Choose one value from a group of labeled options.",
+            Page::Collapsible => "Reveal or hide the content of a single section.",
+            Page::SelectableText => "Select and copy a portion of a read-only paragraph.",
+            Page::TypographyText => "Apply a text style with a semantic variant.",
+            Page::CodeBlock => "Show source code with line numbers and a copy action.",
+            Page::TextLink => "Trigger an action from inline link text.",
+            Page::Callout => "Highlight a note or warning within a page.",
+            Page::Scrollbar => "Scroll a viewport using a linked vertical scrollbar.",
+            Page::VirtualList => "Render only the fixed-height rows that are in view.",
+            Page::RichText => "Combine regular and emphasized spans in one paragraph.",
             Page::GettingStarted => {
                 "Install PlainUI, initialize it zero-config, and build the minimal example."
             }
@@ -776,18 +533,20 @@ impl Page {
 /// Normalize a search string for matching: lowercase alphanumerics
 /// only, so "range slider", "range-slider" and "rangeslider" all
 /// compare equal.
-fn normalize_search(text: &str) -> String {
+pub(crate) fn normalize_search(text: &str) -> String {
     text.chars()
         .filter(|ch| ch.is_ascii_alphanumeric())
         .flat_map(char::to_lowercase)
         .collect()
 }
 
-fn page_matches_query(page: Page, normalized_query: &str) -> bool {
+pub(crate) fn page_matches_query(page: Page, normalized_query: &str) -> bool {
     if normalized_query.is_empty() {
         return true;
     }
-    if normalize_search(page.label()).contains(normalized_query) {
+    if normalize_search(page.label()).contains(normalized_query)
+        || normalize_search(page.category()).contains(normalized_query)
+    {
         return true;
     }
     page_aliases(page)
@@ -798,7 +557,7 @@ fn page_matches_query(page: Page, normalized_query: &str) -> bool {
 /// Extra search keywords for nested demos hosted on a page
 /// (e.g. HoverCard lives on the Overlays page). Sidebar filter
 /// and search-submit both match against these.
-fn page_aliases(page: Page) -> &'static [&'static str] {
+pub(crate) fn page_aliases(page: Page) -> &'static [&'static str] {
     match page {
         Page::Overlays => &[
             "hovercard",
@@ -871,7 +630,7 @@ fn page_aliases(page: Page) -> &'static [&'static str] {
     }
 }
 
-fn showcase_theme(mode: ThemeMode) -> Theme {
+pub(crate) fn showcase_theme(mode: ThemeMode) -> Theme {
     use SemanticColor::{
         Accent, AccentForeground, Background, Border, Destructive, DestructiveForeground, Disabled,
         DisabledForeground, Divider, FocusRing, Foreground, Hover, Info, InfoForeground, Input,
@@ -1033,6 +792,7 @@ fn showcase_color(hex: u32) -> Hsla {
 /// demo inputs created once in `new`.
 #[allow(clippy::struct_excessive_bools)] // independent demo toggles
 pub struct Showcase {
+    pub(crate) docs: Docs,
     pub(crate) page: Page,
     pub(crate) theme: Theme,
     pub(crate) search_input: Entity<TextInputState>,
@@ -1251,35 +1011,8 @@ impl Showcase {
                 plainui::gpui::KeyBinding::new("ctrl-v", Paste, Some("ShowcaseCustomEditor")),
             ]);
         }
-        let search_weak = Self::weak(cx);
-        let search_input = cx.new(|cx| {
-            TextInputState::new(cx)
-                .placeholder("Search components…")
-                .on_submit(move |value, _window, app| {
-                    let query = normalize_search(value);
-                    if query.is_empty() {
-                        return;
-                    }
-                    let _ = search_weak.update(app, |this, cx| {
-                        let order: Vec<Page> = Page::COMPONENTS.iter().copied().collect();
-                        let target = order
-                            .iter()
-                            .find(|page| normalize_search(page.label()) == query)
-                            .or_else(|| {
-                                order.iter().find(|page| page_matches_query(**page, &query))
-                            })
-                            .copied();
-                        if let Some(page) = target {
-                            this.page = page;
-                            this.nav_open = false;
-                            this.last_event.clear();
-                            this.content_scroll
-                                .set_offset(plainui::gpui::point(px(0.0), px(0.0)));
-                            cx.notify();
-                        }
-                    });
-                })
-        });
+        let docs = Docs::new(cx);
+        let search_input = docs.filter.read(cx).text_input();
         let name_input = cx.new(|cx| TextInputState::new(cx).placeholder("Type something…"));
         let icon_search_input =
             cx.new(|cx| TextInputState::new(cx).placeholder("Search icons by name…"));
@@ -1588,17 +1321,11 @@ impl Showcase {
         let initial_page = std::env::var("PLAINUI_SHOWCASE_PAGE")
             .ok()
             .and_then(|name| {
-                Page::GUIDE
-                    .iter()
-                    .chain(Page::FOUNDATION.iter())
-                    .chain(Page::COMPONENTS.iter())
-                    .chain(Page::OVERLAY_COMPONENTS.iter())
-                    .chain(std::iter::once(&Page::Accessibility))
-                    .find(|page| page.label().eq_ignore_ascii_case(name.trim()))
-                    .copied()
+                Page::all().find(|page| page.label().eq_ignore_ascii_case(name.trim()))
             })
-            .unwrap_or(Page::Button);
+            .unwrap_or(Page::ComponentsOverview);
         Showcase {
+            docs,
             page: initial_page,
             theme,
             search_input,
@@ -1835,36 +1562,6 @@ impl Showcase {
         }
     }
 
-    pub(crate) fn page_header(&self, page: Page) -> Div {
-        let theme = &self.theme;
-        div()
-            .flex()
-            .flex_col()
-            .gap(theme.tokens.spacing(1.5))
-            .child(
-                div()
-                    .typography_token(
-                        &theme.tokens,
-                        TextSize::TwoXl,
-                        Weight::SemiBold,
-                        LineHeight::Snug,
-                    )
-                    .text_theme(theme, SemanticColor::Foreground)
-                    .child(page.label()),
-            )
-            .child(
-                div()
-                    .typography_token(
-                        &theme.tokens,
-                        TextSize::Base,
-                        Weight::Normal,
-                        LineHeight::Normal,
-                    )
-                    .text_theme(theme, SemanticColor::MutedForeground)
-                    .child(page.description()),
-            )
-    }
-
     pub(crate) fn section(&self, title: &str, body: impl IntoElement) -> Div {
         let theme = &self.theme;
         div()
@@ -1886,378 +1583,72 @@ impl Showcase {
     }
 
     pub(crate) fn preview(&self, body: impl IntoElement) -> Div {
-        let theme = &self.theme;
         div()
-            .self_start()
-            .max_w(px(900.0))
-            .flex()
-            .flex_col()
-            .gap(theme.tokens.spacing(4.0))
-            .p(theme.tokens.spacing(5.0))
-            .rounded_token(&theme.tokens, plainui::tokens::Radius::Lg)
-            .border_1()
-            .border_theme(theme, SemanticColor::Border)
-            .bg(theme.colors.get(SemanticColor::Surface))
-            .child(body)
+            .max_w_full()
+            .child(Card::new().theme(self.theme.clone()).child(body))
     }
 
-    fn nav_item(&self, cx: &mut Context<Self>, page: Page) -> Stateful<Div> {
-        let theme = self.theme.clone();
-        let active = self.page == page;
-        let weak = Self::weak(cx);
-        let scroll = self.content_scroll.clone();
-        let label = page.label();
-        div()
-            .id((label, 0_usize))
-            .w_full()
-            .flex()
-            .items_center()
-            .px(theme.tokens.spacing(2.5))
-            .py(theme.tokens.spacing(1.5))
-            .rounded_token(&theme.tokens, plainui::tokens::Radius::Sm)
-            .cursor(CursorStyle::PointingHand)
-            .when(active, |item| {
-                item.bg(Hsla {
-                    a: 0.14,
-                    ..theme.colors.primary
-                })
-            })
-            .hover(|style| style.bg(theme.colors.get(SemanticColor::Muted)))
-            .child(
+    #[allow(clippy::too_many_lines)] // Exhaustive dispatch for every live page.
+    pub(crate) fn page_content(&mut self, cx: &mut Context<Self>) -> Div {
+        match self.page {
+            Page::ComponentsOverview => self.directory(cx),
+            Page::FieldGroup => self.preview(
+                FieldGroup::new()
+                    .title("Profile")
+                    .child(Field::new("Name").control(self.name_input.clone()))
+                    .child(Field::new("Email").control(self.field_input.clone())),
+            ),
+            Page::Collapsible => self.preview(
+                Collapsible::uncontrolled(
+                    "details",
+                    "Delivery details",
+                    self.collapsible_handle.clone(),
+                )
+                .child(Label::new("Free shipping on all orders.")),
+            ),
+            Page::SelectableText => self.preview(self.selectable_para.clone()),
+            Page::TypographyText => self.preview(
                 div()
-                    .typography_token(
-                        &theme.tokens,
-                        TextSize::Sm,
-                        if active {
-                            Weight::SemiBold
-                        } else {
-                            Weight::Normal
-                        },
-                        LineHeight::Snug,
-                    )
-                    .text_theme(
-                        &theme,
-                        if active {
-                            SemanticColor::Primary
-                        } else {
-                            SemanticColor::MutedForeground
-                        },
-                    )
-                    .child(label),
-            )
-            .on_click(move |_event: &ClickEvent, _window, app| {
-                let _ = weak.update(app, |this, cx| {
-                    this.page = page;
-                    this.nav_open = false;
-                    this.last_event.clear();
-                    scroll.set_offset(point(px(0.0), px(0.0)));
-                    cx.notify();
-                });
-            })
-    }
-
-    fn sidebar(&mut self, cx: &mut Context<Self>) -> Div {
-        let theme = self.theme.clone();
-        let raw_query = self.search_input.read(cx).value().to_string();
-        let query = normalize_search(&raw_query);
-        let matches = |page: Page| page_matches_query(page, &query);
-        let mut nav = div().flex().flex_col().gap(theme.tokens.spacing(0.5));
-        for (caption, pages) in [
-            ("Actions", &Page::ACTIONS[..]),
-            ("Inputs", &Page::INPUTS[..]),
-            ("Selection", &Page::SELECTION[..]),
-            ("Date and Time", &Page::DATE_TIME[..]),
-            ("Navigation", &Page::NAVIGATION[..]),
-            ("Display", &Page::DISPLAY[..]),
-            ("Color", &Page::COLOR[..]),
-            ("Feedback", &Page::FEEDBACK[..]),
-            ("Floating UI", &Page::FLOATING_UI[..]),
-            ("Data", &Page::DATA[..]),
-            ("Layout", &Page::LAYOUT[..]),
-            ("Media", &Page::MEDIA[..]),
-            ("Interaction", &Page::INTERACTION[..]),
-        ] {
-            if !pages.iter().any(|page| matches(*page)) {
-                continue;
-            }
-            nav = nav.child(
-                div()
-                    .px(theme.tokens.spacing(2.5))
-                    .pt(theme.tokens.spacing(4.0))
-                    .pb(theme.tokens.spacing(1.0))
-                    .typography_token(
-                        &theme.tokens,
-                        TextSize::Sm,
-                        Weight::SemiBold,
-                        LineHeight::Snug,
-                    )
-                    .text_theme(&theme, SemanticColor::MutedForeground)
-                    .child(caption),
-            );
-            for page in pages.iter().copied() {
-                if matches(page) {
-                    nav = nav.child(self.nav_item(cx, page));
-                }
-            }
-        }
-        div()
-            .w(px(256.0))
-            .h_full()
-            .flex()
-            .flex_col()
-            .border_r_1()
-            .border_theme(&theme, SemanticColor::Border)
-            .bg(theme.colors.get(SemanticColor::Surface))
-            .child(
-                div()
-                    .px(theme.tokens.spacing(3.0))
-                    .pt(theme.tokens.spacing(3.0))
-                    .pb(theme.tokens.spacing(2.0))
-                    .typography_token(
-                        &theme.tokens,
-                        TextSize::Lg,
-                        Weight::SemiBold,
-                        LineHeight::Snug,
-                    )
-                    .text_theme(&theme, SemanticColor::Foreground)
-                    .child("Components"),
-            )
-            .child(
-                div()
-                    .px(theme.tokens.spacing(3.0))
-                    .pb(theme.tokens.spacing(3.0))
-                    .child(self.search_input.clone()),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .relative()
-                    .child(
-                        div()
-                            .id("showcase-component-nav-viewport")
-                            .absolute()
-                            .inset_0()
-                            .pr(px(14.0))
-                            .overflow_y_scroll()
-                            .track_scroll(&self.nav_scroll.clone())
-                            .child(
-                                div()
-                                    .px(theme.tokens.spacing(2.0))
-                                    .pb(theme.tokens.spacing(4.0))
-                                    .child(nav),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .absolute()
-                            .top_0()
-                            .right_0()
-                            .bottom_0()
-                            .w(px(14.0))
-                            .bg(theme.colors.get(SemanticColor::Muted))
-                            .child(
-                                Scrollbar::vertical(
-                                    "showcase-component-nav-scrollbar",
-                                    self.nav_scroll.clone(),
-                                )
-                                .theme(theme.clone())
-                                .visibility(ScrollbarVisibility::Always)
-                                .thickness(px(12.0)),
-                            ),
-                    ),
-            )
-    }
-
-    #[allow(clippy::too_many_lines)] // header assembly in one pass
-    fn header(&self, cx: &mut Context<Self>, narrow: bool) -> Div {
-        let theme = &self.theme;
-        let mode = theme.mode;
-        let density = theme.tokens.density;
-        let mut title = div()
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap(theme.tokens.spacing(2.5));
-        if narrow {
-            let weak_nav = Self::weak(cx);
-            title = title.child(
-                Button::with_id("showcase-nav-toggle", "Menu")
-                    .size(ButtonSize::Sm)
-                    .variant(ButtonVariant::Ghost)
-                    .on_click(move |_event, _window, app| {
-                        let _ = weak_nav.update(app, |this, cx| {
-                            this.nav_open = !this.nav_open;
-                            cx.notify();
-                        });
-                    }),
-            );
-        }
-        div()
-            .flex()
-            .flex_row()
-            .items_center()
-            .justify_between()
-            .gap(theme.tokens.spacing(4.0))
-            .px(theme.tokens.spacing(5.0))
-            .py(theme.tokens.spacing(3.0))
-            .border_b_1()
-            .border_theme(theme, SemanticColor::Border)
-            .bg(theme.colors.get(SemanticColor::Surface))
-            .child(
-                title
-                    .flex()
-                    .flex_row()
-                    .items_baseline()
-                    .gap(theme.tokens.spacing(2.5))
-                    .child(
-                        div()
-                            .typography_token(
-                                &theme.tokens,
-                                TextSize::Lg,
-                                Weight::SemiBold,
-                                LineHeight::Snug,
-                            )
-                            .text_theme(theme, SemanticColor::Foreground)
-                            .child("PlainUI"),
-                    ),
-            )
-            .child({
-                // Appearance popover: mode, density, accent and
-                // reset in one compact surface (Design System 2.0).
-                let mut panel = div()
                     .flex()
                     .flex_col()
-                    .gap(theme.tokens.spacing(3.0))
-                    .w(px(260.0));
-                let heading = |text: &'static str| {
-                    div()
-                        .typography_token(
-                            &theme.tokens,
-                            TextSize::Sm,
-                            Weight::SemiBold,
-                            LineHeight::Snug,
-                        )
-                        .text_theme(theme, SemanticColor::MutedForeground)
-                        .child(text)
-                };
-                // Mode
-                let mut mode_row = div().flex().flex_row().gap(theme.tokens.spacing(1.5));
-                for (label, target) in [
-                    ("Light", Some(ThemeMode::Light)),
-                    ("Dark", Some(ThemeMode::Dark)),
-                    ("System", None),
-                ] {
-                    let weak_mode = Self::weak(cx);
-                    mode_row = mode_row.child(
-                        Button::with_id(format!("appearance-mode-{label}"), label)
-                            .size(ButtonSize::Sm)
-                            .variant(if target == Some(mode) {
-                                ButtonVariant::Solid
-                            } else {
-                                ButtonVariant::Ghost
-                            })
-                            .on_click(move |_event, _window, app| {
-                                let _ = weak_mode.update(app, |this, cx| {
-                                    let resolved = target.unwrap_or_else(|| Theme::system(cx).mode);
-                                    let next = showcase_theme(resolved).with_density(density);
-                                    this.apply_theme(&next, cx);
-                                });
-                            }),
-                    );
-                }
-                panel = panel.child(heading("Mode")).child(mode_row);
-                // Density
-                let mut density_row = div().flex().flex_row().gap(theme.tokens.spacing(1.5));
-                for (label, d) in [
-                    ("Compact", plainui::tokens::Density::Compact),
-                    ("Default", plainui::tokens::Density::Comfortable),
-                    ("Spacious", plainui::tokens::Density::Spacious),
-                ] {
-                    let weak_density = Self::weak(cx);
-                    density_row = density_row.child(
-                        Button::with_id(format!("appearance-density-{label}"), label)
-                            .size(ButtonSize::Sm)
-                            .variant(if density == d {
-                                ButtonVariant::Solid
-                            } else {
-                                ButtonVariant::Ghost
-                            })
-                            .on_click(move |_event, _window, app| {
-                                let _ = weak_density.update(app, |this, cx| {
-                                    let next = showcase_theme(this.theme.mode).with_density(d);
-                                    this.apply_theme(&next, cx);
-                                });
-                            }),
-                    );
-                }
-                panel = panel.child(heading("Density")).child(density_row);
-                // Accent
-                let mut accent_row = div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap(theme.tokens.spacing(2.0));
-                for (name, hue) in [
-                    ("blue", 0.58_f32),
-                    ("indigo", 0.72),
-                    ("violet", 0.78),
-                    ("green", 0.38),
-                    ("orange", 0.07),
-                    ("rose", 0.96),
-                ] {
-                    let weak_accent = Self::weak(cx);
-                    let accent = Hsla {
-                        h: hue,
-                        s: 0.65,
-                        l: 0.55,
-                        a: 1.0,
-                    };
-                    accent_row = accent_row.child(
-                        div()
-                            .id(format!("appearance-accent-{name}"))
-                            .w(px(16.0))
-                            .h(px(16.0))
-                            .rounded_full()
-                            .bg(accent)
-                            .cursor(CursorStyle::PointingHand)
-                            .on_click(move |_event, _window, app| {
-                                let _ = weak_accent.update(app, |this, cx| {
-                                    let next = this.theme.clone().with_accent(accent);
-                                    this.apply_theme(&next, cx);
-                                });
-                            }),
-                    );
-                }
-                panel = panel.child(heading("Accent")).child(accent_row);
-                // Reset (default dark theme, comfortable density)
-                let weak_reset = Self::weak(cx);
-                panel = panel.child(
-                    div().flex().flex_row().justify_end().child(
-                        Button::with_id("appearance-reset", "Reset")
-                            .size(ButtonSize::Sm)
-                            .variant(ButtonVariant::Ghost)
-                            .on_click(move |_event, _window, app| {
-                                let _ = weak_reset.update(app, |this, cx| {
-                                    let next = showcase_theme(ThemeMode::Dark)
-                                        .with_density(plainui::tokens::Density::Comfortable);
-                                    this.apply_theme(&next, cx);
-                                });
-                            }),
-                    ),
-                );
-                Popover::new()
-                    .trigger(
-                        Button::with_id("showcase-appearance", "Appearance").size(ButtonSize::Sm),
-                    )
-                    .header(Label::new("Appearance").theme(theme.clone()))
-                    .content(panel)
-                    .theme(theme.clone())
-            })
-    }
-
-    fn page_content(&mut self, cx: &mut Context<Self>) -> Div {
-        match self.page {
+                    .gap_2()
+                    .child(Typography::new("Documentation").variant(TypographyVariant::Heading))
+                    .child(Typography::new("A short paragraph of body text.")),
+            ),
+            Page::CodeBlock => self.preview(crate::pages::helpers::snippet(
+                &self.theme,
+                "let n = 42;\nlet doubled = n * 2;",
+            )),
+            Page::TextLink => self.preview(
+                TextLink::new("docs-link-example", "View docs").on_click(|_, cx| {
+                    let _ = notify_toast(cx, ToastData::info("Link activated"));
+                }),
+            ),
+            Page::Callout => self.preview(
+                Callout::new(CalloutVariant::Info)
+                    .title("Tip")
+                    .child(Label::new("Press Ctrl+K to search.")),
+            ),
+            Page::Scrollbar => self.scrollbar_example(),
+            Page::VirtualList => self.preview(
+                div().h(px(240.0)).child(
+                    VirtualList::new("virtual-rows", 1000, 32.0)
+                        .scroll_handle(self.virtual_scroll.clone())
+                        .item(|i, _, _| {
+                            div()
+                                .h(px(32.0))
+                                .child(format!("Row {i}"))
+                                .into_any_element()
+                        }),
+                ),
+            ),
+            Page::RichText => self.preview(
+                RichText::new()
+                    .span("Learn ")
+                    .push(TextSpan::strong("PlainUI"))
+                    .span(" with ")
+                    .push(TextSpan::emphasis("live examples.")),
+            ),
             Page::GettingStarted => self.getting_started_page(),
             Page::Configuration => self.configuration_page(cx),
             Page::Styling => self.styling_page(),
@@ -2298,7 +1689,7 @@ impl Showcase {
             Page::Textarea => self.textarea_page(cx),
             Page::Label => self.label_page(cx),
             Page::Checkbox => self.checkbox_page(cx),
-            Page::Radio => self.radio_page(cx),
+            Page::Radio | Page::RadioGroup => self.radio_page(cx),
             Page::Switch => self.switch_page(cx),
             Page::Slider => self.slider_page(cx),
             Page::Select => self.select_page(cx),
@@ -2395,62 +1786,5 @@ impl Showcase {
             Page::ColorPickerPage => self.color_picker_page(cx),
             Page::Overlays => self.overlays_page(cx),
         }
-    }
-}
-
-impl Render for Showcase {
-    #[allow(clippy::too_many_lines)] // shell assembly in one pass
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.window_id_cached = Some(window.window_handle().window_id());
-        let theme = self.theme.clone();
-        // Below 760px the sidebar becomes an overlay toggled from
-        // the header, so content keeps the full window width.
-        let narrow = window.viewport_size().width < px(760.0);
-        let mut row = div().flex_1().min_h_0().flex().flex_row().relative();
-        if !narrow {
-            row = row.child(self.sidebar(cx));
-        } else if self.nav_open {
-            row = row.child(
-                div()
-                    .absolute()
-                    .left_0()
-                    .top_0()
-                    .bottom_0()
-                    .z_index(50)
-                    .child(self.sidebar(cx)),
-            );
-        }
-        // Inputs retain the theme captured at creation. `apply_theme`
-        // updates their entities when the user switches the showcase theme.
-        div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .bg(theme.colors.get(SemanticColor::Background))
-            .text_color(theme.colors.get(SemanticColor::Foreground))
-            .child(self.header(cx, narrow))
-            .child(
-                row.child(
-                    div()
-                        .id("showcase-content-scroll")
-                        .flex_1()
-                        .min_w_0()
-                        .overflow_y_scroll()
-                        .track_scroll(&self.content_scroll.clone())
-                        .child(
-                            div()
-                                .w_full()
-                                .max_w(px(920.0))
-                                .mx_auto()
-                                .px(theme.tokens.spacing(6.0))
-                                .py(theme.tokens.spacing(6.0))
-                                .flex()
-                                .flex_col()
-                                .gap(theme.tokens.spacing(6.0))
-                                .child(self.page_header(self.page))
-                                .child(self.page_content(cx)),
-                        ),
-                ),
-            )
     }
 }

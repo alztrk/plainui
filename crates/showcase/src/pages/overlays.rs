@@ -610,7 +610,6 @@ impl Showcase {
                                 }),
                             ),
                     )
-                    .child(ToastHost::new())
             ))
             .child(self.section(
                 "Hover card",

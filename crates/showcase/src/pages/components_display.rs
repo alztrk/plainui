@@ -86,7 +86,8 @@ impl Showcase {
                             .theme(theme.clone())
                             .language("rust")
                             .show_line_numbers(true)
-                            .on_copy(move |_window, app| {
+                            .on_copy(move |window, app| {
+                                super::helpers::copied(window, app);
                                 let _ = weak_copy.update(app, |this, cx| {
                                     this.last_event = "Code copied to clipboard".to_string();
                                     cx.notify();

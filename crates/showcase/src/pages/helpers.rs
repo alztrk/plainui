@@ -8,16 +8,27 @@ use plainui::styling::TokenStyleExt;
 use plainui::theme::Theme;
 use plainui::tokens::{LineHeight, Radius, TextSize, Weight};
 
-pub(crate) fn snippet(theme: &Theme, code: &str) -> Div {
-    div()
-        .p(theme.tokens.spacing(3.0))
-        .rounded_token(&theme.tokens, Radius::Md)
-        .bg(theme.colors.get(SemanticColor::Muted))
-        .font_family("Consolas")
-        .text_size(px(12.0))
-        .text_theme(theme, SemanticColor::Foreground)
-        .plain_style(&Style::new().white_space(StyleWhiteSpace::PreWrap), theme)
-        .child(code.to_string())
+pub(crate) fn copied(_: &mut plainui::gpui::Window, cx: &mut plainui::gpui::App) {
+    let _ = notify_toast(
+        cx,
+        ToastData::success("Copied!")
+            .dedup_key("docs-copy")
+            .duration(Some(std::time::Duration::from_millis(1600))),
+    );
+}
+
+#[track_caller]
+pub(crate) fn snippet(theme: &Theme, code: &str) -> CodeBlock {
+    let language = if code.starts_with('[') || code.starts_with("schema =") {
+        "toml"
+    } else {
+        "rust"
+    };
+    CodeBlock::new(std::panic::Location::caller(), code)
+        .language(language)
+        .show_line_numbers(true)
+        .on_copy(copied)
+        .theme(theme.clone())
 }
 
 pub(crate) fn note(theme: &Theme, text: &str) -> Div {

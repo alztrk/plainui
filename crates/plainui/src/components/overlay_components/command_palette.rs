@@ -24,7 +24,7 @@ use crate::theme::{Theme, resolve_theme};
 use crate::tokens::Radius;
 use gpui::{
     App, ElementId, FocusHandle, InteractiveElement, IntoElement, KeyDownEvent, ParentElement,
-    Styled, Window, div, px,
+    ScrollHandle, StatefulInteractiveElement, Styled, Window, div, px,
 };
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -308,6 +308,7 @@ pub struct CommandPalette {
     theme: Option<Theme>,
     query: Rc<RefCell<TextEditingEngine>>,
     selected: Rc<Cell<usize>>,
+    results: Option<(ScrollHandle, gpui::Pixels)>,
     accessibility: crate::accessibility::AccessibilityInfo,
     motion: Option<(
         crate::motion::AnimationConfig,
@@ -336,6 +337,7 @@ impl CommandPalette {
             theme: None,
             query: Rc::new(RefCell::new(TextEditingEngine::new())),
             selected: Rc::new(Cell::new(0)),
+            results: None,
             accessibility: crate::accessibility::AccessibilityInfo::for_role(
                 crate::accessibility::SemanticRole::Group,
             ),
@@ -435,6 +437,31 @@ impl CommandPalette {
         self
     }
 
+    /// Keep the query, active result and scroll offset across view rebuilds.
+    /// Call while open with a stable, unique key. Omitting this on close
+    /// releases the window-local state for the next search session.
+    #[must_use]
+    pub fn scrollable_results(
+        mut self,
+        key: impl Into<ElementId>,
+        max_height: gpui::Pixels,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Self {
+        let state = window.use_keyed_state(key, cx, |_, _| {
+            (
+                self.query.clone(),
+                self.selected.clone(),
+                ScrollHandle::new(),
+            )
+        });
+        let (query, selected, scroll) = state.read(cx);
+        self.query = query.clone();
+        self.selected = selected.clone();
+        self.results = Some((scroll.clone(), max_height));
+        self
+    }
+
     /// Search placeholder text.
     #[must_use]
     pub fn placeholder(mut self, text: impl Into<String>) -> CommandPalette {
@@ -524,6 +551,7 @@ impl IntoElement for CommandPalette {
         let placeholder = self.placeholder.clone();
         let query = self.query.clone();
         let selected = self.selected.clone();
+        let results = self.results;
         let focus_handle = self.focus_handle.clone();
         let panel_styles = self.styles;
         let panel_disabled = self.disabled;
@@ -551,6 +579,7 @@ impl IntoElement for CommandPalette {
             // Search row (single-line engine: insert/backspace/arrows).
             let input_query = query.clone();
             let input_selected = selected.clone();
+            let input_results = results.clone();
             let input_items = items.clone();
             let input_on_select = on_select.clone();
             let input_actions = ctx.actions.clone();
@@ -587,6 +616,12 @@ impl IntoElement for CommandPalette {
                                 palette_matches(&input_query.borrow().content().to_string(), item)
                             })
                             .collect();
+                        let select = |index| {
+                            input_selected.set(index);
+                            if let Some((scroll, _)) = &input_results {
+                                scroll.scroll_to_item(index);
+                            }
+                        };
                         match event.keystroke.key.as_str() {
                             "escape" => {
                                 input_actions.close(window, _cx, DismissReason::Escape);
@@ -595,7 +630,7 @@ impl IntoElement for CommandPalette {
                             "down" => {
                                 if !filtered_now.is_empty() {
                                     let next = (input_selected.get() + 1) % filtered_now.len();
-                                    input_selected.set(next);
+                                    select(next);
                                     window.refresh();
                                 }
                             }
@@ -607,7 +642,7 @@ impl IntoElement for CommandPalette {
                                     } else {
                                         cur - 1
                                     };
-                                    input_selected.set(next);
+                                    select(next);
                                     window.refresh();
                                 }
                             }
@@ -625,7 +660,7 @@ impl IntoElement for CommandPalette {
                                 let caret = engine.selected_range().start;
                                 let start = engine.previous_boundary(caret);
                                 engine.replace_range(start..caret, "", false);
-                                input_selected.set(0);
+                                select(0);
                                 drop(engine);
                                 window.refresh();
                             }
@@ -646,7 +681,7 @@ impl IntoElement for CommandPalette {
                                     let mut engine = input_query.borrow_mut();
                                     let range = engine.selected_range();
                                     engine.replace_range(range, ch, false);
-                                    input_selected.set(0);
+                                    select(0);
                                     drop(engine);
                                     window.refresh();
                                 }
@@ -723,7 +758,16 @@ impl IntoElement for CommandPalette {
                     row_semantic,
                 ));
             }
-            col = col.child(list);
+            col = if let Some((handle, height)) = &results {
+                col.child(
+                    list.id("palette-results")
+                        .max_h(*height)
+                        .overflow_y_scroll()
+                        .track_scroll(handle),
+                )
+            } else {
+                col.child(list)
+            };
             let col = panel_styles.effective(panel_disabled).apply(col, theme);
             let opacity = ctx.opacity;
             if opacity < 0.999 {

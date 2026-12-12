@@ -2,13 +2,37 @@
 
 use super::helpers::caption;
 use crate::app::Showcase;
-use plainui::gpui::{Context, Div, IntoElement, ParentElement, Styled, div, px};
+use plainui::gpui::{
+    Context, Div, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement,
+    Styled, div, px,
+};
 use plainui::prelude::*;
 use plainui::semantic::SemanticColor;
 use plainui::styling::TokenStyleExt;
 use plainui::tokens::{LineHeight, TextSize, Weight};
 
 impl Showcase {
+    pub(crate) fn scrollbar_example(&self) -> Div {
+        let scroll = &self.docs.example_scroll;
+        let rows = (1..=24).map(|n| div().py_2().child(format!("Item {n}")));
+        self.preview(
+            div()
+                .flex()
+                .h(px(180.0))
+                .child(
+                    div()
+                        .id("scroll-example")
+                        .flex_1()
+                        .overflow_y_scroll()
+                        .track_scroll(scroll)
+                        .children(rows),
+                )
+                .child(
+                    Scrollbar::vertical("scroll-example-bar", scroll.clone())
+                        .visibility(ScrollbarVisibility::Always),
+                ),
+        )
+    }
     pub(crate) fn dragdrop_page(&self, cx: &mut Context<Self>) -> Div {
         let theme = self.theme.clone();
         let target_border = theme.colors.get(SemanticColor::Border);

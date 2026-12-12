@@ -62,11 +62,12 @@ impl Showcase {
                             div().flex_1().min_w(px(320.0)).child(
                                 CodeBlock::new(
                                     "button-live-code",
-                                    "Button::new(\"Save changes\")\n    .on_click(on_save)",
+                                    "Button::new(\"Save changes\")\n    .tooltip(\"Save the current document\")",
                                 )
                                 .theme(theme.clone())
                                 .language("rust")
-                                .show_line_numbers(true),
+                                .show_line_numbers(true)
+                                .on_copy(super::helpers::copied),
                             ),
                         )
                         .child(

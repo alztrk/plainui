@@ -1,16 +1,8 @@
-//! PlainUI Showcase — a sade, docs-style native GPUI component gallery.
-//!
-//! Layout: fixed header (brand, version, theme switch), a scrollable
-//! left navigation with live search (Foundation + Components), and a
-//! wide scrolling preview area with one page per component/foundation
-//! topic. Every preview is a real PlainUI component driven by the
-//! current theme; helper views here are showcase-local scaffolding, not
-//! library components. No HTML/CSS/JS, no WebView, no third-party UI
-//! library.
-// This is a binary crate; its internal page enum needs no rustdoc.
-
+//! Native PlainUI docs, component directory and interactive examples.
 mod app;
 mod custom_editor;
+mod docs;
+mod docs_catalog;
 #[cfg(feature = "headless-check")]
 mod headless_check;
 mod pages;

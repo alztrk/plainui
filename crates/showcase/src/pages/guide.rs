@@ -44,7 +44,7 @@ impl Showcase {
             ))
             .child(self.section(
                 "Initialization (zero-config)",
-                snippet(theme, "use plainui::prelude::*;\n\nfn main() {\n    Application::new()\n        .with_assets(PlainUiAssets::new())\n        .run(|cx| {\n            let _ = PlainUI::init(cx); // plainui.toml discovery, see Configuration\n            // … open windows as usual\n        });\n}"),
+                snippet(theme, "use plainui::prelude::*;\n\nfn main() {\n    gpui_platform::application()\n        .with_assets(PlainUiAssets::new())\n        .run(|cx| {\n            if let Err(error) = PlainUI::builder().init() {\n                eprintln!(\"{error}\");\n                return;\n            }\n            plainui::components::bind_text_input_keys(cx);\n            // Open the application window here.\n        });\n}"),
             ))
             .child(self.section(
                 "Prelude & minimal usage",
@@ -52,7 +52,7 @@ impl Showcase {
                     .flex()
                     .flex_col()
                     .gap(theme.tokens.spacing(3.0))
-                    .child(snippet(theme, "use plainui::prelude::*;\n\nButton::new(\"Save\")\n    .tooltip(\"Save changes\")\n    .on_click(save_handler)"))
+                    .child(snippet(theme, "use plainui::prelude::*;\n\nButton::new(\"Save\")\n    .tooltip(\"Save changes\")"))
                     .child(
                         div()
                             .flex()
@@ -72,7 +72,7 @@ impl Showcase {
                     .flex()
                     .flex_col()
                     .gap(theme.tokens.spacing(3.0))
-                    .child(snippet(theme, "Button::new(\"Save\")\n    .variant(ButtonVariant::Secondary)\n    .size(ButtonSize::Lg)\n    .disabled(false)\n    .tooltip(SAVE_TOOLTIP)"))
+                    .child(snippet(theme, "Button::new(\"Save\")\n    .variant(ButtonVariant::Secondary)\n    .size(ButtonSize::Lg)\n    .disabled(false)\n    .tooltip(\"Save changes\")"))
                     .child(
                         Button::new("Standard")
                             .variant(ButtonVariant::Secondary)
@@ -494,24 +494,13 @@ impl Showcase {
         ];
         let color_role = color_roles[self.icon_color_index.min(color_roles.len() - 1)];
         let stroke_supported = supports_stroke(pack, style);
-        let pascal = |name: &str| -> String {
-            name.split('-')
-                .map(|part| {
-                    let mut chars = part.chars();
-                    match chars.next() {
-                        Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
-                        None => String::new(),
-                    }
-                })
-                .collect()
-        };
         let cells: Vec<gpui::AnyElement> = page_names
             .iter()
             .map(|name| {
                 let icon = PackIcon::new(pack, name, style);
-                let snippet_text = format!("Icon::new({}::{})", pack.name(), pascal(name));
+                let snippet_cell =
+                    format!("Icon::from(PackIcon::new(IconPack::{pack:?}, {name:?}, {style:?}))");
                 let weak_cell = weak.clone();
-                let snippet_cell = snippet_text.clone();
                 div()
                     .id((
                         "icon-cell",
@@ -524,7 +513,8 @@ impl Showcase {
                     .items_center()
                     .gap(theme.tokens.spacing(1.0))
                     .cursor(gpui::CursorStyle::PointingHand)
-                    .on_click(move |_event, _window, app| {
+                    .on_click(move |_event, window, app| {
+                        super::helpers::copied(window, app);
                         let _ = weak_cell.update(app, |this, cx| {
                             this.last_event = format!("Copied: {snippet_cell}");
                             cx.notify();
@@ -813,7 +803,7 @@ impl Showcase {
                     )
                     .child(snippet(
                         theme,
-                        "use plainui::prelude::*;\nuse plainui::icons::lucide::*;\n\nIcon::new(Search)\nButton::new(\"Save\").icon(Save)\nIcon::new(Heart.size(20.0))\nconst FAVORITE: IconConfig = IconConfig::new().size(24.0);\n\nPlainUIConfig::new().icons(IconPack::Lucide)\n// TOML: [icons] pack = \"lucide\"  ·  [icons.semantic] search = \"tabler:search\"",
+                        "use plainui::prelude::*;\nuse plainui::icons::lucide;\n\nlet search = Icon::from(lucide::Search);\nlet save = Button::new(\"Save\").icon(Icon::from(lucide::Save));\nlet favorite = Icon::from(lucide::Heart).size(20.0);",
                     )),
             ))
     }

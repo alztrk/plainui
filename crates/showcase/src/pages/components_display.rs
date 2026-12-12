@@ -9,6 +9,7 @@ use plainui::styling::TokenStyleExt;
 use plainui::tokens::{IconSize, LineHeight, TextSize, Weight};
 
 impl Showcase {
+    #[allow(clippy::too_many_lines)] // declarative page composition
     pub(crate) fn textcontent_page(&self, cx: &mut Context<Self>) -> Div {
         let theme = self.theme.clone();
         let weak_link = Self::weak(cx);
@@ -133,6 +134,7 @@ impl Showcase {
             )
     }
 
+    #[allow(clippy::too_many_lines)] // declarative page composition
     pub(crate) fn badge_page(&self) -> Div {
         let theme = &self.theme;
         let mut variants = Vec::new();

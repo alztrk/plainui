@@ -9,6 +9,7 @@ use plainui::styling::TokenStyleExt;
 use plainui::tokens::{LineHeight, Radius, ShadowLevel, TextSize, Weight};
 
 impl Showcase {
+    #[allow(clippy::too_many_lines)] // declarative page composition
     pub(crate) fn motion_page(&self, cx: &mut Context<Self>) -> Div {
         let theme = &self.theme;
         let weak_toggle = Self::weak(cx);
@@ -378,6 +379,7 @@ impl Showcase {
             ))
     }
 
+    #[allow(clippy::too_many_lines)] // declarative page composition
     pub(crate) fn effects_page(&self) -> Div {
         let theme = &self.theme;
         let caps = EffectCapabilities::current();

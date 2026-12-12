@@ -642,25 +642,23 @@ impl Showcase {
     }
 
     pub(crate) fn file_explorer_page(&self) -> Div {
-        let mut entries: Vec<FileEntry> = std::fs::read_dir(".")
-            .map(|read| {
-                read.flatten()
-                    .take(14)
-                    .map(|entry| {
-                        let path = entry.path();
-                        let is_dir = path.is_dir();
-                        let metadata = entry.metadata().ok();
-                        FileEntry::new(
-                            entry.file_name().to_string_lossy().into_owned(),
-                            path,
-                            is_dir,
-                            metadata.as_ref().map(|m| m.len()),
-                            metadata.and_then(|m| m.modified().ok()),
-                        )
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        let mut entries: Vec<FileEntry> = std::fs::read_dir(".").map_or_default(|read| {
+            read.flatten()
+                .take(14)
+                .map(|entry| {
+                    let path = entry.path();
+                    let is_dir = path.is_dir();
+                    let metadata = entry.metadata().ok();
+                    FileEntry::new(
+                        entry.file_name().to_string_lossy().into_owned(),
+                        path,
+                        is_dir,
+                        metadata.as_ref().map(std::fs::Metadata::len),
+                        metadata.and_then(|m| m.modified().ok()),
+                    )
+                })
+                .collect()
+        });
         entries.sort_by(|a, b| b.is_dir.cmp(&a.is_dir).then_with(|| a.name.cmp(&b.name)));
         self.shell(
             self.section(

@@ -16,6 +16,7 @@ use crate::custom_editor::{CustomEditor, IconGlyphView};
 
 /// Showcase page (foundation topics + one page per component).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[allow(clippy::enum_variant_names)] // names mirror components; Debug labels are headless-check page keys
 pub enum Page {
     // Guide
     GettingStarted,
@@ -441,6 +442,7 @@ impl Page {
     ];
 
     #[must_use]
+    #[allow(clippy::too_many_lines)] // one match arm per page
     pub const fn label(self) -> &'static str {
         match self {
             Page::GettingStarted => "Getting Started",
@@ -583,6 +585,7 @@ impl Page {
     }
 
     #[must_use]
+    #[allow(clippy::too_many_lines)] // one match arm per page
     pub const fn description(self) -> &'static str {
         match self {
             Page::GettingStarted => {
@@ -778,7 +781,7 @@ impl Page {
 /// compare equal.
 fn normalize_search(text: &str) -> String {
     text.chars()
-        .filter(|ch| ch.is_ascii_alphanumeric())
+        .filter(char::is_ascii_alphanumeric)
         .flat_map(char::to_lowercase)
         .collect()
 }
@@ -871,6 +874,7 @@ fn page_aliases(page: Page) -> &'static [&'static str] {
     }
 }
 
+#[allow(clippy::too_many_lines)] // theme assembly in one pass
 fn showcase_theme(mode: ThemeMode) -> Theme {
     use SemanticColor::{
         Accent, AccentForeground, Background, Border, Destructive, DestructiveForeground, Disabled,
@@ -1211,6 +1215,7 @@ pub struct Showcase {
 }
 
 impl Showcase {
+    #[allow(clippy::too_many_lines)] // demo state assembly in one pass
     pub(crate) fn new(cx: &mut Context<Self>) -> Showcase {
         let theme = showcase_theme(ThemeMode::Dark);
         plainui::theme::set_global_theme(theme.clone());
@@ -1261,7 +1266,7 @@ impl Showcase {
                         return;
                     }
                     let _ = search_weak.update(app, |this, cx| {
-                        let order: Vec<Page> = Page::COMPONENTS.iter().copied().collect();
+                        let order: Vec<Page> = Page::COMPONENTS.to_vec();
                         let target = order
                             .iter()
                             .find(|page| normalize_search(page.label()) == query)
@@ -1346,7 +1351,7 @@ impl Showcase {
         let counter_signal = Signal::new(0i32);
         let doubled_signal = counter_signal.derive(|n| *n * 2);
         let persist_store = std::rc::Rc::new(MemoryStore::new());
-        let _counter_binding = Some(persist_signal(
+        let counter_binding = Some(persist_signal(
             &counter_signal,
             persist_store.clone(),
             "demo.counter",
@@ -1391,7 +1396,7 @@ impl Showcase {
             let allowed = admin_allowed.clone();
             router.add_guard(move |_from, to| to != "/admin" || allowed.get());
         }
-        let _router_binding = Some(persist_router(
+        let router_binding = Some(persist_router(
             &router,
             persist_store.clone(),
             "demo.route",
@@ -1469,7 +1474,7 @@ impl Showcase {
             let _skipped = global_registry().bind_keys(cx);
         }
         let dnd_session = DragSession::<String>::new();
-        let _dnd_binding = Some(dnd_session.hover.bind_view(Self::weak(cx)));
+        let dnd_binding = Some(dnd_session.hover.bind_view(Self::weak(cx)));
         let dnd_basket: std::rc::Rc<std::cell::RefCell<Vec<String>>> =
             std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
         let dnd_favorites: std::rc::Rc<std::cell::RefCell<Vec<String>>> =
@@ -1513,7 +1518,7 @@ impl Showcase {
                 .max_length(24)
         });
         let editable_text = cx.new(|cx| EditableTextState::new(cx, "Inline editable title"));
-        let hotkey_input = cx.new(|cx| HotkeyInputState::new(cx));
+        let hotkey_input = cx.new(HotkeyInputState::new);
         let file_input = cx.new(|cx| FileInputState::new(cx).multiple(true));
         let tree_select = cx.new(|cx| {
             TreeSelectState::new(
@@ -1719,7 +1724,7 @@ impl Showcase {
             dnd_session,
             dnd_basket,
             dnd_favorites,
-            _dnd_binding,
+            _dnd_binding: dnd_binding,
             counter_signal,
             doubled_signal,
             translator,
@@ -1755,8 +1760,8 @@ impl Showcase {
             router,
             admin_allowed,
             persist_store,
-            _router_binding,
-            _counter_binding,
+            _router_binding: router_binding,
+            _counter_binding: counter_binding,
             form,
             form_name,
             form_age,
@@ -1956,6 +1961,7 @@ impl Showcase {
             })
     }
 
+    #[allow(clippy::too_many_lines)] // sidebar assembly in one pass
     fn sidebar(&mut self, cx: &mut Context<Self>) -> Div {
         let theme = self.theme.clone();
         let raw_query = self.search_input.read(cx).value().to_string();
@@ -2256,6 +2262,7 @@ impl Showcase {
             })
     }
 
+    #[allow(clippy::too_many_lines)] // page-dispatch assembly in one pass
     fn page_content(&mut self, cx: &mut Context<Self>) -> Div {
         match self.page {
             Page::GettingStarted => self.getting_started_page(),

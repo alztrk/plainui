@@ -253,6 +253,7 @@ impl Showcase {
             ))
     }
 
+    #[allow(clippy::too_many_lines)] // declarative page composition
     pub(crate) fn layout_page(&self) -> Div {
         let theme = &self.theme;
         div()
@@ -464,7 +465,9 @@ impl Showcase {
             ))
     }
 
+    #[allow(clippy::too_many_lines)] // declarative page composition
     pub(crate) fn icons_page(&self, cx: &mut Context<Self>) -> Div {
+        const PAGE_SIZE: usize = 96;
         let theme = &self.theme;
         let weak = Self::weak(cx);
         let pack = self.icon_pack;
@@ -482,7 +485,6 @@ impl Showcase {
             .copied()
             .filter(|name| query.is_empty() || name.contains(&query))
             .collect();
-        const PAGE_SIZE: usize = 96;
         let page_count = filtered.len().div_ceil(PAGE_SIZE).max(1);
         let page = self.icon_page.min(page_count - 1);
         let page_names = &filtered[page * PAGE_SIZE..((page + 1) * PAGE_SIZE).min(filtered.len())];

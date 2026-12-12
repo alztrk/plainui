@@ -485,6 +485,7 @@ impl Showcase {
             )
     }
 
+    #[allow(clippy::too_many_lines)] // declarative page composition
     pub(crate) fn input_page(&self, cx: &mut Context<Self>) -> Div {
         let theme = self.theme.clone();
         // Password expands downward in place (no separate area):
@@ -863,6 +864,7 @@ impl Showcase {
             )
     }
 
+    #[allow(clippy::too_many_lines)] // declarative page composition
     pub(crate) fn slider_page(&self, cx: &mut Context<Self>) -> Div {
         let theme = self.theme.clone();
         let weak = Self::weak(cx);
@@ -1113,6 +1115,7 @@ impl Showcase {
             )
     }
 
+    #[allow(clippy::too_many_lines)] // declarative page composition
     pub(crate) fn select_page(&self, cx: &mut Context<Self>) -> Div {
         let theme = self.theme.clone();
         let weak = Self::weak(cx);
@@ -1269,12 +1272,7 @@ impl Showcase {
                                     .text_theme(&theme, SemanticColor::MutedForeground)
                                     .child(format!(
                                         "Selected: {}",
-                                        self.multiselect_handle
-                                            .get()
-                                            .iter()
-                                            .copied()
-                                            .collect::<Vec<_>>()
-                                            .join(", ")
+                                        self.multiselect_handle.get().clone().join(", ")
                                     )),
                             ),
                     ),

@@ -8,6 +8,7 @@ use plainui::styling::TokenStyleExt;
 use plainui::tokens::{LineHeight, TextSize, Weight};
 
 impl Showcase {
+    #[allow(clippy::too_many_lines)] // declarative page composition
     pub(crate) fn accordion_page(&self, cx: &mut Context<Self>) -> Div {
         let theme = self.theme.clone();
         let weak = Self::weak(cx);
@@ -116,6 +117,7 @@ impl Showcase {
             )
     }
 
+    #[allow(clippy::too_many_lines)] // declarative page composition
     pub(crate) fn tabs_page(&self, cx: &mut Context<Self>) -> Div {
         let theme = self.theme.clone();
         let weak = Self::weak(cx);

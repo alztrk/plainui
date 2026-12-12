@@ -99,6 +99,7 @@ impl Showcase {
             ))
     }
 
+    #[allow(clippy::too_many_lines)] // declarative page composition
     pub(crate) fn utilities_page(&self, cx: &mut Context<Self>) -> Div {
         let theme = &self.theme;
         let weak_observed = Self::weak(cx);
@@ -592,6 +593,7 @@ impl Showcase {
             ))
     }
 
+    #[allow(clippy::too_many_lines)] // declarative page composition
     pub(crate) fn compositions_page(&self, cx: &mut Context<Self>) -> Div {
         let theme = &self.theme;
         let weak_save = Self::weak(cx);
@@ -1051,6 +1053,7 @@ impl Showcase {
     /// shader materials, and capability/diagnostic reporting.
     /// Static demos schedule no frames; nothing here is a
     /// glass material demo.
+    #[allow(clippy::too_many_lines)] // declarative page composition
     pub(crate) fn reactive_page(&self, cx: &mut Context<Self>) -> Div {
         let theme = &self.theme;
         let weak_inc = Self::weak(cx);
@@ -1240,6 +1243,7 @@ impl Showcase {
             )
     }
 
+    #[allow(clippy::too_many_lines)] // declarative page composition
     pub(crate) fn routing_page(&self, cx: &mut Context<Self>) -> Div {
         let theme = &self.theme;
         let weak_nav = Self::weak(cx);
@@ -1439,22 +1443,17 @@ impl Showcase {
             std::sync::Arc::new(embedded),
             std::sync::Arc::new(memory),
         ]);
-        let loaded = chain
-            .load("demo/hello.txt")
-            .ok()
-            .flatten()
-            .map(|bytes| String::from_utf8_lossy(&bytes).trim().to_string())
-            .unwrap_or_else(|| "(missing)".to_string());
-        let listed = chain
-            .list("demo/")
-            .map(|entries| {
-                entries
-                    .iter()
-                    .map(|entry| entry.as_ref())
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            })
-            .unwrap_or_default();
+        let loaded = chain.load("demo/hello.txt").ok().flatten().map_or_else(
+            || "(missing)".to_string(),
+            |bytes| String::from_utf8_lossy(&bytes).trim().to_string(),
+        );
+        let listed = chain.list("demo/").map_or_default(|entries| {
+            entries
+                .iter()
+                .map(std::convert::AsRef::as_ref)
+                .collect::<Vec<_>>()
+                .join(", ")
+        });
         let locale = self.translator.locale();
         let locale_button = |label: &'static str, tag: &'static str| {
             let weak_locale = weak_locale.clone();
@@ -1638,6 +1637,7 @@ impl Showcase {
             .child(systems)
     }
 
+    #[allow(clippy::too_many_lines)] // declarative page composition
     pub(crate) fn recipes_page(&self, cx: &mut Context<Self>) -> Div {
         let theme = &self.theme;
         let weak_recipe = Self::weak(cx);
@@ -1681,6 +1681,8 @@ impl Showcase {
             a: 1.0,
         };
         let picked_rgba: plainui::gpui::Rgba = picked.into();
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        // Rgba channels are 0..=1, scaled by 255
         let hex = format!(
             "#{:02X}{:02X}{:02X}",
             (picked_rgba.r * 255.0) as u8,
@@ -1875,6 +1877,7 @@ impl Showcase {
                                         );
                                         let mut points = Vec::new();
                                         for step in 0..=40 {
+                                            #[allow(clippy::cast_precision_loss)] // step is 0..=40, exact in f32
                                             let t = step as f32 / 40.0;
                                             let y = ease.eval(t).clamp(-0.25, 1.25);
                                             points.push(Vec2::new(
@@ -2042,9 +2045,11 @@ impl Showcase {
                                     ("radial-bell", "radial-bell-glass", plainui::icons::IconKind::Bell, "Alerts"),
                                     ("radial-settings", "radial-settings-glass", plainui::icons::IconKind::Settings, "Settings"),
                                 ];
+                                #[allow(clippy::cast_precision_loss)] // 6 satellites, exact in f32
                                 let count = satellites.len() as f32;
                                 for (index, (id, glass_id, kind, label)) in satellites.into_iter().enumerate() {
                                     let weak = weak_recipe.clone();
+                                    #[allow(clippy::cast_precision_loss)] // index < 6 satellites, exact in f32
                                     let angle = -std::f32::consts::FRAC_PI_2
                                         + index as f32 * std::f32::consts::TAU / count;
                                     let x = CENTER + RADIUS * angle.cos() - SATELLITE / 2.0;
@@ -2244,6 +2249,7 @@ impl Showcase {
             ))
     }
 
+    #[allow(clippy::too_many_lines)] // declarative page composition
     pub(crate) fn connected_page(&self, cx: &mut Context<Self>) -> Div {
         let theme = &self.theme;
         let weak = Self::weak(cx);

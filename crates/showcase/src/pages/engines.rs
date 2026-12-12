@@ -1,6 +1,6 @@
 //! Showcase engines pages (grouped by category; see `pages/mod.rs`).
 
-use super::helpers::{note, snippet};
+use super::helpers::{note, readout, snippet};
 use crate::app::Showcase;
 use plainui::gpui::{
     Context, Div, InteractiveElement, IntoElement, MouseButton, ParentElement,
@@ -24,7 +24,7 @@ impl Showcase {
         div()
             .flex()
             .flex_col()
-            .gap(theme.tokens.spacing(8.0))
+            .gap(theme.tokens.spacing(6.0))
             .child(self.section(
                 "Button events (click / enter / leave / focus / blur / keys)",
                 div()
@@ -106,7 +106,7 @@ impl Showcase {
         div()
             .flex()
             .flex_col()
-            .gap(theme.tokens.spacing(8.0))
+            .gap(theme.tokens.spacing(6.0))
             .child(self.section(
                 "Lengths (rem / auto) & logical properties",
                 div()
@@ -123,7 +123,7 @@ impl Showcase {
                                     .ms(16.0)
                                     .ps(12.0)
                                     .bg_semantic(SemanticColor::Muted)
-                                    .rounded(8.0),
+                                    .rounded(f32::from(theme.tokens.radius(Radius::Lg))),
                             )
                             .child(div().child("rem + logical box")),
                     ),
@@ -136,19 +136,19 @@ impl Showcase {
                     .gap(theme.tokens.spacing(3.0))
                     .child(
                         PlainBox::new()
-                            .style(Style::new().visibility(plainui::style::StyleVisibility::Hidden).bg_semantic(SemanticColor::Primary).p(12.0).rounded(8.0))
+                            .style(Style::new().visibility(plainui::style::StyleVisibility::Hidden).bg_semantic(SemanticColor::Primary).p(12.0).rounded(f32::from(theme.tokens.radius(Radius::Lg))))
                             .child(div().child("hidden")),
                     )
                     .child(
                         PlainBox::new()
-                            .style(Style::new().p(12.0).bg_semantic(SemanticColor::Muted).rounded(8.0))
+                            .style(Style::new().p(12.0).bg_semantic(SemanticColor::Muted).rounded(f32::from(theme.tokens.radius(Radius::Lg))))
                             .child(div().child("visible")),
                     ),
             ))
             .child(self.section(
                 "Positioning (relative parent, absolute badge)",
                 PlainBox::new()
-                    .style(Style::new().relative().w(180.0).h(72.0).bg_semantic(SemanticColor::Muted).rounded(8.0))
+                    .style(Style::new().relative().w(180.0).h(72.0).bg_semantic(SemanticColor::Muted).rounded(f32::from(theme.tokens.radius(Radius::Lg))))
                     .child(
                         div()
                             .absolute()
@@ -191,15 +191,15 @@ impl Showcase {
                     .areas(&["header header", "nav main"])
                     .gap(8.0)
                     .child_in_area(
-                        PlainBox::new().style(Style::new().bg_semantic(SemanticColor::Primary).p(12.0).rounded(8.0)).child(div().child("header")),
+                        PlainBox::new().style(Style::new().bg_semantic(SemanticColor::Primary).p(12.0).rounded(f32::from(theme.tokens.radius(Radius::Lg)))).child(div().child("header")),
                         "header",
                     )
                     .child_in_area(
-                        PlainBox::new().style(Style::new().bg_semantic(SemanticColor::Muted).p(12.0).rounded(8.0)).child(div().child("nav")),
+                        PlainBox::new().style(Style::new().bg_semantic(SemanticColor::Muted).p(12.0).rounded(f32::from(theme.tokens.radius(Radius::Lg)))).child(div().child("nav")),
                         "nav",
                     )
                     .child_in_area(
-                        PlainBox::new().style(Style::new().bg_semantic(SemanticColor::Background).p(12.0).rounded(8.0)).child(div().child("main")),
+                        PlainBox::new().style(Style::new().bg_semantic(SemanticColor::Background).p(12.0).rounded(f32::from(theme.tokens.radius(Radius::Lg)))).child(div().child("main")),
                         "main",
                     ),
             ))
@@ -222,7 +222,7 @@ impl Showcase {
             .child(self.section(
                 "Group conditions (StyleScope hover)",
                 StyleScope::new("util-scope")
-                    .style(Style::new().bg_semantic(SemanticColor::Muted).rounded(8.0).p(12.0))
+                    .style(Style::new().bg_semantic(SemanticColor::Muted).rounded(f32::from(theme.tokens.radius(Radius::Lg))).p(12.0))
                     .hover_style(Style::new().bg_semantic(SemanticColor::Primary))
                     .child(div().child("Hover this scope")),
             ))
@@ -230,7 +230,7 @@ impl Showcase {
                 "Observers (resize writes to the event line)",
                 Observed::new(
                     PlainBox::new()
-                        .style(Style::new().bg_semantic(SemanticColor::Muted).p(12.0).rounded(8.0))
+                        .style(Style::new().bg_semantic(SemanticColor::Muted).p(12.0).rounded(f32::from(theme.tokens.radius(Radius::Lg))))
                         .child(div().child("Resize the window")),
                 )
                 .id("util-observed")
@@ -366,7 +366,7 @@ impl Showcase {
                     .gap(theme.tokens.spacing(3.0))
                     .child(
                         PlainBox::new()
-                            .style(Style::new().w_vw(18.0).h_vh(6.0).bg_semantic(SemanticColor::Muted).rounded(8.0).p(8.0))
+                            .style(Style::new().w_vw(18.0).h_vh(6.0).bg_semantic(SemanticColor::Muted).rounded(f32::from(theme.tokens.radius(Radius::Lg))).p(8.0))
                             .child(div().child("18vw × 6vh")),
                     )
                     .child(note(theme, "50cqw of the named container below (resize the window):"))
@@ -374,10 +374,10 @@ impl Showcase {
                         Container::new()
                             .query_container("util-units")
                             .id("util-units-box")
-                            .style(Style::new().w(320.0).bg_semantic(SemanticColor::Background).rounded(8.0))
+                            .style(Style::new().w(320.0).bg_semantic(SemanticColor::Background).rounded(f32::from(theme.tokens.radius(Radius::Lg))))
                             .child(
                                 PlainBox::new()
-                                    .style(Style::new().w_cqw(50.0).h_cqh(100.0).bg_semantic(SemanticColor::Primary).rounded(8.0).p(8.0))
+                                    .style(Style::new().w_cqw(50.0).h_cqh(100.0).bg_semantic(SemanticColor::Primary).rounded(f32::from(theme.tokens.radius(Radius::Lg))).p(8.0))
                                     .child(div().child("50cqw")),
                             ),
                     ),
@@ -392,17 +392,17 @@ impl Showcase {
                     .child(
                         Intrinsic::new(div().child("max-content"))
                             .w_max_content()
-                            .style(Style::new().bg_semantic(SemanticColor::Muted).rounded(8.0).p(8.0)),
+                            .style(Style::new().bg_semantic(SemanticColor::Muted).rounded(f32::from(theme.tokens.radius(Radius::Lg))).p(8.0)),
                     )
                     .child(
                         Intrinsic::new(div().child("min-content wraps"))
                             .w_min_content()
                             .h_max_content()
-                            .style(Style::new().bg_semantic(SemanticColor::Muted).rounded(8.0).p(8.0)),
+                            .style(Style::new().bg_semantic(SemanticColor::Muted).rounded(f32::from(theme.tokens.radius(Radius::Lg))).p(8.0)),
                     )
                     .child(
                         PlainBox::new()
-                            .style(Style::new().w_fit_content(120.0).bg_semantic(SemanticColor::Muted).rounded(8.0).p(8.0))
+                            .style(Style::new().w_fit_content(120.0).bg_semantic(SemanticColor::Muted).rounded(f32::from(theme.tokens.radius(Radius::Lg))).p(8.0))
                             .child(div().child("fit-content(120px) box text wraps here")),
                     ),
             ))
@@ -418,7 +418,7 @@ impl Showcase {
                             .child(Button::new("Second").variant(ButtonVariant::Secondary))
                             .child(
                                 PlainBox::new()
-                                    .style(Style::new().ms(16.0).ps(12.0).bg_semantic(SemanticColor::Muted).rounded(8.0))
+                                    .style(Style::new().ms(16.0).ps(12.0).bg_semantic(SemanticColor::Muted).rounded(f32::from(theme.tokens.radius(Radius::Lg))))
                                     .child(div().child("ms/ps (inline-start = right under RTL)")),
                             ),
                     ),
@@ -470,7 +470,7 @@ impl Showcase {
                     )
                     .child(
                         PlainBox::new()
-                            .style(Style::new().w(220.0).bg_semantic(SemanticColor::Muted).rounded(8.0).p(8.0))
+                            .style(Style::new().w(220.0).bg_semantic(SemanticColor::Muted).rounded(f32::from(theme.tokens.radius(Radius::Lg))).p(8.0))
                             .child(
                                 div()
                                     .plain_style(
@@ -509,7 +509,7 @@ impl Showcase {
                                     .pointer_events(StylePointerEvents::None)
                                     .bg_semantic(SemanticColor::Muted)
                                     .opacity(0.7)
-                                    .rounded(8.0)
+                                    .rounded(f32::from(theme.tokens.radius(Radius::Lg)))
                                     .p(8.0),
                             )
                             .child(div().child("overlay — pointer-events: none")),
@@ -528,13 +528,13 @@ impl Showcase {
                             .gap(theme.tokens.spacing(3.0))
                             .child(
                                 StyleScope::new("peer-src")
-                                    .style(Style::new().bg_semantic(SemanticColor::Muted).rounded(8.0).p(8.0))
+                                    .style(Style::new().bg_semantic(SemanticColor::Muted).rounded(f32::from(theme.tokens.radius(Radius::Lg))).p(8.0))
                                     .hover_style(Style::new().bg_semantic(SemanticColor::Primary))
                                     .child(div().child("Hover source")),
                             )
                             .child(
                                 StyleScope::new("peer-target")
-                                    .style(Style::new().bg_semantic(SemanticColor::Background).rounded(8.0).p(8.0))
+                                    .style(Style::new().bg_semantic(SemanticColor::Background).rounded(f32::from(theme.tokens.radius(Radius::Lg))).p(8.0))
                                     .when_peer(
                                         "peer-src",
                                         PeerState::Hover,
@@ -553,7 +553,7 @@ impl Showcase {
                                     .map(|i| {
                                         StyleScope::new(format!("struct-{i}"))
                                             .at(i, 5)
-                                            .style(Style::new().bg_semantic(SemanticColor::Muted).rounded(8.0).p(8.0))
+                                            .style(Style::new().bg_semantic(SemanticColor::Muted).rounded(f32::from(theme.tokens.radius(Radius::Lg))).p(8.0))
                                             .when(ScopeCondition::FirstChild, Style::new().bg_semantic(SemanticColor::Primary))
                                             .when(ScopeCondition::LastChild, Style::new().bg_semantic(SemanticColor::Destructive))
                                             .when(ScopeCondition::OddChild, Style::new().opacity(0.65))
@@ -566,7 +566,7 @@ impl Showcase {
                     .child(
                         StyleScope::new("fw-scope")
                             .focus_handle(self.tooltip_focus.clone())
-                            .style(Style::new().rounded(8.0).p(8.0))
+                            .style(Style::new().rounded(f32::from(theme.tokens.radius(Radius::Lg))).p(8.0))
                             .when(ScopeCondition::FocusWithin, Style::new().bg_semantic(SemanticColor::Primary))
                             .child(Button::new("Focus me (Tab here)").focus_handle(self.tooltip_focus.clone())),
                     ),
@@ -582,7 +582,7 @@ impl Showcase {
                             .child(
                                 ScrollLinked::wrapped(
                                     PlainBox::new()
-                                        .style(Style::new().bg_semantic(SemanticColor::Primary).text_semantic(SemanticColor::PrimaryForeground).rounded(8.0).p(8.0))
+                                        .style(Style::new().bg_semantic(SemanticColor::Primary).text_semantic(SemanticColor::PrimaryForeground).rounded(f32::from(theme.tokens.radius(Radius::Lg))).p(8.0))
                                         .child(div().child("Fades as you scroll")),
                                 )
                                 .range(0.0, 120.0)
@@ -603,7 +603,7 @@ impl Showcase {
         div()
             .flex()
             .flex_col()
-            .gap(theme.tokens.spacing(8.0))
+            .gap(theme.tokens.spacing(6.0))
             .child(
                 self.section(
                     "Settings card (real components, uncontrolled handles)",
@@ -776,7 +776,7 @@ impl Showcase {
                                     let selected = self.selection_behavior.is_selected(ix);
                                     PlainBox::new()
                                         .style(
-                                            Style::new().rounded(8.0).px(12.0).py(8.0).bg_semantic(
+                                            Style::new().rounded(f32::from(theme.tokens.radius(Radius::Lg))).px(12.0).py(8.0).bg_semantic(
                                                 if selected {
                                                     SemanticColor::Primary
                                                 } else {
@@ -835,7 +835,7 @@ impl Showcase {
                                 .style(
                                     Style::new()
                                         .bg_semantic(SemanticColor::Muted)
-                                        .rounded(8.0)
+                                        .rounded(f32::from(theme.tokens.radius(Radius::Lg)))
                                         .p(12.0),
                                 )
                                 .child(div().child("Expanded content"))
@@ -881,7 +881,7 @@ impl Showcase {
                         .style(
                             Style::new()
                                 .bg_semantic(SemanticColor::Muted)
-                                .rounded(8.0)
+                                .rounded(f32::from(theme.tokens.radius(Radius::Lg)))
                                 .p(12.0),
                         )
                         .when_peer(
@@ -1086,7 +1086,7 @@ impl Showcase {
         div()
             .flex()
             .flex_col()
-            .gap(theme.tokens.spacing(8.0))
+            .gap(theme.tokens.spacing(6.0))
             .child(
                 self.section(
                     "Signal + derived signal",
@@ -1094,7 +1094,7 @@ impl Showcase {
                         .flex()
                         .flex_col()
                         .gap(theme.tokens.spacing(3.0))
-                        .child(note(theme, &format!("count = {} · doubled (derived) = {} — buttons set the signal; the derived value recomputes through its subscription.", self.counter_signal.get(), self.doubled_signal.get())))
+                        .child(readout(theme, &format!("count = {} · doubled (derived) = {} — buttons set the signal; the derived value recomputes through its subscription.", self.counter_signal.get(), self.doubled_signal.get())))
                         .child(
                             div()
                                 .flex()
@@ -1144,7 +1144,7 @@ impl Showcase {
                         .child(div().w(px(300.0)).child(self.form_name_input.clone()))
                         .child(div().w(px(300.0)).child(self.form_age_input.clone()))
                         .child(error_lines)
-                        .child(note(theme, &format!("values: name={:?} age={} valid={}", form_name.value(), form_age.value(), form.is_valid())))
+                        .child(readout(theme, &format!("values: name={:?} age={} valid={}", form_name.value(), form_age.value(), form.is_valid())))
                         .child(
                             div()
                                 .flex()
@@ -1205,7 +1205,7 @@ impl Showcase {
         div()
             .flex()
             .flex_col()
-            .gap(theme.tokens.spacing(8.0))
+            .gap(theme.tokens.spacing(6.0))
             .child(
                 self.section(
                     "Command buttons (click, semantic Invoke, or keys Ctrl+I / Ctrl+D / Ctrl+0)",
@@ -1228,7 +1228,7 @@ impl Showcase {
                         .flex_col()
                         .gap(theme.tokens.spacing(3.0))
                         .child(div().w(px(320.0)).child(self.command_search_input.clone()))
-                        .child(note(theme, &format!("{} command(s) registered · counter = {}", registry.len(), self.counter_signal.get())))
+                        .child(readout(theme, &format!("{} command(s) registered · counter = {}", registry.len(), self.counter_signal.get())))
                         .child(results),
                 ),
             )
@@ -1301,7 +1301,7 @@ impl Showcase {
         div()
             .flex()
             .flex_col()
-            .gap(theme.tokens.spacing(8.0))
+            .gap(theme.tokens.spacing(6.0))
             .child(
                 self.section(
                     "Router state",
@@ -1309,8 +1309,8 @@ impl Showcase {
                         .flex()
                         .flex_col()
                         .gap(theme.tokens.spacing(3.0))
-                        .child(note(theme, &format!("current: {current} · history index {}/{:?} · {user_line}", router.index(), router.entries())))
-                        .child(note(theme, &format!("persisted (MemoryStore): {}", if store_snapshot.is_empty() { "(empty)".to_string() } else { store_snapshot })))
+                        .child(readout(theme, &format!("current: {current} · history index {}/{:?} · {user_line}", router.index(), router.entries())))
+                        .child(readout(theme, &format!("persisted (MemoryStore): {}", if store_snapshot.is_empty() { "(empty)".to_string() } else { store_snapshot })))
                         .child(
                             div()
                                 .flex()
@@ -1349,7 +1349,7 @@ impl Showcase {
                         .flex()
                         .flex_col()
                         .gap(theme.tokens.spacing(3.0))
-                        .child(note(theme, &format!("admin allowed: {}", admin_allowed.get())))
+                        .child(readout(theme, &format!("admin allowed: {}", admin_allowed.get())))
                         .child(
                             Button::with_id(
                                 "admin-toggle",
@@ -1382,7 +1382,7 @@ impl Showcase {
         let info = PlatformInfo::current();
         let mut info_lines = div().flex().flex_col().gap(theme.tokens.spacing(1.0));
         for line in info.about_lines() {
-            info_lines = info_lines.child(note(theme, &line));
+            info_lines = info_lines.child(readout(theme, &line));
         }
         let menu_bar = MenuBar::new("shell-menubar", global_registry())
             .theme(theme.clone())
@@ -1410,7 +1410,7 @@ impl Showcase {
         div()
             .flex()
             .flex_col()
-            .gap(theme.tokens.spacing(8.0))
+            .gap(theme.tokens.spacing(6.0))
             .child(
                 self.section(
                     "Menu bar (items dispatch registry commands; hints + enablement are live)",
@@ -1478,7 +1478,7 @@ impl Showcase {
         div()
             .flex()
             .flex_col()
-            .gap(theme.tokens.spacing(8.0))
+            .gap(theme.tokens.spacing(6.0))
             .child(
                 self.section(
                     "Asset chain (embedded → memory, first hit wins)",
@@ -1486,8 +1486,8 @@ impl Showcase {
                         .flex()
                         .flex_col()
                         .gap(theme.tokens.spacing(2.0))
-                        .child(note(theme, &format!("load(\"demo/hello.txt\") = {loaded:?}")))
-                        .child(note(theme, &format!("list(\"demo/\") = [{listed}]")))
+                        .child(readout(theme, &format!("load(\"demo/hello.txt\") = {loaded:?}")))
+                        .child(readout(theme, &format!("list(\"demo/\") = [{listed}]")))
                         .child(note(theme, "DirectoryAssets guards traversal (relative Normal components only, canonical-root check) — see ASSETS.md.")),
                 ),
             )
@@ -1516,10 +1516,10 @@ impl Showcase {
                                 .child(locale_button("Türkçe", "tr"))
                                 .child(locale_button("Deutsch", "de")),
                         )
-                        .child(note(theme, &format!("locale: {locale} · hello: {}", self.translator.t("hello"))))
+                        .child(readout(theme, &format!("locale: {locale} · hello: {}", self.translator.t("hello"))))
                         .child(note(theme, &self.translator.tf("welcome", &[("name", "Ada".to_string())])))
-                        .child(note(theme, &format!("one: {} · many: {}", self.translator.tp("items", 1, &[("count", "1".to_string())]), self.translator.tp("items", 5, &[("count", "5".to_string())]))))
-                        .child(note(theme, &format!("1234567.89 formats as {}", format_number(&locale, 1_234_567.89)))),
+                        .child(readout(theme, &format!("one: {} · many: {}", self.translator.tp("items", 1, &[("count", "1".to_string())]), self.translator.tp("items", 5, &[("count", "5".to_string())]))))
+                        .child(readout(theme, &format!("1234567.89 formats as {}", format_number(&locale, 1_234_567.89)))),
                 ),
             )
     }
@@ -1538,7 +1538,7 @@ impl Showcase {
         div()
             .flex()
             .flex_col()
-            .gap(theme.tokens.spacing(8.0))
+            .gap(theme.tokens.spacing(6.0))
             .child(
                 self.section(
                     "Diagnostics (live registry + renderer facts)",
@@ -1632,7 +1632,7 @@ impl Showcase {
         div()
             .flex()
             .flex_col()
-            .gap(theme.tokens.spacing(8.0))
+            .gap(theme.tokens.spacing(6.0))
             .child(note(theme, "Dark bases: DesignSystem::preset_dark(kind). Lookup: DesignSystem::preset_named(\"material\"). Headless: Plain Modern tokens with the no-visual-opinion contract — restyle via StyleProps/custom variants."))
             .child(systems)
     }
@@ -1705,7 +1705,10 @@ impl Showcase {
         // 0.5..=2.0 when applied); 1.0 is the Comfortable
         // rhythm.
         let theme_density = plainui::tokens::Density::Custom(self.recipe_theme_density.get());
-        let mut theme_system = DesignSystem::preset(DesignSystemKind::PlainModern)
+        // Start from the CURRENT showcase theme (mode, colours and
+        // density included) so the preview tracks dark/light switches
+        // instead of always building on the light preset.
+        let mut theme_system = DesignSystem::new(theme.clone())
             .with_accent(plainui::gpui::Hsla {
                 h: theme_hue,
                 s: 0.7,
@@ -1722,6 +1725,7 @@ impl Showcase {
             tokens.radius_xl *= theme_radius_factor;
             tokens.radius_2xl *= theme_radius_factor;
         }
+        let preview_fg = theme_system.theme.colors.get(SemanticColor::Foreground);
         let theme_preview = theme_system.with_scoped(|| {
             div()
                 .flex()
@@ -1731,7 +1735,11 @@ impl Showcase {
                 .gap(px(8.0))
                 .child(Button::new("Theme preview primary"))
                 .child(Badge::new("Badge"))
-                .child(div().child("Scoped theme preview".to_string()))
+                .child(
+                    div()
+                        .text_color(preview_fg)
+                        .child("Scoped theme preview".to_string()),
+                )
         });
         let weak_dock = Self::weak(cx);
         let dock_button =
@@ -1747,7 +1755,7 @@ impl Showcase {
         div()
             .flex()
             .flex_col()
-            .gap(theme.tokens.spacing(8.0))
+            .gap(theme.tokens.spacing(6.0))
             .child(note(theme, "Recipes are complete specialized designs built only from public PlainUI API — copyable patterns, not core components. Sliders below are mouse-draggable; previews update live."))
             .child(
                 self.section(
@@ -1756,8 +1764,8 @@ impl Showcase {
                         .flex()
                         .flex_col()
                         .gap(theme.tokens.spacing(3.0))
-                        .child(div().w(px(220.0)).h(px(64.0)).rounded(px(8.0)).bg(picked))
-                        .child(note(theme, &format!("HSL({hue:.0}, {:.0}%, {:.0}%) · HEX {hex}", sat * 100.0, light * 100.0)))
+                        .child(div().w(px(220.0)).h(px(64.0)).rounded_token(&theme.tokens, Radius::Lg).bg(picked))
+                        .child(readout(theme, &format!("HSL({hue:.0}, {:.0}%, {:.0}%) · HEX {hex}", sat * 100.0, light * 100.0)))
                         .child(slider_row("recipe-hue", "Hue", self.recipe_color_h.clone(), 0.0, 360.0, None))
                         .child(slider_row("recipe-sat", "Saturation", self.recipe_color_s.clone(), 0.0, 1.0, Some(0.01)))
                         .child(slider_row("recipe-light", "Lightness", self.recipe_color_l.clone(), 0.0, 1.0, Some(0.01))),
@@ -1772,7 +1780,7 @@ impl Showcase {
                         .gap(theme.tokens.spacing(3.0))
                         .child(
                             PlainBox::new()
-                                .style(Style::new().w(420.0).h(80.0).rounded(8.0))
+                                .style(Style::new().w(420.0).h(80.0).rounded(f32::from(theme.tokens.radius(Radius::Lg))))
                                 .effect(
                                     "recipe-gradient",
                                     EffectConfig::new().advanced_gradient(
@@ -1855,7 +1863,7 @@ impl Showcase {
                         .flex()
                         .flex_col()
                         .gap(theme.tokens.spacing(3.0))
-                        .child(note(theme, &format!("Easing::cubic_bezier({:.2}, {:.2}, {:.2}, {:.2})", self.recipe_ease_x1.get(), self.recipe_ease_y1.get(), self.recipe_ease_x2.get(), self.recipe_ease_y2.get())))
+                        .child(readout(theme, &format!("Easing::cubic_bezier({:.2}, {:.2}, {:.2}, {:.2})", self.recipe_ease_x1.get(), self.recipe_ease_y1.get(), self.recipe_ease_x2.get(), self.recipe_ease_y2.get())))
                         .child(
                             div().w(px(320.0)).child(
                                 CanvasView::new()
@@ -2135,9 +2143,9 @@ impl Showcase {
                     let edge_color = theme.colors.get(SemanticColor::MutedForeground);
                     let mut stage = div()
                         .relative()
-                        .w(px(560.0))
+                        .w(px(560.0)).max_w_full()
                         .h(px(300.0))
-                        .rounded(px(12.0))
+                        .rounded_token(&theme.tokens, Radius::Xl)
                         .bg(theme.colors.get(SemanticColor::Muted))
                         .on_mouse_move(move |event, _window, app| {
                             let drag = node_drag.borrow_mut();
@@ -2267,7 +2275,7 @@ impl Showcase {
         div()
             .flex()
             .flex_col()
-            .gap(theme.tokens.spacing(8.0))
+            .gap(theme.tokens.spacing(6.0))
             .child(self.section(
                 "SplitButton: one outer shape, square junction",
                 div()

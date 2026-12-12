@@ -15,6 +15,7 @@ use plainui::tokens::{LineHeight, Radius, TextSize, Weight};
 const PRIMARY_STYLE: Style = Style::new()
     .bg_palette(Color::AZURE_600)
     .text_palette(Color::MIST_50)
+    // const context: no theme in scope, literal radius kept.
     .rounded(8.0)
     .px(16.0)
     .py(8.0);
@@ -37,7 +38,7 @@ impl Showcase {
         div()
             .flex()
             .flex_col()
-            .gap(theme.tokens.spacing(8.0))
+            .gap(theme.tokens.spacing(6.0))
             .child(self.section(
                 "Installation",
                 snippet(theme, "[dependencies]\nplainui = { path = \"../plainui\" }\n\n# …or from a git repository once published."),
@@ -91,7 +92,7 @@ impl Showcase {
         div()
             .flex()
             .flex_col()
-            .gap(theme.tokens.spacing(8.0))
+            .gap(theme.tokens.spacing(6.0))
             .child(self.section(
                 "plainui.toml (schema v1)",
                 snippet(theme, "schema = 1\n\n[theme]\ndefault = \"system\"\n\n[colors.light]\nprimary = \"#2563EB\"\n\n[radius]\nmd = 8\n\n[spacing]\nunit = 4\n\n[typography]\nfont_family = \"Segoe UI\"\nfont_size = 14\nline_height = 1.5\n\n[tooltip]\nplacement = \"auto\"\ngap = 8\nhover_delay = 300\n\n[components.button]\nvariant = \"solid\"\nsize = \"md\"\n\n[styles.primary_button]\nbackground = \"#2563EB\"\nforeground = \"#FFFFFF\"\nradius = \"lg\"\npadding_x = 16\npadding_y = 8\n\n[styles.primary_button.hover]\nbackground = \"#1D4ED8\"\n\n[tooltips.save]\ntext = \"Save your changes\"\nplacement = \"auto\"\ngap = 8\nhover_delay = 300"),
@@ -157,7 +158,7 @@ impl Showcase {
         div()
             .flex()
             .flex_col()
-            .gap(theme.tokens.spacing(8.0))
+            .gap(theme.tokens.spacing(6.0))
             .child(self.section(
                 "Direct utility styling",
                 div()
@@ -190,7 +191,7 @@ impl Showcase {
                             .child(Button::new("Primary large").style(PRIMARY_STYLE).style(LARGE_STYLE))
                             .child(
                                 Button::new("Semantic")
-                                    .style(Style::new().bg_semantic(SemanticColor::Success).text_semantic(SemanticColor::SuccessForeground).rounded(6.0).px(12.0).py(6.0)),
+                                    .style(Style::new().bg_semantic(SemanticColor::Success).text_semantic(SemanticColor::SuccessForeground).rounded(f32::from(theme.tokens.radius(Radius::Md))).px(12.0).py(6.0)),
                             ),
                     ),
             ))
@@ -259,7 +260,7 @@ impl Showcase {
         div()
             .flex()
             .flex_col()
-            .gap(theme.tokens.spacing(8.0))
+            .gap(theme.tokens.spacing(6.0))
             .child(self.section(
                 "Flex row / column",
                 Flex::new()
@@ -378,7 +379,7 @@ impl Showcase {
                     .child(
                         Container::new()
                             .theme(Theme::dark())
-                            .style(Style::new().p(12.0).bg_semantic(SemanticColor::Surface).rounded(8.0))
+                            .style(Style::new().p(12.0).bg_semantic(SemanticColor::Surface).rounded(f32::from(theme.tokens.radius(Radius::Lg))))
                             .child(
                                 div()
                                     .flex()
@@ -404,7 +405,7 @@ impl Showcase {
         div()
             .flex()
             .flex_col()
-            .gap(theme.tokens.spacing(8.0))
+            .gap(theme.tokens.spacing(6.0))
             .child(self.section(
                 "Viewport-responsive layout (resize the window)",
                 div()
@@ -448,7 +449,7 @@ impl Showcase {
                     .child(
                         Container::new()
                             .query_container("content")
-                            .style(Style::new().w(320.0).h(96.0).bg_semantic(SemanticColor::Muted).rounded(8.0))
+                            .style(Style::new().w(320.0).h(96.0).bg_semantic(SemanticColor::Muted).rounded(f32::from(theme.tokens.radius(Radius::Lg))))
                             .child(
                                 Flex::new()
                                     .row()
@@ -583,7 +584,7 @@ impl Showcase {
         div()
             .flex()
             .flex_col()
-            .gap(theme.tokens.spacing(8.0))
+            .gap(theme.tokens.spacing(6.0))
             .child(self.section(
                 "Icon packs (offline, lazy, feature-gated)",
                 div()

@@ -1,6 +1,6 @@
 //! Showcase components_display pages (grouped by category; see `pages/mod.rs`).
 
-use super::helpers::{col, glyph, row};
+use super::helpers::{col, glyph, row, snippet_on_copy};
 use crate::app::Showcase;
 use plainui::gpui::{Context, Div, ParentElement, Styled, div, px};
 use plainui::prelude::*;
@@ -75,29 +75,20 @@ impl Showcase {
                     ),
                 ),
             )
-            .child(
-                self.section(
-                    "Code block (line numbers, copy button)",
-                    self.preview(
-                        div().w(px(520.0)).child(
-                            CodeBlock::new(
-                                "demo-code",
-                                "fn greet(name: &str) -> String {\n    format!(\"Hello, {name}!\")\n}",
-                            )
-                            .theme(theme.clone())
-                            .language("rust")
-                            .show_line_numbers(true)
-                            .on_copy(move |window, app| {
-                                super::helpers::copied(window, app);
-                                let _ = weak_copy.update(app, |this, cx| {
-                                    this.last_event = "Code copied to clipboard".to_string();
-                                    cx.notify();
-                                });
-                            }),
-                        ),
-                    ),
-                ),
-            )
+            .child(self.section(
+                "Code block (line numbers, copy button)",
+                self.preview(div().w_full().max_w(px(520.0)).child(snippet_on_copy(
+                    &theme,
+                    "fn greet(name: &str) -> String {\n    format!(\"Hello, {name}!\")\n}",
+                    move |window, app| {
+                        super::helpers::copied(window, app);
+                        let _ = weak_copy.update(app, |this, cx| {
+                            this.last_event = "Code copied to clipboard".to_string();
+                            cx.notify();
+                        });
+                    },
+                ))),
+            ))
             .child(
                 self.section(
                     "Callouts",
@@ -110,7 +101,10 @@ impl Showcase {
                                 Callout::new(CalloutVariant::Info)
                                     .theme(theme.clone())
                                     .title("Did you know?")
-                                    .child(div().child("Styled spans share one paragraph.".to_string())),
+                                    .child(
+                                        div()
+                                            .child("Styled spans share one paragraph.".to_string()),
+                                    ),
                             )
                             .child(
                                 Callout::new(CalloutVariant::Success)
@@ -301,34 +295,12 @@ impl Showcase {
             .child(
                 self.section(
                     "Default card",
-                    self.preview(
-                        Card::new()
-                            .title("Card title")
-                            .description("Optional supporting text.")
-                            .child(
-                                div()
-                                    .typography_token(
-                                        &theme.tokens,
-                                        TextSize::Base,
-                                        Weight::Normal,
-                                        LineHeight::Normal,
-                                    )
-                                    .text_theme(&theme, SemanticColor::Foreground)
-                                    .child("Content slot"),
-                            )
-                            .footer(
-                                Button::with_id("card-action", "Action")
-                                    .size(ButtonSize::Sm)
-                                    .on_click(Self::click_log(cx, "Card action")),
-                            ),
-                    ),
-                ),
-            )
-            .child(
-                self.section(
-                    "Elevated card",
-                    self.preview(
-                        Card::new().elevated(true).title("Elevated surface").child(
+                    // No preview() wrapper: the Card under demo is
+                    // itself the frame (avoids a card-in-card double border).
+                    Card::new()
+                        .title("Card title")
+                        .description("Optional supporting text.")
+                        .child(
                             div()
                                 .typography_token(
                                     &theme.tokens,
@@ -338,7 +310,27 @@ impl Showcase {
                                 )
                                 .text_theme(&theme, SemanticColor::Foreground)
                                 .child("Content slot"),
+                        )
+                        .footer(
+                            Button::with_id("card-action", "Action")
+                                .size(ButtonSize::Sm)
+                                .on_click(Self::click_log(cx, "Card action")),
                         ),
+                ),
+            )
+            .child(
+                self.section(
+                    "Elevated card",
+                    Card::new().elevated(true).title("Elevated surface").child(
+                        div()
+                            .typography_token(
+                                &theme.tokens,
+                                TextSize::Base,
+                                Weight::Normal,
+                                LineHeight::Normal,
+                            )
+                            .text_theme(&theme, SemanticColor::Foreground)
+                            .child("Content slot"),
                     ),
                 ),
             )

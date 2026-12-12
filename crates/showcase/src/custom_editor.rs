@@ -6,6 +6,18 @@ use plainui::gpui::{
     Window, div, prelude::*, px,
 };
 use plainui::prelude::*;
+use plainui::semantic::SemanticColor;
+use plainui::styling::TokenStyleExt;
+use plainui::theme::Theme;
+use plainui::tokens::{IconSize, LineHeight, Radius, TextSize};
+
+/// The showcase (and any host app using the global theme) publishes
+/// its current theme via [`set_global_theme`](plainui::theme::set_global_theme);
+/// the editor resolves that ambient theme so it follows the active
+/// light/dark preset and density instead of a frozen light preset.
+fn current_theme() -> Theme {
+    plainui::theme::global_theme().unwrap_or_default()
+}
 
 /// Small showcase-local view used as a text-input slot (slots are
 /// entity views; see `TextInputState::leading`).
@@ -411,7 +423,7 @@ impl plainui::gpui::Element for CustomEditorElement {
     ) -> (plainui::gpui::LayoutId, ()) {
         let mut style = plainui::gpui::Style::default();
         style.size.width = plainui::gpui::relative(1.0).into();
-        style.size.height = px(56.0).into();
+        style.size.height = current_theme().tokens.spacing(14.0).into();
         (window.request_layout(style, [], cx), ())
     }
 
@@ -428,8 +440,9 @@ impl plainui::gpui::Element for CustomEditorElement {
         let content = editor.read(cx).engine.content().to_string();
         let font = window.text_style().font();
         let color = window.text_style().color;
-        let font_size = px(14.0);
-        let line_h = px(20.0);
+        let tokens = &current_theme().tokens;
+        let font_size = tokens.font_size(TextSize::Base);
+        let line_h = tokens.line_height(LineHeight::Normal, TextSize::Base);
         let shaped = plainui::components::text_input::wrap_lines(
             window,
             &content,
@@ -481,6 +494,10 @@ impl plainui::gpui::Element for CustomEditorElement {
         window: &mut Window,
         cx: &mut App,
     ) {
+        let theme = current_theme();
+        let selection_color = theme.colors.get(SemanticColor::Selection);
+        let caret_color = theme.colors.get(SemanticColor::Foreground);
+        let line_h = theme.tokens.line_height(LineHeight::Normal, TextSize::Base);
         let (lines, selection, caret) = {
             let editor = self.editor.read(cx);
             (
@@ -506,15 +523,13 @@ impl plainui::gpui::Element for CustomEditorElement {
                                 line.bounds.bottom(),
                             ),
                         ),
-                        plainui::theme::Theme::light()
-                            .colors
-                            .get(plainui::semantic::SemanticColor::Selection),
+                        selection_color,
                     ));
                 }
             }
             let _ = line.line.paint(
                 line.bounds.origin,
-                px(20.0),
+                line_h,
                 plainui::gpui::TextAlign::Left,
                 None,
                 window,
@@ -527,7 +542,7 @@ impl plainui::gpui::Element for CustomEditorElement {
                         plainui::gpui::point(x, line.bounds.top()),
                         plainui::gpui::size(px(2.0), line.bounds.size.height),
                     ),
-                    plainui::gpui::hsla(0.0, 0.0, 0.0, 1.0),
+                    caret_color,
                 ));
             }
         }
@@ -536,6 +551,7 @@ impl plainui::gpui::Element for CustomEditorElement {
 
 impl Render for CustomEditor {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = current_theme();
         let editor = cx.entity();
         let element = div()
             .id("custom-editor")
@@ -543,18 +559,13 @@ impl Render for CustomEditor {
             .track_focus(&self.focus)
             .tab_stop(true)
             .flex()
-            .w(px(420.0))
-            .p(px(8.0))
-            .rounded(px(8.0))
+            .w_full()
+            .max_w(px(420.0))
+            .p(theme.tokens.spacing(2.0))
+            .rounded_token(&theme.tokens, Radius::Lg)
             .border_1()
-            .border_color(
-                plainui::theme::Theme::light()
-                    .colors
-                    .get(plainui::semantic::SemanticColor::Border),
-            )
-            .bg(plainui::theme::Theme::light()
-                .colors
-                .get(plainui::semantic::SemanticColor::Background))
+            .border_color(theme.colors.get(SemanticColor::Border))
+            .bg(theme.colors.get(SemanticColor::Surface))
             .on_action(cx.listener(Self::act_backspace))
             .on_action(cx.listener(Self::act_delete))
             .on_action(cx.listener(Self::act_left))
@@ -603,9 +614,11 @@ impl Render for CustomEditor {
 
 impl Render for IconGlyphView {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        let tokens = &current_theme().tokens;
         div()
             .flex()
             .items_center()
-            .child(Icon::new(self.icon).size(16.0))
+            .justify_center()
+            .child(Icon::new(self.icon).size(f32::from(tokens.icon_size(IconSize::Md))))
     }
 }

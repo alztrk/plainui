@@ -1,6 +1,6 @@
 //! Showcase components_forms pages (grouped by category; see `pages/mod.rs`).
 
-use super::helpers::{col, glyph, row};
+use super::helpers::{caption, col, glyph, row, snippet};
 use crate::app::Showcase;
 use plainui::gpui::{
     Context, Div, InteractiveElement, ParentElement, Stateful, Styled, div, prelude::*, px,
@@ -58,18 +58,12 @@ impl Showcase {
                         .flex_row()
                         .flex_wrap()
                         .gap(theme.tokens.spacing(4.0))
-                        .child(
-                            div().flex_1().min_w(px(320.0)).child(
-                                CodeBlock::new(
-                                    "button-live-code",
-                                    "Button::new(\"Save changes\")\n    .tooltip(\"Save the current document\")",
-                                )
-                                .theme(theme.clone())
-                                .language("rust")
-                                .show_line_numbers(true)
-                                .on_copy(super::helpers::copied),
-                            ),
-                        )
+                        .child(self.preview(
+                            div().flex_1().min_w(px(320.0)).child(snippet(
+                                theme,
+                                "Button::new(\"Save changes\")\n    .tooltip(\"Save the current document\")",
+                            )),
+                        ))
                         .child(
                             self.preview(
                                 div()
@@ -125,9 +119,21 @@ impl Showcase {
                             )
                             .child(
                                 row(theme)
-                                    .child(Button::with_id("btn-loading", "Saving…").loading(true))
                                     .child(
-                                        Button::with_id("btn-disabled", "Disabled").disabled(true),
+                                        col(theme)
+                                            .child(
+                                                Button::with_id("btn-loading", "Saving…")
+                                                    .loading(true),
+                                            )
+                                            .child(caption(theme, "Loading")),
+                                    )
+                                    .child(
+                                        col(theme)
+                                            .child(
+                                                Button::with_id("btn-disabled", "Disabled")
+                                                    .disabled(true),
+                                            )
+                                            .child(caption(theme, "Disabled")),
                                     ),
                             )
                             .child(
@@ -203,15 +209,15 @@ impl Showcase {
             );
         }
         let mut sizes = Vec::new();
-        for (label, size) in [
-            ("xs", ButtonSize::Xs),
-            ("sm", ButtonSize::Sm),
-            ("md", ButtonSize::Md),
-            ("lg", ButtonSize::Lg),
-            ("xl", ButtonSize::Xl),
+        for (label, size, icon_size) in [
+            ("xs", ButtonSize::Xs, IconSize::Xs),
+            ("sm", ButtonSize::Sm, IconSize::Sm),
+            ("md", ButtonSize::Md, IconSize::Md),
+            ("lg", ButtonSize::Lg, IconSize::Lg),
+            ("xl", ButtonSize::Xl, IconSize::Xl),
         ] {
             sizes.push(
-                IconButton::new(label, glyph(theme, "★", IconSize::Sm))
+                IconButton::new(label, glyph(theme, "★", icon_size))
                     .size(size)
                     .variant(ButtonVariant::Soft)
                     .label(label)
@@ -230,12 +236,26 @@ impl Showcase {
                     self.preview(
                         row(theme)
                             .child(
-                                IconButton::new("icon-loading", glyph(theme, "★", IconSize::Md))
-                                    .loading(true),
+                                col(theme)
+                                    .child(
+                                        IconButton::new(
+                                            "icon-loading",
+                                            glyph(theme, "★", IconSize::Md),
+                                        )
+                                        .loading(true),
+                                    )
+                                    .child(caption(theme, "Loading")),
                             )
                             .child(
-                                IconButton::new("icon-disabled", glyph(theme, "★", IconSize::Md))
-                                    .disabled(true),
+                                col(theme)
+                                    .child(
+                                        IconButton::new(
+                                            "icon-disabled",
+                                            glyph(theme, "★", IconSize::Md),
+                                        )
+                                        .disabled(true),
+                                    )
+                                    .child(caption(theme, "Disabled")),
                             ),
                     ),
                 ),

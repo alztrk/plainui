@@ -29,18 +29,20 @@ impl Showcase {
         self.shell(
             self.section(
                 "Hover card",
-                div().flex().flex_col().child(
-                    HoverCard::new()
-                        .id("hover-page")
-                        .trigger(Button::new("Hover me").variant(ButtonVariant::Secondary))
-                        .content(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .gap(self.theme.tokens.spacing(2.0))
-                                .child(Label::new("Hover card content"))
-                                .child(Label::new("Stays open while hovered.")),
-                        ),
+                self.preview(
+                    div().flex().flex_col().child(
+                        HoverCard::new()
+                            .id("hover-page")
+                            .trigger(Button::new("Hover me").variant(ButtonVariant::Secondary))
+                            .content(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap(self.theme.tokens.spacing(2.0))
+                                    .child(Label::new("Hover card content"))
+                                    .child(Label::new("Stays open while hovered.")),
+                            ),
+                    ),
                 ),
             ),
         )
@@ -50,12 +52,14 @@ impl Showcase {
         self.shell(
             self.section(
                 "Popover",
-                Popover::new()
-                    .config(POPOVER_CFG)
-                    .trigger(Button::new("Open popover"))
-                    .header(Label::new("Popover header"))
-                    .content(Label::new("Header, content, and footer slots."))
-                    .footer(Label::new("Footer slot")),
+                self.preview(
+                    Popover::new()
+                        .config(POPOVER_CFG)
+                        .trigger(Button::new("Open popover"))
+                        .header(Label::new("Popover header"))
+                        .content(Label::new("Header, content, and footer slots."))
+                        .footer(Label::new("Footer slot")),
+                ),
             ),
         )
     }
@@ -65,33 +69,35 @@ impl Showcase {
         self.shell(
             self.section(
                 "Dropdown menu (Escape closes submenu, then menu)",
-                DropdownMenu::new()
-                    .id("dropdown-page")
-                    .trigger(
-                        div()
-                            .w(px(224.0))
-                            .flex()
-                            .flex_col()
-                            .child(Button::new("Open menu")),
-                    )
-                    .item(MenuItem::header("View"))
-                    .item(MenuItem::new("zoom-in", "Zoom in").shortcut("Ctrl++"))
-                    .item(MenuItem::new("grid", "Grid").checkbox(true))
-                    .item(MenuItem::separator())
-                    .item(
-                        MenuItem::new("sort", "Sort by name").radio(true).submenu(
-                            DropdownMenu::new()
-                                .item(MenuItem::new("sort-asc", "Ascending"))
-                                .item(MenuItem::new("sort-desc", "Descending")),
-                        ),
-                    )
-                    .item(MenuItem::new("delete", "Delete").destructive(true))
-                    .on_select(move |value, _window, app| {
-                        let _ = weak.update(app, |this, cx| {
-                            this.last_event = format!("menu selected: {value}");
-                            cx.notify();
-                        });
-                    }),
+                self.preview(
+                    DropdownMenu::new()
+                        .id("dropdown-page")
+                        .trigger(
+                            div()
+                                .w(px(224.0))
+                                .flex()
+                                .flex_col()
+                                .child(Button::new("Open menu")),
+                        )
+                        .item(MenuItem::header("View"))
+                        .item(MenuItem::new("zoom-in", "Zoom in").shortcut("Ctrl++"))
+                        .item(MenuItem::new("grid", "Grid").checkbox(true))
+                        .item(MenuItem::separator())
+                        .item(
+                            MenuItem::new("sort", "Sort by name").radio(true).submenu(
+                                DropdownMenu::new()
+                                    .item(MenuItem::new("sort-asc", "Ascending"))
+                                    .item(MenuItem::new("sort-desc", "Descending")),
+                            ),
+                        )
+                        .item(MenuItem::new("delete", "Delete").destructive(true))
+                        .on_select(move |value, _window, app| {
+                            let _ = weak.update(app, |this, cx| {
+                                this.last_event = format!("menu selected: {value}");
+                                cx.notify();
+                            });
+                        }),
+                ),
             ),
         )
     }
@@ -102,39 +108,41 @@ impl Showcase {
         self.shell(
             self.section(
                 "Context menu",
-                ContextMenu::new()
-                    .id("context-page")
-                    .trigger_focus(self.context_focus.clone())
-                    .trigger(
-                        div()
-                            .id("context-page-target")
-                            .track_focus(&self.context_focus)
-                            .tab_stop(true)
-                            .focus({
-                                let ring = theme.colors.focus_ring;
-                                move |style| style.border_color(ring)
-                            })
-                            .w(px(360.0))
-                            .h(px(96.0))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .rounded_token(&theme.tokens, Radius::Lg)
-                            .border_1()
-                            .border_color(theme.colors.get(SemanticColor::Border))
-                            .bg(theme.colors.get(SemanticColor::Muted))
-                            .child("Right-click or press Shift+F10"),
-                    )
-                    .item(MenuItem::new("copy", "Copy"))
-                    .item(MenuItem::new("paste", "Paste"))
-                    .item(MenuItem::separator())
-                    .item(MenuItem::new("select-all", "Select all"))
-                    .on_select(move |value, _window, app| {
-                        let _ = weak.update(app, |this, cx| {
-                            this.last_event = format!("context menu: {value}");
-                            cx.notify();
-                        });
-                    }),
+                self.preview(
+                    ContextMenu::new()
+                        .id("context-page")
+                        .trigger_focus(self.context_focus.clone())
+                        .trigger(
+                            div()
+                                .id("context-page-target")
+                                .track_focus(&self.context_focus)
+                                .tab_stop(true)
+                                .focus({
+                                    let ring = theme.colors.focus_ring;
+                                    move |style| style.border_color(ring)
+                                })
+                                .w(px(360.0))
+                                .h(px(96.0))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .rounded_token(&theme.tokens, Radius::Lg)
+                                .border_1()
+                                .border_color(theme.colors.get(SemanticColor::Border))
+                                .bg(theme.colors.get(SemanticColor::Muted))
+                                .child("Right-click or press Shift+F10"),
+                        )
+                        .item(MenuItem::new("copy", "Copy"))
+                        .item(MenuItem::new("paste", "Paste"))
+                        .item(MenuItem::separator())
+                        .item(MenuItem::new("select-all", "Select all"))
+                        .on_select(move |value, _window, app| {
+                            let _ = weak.update(app, |this, cx| {
+                                this.last_event = format!("context menu: {value}");
+                                cx.notify();
+                            });
+                        }),
+                ),
             ),
         )
     }
@@ -144,54 +152,58 @@ impl Showcase {
         self.shell(
             self.section(
                 "Dialog (Escape closes)",
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(self.theme.tokens.spacing(3.0))
-                    .child(row(&self.theme).child(Button::new("Open dialog").on_click({
-                        let weak_btn = weak.clone();
-                        move |_event, _window, app| {
-                            let _ = weak_btn.update(app, |this, cx| {
-                                this.dialog_open = true;
-                                cx.notify();
-                            });
-                        }
-                    })))
-                    .child(
-                        Dialog::new()
-                            .open(self.dialog_open)
-                            .on_open_change({
-                                let weak_change = weak.clone();
-                                move |open, _reason, _window, app| {
-                                    let _ = weak_change.update(app, |this, cx| {
-                                        this.dialog_open = open;
-                                        cx.notify();
-                                    });
-                                }
-                            })
-                            .title("Settings")
-                            .content(
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .gap(self.theme.tokens.spacing(3.0))
-                                    .child(Label::new("Dialog body."))
-                                    .child(
-                                        Popover::new()
-                                            .trigger(Button::new("Nested popover"))
-                                            .content(Label::new("Nested content")),
-                                    ),
-                            )
-                            .actions(Button::new("Done").variant(ButtonVariant::Solid).on_click({
-                                let weak_done = weak.clone();
-                                move |_event, _window, app| {
-                                    let _ = weak_done.update(app, |this, cx| {
-                                        this.dialog_open = false;
-                                        cx.notify();
-                                    });
-                                }
-                            })),
-                    ),
+                self.preview(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(self.theme.tokens.spacing(3.0))
+                        .child(row(&self.theme).child(Button::new("Open dialog").on_click({
+                            let weak_btn = weak.clone();
+                            move |_event, _window, app| {
+                                let _ = weak_btn.update(app, |this, cx| {
+                                    this.dialog_open = true;
+                                    cx.notify();
+                                });
+                            }
+                        })))
+                        .child(
+                            Dialog::new()
+                                .open(self.dialog_open)
+                                .on_open_change({
+                                    let weak_change = weak.clone();
+                                    move |open, _reason, _window, app| {
+                                        let _ = weak_change.update(app, |this, cx| {
+                                            this.dialog_open = open;
+                                            cx.notify();
+                                        });
+                                    }
+                                })
+                                .title("Settings")
+                                .content(
+                                    div()
+                                        .flex()
+                                        .flex_col()
+                                        .gap(self.theme.tokens.spacing(3.0))
+                                        .child(Label::new("Dialog body."))
+                                        .child(
+                                            Popover::new()
+                                                .trigger(Button::new("Nested popover"))
+                                                .content(Label::new("Nested content")),
+                                        ),
+                                )
+                                .actions(
+                                    Button::new("Done").variant(ButtonVariant::Solid).on_click({
+                                        let weak_done = weak.clone();
+                                        move |_event, _window, app| {
+                                            let _ = weak_done.update(app, |this, cx| {
+                                                this.dialog_open = false;
+                                                cx.notify();
+                                            });
+                                        }
+                                    }),
+                                ),
+                        ),
+                ),
             ),
         )
     }
@@ -201,59 +213,61 @@ impl Showcase {
         self.shell(
             self.section(
                 "Alert dialog",
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(self.theme.tokens.spacing(3.0))
-                    .child(
-                        row(&self.theme).child(
-                            Button::new("Delete item")
-                                .variant(ButtonVariant::Destructive)
-                                .on_click({
-                                    let weak_btn = weak.clone();
-                                    move |_event, _window, app| {
-                                        let _ = weak_btn.update(app, |this, cx| {
-                                            this.alert_open = true;
+                self.preview(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(self.theme.tokens.spacing(3.0))
+                        .child(
+                            row(&self.theme).child(
+                                Button::new("Delete item")
+                                    .variant(ButtonVariant::Destructive)
+                                    .on_click({
+                                        let weak_btn = weak.clone();
+                                        move |_event, _window, app| {
+                                            let _ = weak_btn.update(app, |this, cx| {
+                                                this.alert_open = true;
+                                                cx.notify();
+                                            });
+                                        }
+                                    }),
+                            ),
+                        )
+                        .child(
+                            AlertDialog::new()
+                                .open(self.alert_open)
+                                .on_open_change({
+                                    let weak_change = weak.clone();
+                                    move |open, _reason, _window, app| {
+                                        let _ = weak_change.update(app, |this, cx| {
+                                            this.alert_open = open;
+                                            cx.notify();
+                                        });
+                                    }
+                                })
+                                .title("Delete item?")
+                                .description("This cannot be undone.")
+                                .destructive(true)
+                                .cancel("Cancel", {
+                                    let weak_cancel = weak.clone();
+                                    move |_window, app| {
+                                        let _ = weak_cancel.update(app, |this, cx| {
+                                            this.alert_open = false;
+                                            cx.notify();
+                                        });
+                                    }
+                                })
+                                .confirm("Delete", {
+                                    let weak_confirm = weak.clone();
+                                    move |_window, app| {
+                                        let _ = weak_confirm.update(app, |this, cx| {
+                                            this.alert_open = false;
                                             cx.notify();
                                         });
                                     }
                                 }),
                         ),
-                    )
-                    .child(
-                        AlertDialog::new()
-                            .open(self.alert_open)
-                            .on_open_change({
-                                let weak_change = weak.clone();
-                                move |open, _reason, _window, app| {
-                                    let _ = weak_change.update(app, |this, cx| {
-                                        this.alert_open = open;
-                                        cx.notify();
-                                    });
-                                }
-                            })
-                            .title("Delete item?")
-                            .description("This cannot be undone.")
-                            .destructive(true)
-                            .cancel("Cancel", {
-                                let weak_cancel = weak.clone();
-                                move |_window, app| {
-                                    let _ = weak_cancel.update(app, |this, cx| {
-                                        this.alert_open = false;
-                                        cx.notify();
-                                    });
-                                }
-                            })
-                            .confirm("Delete", {
-                                let weak_confirm = weak.clone();
-                                move |_window, app| {
-                                    let _ = weak_confirm.update(app, |this, cx| {
-                                        this.alert_open = false;
-                                        cx.notify();
-                                    });
-                                }
-                            }),
-                    ),
+                ),
             ),
         )
     }
@@ -263,40 +277,42 @@ impl Showcase {
         self.shell(
             self.section(
                 "Drawer",
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(self.theme.tokens.spacing(3.0))
-                    .child(row(&self.theme).child(Button::new("Open drawer").on_click({
-                        let weak_btn = weak.clone();
-                        move |_event, _window, app| {
-                            let _ = weak_btn.update(app, |this, cx| {
-                                this.drawer_open = true;
-                                cx.notify();
-                            });
-                        }
-                    })))
-                    .child(
-                        Drawer::new()
-                            .config(
-                                DrawerConfig::new()
-                                    .backdrop_blur(6.0)
-                                    .drag_dismiss(true)
-                                    .resizable(true),
-                            )
-                            .open(self.drawer_open)
-                            .on_open_change({
-                                let weak_change = weak.clone();
-                                move |open, _reason, _window, app| {
-                                    let _ = weak_change.update(app, |this, cx| {
-                                        this.drawer_open = open;
-                                        cx.notify();
-                                    });
-                                }
-                            })
-                            .header(Label::new("Drawer"))
-                            .content(Label::new("Drawer content")),
-                    ),
+                self.preview(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(self.theme.tokens.spacing(3.0))
+                        .child(row(&self.theme).child(Button::new("Open drawer").on_click({
+                            let weak_btn = weak.clone();
+                            move |_event, _window, app| {
+                                let _ = weak_btn.update(app, |this, cx| {
+                                    this.drawer_open = true;
+                                    cx.notify();
+                                });
+                            }
+                        })))
+                        .child(
+                            Drawer::new()
+                                .config(
+                                    DrawerConfig::new()
+                                        .backdrop_blur(6.0)
+                                        .drag_dismiss(true)
+                                        .resizable(true),
+                                )
+                                .open(self.drawer_open)
+                                .on_open_change({
+                                    let weak_change = weak.clone();
+                                    move |open, _reason, _window, app| {
+                                        let _ = weak_change.update(app, |this, cx| {
+                                            this.drawer_open = open;
+                                            cx.notify();
+                                        });
+                                    }
+                                })
+                                .header(Label::new("Drawer"))
+                                .content(Label::new("Drawer content")),
+                        ),
+                ),
             ),
         )
     }
@@ -306,35 +322,37 @@ impl Showcase {
         self.shell(
             self.section(
                 "Sheet",
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(self.theme.tokens.spacing(3.0))
-                    .child(row(&self.theme).child(Button::new("Open sheet").on_click({
-                        let weak_btn = weak.clone();
-                        move |_event, _window, app| {
-                            let _ = weak_btn.update(app, |this, cx| {
-                                this.sheet_open = true;
-                                cx.notify();
-                            });
-                        }
-                    })))
-                    .child(
-                        Sheet::new()
-                            .open(self.sheet_open)
-                            .side(EdgeSide::Right)
-                            .header(Label::new("Sheet"))
-                            .content(Label::new("Sheet content slides from the edge."))
-                            .on_open_change({
-                                let weak_change = weak.clone();
-                                move |open, _reason, _window, app| {
-                                    let _ = weak_change.update(app, |this, cx| {
-                                        this.sheet_open = open;
-                                        cx.notify();
-                                    });
-                                }
-                            }),
-                    ),
+                self.preview(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(self.theme.tokens.spacing(3.0))
+                        .child(row(&self.theme).child(Button::new("Open sheet").on_click({
+                            let weak_btn = weak.clone();
+                            move |_event, _window, app| {
+                                let _ = weak_btn.update(app, |this, cx| {
+                                    this.sheet_open = true;
+                                    cx.notify();
+                                });
+                            }
+                        })))
+                        .child(
+                            Sheet::new()
+                                .open(self.sheet_open)
+                                .side(EdgeSide::Right)
+                                .header(Label::new("Sheet"))
+                                .content(Label::new("Sheet content slides from the edge."))
+                                .on_open_change({
+                                    let weak_change = weak.clone();
+                                    move |open, _reason, _window, app| {
+                                        let _ = weak_change.update(app, |this, cx| {
+                                            this.sheet_open = open;
+                                            cx.notify();
+                                        });
+                                    }
+                                }),
+                        ),
+                ),
             ),
         )
     }
@@ -344,49 +362,52 @@ impl Showcase {
         self.shell(
             self.section(
                 "Toast",
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(self.theme.tokens.spacing(3.0))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .flex_wrap()
-                            .gap(self.theme.tokens.spacing(3.0))
-                            .child(Button::new("Notify success").on_click({
-                                let weak_btn = weak.clone();
-                                move |_event, _window, app| {
-                                    let _ = weak_btn.update(app, |_this, cx| {
-                                        let _ = notify_toast(cx, ToastData::success("Success"));
-                                        cx.notify();
-                                    });
-                                }
-                            }))
-                            .child(Button::new("Notify persistent").on_click({
-                                let weak_btn = weak.clone();
-                                move |_event, _window, app| {
-                                    let _ = weak_btn.update(app, |_this, cx| {
-                                        let _ = notify_toast(
-                                            cx,
-                                            ToastData::info("Information")
-                                                .persistent()
-                                                .action("Action", |_window, _cx| {}),
-                                        );
-                                        cx.notify();
-                                    });
-                                }
-                            }))
-                            .child(Button::new("Notify loading").on_click({
-                                let weak_btn = weak.clone();
-                                move |_event, _window, app| {
-                                    let _ = weak_btn.update(app, |_this, cx| {
-                                        let _ = notify_toast(cx, ToastData::loading("Loading…"));
-                                        cx.notify();
-                                    });
-                                }
-                            })),
-                    ),
+                self.preview(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(self.theme.tokens.spacing(3.0))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .flex_wrap()
+                                .gap(self.theme.tokens.spacing(3.0))
+                                .child(Button::new("Notify success").on_click({
+                                    let weak_btn = weak.clone();
+                                    move |_event, _window, app| {
+                                        let _ = weak_btn.update(app, |_this, cx| {
+                                            let _ = notify_toast(cx, ToastData::success("Success"));
+                                            cx.notify();
+                                        });
+                                    }
+                                }))
+                                .child(Button::new("Notify persistent").on_click({
+                                    let weak_btn = weak.clone();
+                                    move |_event, _window, app| {
+                                        let _ = weak_btn.update(app, |_this, cx| {
+                                            let _ = notify_toast(
+                                                cx,
+                                                ToastData::info("Information")
+                                                    .persistent()
+                                                    .action("Action", |_window, _cx| {}),
+                                            );
+                                            cx.notify();
+                                        });
+                                    }
+                                }))
+                                .child(Button::new("Notify loading").on_click({
+                                    let weak_btn = weak.clone();
+                                    move |_event, _window, app| {
+                                        let _ = weak_btn.update(app, |_this, cx| {
+                                            let _ =
+                                                notify_toast(cx, ToastData::loading("Loading…"));
+                                            cx.notify();
+                                        });
+                                    }
+                                })),
+                        ),
+                ),
             ),
         )
     }
@@ -478,7 +499,7 @@ impl Showcase {
             self.section(
                 "Split panel (drag the divider)",
                 self.preview(
-                    div().w(px(480.0)).h(px(180.0)).child(
+                    div().w_full().max_w(px(480.0)).h(px(180.0)).child(
                         SplitPanel::new("split-page")
                             .theme(theme.clone())
                             .first(div().child(Label::new("First pane").theme(theme.clone())))
@@ -495,7 +516,7 @@ impl Showcase {
             self.section(
                 "Resizable panel",
                 self.preview(
-                    div().w(px(480.0)).h(px(180.0)).child(
+                    div().w_full().max_w(px(480.0)).h(px(180.0)).child(
                         ResizablePanel::new("resizable-page", 0.5)
                             .theme(theme.clone())
                             .min_ratio(0.15)
@@ -511,7 +532,7 @@ impl Showcase {
     pub(crate) fn tree_grid_page(&self, _cx: &mut Context<Self>) -> Div {
         self.shell(self.section(
             "Tree grid",
-            self.preview(div().w(px(480.0)).child(TreeGrid::new(
+            self.preview(div().w_full().max_w(px(480.0)).child(TreeGrid::new(
                 "treegrid-page",
                 vec![
                             TreeItem::with_children(
@@ -613,7 +634,7 @@ impl Showcase {
             self.section(
                 "Title bar",
                 self.preview(
-                    div().w(px(480.0)).child(
+                    div().w_full().max_w(px(480.0)).child(
                         TitleBar::new("titlebar-page")
                             .title("PlainUI Document")
                             .theme(theme.clone()),
@@ -664,7 +685,8 @@ impl Showcase {
                 "Project files (read-only, current directory)",
                 self.preview(
                     div()
-                        .w(px(480.0))
+                        .w_full()
+                        .max_w(px(480.0))
                         .child(FileExplorer::new("file-explorer-page", entries)),
                 ),
             ),
@@ -693,23 +715,29 @@ impl Showcase {
             self.section(
                 "Data grid",
                 self.preview(
-                    div().w(px(480.0)).h(px(280.0)).flex().flex_col().child(
-                        DataGrid::new(
-                            "datagrid-page",
-                            vec![
-                                DataColumn::new("Item", 170.0).sortable(true),
-                                DataColumn::new("Type", 190.0).sortable(true),
-                                DataColumn::new("Value", 100.0)
-                                    .sortable(true)
-                                    .align(GridAlign::End),
-                            ],
-                            self.grid_rows.clone(),
-                        )
-                        .theme(theme.clone())
-                        .scroll_handle(self.grid_scroll.clone())
-                        .focus_handle(self.grid_focus.clone())
-                        .sort(self.grid_sort),
-                    ),
+                    div()
+                        .w_full()
+                        .max_w(px(480.0))
+                        .h(px(280.0))
+                        .flex()
+                        .flex_col()
+                        .child(
+                            DataGrid::new(
+                                "datagrid-page",
+                                vec![
+                                    DataColumn::new("Item", 170.0).sortable(true),
+                                    DataColumn::new("Type", 190.0).sortable(true),
+                                    DataColumn::new("Value", 100.0)
+                                        .sortable(true)
+                                        .align(GridAlign::End),
+                                ],
+                                self.grid_rows.clone(),
+                            )
+                            .theme(theme.clone())
+                            .scroll_handle(self.grid_scroll.clone())
+                            .focus_handle(self.grid_focus.clone())
+                            .sort(self.grid_sort),
+                        ),
                 ),
             ),
         )

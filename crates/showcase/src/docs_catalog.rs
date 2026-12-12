@@ -142,6 +142,13 @@ impl Page {
 
     #[allow(clippy::too_many_lines)] // One exhaustive entry per page.
     pub(crate) fn example(self) -> Example {
+        // Snippet expressions name the ambient `theme` (the host app's
+        // current theme, published via set_global_theme) rather than
+        // freezing a light/dark preset into the taught code. Bound
+        // here at fn scope (not inside the macro) so the spliced
+        // expressions can resolve it.
+        #[allow(unused_variables)]
+        let theme = plainui::theme::global_theme().unwrap_or_default();
         match self {
             // Overview
             Self::ComponentsOverview => example!(
@@ -323,22 +330,22 @@ impl Page {
             Self::SemanticColors => example!(
                 "colors.get",
                 "Resolve a color by its role in the current theme.",
-                Theme::light().colors.get(SemanticColor::Foreground),
+                theme.colors.get(SemanticColor::Foreground),
             ),
             Self::Typography => example!(
                 "font_size",
                 "Select a text size from the type scale.",
-                Theme::light().tokens.font_size(TextSize::Lg),
+                theme.tokens.font_size(TextSize::Lg),
             ),
             Self::Spacing => example!(
                 "spacing",
                 "Convert spacing steps to density-aware pixels.",
-                Theme::light().tokens.spacing(4.0),
+                theme.tokens.spacing(4.0),
             ),
             Self::Radius => example!(
                 "radius",
                 "Resolve a named corner radius to pixels.",
-                Theme::light().tokens.radius(Radius::Md),
+                theme.tokens.radius(Radius::Md),
             ),
             Self::Shadows => example!(
                 "elevated",
@@ -353,7 +360,7 @@ impl Page {
             Self::Tokens => example!(
                 "icon_size",
                 "Use the same icon token across related controls.",
-                Theme::light().tokens.icon_size(IconSize::Md),
+                theme.tokens.icon_size(IconSize::Md),
             ),
             Self::Motion => example!(
                 "duration · translate_y",
@@ -748,7 +755,10 @@ impl Page {
                         Vec2::new(60.0, 60.0),
                         40.0,
                         2.0,
-                        Theme::light().colors.primary,
+                        plainui::theme::global_theme()
+                            .unwrap_or_default()
+                            .colors
+                            .primary,
                     );
                 }),
             ),
@@ -1042,26 +1052,23 @@ impl Page {
             Self::ColorPickerPage => example!(
                 "new · show_alpha · on_change",
                 "Enable the alpha channel for translucent colors.",
-                ColorPicker::new("accent", Theme::light().colors.primary).show_alpha(true),
+                ColorPicker::new("accent", theme.colors.primary).show_alpha(true),
             ),
             Self::ColorInputPage => example!(
                 "new · show_alpha · on_change",
                 "Pair a color value with a retained text editor.",
-                @ cx => ColorInput::new(Theme::light().colors.primary, cx.new(TextInputState::new)),
+                @ cx => ColorInput::new(theme.colors.primary, cx.new(TextInputState::new)),
             ),
             Self::ColorPalettePage => example!(
                 "swatch_size · on_select",
                 "Provide colors in display order and handle selection changes.",
-                ColorPalette::new(vec![
-                    Theme::light().colors.primary,
-                    Theme::dark().colors.primary
-                ])
-                .swatch_size(gpui::px(24.0)),
+                ColorPalette::new(vec![theme.colors.primary, Theme::dark().colors.primary])
+                    .swatch_size(gpui::px(24.0)),
             ),
             Self::ColorSwatchPage => example!(
                 "size · selected",
                 "Mark the active color with a selection indicator.",
-                ColorSwatch::new(Theme::light().colors.primary).selected(true),
+                ColorSwatch::new(theme.colors.primary).selected(true),
             ),
         }
     }

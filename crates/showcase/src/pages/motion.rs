@@ -40,7 +40,7 @@ impl Showcase {
         div()
             .flex()
             .flex_col()
-            .gap(theme.tokens.spacing(8.0))
+            .gap(theme.tokens.spacing(6.0))
             .child(self.section(
                 "Enter animation (mount)",
                 div()
@@ -438,7 +438,7 @@ impl Showcase {
         div()
             .flex()
             .flex_col()
-            .gap(theme.tokens.spacing(8.0))
+            .gap(theme.tokens.spacing(6.0))
             .child(self.section(
                 "Linear gradients (real)",
                 div()
@@ -458,12 +458,12 @@ impl Showcase {
                             .child(apply_effect(
                                 div()
                                     .w(px(180.0))
-                                    .h(px(64.0))
+                                    .min_h(px(64.0))
                                     .rounded_token(&theme.tokens, Radius::Md)
                                     .flex()
                                     .items_center()
                                     .justify_center()
-                                    .text_color(plainui::gpui::hsla(0.0, 0.0, 1.0, 1.0))
+                                    .text_theme(theme, SemanticColor::PrimaryForeground)
                                     .child("ember → plum"),
                                 &EffectConfig::new().gradient(sunset),
                                 theme,
@@ -471,12 +471,12 @@ impl Showcase {
                             .child(apply_effect(
                                 div()
                                     .w(px(180.0))
-                                    .h(px(64.0))
+                                    .min_h(px(64.0))
                                     .rounded_token(&theme.tokens, Radius::Md)
                                     .flex()
                                     .items_center()
                                     .justify_center()
-                                    .text_color(plainui::gpui::hsla(0.0, 0.0, 1.0, 1.0))
+                                    .text_theme(theme, SemanticColor::PrimaryForeground)
                                     .child("azure → violet"),
                                 &EffectConfig::new().gradient(azure_violet),
                                 theme,
@@ -484,7 +484,7 @@ impl Showcase {
                             .child(apply_effect(
                                 div()
                                     .w(px(180.0))
-                                    .h(px(64.0))
+                                    .min_h(px(64.0))
                                     .rounded_token(&theme.tokens, Radius::Md)
                                     .flex()
                                     .items_center()
@@ -686,7 +686,7 @@ impl Showcase {
         div()
             .flex()
             .flex_col()
-            .gap(theme.tokens.spacing(8.0))
+            .gap(theme.tokens.spacing(6.0))
             .child(self.section(
                 "Capability truth (this window)",
                 div()

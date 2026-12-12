@@ -12,17 +12,22 @@ use plainui::tokens::{
     LineHeight, Radius, ShadowLevel, TextSize, Weight,
 };
 
-fn text_on(colour: plainui::gpui::Rgba) -> Hsla {
-    if manipulate::contrast_ratio(colour, plainui::colors::BLACK)
-        >= manipulate::contrast_ratio(colour, plainui::colors::WHITE)
+/// Swatch label colour from the theme's own foreground/background
+/// roles (whichever contrasts more), never pure black/white literals.
+fn text_on(theme: &Theme, colour: plainui::gpui::Rgba) -> Hsla {
+    let foreground: plainui::gpui::Rgba = theme.colors.get(SemanticColor::Foreground).into();
+    let background: plainui::gpui::Rgba = theme.colors.get(SemanticColor::Background).into();
+    if manipulate::contrast_ratio(colour, foreground)
+        >= manipulate::contrast_ratio(colour, background)
     {
-        plainui::colors::BLACK.into()
+        theme.colors.get(SemanticColor::Foreground)
     } else {
-        plainui::colors::WHITE.into()
+        theme.colors.get(SemanticColor::Background)
     }
 }
 
 impl Showcase {
+    #[allow(clippy::too_many_lines)] // declarative page composition
     pub(crate) fn colors_page(&self, cx: &mut Context<Self>) -> plainui::gpui::Div {
         let theme = &self.theme;
         let mut families = Vec::new();
@@ -41,6 +46,8 @@ impl Showcase {
                         .flex_col()
                         .justify_end()
                         .p(theme.tokens.spacing(1.0))
+                        .border_1()
+                        .border_theme(theme, SemanticColor::Border)
                         .bg(colour)
                         .cursor_pointer()
                         .on_click(cx.listener(move |_this, _event, _window, cx| {
@@ -48,15 +55,24 @@ impl Showcase {
                         }))
                         .child(
                             div()
-                                .text_size(px(10.0))
-                                .font_weight(Weight::SemiBold.to_gpui())
-                                .text_color(text_on(colour))
+                                .typography_token(
+                                    &theme.tokens,
+                                    TextSize::Xs,
+                                    Weight::SemiBold,
+                                    LineHeight::Snug,
+                                )
+                                .text_color(text_on(theme, colour))
                                 .child(shade.step().to_string()),
                         )
                         .child(
                             div()
-                                .text_size(px(9.0))
-                                .text_color(text_on(colour))
+                                .typography_token(
+                                    &theme.tokens,
+                                    TextSize::Xs,
+                                    Weight::Normal,
+                                    LineHeight::Snug,
+                                )
+                                .text_color(text_on(theme, colour))
                                 .child(hex),
                         ),
                 );
@@ -98,7 +114,13 @@ impl Showcase {
                                     )),
                             ),
                     )
-                    .child(div().flex().flex_row().gap(px(2.0)).children(swatches)),
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .gap(theme.tokens.spacing(0.5))
+                            .children(swatches),
+                    ),
             );
         }
         self.preview(
@@ -113,7 +135,13 @@ impl Showcase {
     #[allow(clippy::too_many_lines)] // declarative page composition
     pub(crate) fn semantic_page(&self) -> plainui::gpui::Div {
         let theme = &self.theme;
-        let pairs: [(SemanticColor, SemanticColor); 9] = [
+        let pairs: [(SemanticColor, SemanticColor); 16] = [
+            (SemanticColor::Background, SemanticColor::Foreground),
+            (SemanticColor::Surface, SemanticColor::SurfaceForeground),
+            (
+                SemanticColor::SurfaceElevated,
+                SemanticColor::SurfaceElevatedForeground,
+            ),
             (SemanticColor::Primary, SemanticColor::PrimaryForeground),
             (SemanticColor::Secondary, SemanticColor::SecondaryForeground),
             (SemanticColor::Accent, SemanticColor::AccentForeground),
@@ -125,7 +153,13 @@ impl Showcase {
             (SemanticColor::Warning, SemanticColor::WarningForeground),
             (SemanticColor::Info, SemanticColor::InfoForeground),
             (SemanticColor::Muted, SemanticColor::MutedForeground),
+            (SemanticColor::Input, SemanticColor::InputForeground),
             (SemanticColor::Selection, SemanticColor::SelectionForeground),
+            (SemanticColor::Disabled, SemanticColor::DisabledForeground),
+            // Link/focus-ring have no dedicated foreground role: show
+            // them filled with their natural companion text colour.
+            (SemanticColor::Link, SemanticColor::Foreground),
+            (SemanticColor::FocusRing, SemanticColor::PrimaryForeground),
         ];
         let mut chips = Vec::new();
         for (bg_role, fg_role) in pairs {
@@ -155,17 +189,36 @@ impl Showcase {
                     .items_center()
                     .gap(theme.tokens.spacing(3.0))
                     .child(
+                        // Translucent roles are composited over a light
+                        // and a dark chip so their rendered alpha is
+                        // legible on either surface.
                         div()
                             .w(px(48.0))
                             .h(theme.tokens.spacing(6.0))
+                            .flex()
+                            .flex_row()
+                            .overflow_hidden()
                             .rounded_token(&theme.tokens, Radius::Sm)
                             .border_1()
                             .border_theme(theme, SemanticColor::Border)
-                            .bg(colour),
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .h_full()
+                                    .bg(Theme::light().colors.get(SemanticColor::Background))
+                                    .child(div().w_full().h_full().bg(colour)),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .h_full()
+                                    .bg(Theme::dark().colors.get(SemanticColor::Background))
+                                    .child(div().w_full().h_full().bg(colour)),
+                            ),
                     )
                     .child(
                         div()
-                            .w(px(230.0))
+                            .w(theme.tokens.spacing(57.5))
                             .typography_token(
                                 &theme.tokens,
                                 TextSize::Sm,
@@ -184,14 +237,22 @@ impl Showcase {
                                 LineHeight::Snug,
                             )
                             .text_theme(theme, SemanticColor::MutedForeground)
-                            .child(to_hex_string(colour.into())),
+                            .child(if colour.a < 0.999 {
+                                format!(
+                                    "{} · alpha {:.0}%",
+                                    to_hex_string(colour.into()),
+                                    colour.a * 100.0
+                                )
+                            } else {
+                                to_hex_string(colour.into())
+                            }),
                     ),
             );
         }
         div()
             .flex()
             .flex_col()
-            .gap(theme.tokens.spacing(8.0))
+            .gap(theme.tokens.spacing(6.0))
             .child(
                 self.preview(
                     div()
@@ -237,7 +298,7 @@ impl Showcase {
                     .gap(theme.tokens.spacing(4.0))
                     .child(
                         div()
-                            .w(px(120.0))
+                            .w(theme.tokens.spacing(30.0))
                             .typography_token(
                                 &theme.tokens,
                                 TextSize::Sm,
@@ -274,7 +335,7 @@ impl Showcase {
                     .gap(theme.tokens.spacing(4.0))
                     .child(
                         div()
-                            .w(px(120.0))
+                            .w(theme.tokens.spacing(30.0))
                             .typography_token(
                                 &theme.tokens,
                                 TextSize::Sm,
@@ -300,7 +361,7 @@ impl Showcase {
         div()
             .flex()
             .flex_col()
-            .gap(theme.tokens.spacing(8.0))
+            .gap(theme.tokens.spacing(6.0))
             .child(
                 self.section(
                     "Font sizes",
@@ -343,7 +404,7 @@ impl Showcase {
                     .gap(theme.tokens.spacing(4.0))
                     .child(
                         div()
-                            .w(px(170.0))
+                            .w(theme.tokens.spacing(42.5))
                             .typography_token(
                                 &theme.tokens,
                                 TextSize::Sm,
@@ -392,7 +453,10 @@ impl Showcase {
                     .gap(theme.tokens.spacing(2.0))
                     .child(
                         div()
-                            .size(px(64.0))
+                            .size(px(match radius {
+                                Radius::Xl | Radius::TwoXl | Radius::Full => 96.0,
+                                _ => 64.0,
+                            }))
                             .rounded_token(&theme.tokens, radius)
                             .bg(theme.colors.accent),
                     )
@@ -405,11 +469,15 @@ impl Showcase {
                                 LineHeight::Snug,
                             )
                             .text_theme(theme, SemanticColor::MutedForeground)
-                            .child(format!(
-                                "{:?} · {:.0}px",
-                                radius,
-                                f32::from(theme.tokens.radius(radius)).min(999.0)
-                            )),
+                            .child(if radius == Radius::Full {
+                                "Full · 9999px (full sentinel)".to_string()
+                            } else {
+                                format!(
+                                    "{:?} · {:.0}px",
+                                    radius,
+                                    f32::from(theme.tokens.radius(radius))
+                                )
+                            }),
                     ),
             );
         }
@@ -499,17 +567,19 @@ impl Showcase {
         div()
             .flex()
             .flex_col()
-            .gap(theme.tokens.spacing(8.0))
+            .gap(theme.tokens.spacing(6.0))
             .child(
                 self.section(
                     "Built-in and custom themes",
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .gap(theme.tokens.spacing(4.0))
-                        .child(Self::theme_card(cx, "Light", &Theme::light()))
-                        .child(Self::theme_card(cx, "Dark", &Theme::dark()))
-                        .child(Self::theme_card(cx, "Custom", &custom)),
+                    self.preview(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .gap(theme.tokens.spacing(4.0))
+                            .child(Self::theme_card(cx, "Light", &Theme::light()))
+                            .child(Self::theme_card(cx, "Dark", &Theme::dark()))
+                            .child(Self::theme_card(cx, "Custom", &custom)),
+                    ),
                 ),
             )
             .child(
@@ -593,7 +663,7 @@ impl Showcase {
                 .items_baseline()
                 .child(
                     div()
-                        .w(px(260.0))
+                        .w(theme.tokens.spacing(65.0))
                         .typography_token(
                             &theme.tokens,
                             TextSize::Sm,
@@ -637,7 +707,7 @@ impl Showcase {
                 format!("{:.2}×", tokens.line_height_ratio(LineHeight::Normal)),
             ),
             row(
-                "letter-spacing wide",
+                "letter-spacing wide (not applied by GPUI styling)",
                 format!("{:.3}em", tokens.letter_spacing_em(LetterSpacing::Wide)),
             ),
             row(
@@ -715,11 +785,11 @@ impl Showcase {
                 ),
             ),
             row(
-                "cursor pointer",
+                "cursor pointer (convention, not rendered here)",
                 format!("{:?}", plainui::tokens::CursorToken::Pointer.to_gpui()),
             ),
             row(
-                "layer modal (convention)",
+                "layer modal (convention, not rendered here)",
                 format!("{}", plainui::tokens::Layer::Modal.value()),
             ),
         ];

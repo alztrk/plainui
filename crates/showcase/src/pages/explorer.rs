@@ -62,7 +62,7 @@ impl Showcase {
         self.explorer_shell(
             self.section(
                 "Search field (type to reveal the clear button)",
-                self.preview(col(&theme).child(self.search_field.clone())),
+                self.preview(col(&theme).w(px(300.0)).child(self.search_field.clone())),
             )
             .child(self.section(
                 "Disabled",
@@ -472,7 +472,8 @@ impl Showcase {
                 "Kanban board",
                 self.preview(
                     div()
-                        .w(px(560.0))
+                        .w_full()
+                        .max_w(px(560.0))
                         .h(px(240.0))
                         .flex()
                         .flex_col()
@@ -495,7 +496,7 @@ impl Showcase {
     pub(crate) fn data_table_page(&self, _cx: &mut Context<Self>) -> Div {
         self.explorer_shell(self.section(
             "Data table (paged)",
-            self.preview(div().w(px(480.0)).child(DataTable::new(
+            self.preview(div().w_full().max_w(px(480.0)).child(DataTable::new(
                 "datatable-page",
                 vec![DataTableColumn::new("Item"), DataTableColumn::new("Type")],
                 vec![
@@ -509,7 +510,7 @@ impl Showcase {
     pub(crate) fn table_page(&self, _cx: &mut Context<Self>) -> Div {
         self.explorer_shell(self.section(
             "Table",
-            self.preview(div().w(px(480.0)).child(Table::new(
+            self.preview(div().w_full().max_w(px(480.0)).child(Table::new(
                 "table-page",
                 vec![TableColumn::new("Item"), TableColumn::new("Type")],
                 vec![
@@ -528,10 +529,17 @@ impl Showcase {
     }
 
     pub(crate) fn transfer_list_page(&self, _cx: &mut Context<Self>) -> Div {
-        self.explorer_shell(self.section(
-            "Transfer list",
-            self.preview(div().w(px(560.0)).child(self.transfer_list.clone())),
-        ))
+        self.explorer_shell(
+            self.section(
+                "Transfer list",
+                self.preview(
+                    div()
+                        .w_full()
+                        .max_w(px(560.0))
+                        .child(self.transfer_list.clone()),
+                ),
+            ),
+        )
     }
 
     pub(crate) fn color_swatch_page(&self, _cx: &mut Context<Self>) -> Div {

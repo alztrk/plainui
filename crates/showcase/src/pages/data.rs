@@ -9,7 +9,7 @@ use plainui::gpui::{
 use plainui::prelude::*;
 use plainui::semantic::SemanticColor;
 use plainui::styling::TokenStyleExt;
-use plainui::tokens::{LineHeight, TextSize, Weight};
+use plainui::tokens::{LineHeight, Radius, TextSize, Weight};
 
 impl Showcase {
     pub(crate) fn scrollbar_example(&self) -> Div {
@@ -52,7 +52,7 @@ impl Showcase {
             let chip = div()
                 .px(theme.tokens.spacing(4.0))
                 .py(theme.tokens.spacing(2.0))
-                .rounded(px(6.0))
+                .rounded_token(&theme.tokens, Radius::Md)
                 .bg(theme.colors.get(SemanticColor::Muted))
                 .text_color(theme.colors.get(SemanticColor::Foreground))
                 .child(label.to_string());
@@ -74,7 +74,7 @@ impl Showcase {
                     .p(theme.tokens.spacing(3.0))
                     .border_1()
                     .border_color(target_border)
-                    .rounded(px(6.0))
+                    .rounded_token(&theme.tokens, Radius::Md)
                     .bg(target_surface)
                     .text_theme(&theme, SemanticColor::Foreground)
                     .child(
@@ -288,43 +288,51 @@ impl Showcase {
                 self.section(
                     "Sortable data grid",
                     self.preview(
-                        div().w(px(480.0)).h(px(280.0)).flex().flex_col().child(
-                            DataGrid::new(
-                                "grid-demo",
-                                vec![
-                                    DataColumn::new("Item", 170.0).sortable(true),
-                                    DataColumn::new("Type", 190.0).sortable(true),
-                                    DataColumn::new("Value", 100.0)
-                                        .sortable(true)
-                                        .align(GridAlign::End),
-                                ],
-                                self.grid_rows.clone(),
-                            )
-                            .theme(theme.clone())
-                            .scroll_handle(self.grid_scroll.clone())
-                            .focus_handle(self.grid_focus.clone())
-                            .sort(self.grid_sort)
-                            .selected(self.grid_selected)
-                            .on_sort(move |column, direction, _window, app| {
-                                let _ = weak_sort.update(app, |this, cx| {
-                                    this.grid_sort = Some(SortState {
-                                        column: Some(column),
-                                        direction,
+                        div()
+                            .w_full()
+                            .max_w(px(480.0))
+                            .h(px(280.0))
+                            .flex()
+                            .flex_col()
+                            .child(
+                                DataGrid::new(
+                                    "grid-demo",
+                                    vec![
+                                        DataColumn::new("Item", 170.0).sortable(true),
+                                        DataColumn::new("Type", 190.0).sortable(true),
+                                        DataColumn::new("Value", 100.0)
+                                            .sortable(true)
+                                            .align(GridAlign::End),
+                                    ],
+                                    self.grid_rows.clone(),
+                                )
+                                .theme(theme.clone())
+                                .scroll_handle(self.grid_scroll.clone())
+                                .focus_handle(self.grid_focus.clone())
+                                .sort(self.grid_sort)
+                                .selected(self.grid_selected)
+                                .on_sort(move |column, direction, _window, app| {
+                                    let _ = weak_sort.update(app, |this, cx| {
+                                        this.grid_sort = Some(SortState {
+                                            column: Some(column),
+                                            direction,
+                                        });
+                                        sort_rows(&mut this.grid_rows, column, direction);
+                                        this.last_event =
+                                            format!("Sorted by column {column} ({direction:?})");
+                                        cx.notify();
                                     });
-                                    sort_rows(&mut this.grid_rows, column, direction);
-                                    this.last_event =
-                                        format!("Sorted by column {column} ({direction:?})");
-                                    cx.notify();
-                                });
-                            })
-                            .on_select(move |row, _window, app| {
-                                let _ = weak_select.update(app, |this, cx| {
-                                    this.grid_selected = Some(row);
-                                    this.last_event = format!("Grid row {row} selected");
-                                    cx.notify();
-                                });
-                            }),
-                        ),
+                                })
+                                .on_select(
+                                    move |row, _window, app| {
+                                        let _ = weak_select.update(app, |this, cx| {
+                                            this.grid_selected = Some(row);
+                                            this.last_event = format!("Grid row {row} selected");
+                                            cx.notify();
+                                        });
+                                    },
+                                ),
+                            ),
                     ),
                 ),
             )
@@ -379,25 +387,30 @@ impl Showcase {
             .child(
                 self.section(
                     "Kanban board",
-                    self.preview(div().w(px(560.0)).h(px(240.0)).flex().flex_col().child(
-                        Kanban::new(
-                            "kanban-demo",
-                            vec![
+                    self.preview(
+                        div()
+                            .w_full()
+                            .max_w(px(560.0))
+                            .h(px(240.0))
+                            .flex()
+                            .flex_col()
+                            .child(Kanban::new(
+                                "kanban-demo",
+                                vec![
                                     KanbanColumn::new("todo", "To do").cards(vec![
                                         KanbanCard::new("c1", "Write docs"),
                                         KanbanCard::new("c2", "Ship it"),
                                     ]),
-                                    KanbanColumn::new("done", "Done").cards(vec![
-                                        KanbanCard::new("c3", "Plan the release"),
-                                    ]),
+                                    KanbanColumn::new("done", "Done")
+                                        .cards(vec![KanbanCard::new("c3", "Plan the release")]),
                                 ],
-                        ),
-                    )),
+                            )),
+                    ),
                 ),
             )
             .child(self.section(
                 "Data table (paged)",
-                self.preview(div().w(px(480.0)).child(DataTable::new(
+                self.preview(div().w_full().max_w(px(480.0)).child(DataTable::new(
                     "datatable-demo",
                     vec![DataTableColumn::new("Item"), DataTableColumn::new("Type")],
                     vec![
@@ -409,7 +422,7 @@ impl Showcase {
             ))
             .child(self.section(
                 "Table",
-                self.preview(div().w(px(480.0)).child(Table::new(
+                self.preview(div().w_full().max_w(px(480.0)).child(Table::new(
                     "table-demo",
                     vec![TableColumn::new("Item"), TableColumn::new("Type")],
                     vec![

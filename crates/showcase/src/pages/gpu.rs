@@ -50,7 +50,7 @@ impl Showcase {
         div()
             .flex()
             .flex_col()
-            .gap(theme.tokens.spacing(8.0))
+            .gap(theme.tokens.spacing(6.0))
             .child(self.section(
                 "Advanced gradients (procedural GPU + texture fallback)",
                 div()
@@ -248,7 +248,7 @@ impl Showcase {
                             .child(
                                 div()
                                     .w(px(180.0))
-                                    .h(px(64.0))
+                                    .min_h(px(64.0))
                                     .flex()
                                     .items_center()
                                     .justify_center()
@@ -261,7 +261,7 @@ impl Showcase {
                             .child(
                                 div()
                                     .w(px(180.0))
-                                    .h(px(64.0))
+                                    .min_h(px(64.0))
                                     .flex()
                                     .items_center()
                                     .justify_center()
@@ -276,7 +276,7 @@ impl Showcase {
                             .child(
                                 div()
                                     .w(px(180.0))
-                                    .h(px(64.0))
+                                    .min_h(px(64.0))
                                     .flex()
                                     .items_center()
                                     .justify_center()
@@ -398,7 +398,7 @@ impl Showcase {
                                             )
                                             .effect(
                                                 EffectConfig::new()
-                                                    .rounded(8.0)
+                                                    .rounded(f32::from(theme.tokens.radius(Radius::Lg)))
                                                     .shadow(ShadowConfig::elevation(ShadowLevel::Md)),
                                             ),
                                     ),
@@ -455,7 +455,7 @@ impl Showcase {
                 div()
                     .w(px(72.0))
                     .h(px(48.0))
-                    .rounded(px(8.0))
+                    .rounded_token(&theme.tokens, Radius::Lg)
                     .bg(color)
                     .into_any_element(),
                 EffectConfig::new().blend_mode(mode).isolate(true),
@@ -467,20 +467,14 @@ impl Showcase {
             StyleColor::Semantic(SemanticColor::Primary),
             StyleColor::Semantic(SemanticColor::Accent),
         );
+        let mask_from = theme.colors.get(SemanticColor::Foreground);
         let mask_linear = MaskConfig {
             source: MaskSource::Linear {
                 angle_deg: 90.0,
-                from: StyleColor::Custom(plainui::gpui::Hsla {
-                    h: 0.0,
-                    s: 0.0,
-                    l: 1.0,
-                    a: 1.0,
-                }),
+                from: StyleColor::Custom(mask_from),
                 to: StyleColor::Custom(plainui::gpui::Hsla {
-                    h: 0.0,
-                    s: 0.0,
-                    l: 1.0,
                     a: 0.0,
+                    ..mask_from
                 }),
             },
             mode: MaskMode::Alpha,
@@ -496,7 +490,7 @@ impl Showcase {
         let material = ShaderMaterial::new(ShaderConfig::new(
             "float4 custom_fragment(float4 position : SV_Position, float2 src : TEXCOORD0, uint quad_id : TEXCOORD1) : SV_Target { CustomQuad q = custom_quads[quad_id]; float2 uv = src / global_viewport_size; float4 col = t_sprite.Sample(s_sprite, uv); float3 tint = q.uniforms[0].rgb; float amt = q.uniforms[1].x; return float4(lerp(col.rgb, tint, amt * col.a), col.a); }",
         ))
-        .param("tint", ShaderUniform::Color(plainui::gpui::Hsla { h: 210.0, s: 0.15, l: 0.85, a: 1.0 }))
+        .param("tint", ShaderUniform::Color(theme.colors.get(SemanticColor::Primary)))
         .param("amount", ShaderUniform::Scalar(0.85));
         let material_effect = match ShaderMaterialInstance::new(material).resolve() {
             Ok(config) => config,
@@ -505,7 +499,7 @@ impl Showcase {
         div()
             .flex()
             .flex_col()
-            .gap(theme.tokens.spacing(8.0))
+            .gap(theme.tokens.spacing(6.0))
             .child(self.section(
                 "GPU overview (platform capabilities)",
                 div()
@@ -524,7 +518,7 @@ impl Showcase {
                     .h(px(120.0))
                     .child(
                         PlainBox::new()
-                            .style(Style::new().w(420.0).h(120.0).rounded(8.0))
+                            .style(Style::new().w(420.0).h(120.0).rounded(f32::from(theme.tokens.radius(Radius::Lg))))
                             .effect("gpu-blend-bg", EffectConfig::new().advanced_gradient(grade)),
                     )
                     .child(
@@ -537,11 +531,11 @@ impl Showcase {
                             .items_center()
                             .px(px(12.0))
                             .children([
-                                swatch("gpu-blend-multiply", plainui::gpui::Hsla { h: 0.0, s: 0.7, l: 0.55, a: 0.9 }, BlendMode::Multiply),
-                                swatch("gpu-blend-screen", plainui::gpui::Hsla { h: 120.0, s: 0.6, l: 0.55, a: 0.9 }, BlendMode::Screen),
-                                swatch("gpu-blend-overlay", plainui::gpui::Hsla { h: 240.0, s: 0.7, l: 0.55, a: 0.9 }, BlendMode::Overlay),
-                                swatch("gpu-blend-difference", plainui::gpui::Hsla { h: 300.0, s: 0.7, l: 0.55, a: 0.9 }, BlendMode::Difference),
-                                swatch("gpu-blend-plus", plainui::gpui::Hsla { h: 45.0, s: 0.85, l: 0.5, a: 0.85 }, BlendMode::Plus),
+                                swatch("gpu-blend-multiply", plainui::gpui::Hsla { a: 0.9, ..theme.colors.get(SemanticColor::Destructive) }, BlendMode::Multiply),
+                                swatch("gpu-blend-screen", plainui::gpui::Hsla { a: 0.9, ..theme.colors.get(SemanticColor::Success) }, BlendMode::Screen),
+                                swatch("gpu-blend-overlay", plainui::gpui::Hsla { a: 0.9, ..theme.colors.get(SemanticColor::Info) }, BlendMode::Overlay),
+                                swatch("gpu-blend-difference", plainui::gpui::Hsla { a: 0.9, ..theme.colors.get(SemanticColor::Accent) }, BlendMode::Difference),
+                                swatch("gpu-blend-plus", plainui::gpui::Hsla { a: 0.85, ..theme.colors.get(SemanticColor::Warning) }, BlendMode::Plus),
                             ]),
                     ),
             ))
@@ -553,8 +547,8 @@ impl Showcase {
                         .flex()
                         .flex_row()
                         .gap(theme.tokens.spacing(2.0))
-                        .child(div().w(px(40.0)).h(px(40.0)).rounded(px(8.0)).bg(theme.colors.get(SemanticColor::Destructive)))
-                        .child(div().w(px(40.0)).h(px(40.0)).rounded(px(8.0)).ml(px(-16.0)).bg(theme.colors.get(SemanticColor::Primary)))
+                        .child(div().w(px(40.0)).h(px(40.0)).rounded_token(&theme.tokens, Radius::Lg).bg(theme.colors.get(SemanticColor::Destructive)))
+                        .child(div().w(px(40.0)).h(px(40.0)).rounded_token(&theme.tokens, Radius::Lg).ml(px(-16.0)).bg(theme.colors.get(SemanticColor::Primary)))
                         .into_any_element(),
                     EffectConfig::new().isolate(true).opacity(0.55),
                 ),
@@ -566,7 +560,7 @@ impl Showcase {
                     div()
                         .w(px(320.0))
                         .h(px(56.0))
-                        .rounded(px(8.0))
+                        .rounded_token(&theme.tokens, Radius::Lg)
                         .bg(theme.colors.get(SemanticColor::Primary))
                         .into_any_element(),
                     EffectConfig::new().mask(mask_linear),
@@ -587,7 +581,7 @@ impl Showcase {
                     div()
                         .w(px(320.0))
                         .h(px(56.0))
-                        .rounded(px(8.0))
+                        .rounded_token(&theme.tokens, Radius::Lg)
                         .bg(theme.colors.get(SemanticColor::Primary))
                         .into_any_element(),
                     material_effect,
@@ -605,7 +599,7 @@ impl Showcase {
                         div()
                             .w(px(220.0))
                             .h(px(56.0))
-                            .rounded(px(8.0))
+                            .rounded_token(&theme.tokens, Radius::Lg)
                             .bg(theme.colors.get(SemanticColor::Surface))
                             .into_any_element(),
                         EffectConfig::new()
@@ -615,7 +609,7 @@ impl Showcase {
                     .child(note(theme, "Non-default gradient interpolation (here linear RGB) routes to the texture rasterizer that honours the setting; the GPU shader path stays OKLCH (gpu_exact())."))
                     .child(EffectView::new(
                         "gpu-interp-routing",
-                        div().w(px(220.0)).h(px(40.0)).rounded(px(8.0)).into_any_element(),
+                        div().w(px(220.0)).h(px(40.0)).rounded_token(&theme.tokens, Radius::Lg).into_any_element(),
                         EffectConfig::new().advanced_gradient(
                             AdvancedGradientConfig::linear(
                                 90.0,

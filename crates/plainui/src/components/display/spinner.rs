@@ -1,4 +1,4 @@
-//! Spinner: a rotating eight-spoke loading indicator.
+//! Spinner: animated loading indicators.
 //!
 //! Implemented as a small custom GPUI [`Element`] driven by GPUI's
 //! `with_animation`. It schedules frames only while animating; a zero
@@ -14,6 +14,18 @@ use gpui::{
     point, px,
 };
 use std::time::Duration;
+
+/// Geometry and motion of the loading indicator.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SpinnerVariant {
+    /// Eight radial spokes.
+    #[default]
+    Spokes,
+    /// Three dots that pulse in sequence.
+    Dots,
+    /// Five bars with a travelling height wave.
+    Bars,
+}
 
 /// Reusable spinner configuration (static data only; callbacks and
 /// runtime state stay on the builder). Apply with `.config(..)`:
@@ -116,6 +128,7 @@ impl SpinnerConfig {
 /// Rotating loading spinner.
 #[derive(Clone, Debug)]
 pub struct Spinner {
+    variant: SpinnerVariant,
     id: ElementId,
     theme: Option<Theme>,
     size: Option<Pixels>,
@@ -147,6 +160,7 @@ impl Spinner {
             size: None,
             color: None,
             duration: Duration::from_millis(700),
+            variant: SpinnerVariant::Spokes,
             motion: None,
             effect: None,
         };
@@ -304,6 +318,13 @@ impl Spinner {
         self
     }
 
+    /// Select a loading indicator design.
+    #[must_use]
+    pub fn variant(mut self, variant: SpinnerVariant) -> Self {
+        self.variant = variant;
+        self
+    }
+
     /// Rotation period from a duration token of the current theme.
     #[must_use]
     pub fn duration_token(mut self, token: DurationToken) -> Spinner {
@@ -348,8 +369,12 @@ impl IntoElement for Spinner {
             size: self.size_px(),
             color: self.color_hsla(),
             angle: 0.0,
+            variant: self.variant,
         };
-        let animated: AnyElement = if self.duration.is_zero() {
+        let animated: AnyElement = if self.duration.is_zero()
+            || crate::config::current().motion.preference.effective()
+                != crate::motion::MotionPreference::Full
+        {
             element.into_any_element()
         } else {
             element
@@ -384,6 +409,7 @@ impl IntoElement for Spinner {
 
 /// Custom element rendering the spokes at a given rotation angle.
 pub struct SpinnerElement {
+    variant: SpinnerVariant,
     size: Pixels,
     color: Hsla,
     angle: f32,
@@ -439,6 +465,32 @@ impl Element for SpinnerElement {
         let centre = bounds.center();
         let radius = bounds.size.width.min(bounds.size.height) * 0.5 - px(1.0);
         if radius <= px(0.0) {
+            return;
+        }
+        if self.variant != SpinnerVariant::Spokes {
+            let dots = self.variant == SpinnerVariant::Dots;
+            let count = if dots { 3 } else { 5 };
+            let step = radius * (2.0 / count as f32);
+            for index in 0..count {
+                let phase = self.angle - index as f32 * std::f32::consts::FRAC_PI_3;
+                let wave = 0.5 + 0.5 * phase.sin();
+                let width = step * if dots { 0.52 + wave * 0.32 } else { 0.65 };
+                let height = if dots {
+                    width
+                } else {
+                    radius * (0.5 + wave * 1.35)
+                };
+                let x = centre.x - radius + step * (index as f32 + 0.5);
+                let rect = Bounds::new(
+                    point(x - width * 0.5, centre.y - height * 0.5),
+                    gpui::size(width, height),
+                );
+                let color = Hsla {
+                    a: self.color.a * (0.35 + wave * 0.65),
+                    ..self.color
+                };
+                window.paint_quad(gpui::fill(rect, color).corner_radii(width * 0.5));
+            }
             return;
         }
         let stroke = (self.size * 0.16).max(px(1.0));

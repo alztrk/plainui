@@ -262,7 +262,7 @@ pub(super) const SCROLL_LINE_STEP: f32 = 40.0;
 /// semantic actions (`ScrollTo`/`SetValue`/`Increment`/
 /// `Decrement`) of standalone scrollbars and scroll areas.
 pub(super) fn set_scroll_amounts(
-    handle: &ScrollHandle,
+    handle: &ScrollTarget,
     orientation: ScrollOrientation,
     amount_x: Option<f32>,
     amount_y: Option<f32>,
@@ -304,7 +304,7 @@ pub(super) fn set_scroll_amounts(
 /// is horizontal-only), Home/End jump to the start/end of every
 /// scrolling axis. Returns whether the offset changed.
 pub(super) fn apply_scroll_key(
-    handle: &ScrollHandle,
+    handle: &ScrollTarget,
     orientation: ScrollOrientation,
     key: &str,
 ) -> bool {
@@ -340,12 +340,50 @@ pub(super) fn apply_scroll_key(
     set_scroll_amounts(handle, orientation, new_x, new_y)
 }
 
-/// A draggable scrollbar bound to a [`ScrollHandle`].
+#[derive(Clone)]
+pub(super) enum ScrollTarget {
+    Viewport(ScrollHandle),
+    List(gpui::ListState),
+}
+
+impl ScrollTarget {
+    fn bounds(&self) -> Bounds<Pixels> {
+        match self {
+            Self::Viewport(handle) => handle.bounds(),
+            Self::List(list) => list.viewport_bounds(),
+        }
+    }
+    fn max_offset(&self) -> Point<Pixels> {
+        match self {
+            Self::Viewport(handle) => handle.max_offset(),
+            Self::List(list) => list.max_offset_for_scrollbar(),
+        }
+    }
+    fn offset(&self) -> Point<Pixels> {
+        match self {
+            Self::Viewport(handle) => handle.offset(),
+            Self::List(list) => list.scroll_px_offset_for_scrollbar(),
+        }
+    }
+    fn set_offset(&self, offset: Point<Pixels>) {
+        match self {
+            Self::Viewport(handle) => handle.set_offset(offset),
+            Self::List(list) => list.set_offset_from_scrollbar(offset),
+        }
+    }
+    fn end_drag(&self) {
+        if let Self::List(list) = self {
+            list.scrollbar_drag_ended();
+        }
+    }
+}
+
+/// A draggable scrollbar bound to a scroll viewport or virtual list.
 pub struct Scrollbar {
     pub(super) id: ElementId,
     pub(super) theme: Option<Theme>,
     pub(super) orientation: ScrollOrientation,
-    pub(super) handle: ScrollHandle,
+    pub(super) handle: ScrollTarget,
     pub(super) thickness: Option<Pixels>,
     pub(super) track_color: Option<Hsla>,
     pub(super) thumb_color: Option<Hsla>,
@@ -368,31 +406,47 @@ impl Scrollbar {
     /// Vertical scrollbar for `handle`.
     #[must_use]
     pub fn vertical(id: impl Into<ElementId>, handle: ScrollHandle) -> Scrollbar {
-        Scrollbar {
-            id: id.into(),
-            theme: None,
-            orientation: ScrollOrientation::Vertical,
-            handle,
-            thickness: None,
-            track_color: None,
-            thumb_color: None,
-            min_thumb: px(24.0),
-            visibility: ScrollbarVisibility::Always,
-            focus_handle: None,
-            tab_focus: false,
-            accessibility: crate::accessibility::AccessibilityInfo::for_role(
-                crate::accessibility::SemanticRole::Scrollbar,
-            ),
-        }
+        Self::new(
+            id,
+            ScrollTarget::Viewport(handle),
+            ScrollOrientation::Vertical,
+        )
+    }
+
+    /// Bind to a fixed-height virtual list using its public scroll handle.
+    #[must_use]
+    pub fn vertical_uniform(
+        id: impl Into<ElementId>,
+        list: &gpui::UniformListScrollHandle,
+    ) -> Scrollbar {
+        Self::vertical(id, list.0.borrow().base_handle.clone())
+    }
+
+    /// Bind to the same state as a variable-height list.
+    #[must_use]
+    pub fn vertical_list(id: impl Into<ElementId>, list: gpui::ListState) -> Scrollbar {
+        Self::new(id, ScrollTarget::List(list), ScrollOrientation::Vertical)
     }
 
     /// Horizontal scrollbar for `handle`.
     #[must_use]
     pub fn horizontal(id: impl Into<ElementId>, handle: ScrollHandle) -> Scrollbar {
+        Self::new(
+            id,
+            ScrollTarget::Viewport(handle),
+            ScrollOrientation::Horizontal,
+        )
+    }
+
+    fn new(
+        id: impl Into<ElementId>,
+        handle: ScrollTarget,
+        orientation: ScrollOrientation,
+    ) -> Scrollbar {
         Scrollbar {
             id: id.into(),
             theme: None,
-            orientation: ScrollOrientation::Horizontal,
+            orientation,
             handle,
             thickness: None,
             track_color: None,
@@ -536,6 +590,7 @@ impl Render for ScrollbarDragGhost {
 /// overflow extent can schedule exactly one corrective frame.
 #[derive(Debug)]
 pub(super) struct ScrollbarRuntime {
+    grab: Option<f32>,
     pub(super) last_offset: Point<Pixels>,
     pub(super) last_activity: std::time::Instant,
     pub(super) last_max_offset: Size<Pixels>,
@@ -545,6 +600,7 @@ pub(super) struct ScrollbarRuntime {
 impl ScrollbarRuntime {
     fn new() -> ScrollbarRuntime {
         ScrollbarRuntime {
+            grab: None,
             last_offset: point(px(0.0), px(0.0)),
             last_activity: std::time::Instant::now(),
             last_max_offset: size(px(0.0), px(0.0)),
@@ -567,7 +623,7 @@ impl ScrollbarRuntime {
 
 pub(super) struct ScrollbarPaint {
     pub(super) orientation: ScrollOrientation,
-    pub(super) handle: ScrollHandle,
+    pub(super) handle: ScrollTarget,
     pub(super) theme: Theme,
     pub(super) thickness: Pixels,
     pub(super) track_color: Option<Hsla>,
@@ -583,7 +639,7 @@ impl GpuiElement for ScrollbarPaint {
     type PrepaintState = ();
 
     fn id(&self) -> Option<ElementId> {
-        None
+        Some("scrollbar-track".into())
     }
 
     fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
@@ -613,13 +669,26 @@ impl GpuiElement for ScrollbarPaint {
 
     fn prepaint(
         &mut self,
-        _id: Option<&GlobalElementId>,
+        id: Option<&GlobalElementId>,
         _inspector_id: Option<&InspectorElementId>,
         bounds: Bounds<Pixels>,
         _request_layout: &mut (),
         window: &mut Window,
         _cx: &mut App,
     ) {
+        if let Some(id) = id {
+            window.with_element_state(
+                id,
+                |previous: Option<Rc<std::cell::RefCell<ScrollbarRuntime>>>, _| {
+                    if let Some(previous) = previous
+                        && !Rc::ptr_eq(&previous, &self.runtime)
+                    {
+                        self.runtime.swap(&previous);
+                    }
+                    ((), self.runtime.clone())
+                },
+            );
+        }
         // Scroll-activity tracking + one-shot corrective frames.
         // NOTE: never call Window::refresh() from here — it is a
         // no-op while drawing in GPUI 0.2.2; request_animation_frame
@@ -760,6 +829,8 @@ impl IntoElement for Scrollbar {
         let mut element = div()
             .id(self.id.clone())
             .relative()
+            .flex_none()
+            .on_hover(|_, window, _| window.refresh())
             .cursor(gpui::CursorStyle::PointingHand);
         element = if vertical {
             element.w(thickness).h_full()
@@ -790,12 +861,15 @@ impl IntoElement for Scrollbar {
             }
             let key_handle = self.handle.clone();
             let key_orientation = self.orientation;
-            element = element.on_key_down(move |event, _window, _cx| {
-                apply_scroll_key(&key_handle, key_orientation, &event.keystroke.key);
+            element = element.on_key_down(move |event, window, _cx| {
+                if apply_scroll_key(&key_handle, key_orientation, &event.keystroke.key) {
+                    window.refresh();
+                }
             });
         }
         let bounds_sink: Rc<std::cell::RefCell<Option<Bounds<Pixels>>>> =
             Rc::new(std::cell::RefCell::new(None));
+        let runtime = Rc::new(std::cell::RefCell::new(ScrollbarRuntime::new()));
         element = element.child(ScrollbarPaint {
             orientation: self.orientation,
             handle: self.handle.clone(),
@@ -806,99 +880,108 @@ impl IntoElement for Scrollbar {
             min_thumb: self.min_thumb,
             visibility: self.visibility,
             bounds_sink: bounds_sink.clone(),
-            runtime: Rc::new(std::cell::RefCell::new(ScrollbarRuntime::new())),
+            runtime: runtime.clone(),
         });
         let handle = self.handle.clone();
-        let paint_bounds_sink = bounds_sink.clone();
         let apply_at = {
             let handle = handle.clone();
-            move |fraction: f32, bounds: Bounds<Pixels>| {
-                let max_offset = handle.max_offset();
+            move |pointer: Point<Pixels>, bounds: Bounds<Pixels>, pressed: bool| {
+                let offset = handle.offset();
+                let max = handle.max_offset();
                 let viewport = handle.bounds();
-                let (max_amount, viewport_len) = if vertical {
-                    (f32::from(max_offset.y), f32::from(viewport.size.height))
+                let (track, view, limit, current, along) = if vertical {
+                    (
+                        bounds.size.height,
+                        viewport.size.height,
+                        max.y,
+                        -offset.y,
+                        pointer.y - bounds.top(),
+                    )
                 } else {
-                    (f32::from(max_offset.x), f32::from(viewport.size.width))
+                    (
+                        bounds.size.width,
+                        viewport.size.width,
+                        max.x,
+                        -offset.x,
+                        pointer.x - bounds.left(),
+                    )
                 };
-                if max_amount <= 0.0 {
+                let (start, len) = thumb_geometry(
+                    track.into(),
+                    view.into(),
+                    limit.into(),
+                    current.into(),
+                    self.min_thumb.into(),
+                );
+                let travel = f32::from(track) - len;
+                if travel <= 0.0 {
                     return;
                 }
-                let track_len = if vertical {
-                    f32::from(bounds.size.height)
-                } else {
-                    f32::from(bounds.size.width)
-                };
-                let content_len = viewport_len + max_amount;
-                let thumb_len = (track_len * viewport_len / content_len)
-                    .max(24.0)
-                    .min(track_len);
-                let travel = (track_len - thumb_len).max(0.0);
-                let amount = if travel > 0.0 {
-                    ((fraction.clamp(0.0, 1.0) * track_len - thumb_len * 0.5) / travel) * max_amount
-                } else {
-                    0.0
+                let along = f32::from(along);
+                if pressed {
+                    runtime.borrow_mut().grab = Some(if (start..=start + len).contains(&along) {
+                        along - start
+                    } else {
+                        len * 0.5
+                    });
                 }
-                .clamp(0.0, max_amount);
-                let current = handle.offset();
-                let next = if vertical {
-                    point(current.x, px(-amount))
-                } else {
-                    point(px(-amount), current.y)
+                let Some(grip) = runtime.borrow().grab else {
+                    return;
                 };
-                handle.set_offset(next);
+                let amount = -limit * ((along - grip) / travel).clamp(0.0, 1.0);
+                handle.set_offset(if vertical {
+                    point(offset.x, amount)
+                } else {
+                    point(amount, offset.y)
+                });
             }
         };
+        let owner = format!("scrollbar:{:?}", self.id);
+        let release = {
+            let owner = owner.clone();
+            let handle = handle.clone();
+            move |_: &gpui::MouseUpEvent, window: &mut Window, _: &mut App| {
+                if crate::pointer_capture::release(window, &owner) {
+                    handle.end_drag();
+                    window.refresh();
+                }
+            }
+        };
+        let down_owner = owner.clone();
         let apply_down = apply_at.clone();
-        let capture_owner = format!("scrollbar:{:?}", self.id);
-        let down_owner = capture_owner.clone();
-        element = element
-            .on_mouse_down(
-                MouseButton::Left,
-                move |event: &MouseDownEvent, _window, _cx| {
-                    crate::pointer_capture::acquire(_window, down_owner.clone(), |_w, _c| {});
-                    if let Some(bounds) = *paint_bounds_sink.borrow() {
-                        let track_len = if vertical {
-                            f32::from(bounds.size.height)
-                        } else {
-                            f32::from(bounds.size.width)
+        if self.visibility != ScrollbarVisibility::Hidden {
+            element = element
+                .on_mouse_down(
+                    MouseButton::Left,
+                    move |event: &MouseDownEvent, window, _| {
+                        let Some(bounds) = *bounds_sink.borrow() else {
+                            return;
                         };
-                        if track_len > 0.0 {
-                            let along = if vertical {
-                                f32::from(event.position.y - bounds.top())
-                            } else {
-                                f32::from(event.position.x - bounds.left())
-                            };
-                            apply_down(along / track_len, bounds);
+                        let lost = handle.clone();
+                        if !crate::pointer_capture::acquire(
+                            window,
+                            down_owner.clone(),
+                            move |_, _| lost.end_drag(),
+                        ) {
+                            return;
                         }
+                        if let ScrollTarget::List(list) = &handle {
+                            list.scrollbar_drag_started();
+                        }
+                        apply_down(event.position, bounds, true);
+                        window.refresh();
+                    },
+                )
+                .on_drag(ScrollbarDrag, |_, _, _, cx| cx.new(|_| ScrollbarDragGhost))
+                .on_drag_move::<ScrollbarDrag>(move |event, window, _| {
+                    if crate::pointer_capture::is_owner(window, &owner) {
+                        apply_at(event.event.position, event.bounds, false);
+                        window.refresh();
                     }
-                },
-            )
-            .on_drag(ScrollbarDrag, |_value, _offset, _window, cx| {
-                cx.new(|_cx| ScrollbarDragGhost)
-            })
-            .on_drag_move::<ScrollbarDrag>(move |event, _window, _cx| {
-                let bounds = event.bounds;
-                let track_len = if vertical {
-                    f32::from(bounds.size.height)
-                } else {
-                    f32::from(bounds.size.width)
-                };
-                if track_len <= 0.0 {
-                    return;
-                }
-                let along = if vertical {
-                    f32::from(event.event.position.y - bounds.top())
-                } else {
-                    f32::from(event.event.position.x - bounds.left())
-                };
-                apply_at(along / track_len, bounds);
-            })
-            .on_mouse_up(MouseButton::Left, {
-                let capture_owner = capture_owner.clone();
-                move |_event: &gpui::MouseUpEvent, window, _cx| {
-                    crate::pointer_capture::release(window, &capture_owner);
-                }
-            });
+                })
+                .on_mouse_up(MouseButton::Left, release.clone())
+                .on_mouse_up_out(MouseButton::Left, release);
+        }
         let element: AnyElement = element.into_any_element();
         // Accessibility: `Scrollbar`-role node with live scroll
         // amounts + range value (percent of the primary axis),

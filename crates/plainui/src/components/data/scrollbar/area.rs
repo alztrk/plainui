@@ -178,7 +178,7 @@ pub struct ScrollArea {
     pub(super) id: ElementId,
     pub(super) theme: Option<Theme>,
     pub(super) orientation: ScrollOrientation,
-    pub(super) handle: ScrollHandle,
+    pub(super) handle: std::cell::OnceCell<ScrollHandle>,
     pub(super) content: Option<AnyElement>,
     pub(super) max_width: Option<Pixels>,
     pub(super) max_height: Option<Pixels>,
@@ -211,7 +211,7 @@ impl ScrollArea {
             id: id.into(),
             theme: None,
             orientation: ScrollOrientation::Vertical,
-            handle: ScrollHandle::new(),
+            handle: std::cell::OnceCell::new(),
             content: None,
             max_width: None,
             max_height: None,
@@ -284,14 +284,14 @@ impl ScrollArea {
     /// Use an existing scroll handle (shared control/scrolling).
     #[must_use]
     pub fn scroll_handle(mut self, handle: ScrollHandle) -> ScrollArea {
-        self.handle = handle;
+        self.handle = handle.into();
         self
     }
 
     /// The scroll handle backing this area (for programmatic control).
     #[must_use]
     pub fn handle(&self) -> ScrollHandle {
-        self.handle.clone()
+        self.handle.get_or_init(ScrollHandle::new).clone()
     }
 
     /// Content element.

@@ -14,13 +14,37 @@ impl IntoElement for ScrollArea {
     type Element = AnyElement;
 
     fn into_element(self) -> AnyElement {
+        ScrollAreaView(self).into_any_element()
+    }
+}
+
+#[derive(gpui::IntoElement)]
+struct ScrollAreaView(ScrollArea);
+
+impl gpui::RenderOnce for ScrollAreaView {
+    fn render(self, window: &mut gpui::Window, _: &mut gpui::App) -> impl IntoElement {
+        let area = self.0;
+        let handle = area.handle.get().cloned().unwrap_or_else(|| {
+            window.with_global_id(area.id.clone(), |id, window| {
+                window.with_element_state(id, |previous: Option<gpui::ScrollHandle>, _| {
+                    let handle = previous.unwrap_or_default();
+                    (handle.clone(), handle)
+                })
+            })
+        });
+        area.render_viewport(handle)
+    }
+}
+
+impl ScrollArea {
+    fn render_viewport(self, handle: gpui::ScrollHandle) -> AnyElement {
         let theme = resolve_theme(self.theme.clone());
         // Accessibility: scroll-state registration (dynamic) +
         // semantic ScrollTo/ScrollIntoView handler on the real
         // ScrollHandle (shared with the visible scrollbars).
         let scroll_info = self.accessibility.clone();
-        let dynamic_handle = self.handle.clone();
-        let semantic_handle = self.handle.clone();
+        let dynamic_handle = handle.clone();
+        let semantic_handle = handle.clone();
         let semantic_focus_handle = self.focus_handle.clone();
         // Config defaults fill in behaviour the builder left unset.
         let mut effective_behavior = self.behavior;
@@ -243,9 +267,9 @@ impl IntoElement for ScrollArea {
             ScrollOrientation::Horizontal | ScrollOrientation::Both => viewport.overflow_x_scroll(),
             ScrollOrientation::Vertical => viewport,
         };
-        viewport = viewport.track_scroll(&self.handle).child(content);
+        viewport = viewport.track_scroll(&handle).child(content);
         if self.focus_handle.is_some() || self.tab_focus {
-            let key_handle = self.handle.clone();
+            let key_handle = ScrollTarget::Viewport(handle.clone());
             let key_orientation = self.orientation;
             viewport = if let Some(focus_handle) = &self.focus_handle {
                 viewport.track_focus(focus_handle)
@@ -259,14 +283,16 @@ impl IntoElement for ScrollArea {
             };
             viewport = viewport
                 .tab_stop(true)
-                .on_key_down(move |event, _window, _cx| {
-                    apply_scroll_key(&key_handle, key_orientation, &event.keystroke.key);
+                .on_key_down(move |event, window, _cx| {
+                    if apply_scroll_key(&key_handle, key_orientation, &event.keystroke.key) {
+                        window.refresh();
+                    }
                 });
         }
         if effective_overscroll_x != OverscrollBehavior::Auto
             || effective_overscroll_y != OverscrollBehavior::Auto
         {
-            let wheel_handle = self.handle.clone();
+            let wheel_handle = handle.clone();
             let overscroll_x = effective_overscroll_x;
             let overscroll_y = effective_overscroll_y;
             viewport = viewport.on_scroll(move |event, window, cx| {
@@ -311,14 +337,14 @@ impl IntoElement for ScrollArea {
         let viewport_el: AnyElement = ScrollDriver {
             child: viewport.into_any_element(),
             id: self.id.clone(),
-            handle: self.handle.clone(),
+            handle: handle.clone(),
             behavior: effective_behavior,
             orientation: self.orientation,
             padding: effective_padding,
         }
         .into_any_element();
         let vbar = |id: ElementId, theme: &Theme, thickness: Option<Pixels>| {
-            let mut bar = Scrollbar::vertical(id, self.handle.clone())
+            let mut bar = Scrollbar::vertical(id, handle.clone())
                 .theme(theme.clone())
                 .visibility(effective_visibility);
             if let Some(thickness) = thickness {
@@ -327,7 +353,7 @@ impl IntoElement for ScrollArea {
             bar
         };
         let hbar = |id: ElementId, theme: &Theme, thickness: Option<Pixels>| {
-            let mut bar = Scrollbar::horizontal(id, self.handle.clone())
+            let mut bar = Scrollbar::horizontal(id, handle.clone())
                 .theme(theme.clone())
                 .visibility(effective_visibility);
             if let Some(thickness) = thickness {

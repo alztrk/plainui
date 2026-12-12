@@ -8,6 +8,8 @@ use super::api::*;
 
 #[derive(Default)]
 pub(super) struct OverlayRuntime {
+    pub(super) shared: std::rc::Rc<std::cell::RefCell<LayerShared>>,
+    pub(super) menu_focus: Option<gpui::FocusHandle>,
     pub(super) open: bool,
     pub(super) initialized: bool,
     pub(super) was_open: bool,

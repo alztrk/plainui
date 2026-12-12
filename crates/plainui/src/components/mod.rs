@@ -137,7 +137,7 @@ pub use display::progress::{ProgressBar, ProgressBarConfig};
 pub use display::rating::{Rating, RatingConfig, RatingHandle, RatingHandler, RatingPrecision};
 pub use display::separator::{Orientation, Separator, SeparatorConfig};
 pub use display::skeleton::{Skeleton, SkeletonConfig, SkeletonShape};
-pub use display::spinner::{Spinner, SpinnerConfig, SpinnerElement};
+pub use display::spinner::{Spinner, SpinnerConfig, SpinnerElement, SpinnerVariant};
 pub use display::timeline::{Timeline, TimelineConfig, TimelineEvent, TimelineOrientation};
 pub use display::typography::{Typography, TypographyConfig, TypographyVariant};
 pub use focus_watcher::FocusHandler;

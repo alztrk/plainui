@@ -3,7 +3,7 @@
 use crate::overlay::{DismissReason, OverlayConfig, OverlayMode, OverlayPlacement};
 use crate::responsive::TextLayoutDirection;
 use crate::theme::Theme;
-use gpui::{AnyElement, App, Bounds, FocusHandle, GlobalElementId, Hsla, Pixels, Point, Window};
+use gpui::{AnyElement, App, Bounds, FocusHandle, Hsla, Pixels, Point, Window};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -205,6 +205,8 @@ pub struct BackdropSpec {
 
 /// Per-frame state handed to content builders.
 pub struct LayerContext {
+    /// Last measured width for panels opened from a control.
+    pub trigger_width: Option<Pixels>,
     /// Resolved theme for content built this frame.
     pub theme: Theme,
     /// Close/open/menu actions bound to this layer.
@@ -232,7 +234,7 @@ pub struct LayerContext {
 /// any event handler built this frame).
 #[derive(Clone)]
 pub struct LayerActions {
-    pub(super) gid: GlobalElementId,
+    pub(super) runtime: Rc<std::cell::RefCell<OverlayRuntime>>,
     pub(super) window_id: gpui::WindowId,
     pub(super) controlled: Option<bool>,
     pub(super) on_open_change: Option<OpenChangeHandler>,
@@ -259,13 +261,9 @@ impl LayerActions {
     /// Set open state (uncontrolled state + change notification).
     pub fn set_open(&self, window: &mut Window, cx: &mut App, open: bool, reason: DismissReason) {
         if self.valid && self.controlled.is_none() {
-            let gid = self.gid.clone();
-            window.with_element_state::<OverlayRuntime, ()>(&gid, |state, _window| {
-                let mut state = state.unwrap_or_default();
-                state.open = open;
-                state.initialized = true;
-                ((), state)
-            });
+            let mut state = self.runtime.borrow_mut();
+            state.open = open;
+            state.initialized = true;
         }
         if let Some(handler) = &self.on_open_change {
             handler(open, reason, window, cx);
@@ -273,19 +271,25 @@ impl LayerActions {
         crate::motion::request_frame_coalesced(window);
     }
 
+    pub(crate) fn contains_pointer(&self, window: &Window) -> bool {
+        self.runtime
+            .borrow()
+            .shared
+            .borrow()
+            .content_bounds
+            .is_some_and(|bounds| bounds.contains(&window.mouse_position()))
+    }
+
     /// Current effective open state.
     #[must_use]
-    pub fn is_open(&self, window: &mut Window) -> bool {
+    pub fn is_open(&self, _window: &mut Window) -> bool {
         if let Some(controlled) = self.controlled {
             return controlled;
         }
         if !self.valid {
             return false;
         }
-        window.with_element_state::<OverlayRuntime, bool>(&self.gid, |state, _window| {
-            let state = state.unwrap_or_default();
-            (state.open, state)
-        })
+        self.runtime.borrow().open
     }
 
     /// Set the menu highlight index.
@@ -293,24 +297,20 @@ impl LayerActions {
         if !self.valid {
             return;
         }
-        window.with_element_state::<OverlayRuntime, ()>(&self.gid, |state, _window| {
-            let mut state = state.unwrap_or_default();
+        {
+            let mut state = self.runtime.borrow_mut();
             state.menu_index = index;
-            ((), state)
-        });
+        }
         crate::motion::request_frame_coalesced(window);
     }
 
     /// Current menu highlight index.
     #[must_use]
-    pub fn menu_index(&self, window: &mut Window) -> usize {
+    pub fn menu_index(&self, _window: &mut Window) -> usize {
         if !self.valid {
             return 0;
         }
-        window.with_element_state::<OverlayRuntime, usize>(&self.gid, |state, _window| {
-            let state = state.unwrap_or_default();
-            (state.menu_index, state)
-        })
+        self.runtime.borrow().menu_index
     }
 
     /// Set the open submenu item (immediate; clears any pending
@@ -319,13 +319,12 @@ impl LayerActions {
         if !self.valid {
             return;
         }
-        window.with_element_state::<OverlayRuntime, ()>(&self.gid, |state, _window| {
-            let mut state = state.unwrap_or_default();
+        {
+            let mut state = self.runtime.borrow_mut();
             state.submenu_index = index;
             state.pending_submenu = None;
             state.submenu_close_at = None;
-            ((), state)
-        });
+        }
         crate::motion::request_frame_coalesced(window);
     }
 
@@ -341,12 +340,11 @@ impl LayerActions {
             return;
         }
         let deadline = Instant::now() + delay;
-        window.with_element_state::<OverlayRuntime, ()>(&self.gid, |state, _window| {
-            let mut state = state.unwrap_or_default();
+        {
+            let mut state = self.runtime.borrow_mut();
             state.pending_submenu = Some((index, deadline));
             state.submenu_close_at = None;
-            ((), state)
-        });
+        }
         crate::motion::request_frame_coalesced(window);
     }
 
@@ -362,28 +360,26 @@ impl LayerActions {
             return;
         }
         let deadline = Instant::now() + delay;
-        window.with_element_state::<OverlayRuntime, ()>(&self.gid, |state, _window| {
-            let mut state = state.unwrap_or_default();
+        {
+            let mut state = self.runtime.borrow_mut();
             state.pending_submenu = None;
             if state.submenu_index.is_some() && state.submenu_close_at.is_none() {
                 state.submenu_close_at = Some(deadline);
             }
-            ((), state)
-        });
+        }
         crate::motion::request_frame_coalesced(window);
     }
 
     /// Cancel a pending submenu close (pointer reached the
     /// submenu surface, including the safe-triangle crossing).
-    pub fn cancel_submenu_close(&self, window: &mut Window) {
+    pub fn cancel_submenu_close(&self, _window: &mut Window) {
         if !self.valid {
             return;
         }
-        window.with_element_state::<OverlayRuntime, ()>(&self.gid, |state, _window| {
-            let mut state = state.unwrap_or_default();
+        {
+            let mut state = self.runtime.borrow_mut();
             state.submenu_close_at = None;
-            ((), state)
-        });
+        }
     }
 
     /// Typeahead search: append `ch` to the rolling buffer
@@ -399,38 +395,39 @@ impl LayerActions {
         if !self.valid || entries.is_empty() {
             return None;
         }
-        let gid = self.gid.clone();
-        window.with_element_state::<OverlayRuntime, Option<usize>>(&gid, |state, _window| {
-            let mut state = state.unwrap_or_default();
-            let now = Instant::now();
-            let fresh = state
-                .typeahead_at
-                .is_some_and(|at| now.duration_since(at) < Duration::from_millis(800));
-            let mut buffer = if fresh {
-                std::mem::take(&mut state.typeahead)
-            } else {
-                String::new()
-            };
-            buffer.push(ch.to_lowercase().next().unwrap_or(ch));
-            state.typeahead = buffer.clone();
-            state.typeahead_at = Some(now);
-            let start = state.menu_index;
-            let order: Vec<usize> = (0..entries.len())
-                .map(|offset| (start + 1 + offset) % entries.len())
-                .collect();
-            let mut found = None;
-            for pos in order {
-                let (raw_index, label) = &entries[pos];
-                if label.starts_with(&buffer) {
-                    found = Some(*raw_index);
-                    break;
-                }
+
+        let mut state = self.runtime.borrow_mut();
+        let now = Instant::now();
+        let fresh = state
+            .typeahead_at
+            .is_some_and(|at| now.duration_since(at) < Duration::from_millis(800));
+        let mut buffer = if fresh {
+            std::mem::take(&mut state.typeahead)
+        } else {
+            String::new()
+        };
+        buffer.push(ch.to_lowercase().next().unwrap_or(ch));
+        state.typeahead.clone_from(&buffer);
+        state.typeahead_at = Some(now);
+        let start = state.menu_index;
+        let order: Vec<usize> = (0..entries.len())
+            .map(|offset| (start + 1 + offset) % entries.len())
+            .collect();
+        let mut found = None;
+        for pos in order {
+            let (raw_index, label) = &entries[pos];
+            if label.starts_with(&buffer) {
+                found = Some(*raw_index);
+                break;
             }
-            if let Some(index) = found {
-                state.menu_index = index;
-            }
-            (found, state)
-        })
+        }
+        if let Some(index) = found {
+            state.menu_index = index;
+        }
+        if found.is_some() {
+            window.refresh();
+        }
+        found
     }
 
     /// Owning window id.
@@ -444,13 +441,12 @@ impl LayerActions {
         if !self.valid {
             return;
         }
-        window.with_element_state::<OverlayRuntime, ()>(&self.gid, |state, _window| {
-            let mut state = state.unwrap_or_default();
+        {
+            let mut state = self.runtime.borrow_mut();
             state.anchor_point = Some(point);
             state.open = true;
             state.initialized = true;
-            ((), state)
-        });
+        }
         if let Some(handler) = &self.on_open_change {
             handler(true, DismissReason::Programmatic, window, cx);
         }

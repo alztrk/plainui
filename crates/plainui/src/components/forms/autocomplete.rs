@@ -611,6 +611,8 @@ impl IntoElement for Autocomplete {
         let input_key = input.clone();
         let mut trigger_row = div()
             .id(self.id.clone())
+            .w_full()
+            .min_w(tokens.control_height(ControlSize::Md) * 4.0)
             .flex()
             .flex_row()
             .items_center()
@@ -741,7 +743,9 @@ impl IntoElement for Autocomplete {
                     .id((select_id.clone(), "panel"))
                     .flex()
                     .flex_col()
-                    .min_w(tokens.control_height(ControlSize::Md) * 4.0)
+                    .w(ctx
+                        .trigger_width
+                        .unwrap_or_else(|| tokens.control_height(ControlSize::Md) * 4.0))
                     .max_h(tokens.spacing(64.0))
                     .overflow_y_scroll()
                     .rounded_token(tokens, Radius::Md)

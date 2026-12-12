@@ -130,7 +130,16 @@ Implemented today (foundation + core, summarised):
   Tooltip sharing one layer (stack manager, adaptive collision
   placement, typed dismissal, focus traps, portal-style deferred
   painting). See `OVERLAYS.md`.
-- The native showcase: `cargo run -p plainui-showcase`.
+- The native showcase (`cargo run -p plainui-showcase`) includes
+  multi-open accordions, overlapping avatar groups and virtual lists
+  with draggable scrollbars. Bind a variable-height list and
+  `Scrollbar::vertical_list` to clones of the same GPUI `ListState`.
+- `TextInputState::multiline(cx, 4).resize_rows(2, 12)` enables vertical
+  resizing in whole rows. Without `resize_rows`, the row count stays fixed.
+- `Spinner::new("loading").variant(SpinnerVariant::Dots)` selects dots.
+  Other variants are `Spokes` and `Bars`. Both `Spinner` and `Skeleton`
+  accept `.duration(std::time::Duration::from_millis(1200))`.
+  A zero period or reduced motion stops the built-in loop.
 - GPUI pinned exactly (`gpui = "=0.3.0"`, vendored core + Windows
   platform/renderer siblings) with a committed `Cargo.lock` — see
   “GPUI version” below for why.

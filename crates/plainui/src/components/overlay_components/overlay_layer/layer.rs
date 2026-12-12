@@ -21,6 +21,7 @@ use super::*;
 pub struct AnchoredLayer {
     pub(super) trigger: AnyElement,
     pub(super) builder: OverlayContentBuilder,
+    runtime: Rc<RefCell<OverlayRuntime>>,
     pub(super) shared: Rc<RefCell<LayerShared>>,
     pub(super) config: OverlayConfig,
     pub(super) dismiss: DismissConfig,
@@ -61,7 +62,8 @@ impl AnchoredLayer {
         AnchoredLayer {
             trigger,
             builder,
-            shared: Rc::new(RefCell::new(LayerShared::default())),
+            runtime: Rc::default(),
+            shared: Rc::default(),
             config,
             dismiss,
             kind,
@@ -187,7 +189,7 @@ impl AnchoredLayer {
 
     fn actions_for(&self, gid: Option<&GlobalElementId>, window: &Window) -> LayerActions {
         LayerActions {
-            gid: gid.cloned().unwrap_or_default(),
+            runtime: self.runtime.clone(),
             window_id: window.window_handle().window_id(),
             controlled: self.controlled_open,
             on_open_change: self.on_open_change.clone(),
@@ -214,7 +216,7 @@ pub struct LayerLayoutState {
 
 impl Element for AnchoredLayer {
     type RequestLayoutState = LayerLayoutState;
-    type PrepaintState = ();
+    type PrepaintState = gpui::Hitbox;
 
     fn id(&self) -> Option<ElementId> {
         self.id_hint.clone()
@@ -233,44 +235,48 @@ impl Element for AnchoredLayer {
     ) -> (LayoutId, LayerLayoutState) {
         crate::lifecycle::touch_frame(window);
         let trigger_layout = self.trigger.request_layout(window, cx);
-        let (rt_open, menu_index, submenu_index, closing_opacity, drag_offset_now, resize_now) =
-            match id {
-                Some(gid) => window.with_element_state::<
-                    OverlayRuntime,
-                    (bool, usize, Option<usize>, f32, f32, Option<f32>),
-                >(gid, |state, _window| {
-                    let state = state.unwrap_or_default();
-                    // Uninitialized state adopts `initial_open` in
-                    // prepaint; mirror that here so initially-open
-                    // layers (toasts, submenus) lay out their content
-                    // on the very first frame instead of depending on
-                    // a follow-up frame that may never be scheduled.
-                    let open = if state.initialized {
-                        state.open
-                    } else {
-                        self.initial_open
-                    };
-                    let opacity = match (state.closing_since, self.exit_duration) {
-                        (Some(since), exit) if !exit.is_zero() => {
-                            1.0 - (since.elapsed().as_secs_f32() / exit.as_secs_f32())
-                                .clamp(0.0, 1.0)
-                        }
-                        _ => 1.0,
-                    };
-                    (
-                        (
-                            open,
-                            state.menu_index,
-                            state.submenu_index,
-                            opacity,
-                            state.drag_offset,
-                            state.resize_size,
-                        ),
-                        state,
-                    )
-                }),
-                None => (self.initial_open, 0, None, 1.0, 0.0, None),
+        // GPUI element state is only available during draw. Event handlers
+        // keep the same runtime without re-entering the layout API.
+        if let Some(gid) = id {
+            self.runtime = window.with_element_state(
+                gid,
+                |previous: Option<Rc<RefCell<OverlayRuntime>>>, _| {
+                    let runtime = previous.unwrap_or_else(|| self.runtime.clone());
+                    (runtime.clone(), runtime)
+                },
+            );
+        }
+        let (rt_open, menu_index, submenu_index, closing_opacity, drag_offset_now, resize_now) = {
+            let state = self.runtime.borrow();
+            self.shared = state.shared.clone();
+            if self.kind == OverlayKind::Menu {
+                self.menu_focus = state.menu_focus.clone();
+            }
+            // Uninitialized state adopts `initial_open` in
+            // prepaint; mirror that here so initially-open
+            // layers (toasts, submenus) lay out their content
+            // on the very first frame instead of depending on
+            // a follow-up frame that may never be scheduled.
+            let open = if state.initialized {
+                state.open
+            } else {
+                self.initial_open
             };
+            let opacity = match (state.closing_since, self.exit_duration) {
+                (Some(since), exit) if !exit.is_zero() => {
+                    1.0 - (since.elapsed().as_secs_f32() / exit.as_secs_f32()).clamp(0.0, 1.0)
+                }
+                _ => 1.0,
+            };
+            (
+                open,
+                state.menu_index,
+                state.submenu_index,
+                opacity,
+                state.drag_offset,
+                state.resize_size,
+            )
+        };
         let effective_open = self.controlled_open.unwrap_or(rt_open);
         let shared = self.shared.borrow();
         let hover_active = self.trigger_mode == TriggerMode::Hover
@@ -298,6 +304,12 @@ impl Element for AnchoredLayer {
             }
             let actions = self.actions_for(id, window);
             let ctx = LayerContext {
+                trigger_width: match self.trigger_mode {
+                    TriggerMode::Click | TriggerMode::Focus | TriggerMode::Programmatic => {
+                        self.shared.borrow().anchor_bounds.map(|b| b.size.width)
+                    }
+                    _ => None,
+                },
                 theme: crate::theme::resolve_theme(self.theme.clone()),
                 actions,
                 open: effective_open,
@@ -356,7 +368,7 @@ impl Element for AnchoredLayer {
         request_layout: &mut LayerLayoutState,
         window: &mut Window,
         cx: &mut App,
-    ) {
+    ) -> gpui::Hitbox {
         crate::lifecycle::touch_frame(window);
         let trigger_bounds = window.layout_bounds(request_layout.trigger_layout);
         let current = window.current_transform();
@@ -396,286 +408,270 @@ impl Element for AnchoredLayer {
         let outcome = match id {
             Some(gid) => {
                 let gid_owned = gid.clone();
-                window.with_element_state::<OverlayRuntime, AdvanceOutcome>(
-                    &gid_owned,
-                    |state, window| {
-                        let mut state = state.unwrap_or_default();
-                        if !state.initialized {
-                            state.initialized = true;
-                            state.open = initial_open;
-                            state.was_open = initial_open;
-                        }
-                        if trigger_mode == TriggerMode::ContextMenu {
-                            if let Some(point) = state.anchor_point {
-                                // anchor rect overridden below
-                                let _ = point;
-                            }
-                        }
-                        let trigger_hovered = state
-                            .hitbox
-                            .as_ref()
-                            .is_some_and(|hitbox| hitbox.is_hovered(window))
-                            || screen_anchor.contains(&mouse);
-                        let content_hovered =
-                            shared_content.is_some_and(|bounds| bounds.contains(&mouse));
-                        let mut needs_frame = false;
-                        // Safe triangle: while the pointer travels
-                        // from the last trigger/content position
-                        // toward the content, crossing the gap
-                        // between them must not start the hide timer.
-                        let in_safe_triangle = match (state.hover_anchor, shared_content) {
-                            (Some(_apex), Some(_content)) if content_hovered => false,
-                            (Some(apex), Some(content)) => {
-                                let corners = [
-                                    point(content.origin.x, content.origin.y),
-                                    point(content.right(), content.origin.y),
-                                    point(content.origin.x, content.bottom()),
-                                    point(content.right(), content.bottom()),
-                                ];
-                                // The two content corners nearest the
-                                // apex form the base of the safe region.
-                                let mut sorted = corners;
-                                sorted.sort_by(|a, b| {
-                                    let da = (f32::from(a.x - apex.x)).powi(2)
-                                        + (f32::from(a.y - apex.y)).powi(2);
-                                    let db = (f32::from(b.x - apex.x)).powi(2)
-                                        + (f32::from(b.y - apex.y)).powi(2);
-                                    da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal)
-                                });
-                                point_in_triangle(mouse, apex, sorted[0], sorted[1])
-                            }
-                            _ => false,
-                        };
-                        if trigger_hovered || content_hovered {
-                            state.hover_anchor = Some(mouse);
-                        }
-                        state.last_mouse = Some(mouse);
-                        state.last_advance = Some(Instant::now());
-                        let mut requested = controlled.unwrap_or(state.open);
-                        if trigger_mode == TriggerMode::Hover {
-                            let focused = trigger_focus
-                                .as_ref()
-                                .is_some_and(|handle| handle.is_focused(window));
-                            let active =
-                                trigger_hovered || content_hovered || focused || in_safe_triangle;
-                            if active {
-                                // Show delay (hover intent): the
-                                // pointer must dwell before opening.
-                                // Cancellation is implicit: leaving
-                                // clears `pending_show_since` below.
-                                if config.hover_delay.is_zero() {
-                                    state.pending_show_since = None;
-                                    requested = true;
-                                } else {
-                                    match state.pending_show_since {
-                                        None => {
-                                            state.pending_show_since = Some(Instant::now());
-                                            requested = state.was_open;
-                                            needs_frame = true;
-                                        }
-                                        Some(since) if since.elapsed() >= config.hover_delay => {
-                                            state.pending_show_since = None;
-                                            requested = true;
-                                        }
-                                        Some(_) => {
-                                            requested = state.was_open;
-                                            needs_frame = true;
-                                        }
-                                    }
-                                }
-                            } else {
-                                state.pending_show_since = None;
-                                requested = false;
-                            }
-                        } else if trigger_mode == TriggerMode::Focus {
-                            requested = trigger_focus
-                                .as_ref()
-                                .is_some_and(|handle| handle.is_focused(window));
-                        }
-                        // Submenu hover-intent timers (menus).
-                        if let Some((index, deadline)) = state.pending_submenu {
-                            if Instant::now() >= deadline {
-                                state.submenu_index = Some(index);
-                                state.pending_submenu = None;
-                                state.submenu_close_at = None;
-                            } else {
-                                needs_frame = true;
-                            }
-                        }
-                        if let Some(deadline) = state.submenu_close_at {
-                            if Instant::now() >= deadline {
-                                state.submenu_index = None;
-                                state.submenu_close_at = None;
-                                state.pending_submenu = None;
-                            } else {
-                                needs_frame = true;
-                            }
-                        }
-                        // Scroll behaviour: close on anchor movement.
-                        let mut notify: Option<(bool, DismissReason)> = None;
-                        if let Some(prev) = shared_anchor {
-                            let moved = (prev.origin.x - screen_anchor.origin.x).abs() > px(0.5)
-                                || (prev.origin.y - screen_anchor.origin.y).abs() > px(0.5);
-                            if moved
-                                && requested
-                                && dismiss.on_scroll == crate::overlay::ScrollBehavior::Close
-                            {
-                                requested = false;
-                                if controlled.is_none() {
-                                    state.open = false;
-                                }
-                                notify = Some((false, DismissReason::Scroll));
-                            }
-                        }
-                        // Auto-close timeout (with hover pause).
-                        if requested {
-                            if pause_on_hover && trigger_hovered {
-                                if let Some(deadline) = state.auto_deadline.take() {
-                                    state.paused_remaining =
-                                        Some(deadline.saturating_duration_since(Instant::now()));
-                                }
-                            } else if let Some(deadline) = state.auto_deadline {
-                                if Instant::now() >= deadline {
-                                    requested = false;
-                                    state.auto_deadline = None;
-                                    state.paused_remaining = None;
-                                    if controlled.is_none() {
-                                        state.open = false;
-                                    }
-                                    notify = Some((false, DismissReason::Timeout));
-                                }
-                            }
-                            if pause_on_hover
-                                && !trigger_hovered
-                                && state.auto_deadline.is_none()
-                                && let Some(remaining) = state.paused_remaining.take()
-                            {
-                                state.auto_deadline = Some(Instant::now() + remaining);
-                            }
-                        }
-                        // Hover hide delay grace.
-                        if trigger_mode == TriggerMode::Hover && !requested && state.was_open {
-                            match state.pending_hide_since {
+                let mut state = self.runtime.borrow_mut();
+                if !state.initialized {
+                    state.initialized = true;
+                    state.open = initial_open;
+                    state.was_open = false;
+                }
+                state.menu_focus.clone_from(&menu_focus);
+                let trigger_hovered = state
+                    .hitbox
+                    .as_ref()
+                    .is_some_and(|hitbox| hitbox.is_hovered(window))
+                    || screen_anchor.contains(&mouse);
+                let content_hovered = shared_content.is_some_and(|bounds| bounds.contains(&mouse));
+                let mut needs_frame = false;
+                // Safe triangle: while the pointer travels
+                // from the last trigger/content position
+                // toward the content, crossing the gap
+                // between them must not start the hide timer.
+                let in_safe_triangle = match (state.hover_anchor, shared_content) {
+                    (Some(_apex), Some(_content)) if content_hovered => false,
+                    (Some(apex), Some(content)) => {
+                        let corners = [
+                            point(content.origin.x, content.origin.y),
+                            point(content.right(), content.origin.y),
+                            point(content.origin.x, content.bottom()),
+                            point(content.right(), content.bottom()),
+                        ];
+                        // The two content corners nearest the
+                        // apex form the base of the safe region.
+                        let mut sorted = corners;
+                        sorted.sort_by(|a, b| {
+                            let da = (f32::from(a.x - apex.x)).powi(2)
+                                + (f32::from(a.y - apex.y)).powi(2);
+                            let db = (f32::from(b.x - apex.x)).powi(2)
+                                + (f32::from(b.y - apex.y)).powi(2);
+                            da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal)
+                        });
+                        point_in_triangle(mouse, apex, sorted[0], sorted[1])
+                    }
+                    _ => false,
+                };
+                if trigger_hovered || content_hovered {
+                    state.hover_anchor = Some(mouse);
+                }
+                state.last_mouse = Some(mouse);
+                state.last_advance = Some(Instant::now());
+                let mut requested = controlled.unwrap_or(state.open);
+                if trigger_mode == TriggerMode::Hover {
+                    let focused = trigger_focus
+                        .as_ref()
+                        .is_some_and(|handle| handle.is_focused(window));
+                    let active = trigger_hovered || content_hovered || focused || in_safe_triangle;
+                    if active {
+                        // Show delay (hover intent): the
+                        // pointer must dwell before opening.
+                        // Cancellation is implicit: leaving
+                        // clears `pending_show_since` below.
+                        if state.was_open || config.hover_delay.is_zero() {
+                            state.pending_show_since = None;
+                            requested = true;
+                        } else {
+                            match state.pending_show_since {
                                 None => {
-                                    state.pending_hide_since = Some(Instant::now());
-                                    requested = true;
+                                    state.pending_show_since = Some(Instant::now());
+                                    requested = state.was_open;
                                     needs_frame = true;
                                 }
-                                Some(since) => {
-                                    if since.elapsed() >= config.hide_delay {
-                                        state.pending_hide_since = None;
-                                        // fall through: requested stays false
-                                    } else {
-                                        requested = true;
-                                        needs_frame = true;
-                                    }
+                                Some(since) if since.elapsed() >= config.hover_delay => {
+                                    state.pending_show_since = None;
+                                    requested = true;
                                 }
-                            }
-                        } else if requested {
-                            state.pending_hide_since = None;
-                        }
-                        // Exit transition still animating: keep
-                        // frames coming until it settles.
-                        if state.closing_since.is_some() {
-                            needs_frame = true;
-                        }
-                        let just_opened = requested && !state.was_open;
-                        let just_closed = !requested && state.was_open;
-                        if just_opened {
-                            state.opened_at = Some(Instant::now());
-                            state.closing_since = None;
-                            if let Some(duration) = auto_close {
-                                state.auto_deadline = Some(Instant::now() + duration);
-                            }
-                            crate::overlay::stack_push(window_id, gid_owned.to_vec(), kind);
-                            if modal || trap.enabled {
-                                crate::focus::push_scope(
-                                    window,
-                                    stack_name.clone(),
-                                    focus_handles.clone(),
-                                );
-                                state.scope_pushed = true;
-                                if !focus_handles.is_empty() {
-                                    crate::focus::focus_index(window, cx, trap.initial_index);
-                                }
-                            }
-                            if matches!(kind, OverlayKind::Menu) {
-                                if let Some(handle) = &menu_focus {
-                                    handle.focus(window, cx);
+                                Some(_) => {
+                                    requested = state.was_open;
+                                    needs_frame = true;
                                 }
                             }
                         }
-                        if requested {
-                            // Reopening during the exit transition
-                            // cancels it (just_opened does not fire
-                            // while `was_open` is still set).
-                            state.closing_since = None;
+                    } else {
+                        state.pending_show_since = None;
+                        requested = false;
+                    }
+                } else if trigger_mode == TriggerMode::Focus {
+                    requested = trigger_focus
+                        .as_ref()
+                        .is_some_and(|handle| handle.is_focused(window));
+                }
+                // Submenu hover-intent timers (menus).
+                if let Some((index, deadline)) = state.pending_submenu {
+                    needs_frame = true;
+                    if Instant::now() >= deadline {
+                        state.submenu_index = Some(index);
+                        state.pending_submenu = None;
+                        state.submenu_close_at = None;
+                    }
+                }
+                if let Some(deadline) = state.submenu_close_at {
+                    needs_frame = true;
+                    if Instant::now() >= deadline {
+                        state.submenu_index = None;
+                        state.submenu_close_at = None;
+                        state.pending_submenu = None;
+                    }
+                }
+                // Scroll behaviour: close on anchor movement.
+                let mut notify: Option<(bool, DismissReason)> = None;
+                if let Some(prev) = shared_anchor
+                    && trigger_mode != TriggerMode::ContextMenu
+                {
+                    let moved = (prev.origin.x - screen_anchor.origin.x).abs() > px(0.5)
+                        || (prev.origin.y - screen_anchor.origin.y).abs() > px(0.5);
+                    if moved
+                        && requested
+                        && dismiss.on_scroll == crate::overlay::ScrollBehavior::Close
+                    {
+                        requested = false;
+                        if controlled.is_none() {
+                            state.open = false;
                         }
-                        if just_closed {
-                            // Only stamp the exit start on the first
-                            // closed frame: `was_open` stays set for
-                            // the whole exit, so re-stamping every
-                            // frame would keep `closing` (and thus
-                            // `visible`) true forever.
-                            if state.closing_since.is_none() {
-                                state.closing_since = Some(Instant::now());
-                            }
+                        notify = Some((false, DismissReason::Scroll));
+                    }
+                }
+                // Auto-close timeout (with hover pause).
+                if requested {
+                    if pause_on_hover && trigger_hovered {
+                        if let Some(deadline) = state.auto_deadline.take() {
+                            state.paused_remaining =
+                                Some(deadline.saturating_duration_since(Instant::now()));
+                        }
+                    } else if let Some(deadline) = state.auto_deadline {
+                        if Instant::now() >= deadline {
+                            requested = false;
+                            state.auto_deadline = None;
+                            state.paused_remaining = None;
                             if controlled.is_none() {
                                 state.open = false;
                             }
+                            notify = Some((false, DismissReason::Timeout));
                         }
-                        let closing = state
-                            .closing_since
-                            .is_some_and(|since| since.elapsed() < exit_duration);
-                        let visible = requested || closing;
-                        let opacity = match (state.closing_since, exit_duration) {
-                            (Some(since), exit) if !exit.is_zero() => {
-                                1.0 - (since.elapsed().as_secs_f32() / exit.as_secs_f32())
-                                    .clamp(0.0, 1.0)
-                            }
-                            _ => 1.0,
-                        };
-                        if !visible && state.closing_since.is_some() {
-                            state.closing_since = None;
-                            state.was_open = false;
-                            state.auto_deadline = None;
-                            state.paused_remaining = None;
-                            crate::overlay::stack_pop(window_id, &gid_owned[..]);
-                            if state.scope_pushed {
-                                state.scope_pushed = false;
-                                let previous = crate::focus::pop_scope(window);
-                                if trap.restore_on_close
-                                    && crate::config::current().focus.restore_on_close
-                                    && let Some(handle) = previous
-                                {
-                                    handle.focus(window, cx);
-                                }
+                    }
+                    if pause_on_hover
+                        && !trigger_hovered
+                        && state.auto_deadline.is_none()
+                        && let Some(remaining) = state.paused_remaining.take()
+                    {
+                        state.auto_deadline = Some(Instant::now() + remaining);
+                    }
+                }
+                // Hover hide delay grace.
+                if trigger_mode == TriggerMode::Hover && !requested && state.was_open {
+                    match state.pending_hide_since {
+                        None => {
+                            state.pending_hide_since = Some(Instant::now());
+                            requested = true;
+                            needs_frame = true;
+                        }
+                        Some(since) => {
+                            if since.elapsed() >= config.hide_delay {
+                                state.pending_hide_since = None;
+                                // fall through: requested stays false
+                            } else {
+                                requested = true;
+                                needs_frame = true;
                             }
                         }
-                        if visible {
-                            crate::overlay::stack_touch(window_id, &gid_owned[..]);
-                            state.was_open = true;
+                    }
+                } else if requested {
+                    state.pending_hide_since = None;
+                }
+                // Exit transition still animating: keep
+                // frames coming until it settles.
+                if state.closing_since.is_some() {
+                    needs_frame = true;
+                }
+                let just_opened = requested && !state.was_open;
+                let just_closed = !requested && state.was_open;
+                if just_opened {
+                    state.opened_at = Some(Instant::now());
+                    state.closing_since = None;
+                    if let Some(duration) = auto_close {
+                        state.auto_deadline = Some(Instant::now() + duration);
+                    }
+                    crate::overlay::stack_push(window_id, gid_owned.to_vec(), kind);
+                    if modal || trap.enabled {
+                        crate::focus::push_scope(window, stack_name.clone(), focus_handles.clone());
+                        state.scope_pushed = true;
+                        if !focus_handles.is_empty() {
+                            crate::focus::focus_index(window, cx, trap.initial_index);
                         }
-                        let anchor_bounds = match state.anchor_point {
-                            Some(p) if trigger_mode == TriggerMode::ContextMenu => {
-                                Bounds::new(p, size(px(1.0), px(1.0)))
-                            }
-                            _ => screen_anchor,
-                        };
-                        (
-                            AdvanceOutcome {
-                                visible,
-                                opacity,
-                                notify,
-                                anchor_bounds: Some(anchor_bounds),
-                                drag_offset: state.drag_offset,
-                                resize_size: state.resize_size,
-                                needs_frame,
-                            },
-                            state,
-                        )
-                    },
-                )
+                    }
+                    if matches!(kind, OverlayKind::Menu) {
+                        if let Some(handle) = &menu_focus {
+                            handle.focus(window, cx);
+                        }
+                    }
+                }
+                if requested {
+                    // Reopening during the exit transition
+                    // cancels it (just_opened does not fire
+                    // while `was_open` is still set).
+                    state.closing_since = None;
+                }
+                if just_closed {
+                    // Only stamp the exit start on the first
+                    // closed frame: `was_open` stays set for
+                    // the whole exit, so re-stamping every
+                    // frame would keep `closing` (and thus
+                    // `visible`) true forever.
+                    if state.closing_since.is_none() {
+                        state.closing_since = Some(Instant::now());
+                        state.submenu_index = None;
+                        state.pending_submenu = None;
+                        state.submenu_close_at = None;
+                        needs_frame = true;
+                    }
+                    if controlled.is_none() {
+                        state.open = false;
+                    }
+                }
+                let closing = state
+                    .closing_since
+                    .is_some_and(|since| since.elapsed() < exit_duration);
+                let visible = requested || closing;
+                let opacity = match (state.closing_since, exit_duration) {
+                    (Some(since), exit) if !exit.is_zero() => {
+                        1.0 - (since.elapsed().as_secs_f32() / exit.as_secs_f32()).clamp(0.0, 1.0)
+                    }
+                    _ => 1.0,
+                };
+                if !visible && state.closing_since.is_some() {
+                    state.closing_since = None;
+                    state.was_open = false;
+                    state.auto_deadline = None;
+                    state.paused_remaining = None;
+                    crate::overlay::stack_pop(window_id, &gid_owned[..]);
+                    if state.scope_pushed {
+                        state.scope_pushed = false;
+                        let previous = crate::focus::pop_scope(window);
+                        if trap.restore_on_close
+                            && crate::config::current().focus.restore_on_close
+                            && let Some(handle) = previous
+                        {
+                            handle.focus(window, cx);
+                        }
+                    }
+                }
+                if visible {
+                    crate::overlay::stack_touch(window_id, &gid_owned[..]);
+                    state.was_open = true;
+                }
+                let anchor_bounds = match state.anchor_point {
+                    Some(p) if trigger_mode == TriggerMode::ContextMenu => {
+                        Bounds::new(p, size(px(1.0), px(1.0)))
+                    }
+                    _ => screen_anchor,
+                };
+                AdvanceOutcome {
+                    visible,
+                    opacity,
+                    notify,
+                    anchor_bounds: Some(anchor_bounds),
+                    drag_offset: state.drag_offset,
+                    resize_size: state.resize_size,
+                    needs_frame,
+                }
             }
             None => AdvanceOutcome {
                 visible: controlled.unwrap_or(initial_open),
@@ -705,11 +701,22 @@ impl Element for AnchoredLayer {
             shared.visible = outcome.visible
                 && (dismiss.on_scroll != crate::overlay::ScrollBehavior::HideWhenAnchorLeaves
                     || anchor_visible);
+            if !shared.visible {
+                shared.content_bounds = None;
+            }
             shared.drag_offset = outcome.drag_offset;
             shared.resize_size = outcome.resize_size;
             shared.generation = crate::lifecycle::current_generation();
         }
-        if outcome.needs_frame {
+        if outcome.needs_frame
+            || (outcome.visible && !request_layout.content_layout)
+            || (outcome.visible
+                && shared_anchor.map(|b| b.size.width) != Some(screen_anchor.size.width)
+                && matches!(
+                    trigger_mode,
+                    TriggerMode::Click | TriggerMode::Focus | TriggerMode::Programmatic
+                ))
+        {
             crate::motion::request_frame_coalesced(window);
         }
         if self.deferred.is_some() && request_layout.content_layout {
@@ -718,6 +725,9 @@ impl Element for AnchoredLayer {
             }
         }
         self.trigger.prepaint(window, cx);
+        let hitbox = window.insert_hitbox(trigger_bounds, HitboxBehavior::Normal);
+        self.runtime.borrow_mut().hitbox = Some(hitbox.clone());
+        hitbox
     }
 
     fn paint(
@@ -725,28 +735,13 @@ impl Element for AnchoredLayer {
         id: Option<&GlobalElementId>,
         _inspector_id: Option<&InspectorElementId>,
         _bounds: Bounds<Pixels>,
-        request_layout: &mut LayerLayoutState,
-        _prepaint: &mut (),
+        _request_layout: &mut LayerLayoutState,
+        hitbox: &mut gpui::Hitbox,
         window: &mut Window,
         cx: &mut App,
     ) {
         self.trigger.paint(window, cx);
         let Some(gid) = id else { return };
-        // Trigger hitbox for next-frame hover/toggle detection.
-        // Use the trigger's own bounds, not the layer's: the layer
-        // box stretches to the parent's full width, which would
-        // make toggle/outside-click checks fire across the row.
-        let trigger_bounds = window.layout_bounds(request_layout.trigger_layout);
-        let hitbox = window.insert_hitbox(trigger_bounds, HitboxBehavior::Normal);
-        {
-            let gid_owned = gid.clone();
-            let hitbox_clone = hitbox.clone();
-            window.with_element_state::<OverlayRuntime, ()>(&gid_owned, |state, _window| {
-                let mut state = state.unwrap_or_default();
-                state.hitbox = Some(hitbox_clone);
-                ((), state)
-            });
-        }
         let actions = self.actions_for(Some(gid), window);
         let shared = self.shared.clone();
         let dismiss = self.dismiss;
@@ -755,17 +750,34 @@ impl Element for AnchoredLayer {
         let trap = self.trap;
         let window_id = window.window_handle().window_id();
         let path: Vec<ElementId> = gid.to_vec();
+        if trigger_mode == TriggerMode::Hover {
+            let shared = shared.clone();
+            let mut last = window.mouse_position();
+            window.on_mouse_event(move |event: &gpui::MouseMoveEvent, phase, window, _| {
+                if phase != gpui::DispatchPhase::Capture {
+                    return;
+                }
+                let shared = shared.borrow();
+                let inside = |p| {
+                    shared.anchor_bounds.is_some_and(|b| b.contains(&p))
+                        || shared.content_bounds.is_some_and(|b| b.contains(&p))
+                };
+                if inside(last) != inside(event.position)
+                    || (shared.visible && !inside(event.position))
+                {
+                    window.refresh();
+                }
+                last = event.position;
+            });
+        }
         // Outside-click dismissal (capture, before target handlers).
         {
             let actions = actions.clone();
             let shared = shared.clone();
             let path = path.clone();
             let hitbox = hitbox.clone();
-            window.on_mouse_event(move |_event: &MouseDownEvent, phase, window, cx| {
+            window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
                 if phase != gpui::DispatchPhase::Capture {
-                    return;
-                }
-                if trigger_mode == TriggerMode::ContextMenu {
                     return;
                 }
                 let visible = shared.borrow().visible;
@@ -780,7 +792,10 @@ impl Element for AnchoredLayer {
                     .borrow()
                     .content_bounds
                     .is_some_and(|bounds| bounds.contains(&pos));
-                if !in_content && !hitbox.is_hovered(window) {
+                let on_trigger = hitbox.is_hovered(window)
+                    && (trigger_mode != TriggerMode::ContextMenu
+                        || event.button == MouseButton::Right);
+                if !in_content && !on_trigger {
                     actions.close(window, cx, DismissReason::OutsideClick);
                     if !dismiss.propagate_outside_click {
                         cx.stop_propagation();
@@ -810,8 +825,11 @@ impl Element for AnchoredLayer {
         if trigger_mode == TriggerMode::ContextMenu {
             let actions = actions.clone();
             let hitbox = hitbox.clone();
-            window.on_mouse_event(move |event: &MouseDownEvent, _phase, window, cx| {
-                if event.button == MouseButton::Right && hitbox.is_hovered(window) {
+            window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
+                if phase == gpui::DispatchPhase::Bubble
+                    && event.button == MouseButton::Right
+                    && hitbox.is_hovered(window)
+                {
                     actions.set_anchor_point(window, cx, window.mouse_position());
                     cx.stop_propagation();
                 }
@@ -823,7 +841,10 @@ impl Element for AnchoredLayer {
             let actions = actions.clone();
             let hitbox = hitbox.clone();
             let trigger_focus = self.trigger_focus.clone();
-            window.on_key_event(move |event: &gpui::KeyDownEvent, _phase, window, cx| {
+            window.on_key_event(move |event: &gpui::KeyDownEvent, phase, window, cx| {
+                if phase != gpui::DispatchPhase::Bubble {
+                    return;
+                }
                 let is_menu_key = (event.keystroke.key == "f10" && event.keystroke.modifiers.shift)
                     || event.keystroke.key == "menu";
                 if !is_menu_key {
@@ -847,7 +868,7 @@ impl Element for AnchoredLayer {
         let capture_owner = format!("overlay-drag:{path:?}");
         if let Some(spec) = self.drag {
             let shared_drag = shared.clone();
-            let gid_down = gid.clone();
+            let runtime_down = self.runtime.clone();
             let owner_down = capture_owner.clone();
             window.on_mouse_event(move |event: &MouseDownEvent, phase, window, _cx| {
                 if phase != gpui::DispatchPhase::Bubble {
@@ -864,26 +885,20 @@ impl Element for AnchoredLayer {
                     return;
                 }
                 let resizing = spec.resizable && near_inner_edge(spec.edge, content, pos);
-                let lost_gid = gid_down.clone();
+                let lost_runtime = runtime_down.clone();
                 let lost_owner = owner_down.clone();
                 let acquired = crate::pointer_capture::acquire(
                     window,
                     owner_down.clone(),
                     move |window, _cx| {
                         let _ = &lost_owner;
-                        window.with_element_state::<OverlayRuntime, ()>(
-                            &lost_gid,
-                            |state, _window| {
-                                let mut state = state.unwrap_or_default();
-                                state.drag_active = false;
-                                state.resizing = false;
-                                state.drag_offset = 0.0;
-                                state.drag_start = None;
-                                state.drag_last = None;
-                                state.resize_start = None;
-                                ((), state)
-                            },
-                        );
+                        let mut state = lost_runtime.borrow_mut();
+                        state.drag_active = false;
+                        state.resizing = false;
+                        state.drag_offset = 0.0;
+                        state.drag_start = None;
+                        state.drag_last = None;
+                        state.resize_start = None;
                         crate::motion::request_frame_coalesced(window);
                     },
                 );
@@ -891,8 +906,8 @@ impl Element for AnchoredLayer {
                     return;
                 }
                 let now = Instant::now();
-                window.with_element_state::<OverlayRuntime, ()>(&gid_down, |state, _window| {
-                    let mut state = state.unwrap_or_default();
+                {
+                    let mut state = runtime_down.borrow_mut();
                     if resizing {
                         state.resizing = true;
                         state.resize_start = Some(pos);
@@ -907,12 +922,11 @@ impl Element for AnchoredLayer {
                         state.drag_velocity = 0.0;
                         state.drag_offset = 0.0;
                     }
-                    ((), state)
-                });
+                }
                 crate::motion::request_frame_coalesced(window);
             });
             let shared_move = shared.clone();
-            let gid_move = gid.clone();
+            let runtime_move = self.runtime.clone();
             window.on_mouse_event(move |_event: &gpui::MouseMoveEvent, phase, window, _cx| {
                 if phase != gpui::DispatchPhase::Bubble {
                     return;
@@ -924,8 +938,8 @@ impl Element for AnchoredLayer {
                     EdgeSide::Top | EdgeSide::Bottom => f32::from(viewport.height),
                 };
                 let mut active = false;
-                window.with_element_state::<OverlayRuntime, ()>(&gid_move, |state, _window| {
-                    let mut state = state.unwrap_or_default();
+                {
+                    let mut state = runtime_move.borrow_mut();
                     if state.resizing {
                         active = true;
                         if let Some(start) = state.resize_start {
@@ -954,15 +968,14 @@ impl Element for AnchoredLayer {
                             state.drag_offset = outward;
                         }
                     }
-                    ((), state)
-                });
+                }
                 let _ = &shared_move;
                 if active {
                     crate::motion::request_frame_coalesced(window);
                 }
             });
             let actions_up = actions.clone();
-            let gid_up = gid.clone();
+            let runtime_up = self.runtime.clone();
             let owner_up = capture_owner.clone();
             window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
                 if phase != gpui::DispatchPhase::Bubble {
@@ -974,8 +987,8 @@ impl Element for AnchoredLayer {
                 crate::pointer_capture::release(window, &owner_up);
                 let mut dismiss = false;
                 let mut was_active = false;
-                window.with_element_state::<OverlayRuntime, ()>(&gid_up, |state, _window| {
-                    let mut state = state.unwrap_or_default();
+                {
+                    let mut state = runtime_up.borrow_mut();
                     if state.resizing {
                         was_active = true;
                         state.resizing = false;
@@ -1007,8 +1020,7 @@ impl Element for AnchoredLayer {
                         }
                         state.drag_velocity = 0.0;
                     }
-                    ((), state)
-                });
+                }
                 if dismiss {
                     actions_up.close(window, cx, DismissReason::Swipe);
                 } else if was_active {
@@ -1021,7 +1033,7 @@ impl Element for AnchoredLayer {
             let actions = actions.clone();
             let shared = shared.clone();
             let path = path.clone();
-            let drag_gid = gid.clone();
+            let drag_runtime = self.runtime.clone();
             let drag_owner = capture_owner.clone();
             window.on_key_event(move |event: &gpui::KeyDownEvent, phase, window, cx| {
                 if phase != gpui::DispatchPhase::Capture {
@@ -1037,16 +1049,15 @@ impl Element for AnchoredLayer {
                 if event.keystroke.key == "escape"
                     && crate::pointer_capture::is_owner(window, &drag_owner)
                 {
-                    window.with_element_state::<OverlayRuntime, ()>(&drag_gid, |state, _window| {
-                        let mut state = state.unwrap_or_default();
+                    {
+                        let mut state = drag_runtime.borrow_mut();
                         state.drag_active = false;
                         state.resizing = false;
                         state.drag_offset = 0.0;
                         state.drag_start = None;
                         state.drag_last = None;
                         state.resize_start = None;
-                        ((), state)
-                    });
+                    }
                     crate::pointer_capture::release(window, &drag_owner);
                     crate::motion::request_frame_coalesced(window);
                     cx.stop_propagation();

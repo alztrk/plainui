@@ -34,6 +34,15 @@ stacking, dismissal, focus, and lifecycle live in
   background scroll is locked by the backdrop hitbox. Nested modals
   stack; Escape closes only the top.
 
+## Trigger geometry
+
+The layer records the trigger hitbox during prepaint, including its
+scroll offset. Handlers share the mounted layer's state across frames.
+Select, MultiSelect, ComboBox, Autocomplete and top-level dropdown menus
+use the measured trigger width. Submenus anchor to the entire parent row.
+A context menu opens at the pointer and dismisses on an outside press
+or Escape. A right-click on the trigger can move an open menu.
+
 ## Components
 
 | Component | Trigger | Defaults |

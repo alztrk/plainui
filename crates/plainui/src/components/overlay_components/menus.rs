@@ -666,7 +666,11 @@ where
         let mut col = div()
             .flex()
             .flex_col()
-            .min_w(px(224.0))
+            .w(if parent_actions.is_some() {
+                px(224.0)
+            } else {
+                ctx.trigger_width.unwrap_or(px(224.0))
+            })
             .p(theme.tokens.spacing(1.0))
             .rounded_token(&theme.tokens, Radius::Lg)
             .border_1()
@@ -712,6 +716,7 @@ where
                         "".into()
                     };
                     let mut row = div()
+                        .w_full()
                         .flex()
                         .flex_row()
                         .items_center()
@@ -895,29 +900,43 @@ where
                                 close_on_select_default,
                                 Some(actions.clone()),
                             );
+                            let parent = actions.clone();
+                            let focus = ctx.focus_handle.clone();
                             let nested = AnchoredLayer::new(
                                 row_el,
                                 sub_builder,
                                 OverlayConfig::new()
                                     .preferred(OverlayPlacement::RightStart)
-                                    .gap_px(2.0),
+                                    .gap_px(f32::from(theme.tokens.spacing(2.0))),
                                 DismissConfig::new(),
                                 OverlayKind::Menu,
                                 super::overlay_layer::LayerMode::Anchored,
                             )
+                            .controlled(
+                                None,
+                                Some(Rc::new(move |open, reason, window, cx| {
+                                    if open {
+                                        return;
+                                    }
+                                    parent.set_submenu(window, None);
+                                    if reason == DismissReason::ActionSelected
+                                        || (reason == DismissReason::OutsideClick
+                                            && !parent.contains_pointer(window))
+                                    {
+                                        parent.close(window, cx, reason);
+                                    } else if reason == DismissReason::Escape
+                                        && let Some(handle) = &focus
+                                    {
+                                        handle.focus(window, cx);
+                                    }
+                                })),
+                            )
+                            .id_hint(Some(("submenu", index).into()))
                             .trigger_mode(TriggerMode::Programmatic)
                             .direction(direction)
                             .initial_open(true)
                             .theme(Some(theme.clone()));
                             col = col.child(nested.into_any_element());
-                            // Restore submenu for next frame's rebuild:
-                            // the taken menu now lives in the nested
-                            // builder; parent items are rebuilt fresh
-                            // by the user's render each frame, so no
-                            // restore needed within this frame. But the
-                            // builder closure may run again this frame
-                            // in other layouts — guard by putting it back.
-                            item.submenu = None;
                         } else {
                             col = col.child(row_el);
                         }

@@ -986,11 +986,13 @@ impl IntoElement for Slider {
                                 return;
                             }
                         }
-                        crate::pointer_capture::acquire(
+                        if !crate::pointer_capture::acquire(
                             window,
                             capture_owner.clone(),
                             |_window, _cx| {},
-                        );
+                        ) {
+                            return;
+                        }
                         if let Some(value) = value_at.compute(event.position) {
                             if let Some(handle) = &slider_handle {
                                 handle.set(value);
@@ -1007,27 +1009,14 @@ impl IntoElement for Slider {
                 .on_drag_move::<SliderDrag>({
                     let handler = handler.clone();
                     let slider_handle = slider_handle.clone();
+                    let owner = capture_owner.clone();
                     move |event: &DragMoveEvent<SliderDrag>, window, cx| {
-                        let bounds = event.bounds;
-                        let fraction = match orientation {
-                            Orientation::Horizontal => {
-                                if bounds.size.width <= px(0.0) {
-                                    return;
-                                }
-                                (f32::from(event.event.position.x - bounds.left())
-                                    / f32::from(bounds.size.width))
-                                .clamp(0.0, 1.0)
-                            }
-                            Orientation::Vertical => {
-                                if bounds.size.height <= px(0.0) {
-                                    return;
-                                }
-                                1.0 - (f32::from(event.event.position.y - bounds.top())
-                                    / f32::from(bounds.size.height))
-                                .clamp(0.0, 1.0)
-                            }
+                        if !crate::pointer_capture::is_owner(window, &owner) {
+                            return;
+                        }
+                        let Some(value) = value_at.compute(event.event.position) else {
+                            return;
                         };
-                        let value = snap_value(min, max, step, fraction);
                         if let Some(handle) = &slider_handle {
                             handle.set(value);
                         }
@@ -1041,6 +1030,9 @@ impl IntoElement for Slider {
                     move |_event: &gpui::MouseUpEvent, window, _cx| {
                         crate::pointer_capture::release(window, &capture_owner);
                     }
+                })
+                .on_mouse_up_out(MouseButton::Left, move |_, window, _| {
+                    crate::pointer_capture::release(window, &capture_owner);
                 });
         }
         let element =

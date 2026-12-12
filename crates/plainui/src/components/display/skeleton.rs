@@ -109,6 +109,7 @@ impl SkeletonConfig {
 /// Shimmering skeleton placeholder.
 #[derive(Clone, Debug)]
 pub struct Skeleton {
+    duration: Option<std::time::Duration>,
     theme: Option<Theme>,
     shape: SkeletonShape,
     lines: usize,
@@ -128,6 +129,7 @@ impl Skeleton {
     #[must_use]
     pub fn new(id: impl Into<gpui::ElementId>) -> Skeleton {
         let skeleton = Skeleton {
+            duration: None,
             styles: StyleProps::default(),
             accessibility: crate::accessibility::AccessibilityInfo::for_role(
                 crate::accessibility::SemanticRole::Group,
@@ -278,6 +280,13 @@ impl Skeleton {
         self
     }
 
+    /// Pulse period. Use zero to render a static placeholder.
+    #[must_use]
+    pub fn duration(mut self, duration: std::time::Duration) -> Self {
+        self.duration = Some(duration);
+        self
+    }
+
     /// Number of text lines for `SkeletonShape::Text`.
     #[must_use]
     pub fn lines(mut self, lines: usize) -> Skeleton {
@@ -295,24 +304,24 @@ impl Skeleton {
 
 fn shimmer_block(
     theme: &Theme,
+    duration: std::time::Duration,
     id: impl Into<gpui::ElementId>,
     radius: Radius,
     make: impl FnOnce(Div) -> Div,
 ) -> Div {
-    // A muted base with a translucent shimmer overlay whose opacity
-    // oscillates via GPUI's repeating animation (period from tokens).
+    if duration.is_zero() {
+        return make(div());
+    }
     let overlay = div()
         .size_full()
         .rounded_token(&theme.tokens, radius)
         .bg(Hsla {
-            h: 0.0,
-            s: 0.0,
-            l: 1.0,
-            a: 0.35,
+            a: 0.14,
+            ..theme.colors.get(SemanticColor::Foreground)
         })
         .with_animation(
             id.into(),
-            Animation::new(theme.tokens.duration(DurationToken::Slower)).repeat(),
+            Animation::new(duration).repeat(),
             |element, delta| {
                 let wave = if delta < 0.5 {
                     delta * 2.0
@@ -343,23 +352,43 @@ impl IntoElement for Skeleton {
         let tokens = &theme.tokens;
         let base: Hsla = theme.colors.get(SemanticColor::Muted);
         let row_h = tokens.spacing(4.0);
+        let duration = if crate::config::current().motion.preference.effective()
+            == crate::motion::MotionPreference::Full
+        {
+            self.duration
+                .unwrap_or_else(|| tokens.duration(DurationToken::Slower))
+        } else {
+            std::time::Duration::ZERO
+        };
         let element = match self.shape {
-            SkeletonShape::Block => {
-                shimmer_block(&theme, (self.id.clone(), "block"), Radius::Lg, |root| {
+            SkeletonShape::Block => shimmer_block(
+                &theme,
+                duration,
+                (self.id.clone(), "block"),
+                Radius::Lg,
+                |root| {
                     root.w(tokens.spacing(self.width_steps))
                         .h(tokens.spacing(16.0))
                         .rounded_token(tokens, Radius::Lg)
                         .bg(base)
-                })
-            }
+                },
+            ),
             SkeletonShape::Circle => {
                 let d = tokens.control_height(crate::tokens::ControlSize::Lg);
-                shimmer_block(&theme, (self.id.clone(), "circle"), Radius::Full, |root| {
-                    root.size(d).rounded_token(tokens, Radius::Full).bg(base)
-                })
+                shimmer_block(
+                    &theme,
+                    duration,
+                    (self.id.clone(), "circle"),
+                    Radius::Full,
+                    |root| root.size(d).rounded_token(tokens, Radius::Full).bg(base),
+                )
             }
             SkeletonShape::Text => {
-                let mut column = div().flex().flex_col().gap(tokens.spacing(2.0)).w_full();
+                let mut column = div()
+                    .flex()
+                    .flex_col()
+                    .gap(tokens.spacing(2.0))
+                    .w(tokens.spacing(self.width_steps));
                 for index in 0..self.lines {
                     let width = if index + 1 == self.lines && self.lines > 1 {
                         tokens.spacing(self.width_steps * 0.6)
@@ -368,12 +397,18 @@ impl IntoElement for Skeleton {
                     };
                     let line_id: gpui::ElementId =
                         (self.id.clone(), format!("line-{index}")).into();
-                    column = column.child(shimmer_block(&theme, line_id, Radius::Sm, |root| {
-                        root.w(width)
-                            .h(row_h)
-                            .rounded_token(tokens, Radius::Sm)
-                            .bg(base)
-                    }));
+                    column = column.child(shimmer_block(
+                        &theme,
+                        duration,
+                        line_id,
+                        Radius::Sm,
+                        |root| {
+                            root.w(width)
+                                .h(row_h)
+                                .rounded_token(tokens, Radius::Sm)
+                                .bg(base)
+                        },
+                    ));
                 }
                 column
             }

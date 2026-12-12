@@ -819,6 +819,8 @@ impl Render for RangeSliderDragGhost {
 }
 
 struct RangeSliderPaint {
+    active: Rc<Cell<usize>>,
+    owner: Rc<str>,
     theme: Theme,
     lo_fraction: f32,
     hi_fraction: f32,
@@ -853,13 +855,23 @@ impl GpuiElement for RangeSliderPaint {
 
     fn prepaint(
         &mut self,
-        _id: Option<&GlobalElementId>,
+        id: Option<&GlobalElementId>,
         _inspector_id: Option<&InspectorElementId>,
         _bounds: Bounds<Pixels>,
         _request_layout: &mut (),
-        _window: &mut Window,
+        window: &mut Window,
         _cx: &mut App,
     ) {
+        if let Some(id) = id {
+            window.with_element_state(id, |previous: Option<Rc<Cell<usize>>>, window| {
+                if crate::pointer_capture::is_owner(window, &self.owner)
+                    && let Some(previous) = previous
+                {
+                    self.active.set(previous.get());
+                }
+                ((), self.active.clone())
+            });
+        }
     }
 
     fn paint(
@@ -1021,14 +1033,17 @@ impl IntoElement for RangeSlider {
         let theme = resolve_theme(self.theme.clone());
         let bounds_sink: Rc<RefCell<Option<Bounds<Pixels>>>> = Rc::new(RefCell::new(None));
         let hit_height = theme.tokens.control_height(crate::tokens::ControlSize::Sm);
+        let active = Rc::new(Cell::new(self.active_thumb.index()));
+        let capture_owner: Rc<str> = format!("range-slider:{comp_id:?}").into();
         let paint = RangeSliderPaint {
+            owner: capture_owner.clone(),
+            active: active.clone(),
             theme: theme.clone(),
             lo_fraction: fraction_of(lo),
             hi_fraction: fraction_of(hi),
             disabled: self.disabled,
             bounds_sink: bounds_sink.clone(),
         };
-        let active: Rc<Cell<usize>> = Rc::new(Cell::new(self.active_thumb.index()));
         // Inner (high-thumb) focus layer: a full-size div inside
         // the outer (low-thumb) track div so each per-thumb focus
         // handle has its own tracked focusable element (GPUI
@@ -1108,7 +1123,6 @@ impl IntoElement for RangeSlider {
                 max,
                 step,
             };
-            let capture_owner = format!("range-slider:{comp_id:?}");
             let drag_active = active.clone();
             let drag_current = effective;
             element = element
@@ -1119,11 +1133,13 @@ impl IntoElement for RangeSlider {
                     let capture_owner = capture_owner.clone();
                     let drag_active = drag_active.clone();
                     move |event: &MouseDownEvent, window, cx| {
-                        crate::pointer_capture::acquire(
+                        if !crate::pointer_capture::acquire(
                             window,
-                            capture_owner.clone(),
+                            capture_owner.to_string(),
                             |_window, _cx| {},
-                        );
+                        ) {
+                            return;
+                        }
                         if let Some(value) = value_at.compute(event.position) {
                             // Jump the nearer thumb.
                             let thumb = if (value - drag_current.0).abs()
@@ -1146,15 +1162,14 @@ impl IntoElement for RangeSlider {
                     let handler = handler.clone();
                     let slider_handle = slider_handle.clone();
                     let drag_active = drag_active.clone();
+                    let owner = capture_owner.clone();
                     move |event: &DragMoveEvent<RangeSliderDrag>, window, cx| {
-                        let bounds = event.bounds;
-                        if bounds.size.width <= px(0.0) {
+                        if !crate::pointer_capture::is_owner(window, &owner) {
                             return;
                         }
-                        let fraction = (f32::from(event.event.position.x - bounds.left())
-                            / f32::from(bounds.size.width))
-                        .clamp(0.0, 1.0);
-                        let value = snap_value(min, max, step, fraction);
+                        let Some(value) = value_at.compute(event.event.position) else {
+                            return;
+                        };
                         let next =
                             move_thumb(min, max, step, drag_current, drag_active.get(), value);
                         commit_pair(&slider_handle, &handler, drag_current, next, window, cx);
@@ -1165,6 +1180,9 @@ impl IntoElement for RangeSlider {
                     move |_event: &gpui::MouseUpEvent, window, _cx| {
                         crate::pointer_capture::release(window, &capture_owner);
                     }
+                })
+                .on_mouse_up_out(MouseButton::Left, move |_, window, _| {
+                    crate::pointer_capture::release(window, &capture_owner);
                 });
         }
         let element = self.styles.apply_all(element, &theme, self.disabled);

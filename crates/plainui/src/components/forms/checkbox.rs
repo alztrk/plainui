@@ -776,6 +776,11 @@ impl IntoElement for Checkbox {
         } else {
             None
         };
+        let hover_bg = if self.disabled {
+            bg
+        } else {
+            colors.hover_over(bg)
+        };
         let mut element = div()
             .id(self.id.clone())
             .flex()
@@ -799,6 +804,7 @@ impl IntoElement for Checkbox {
                     .border_1()
                     .border_color(border)
                     .bg(bg)
+                    .hover(move |style| style.bg(hover_bg))
                     .text_color(fg)
                     .text_size(px(14.0))
                     .font_weight(Weight::Bold.to_gpui())
@@ -830,12 +836,6 @@ impl IntoElement for Checkbox {
             element = element.child(div().flex().items_center().child(trailing));
         }
         if !self.disabled {
-            let hover_bg = colors.hover_over(if marked {
-                colors.primary
-            } else {
-                colors.get(SemanticColor::Input)
-            });
-            element = element.hover(move |style| style.bg(hover_bg));
             if let Some(handle) = &self.focus_handle {
                 element = element.track_focus(handle).tab_stop(true);
                 let ring = colors.focus_ring;

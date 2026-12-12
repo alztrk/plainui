@@ -223,7 +223,9 @@ impl Render for TextInputState {
                 if let Some((start, rows)) = this.resize_origin {
                     let delta =
                         f32::from(event.position.y - start) / f32::from(line_height_px).max(1.0);
-                    let next = ((rows as f32 + delta.round()) as usize).clamp(min, max);
+                    let next = rows
+                        .saturating_add_signed(delta.round() as isize)
+                        .clamp(min, max);
                     if next != this.rows {
                         this.rows = next;
                         cx.notify();
@@ -252,7 +254,7 @@ impl Render for TextInputState {
                 .child(
                     gpui::canvas(|_, _, _| (), {
                         let color = theme.colors.get(SemanticColor::MutedForeground);
-                        move |bounds, _, window, _| {
+                        move |bounds, (), window, _| {
                             for (length, inset) in [(10.0, 9.0), (6.0, 6.0)] {
                                 let start = point(
                                     bounds.right() - px(length + 5.0),

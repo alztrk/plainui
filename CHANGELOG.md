@@ -30,6 +30,32 @@ compile verification is reported per change in `ROADMAP.md`.
   `ShapedLine::paint` signature, blanket `IntoElement`, etc.); runtime
   behaviour remains owner-verified. See
   `.dev/docs/research/GPUI_0_3_0_MIGRATION.md` and `ROADMAP.md`.
+- Bidi/RTL is native on 0.3.0 (Windows): DirectWrite runs the
+  Unicode Bidi Algorithm and the core data model is bidi-aware
+  (`GlyphIndexOrder`, `ShapedLineCursor`, paint-order caret
+  mapping) — the "full bidi embedding blocked (GPUI)" limit from
+  the 1.0.0 notes no longer applies. Base direction stays
+  content-derived (no `SetReadingDirection` exposure);
+  macOS/Linux unverified. See `.dev/docs/research/
+  GPUI_CAPABILITIES.md` §6.
+
+### Post-migration roadmap rounds
+
+- DataGrid keyboard sort cursor: Left/Right move a sort cursor
+  over the sortable columns in display order (wrapping at both
+  ends); Enter/Space sorts by the focused column with
+  header-click semantics (uncontrolled handle write + `on_sort`);
+  the focused header shows an inset focus ring and a "Sort
+  focus" accessibility description.
+- Direction-aware `start` text alignment for RTL paragraphs:
+  the editable family (TextInput/Textarea/SelectableText —
+  per-line paragraph direction resolved through the
+  display->source index map; caret/selection/IME geometry
+  follows the shifted line origin) and RichText (right-anchored
+  default when the resolved direction is RTL and no explicit
+  `text_align` is set). `SelectableTextState` gained
+  `paragraph_direction` / `set_paragraph_direction` /
+  `resolved_direction`.
 
 ### Repository & source reorganisation (Faz 0 redo, post-1.0.0)
 

@@ -460,6 +460,8 @@ impl plainui::gpui::Element for CustomEditorElement {
                     plainui::gpui::point(bounds.left(), bounds.top() + line_h * index as f32),
                     plainui::gpui::size(bounds.size.width, line_h),
                 ),
+                // LTR code editor: no start-alignment shift.
+                align_offset: 0.0,
             });
         }
         editor.update(cx, |state, _cx| {

@@ -111,7 +111,12 @@ impl Render for TextInputState {
                 if viewport_w > 0.0 {
                     let line = &self.last_lines[index];
                     {
-                        let caret_x = f32::from(line.line.x_for_index(cursor - line.range.start));
+                        // `align_offset` shifts the RTL
+                        // start-aligned line block; the
+                        // caret x in content space
+                        // includes it.
+                        let caret_x = line.align_offset
+                            + f32::from(line.line.x_for_index(cursor - line.range.start));
                         let pad = 4.0;
                         if caret_x < current_x + pad {
                             desired_x = (caret_x - pad).max(0.0);

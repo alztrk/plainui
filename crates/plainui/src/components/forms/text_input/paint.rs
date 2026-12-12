@@ -187,10 +187,25 @@ impl gpui::Element for TextPaintElement {
         let mut cursor_target: Option<(usize, f32, Bounds<Pixels>)> = None;
         let selection_colour = theme.colors.get(SemanticColor::Selection);
         let cursor_colour = theme.colors.get(SemanticColor::Primary);
+        // Direction-aware block alignment (CSS `start`): an
+        // RTL paragraph anchors its lines to the right edge
+        // of the content box. Per-line paragraph direction
+        // resolves through the display->source index map
+        // (password/transform aware); glyph order itself is
+        // content-derived (GPUI shapes bidi runs natively,
+        // no base-direction override — see
+        // `crate::text_engine::first_strong_direction`).
+        let index_map = state.index_map();
         for (index, (range, line)) in shaped.into_iter().enumerate() {
             let top = bounds.top() + line_height_px * index;
+            let content_start = index_map.rendered_to_source(range.start);
+            let align_offset = if state.engine.resolved_direction_at(content_start).is_rtl() {
+                (f32::from(bounds.size.width) - f32::from(line.width())).max(0.0)
+            } else {
+                0.0
+            };
             let line_bounds = Bounds::new(
-                point(bounds.left(), top),
+                point(bounds.left() + px(align_offset), top),
                 size(bounds.size.width, line_height_px),
             );
             // Selection intersection (content byte space; skipped for placeholder/password display mapping handled via display_offset on the state side for bounds_for_range, painting uses local indices on the display line).
@@ -232,6 +247,7 @@ impl gpui::Element for TextPaintElement {
                 range: range.clone(),
                 line,
                 bounds: line_bounds,
+                align_offset,
             });
         }
         // Smooth caret: interpolate same-line moves over ~120 ms.

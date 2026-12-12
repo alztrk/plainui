@@ -64,12 +64,15 @@ tests, benchmarks or the showcase); **planned** = not started.
    unset/inheritance contract, scroll padding/margin/overscroll,
    scroll-linked motion, observer clipping/lifecycle — see
    `TYPOGRAPHY.md`, `CONDITIONAL_STYLES.md`, `.dev/docs/research/CSS_COVERAGE.md`.
-   Remaining parent-phase work: full bidi embedding (GPUI/
-   DirectWrite responsibility), GPUI-text collapsing-mode
-   selection index deviation (documented), elastic overscroll
-   (not a Windows behaviour). (Standard-component migration
-   to shared behaviours landed in item 5's finalization
-   subpackage below.)
+   Remaining parent-phase work: bidi base-direction
+   override (GPUI 0.3.0 shapes bidi runs natively on
+   Windows, verified in source; direction stays
+   content-derived with no `SetReadingDirection`
+   exposure, and macOS/Linux remain unverified), GPUI-text
+   collapsing-mode selection index deviation (documented),
+   elastic overscroll (not a Windows behaviour). (Standard-
+   component migration to shared behaviours landed in item
+   5's finalization subpackage below.)
 5. Headless UI & Component Composition — 🚧 in progress (parent
    phase NOT complete). Delivered so far: shared
    pressable/toggleable/selectable state machines
@@ -781,8 +784,9 @@ Goal: close the gaps the pinned GPUI leaves open.
   and finalized in the 2026 consolidation: direct semantic-action
   patterns, Text/Scroll/ScrollItem/Selection patterns, runtime
   ids, bounding-rectangle property, snapshot-diff events (focus/
-  property/structure/selection/text), stale-node handling; Grid/
-  Table is foundation-only until data components exist. Remaining:
+  property/structure/selection/text), stale-node handling; the
+  Grid/Table patterns are implemented end-to-end (see item 15).
+  Remaining:
   macOS/Linux bridges and the upstream AccessKit path if GPUI is
   ever upgraded (§11 of `.dev/docs/research/GPUI_CAPABILITIES.md`).
 - Icon system: ✅ delivered in the 2026 consolidation — nine

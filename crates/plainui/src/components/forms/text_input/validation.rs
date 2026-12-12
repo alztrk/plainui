@@ -100,8 +100,16 @@ pub struct PaintLine {
     pub range: Range<usize>,
     /// The shaped line.
     pub line: ShapedLine,
-    /// Painted bounds (updated per frame).
+    /// Painted bounds (updated per frame). The origin x
+    /// already includes `align_offset` (the line's content
+    /// box is shifted for RTL `start` alignment).
     pub bounds: Bounds<Pixels>,
+    /// Block-alignment offset (logical px): an RTL
+    /// paragraph's `start` alignment shifts the line right
+    /// by `content_width - line_width` (0 for LTR).
+    /// Scroll-into-view math adds it to the caret x; the
+    /// bounds origin already includes it.
+    pub align_offset: f32,
 }
 
 /// Wrap `text` into shaped lines of at most `max_width` (word-aware),

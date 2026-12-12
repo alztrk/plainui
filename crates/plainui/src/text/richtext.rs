@@ -418,6 +418,15 @@ impl IntoElement for RichText {
             let layout_direction: crate::style::StyleDirection = self.resolved_direction().into();
             self.styles.style = self.styles.style.direction(layout_direction);
         }
+        // Direction-aware `start` alignment (CSS): an RTL
+        // paragraph anchors its text block to the right
+        // edge unless the owner set an explicit alignment.
+        // Glyph order itself is content-derived (GPUI
+        // shapes bidi runs natively; no base-direction
+        // override — vendor limitation).
+        if self.styles.style.text_align.is_none() && self.resolved_direction().is_rtl() {
+            self.styles.style = self.styles.style.text_align(gpui::TextAlign::Right);
+        }
         let styled = StyledText::new(full).with_default_highlights(&base, highlights);
         let element = div().child(styled).into_any_element();
         let element = self.styles.apply_all(div().child(element), &theme, false);

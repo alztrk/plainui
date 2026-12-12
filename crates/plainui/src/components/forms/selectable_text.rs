@@ -32,7 +32,7 @@ use gpui::{
     App, Bounds, ClipboardItem, Context, ElementId, FocusHandle, GlobalElementId,
     InspectorElementId, InteractiveElement, IntoElement, LayoutId, MouseButton, MouseDownEvent,
     MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point, Render, Style, Styled, TextRun,
-    Window, div, point, relative, size,
+    Window, div, point, px, relative, size,
 };
 use std::ops::Range;
 
@@ -371,6 +371,34 @@ impl SelectableTextState {
         &self.engine
     }
 
+    /// Paragraph direction mode (explicit LTR/RTL, or `Auto`
+    /// from the first strong character). Drives the
+    /// direction-aware `start` text alignment; selection and
+    /// caret stay in logical coordinates. Glyph-level
+    /// paragraph base direction in shaping remains a GPUI
+    /// limitation (see `crate::text_engine::first_strong_direction`).
+    #[must_use]
+    pub fn paragraph_direction(
+        mut self,
+        direction: crate::text_engine::ParagraphDirection,
+    ) -> SelectableTextState {
+        self.engine.set_paragraph_direction(direction);
+        self
+    }
+
+    /// In-place paragraph-direction setter (for entity-state
+    /// updates; logical offsets unaffected).
+    pub fn set_paragraph_direction(&mut self, direction: crate::text_engine::ParagraphDirection) {
+        self.engine.set_paragraph_direction(direction);
+    }
+
+    /// Resolved direction of the paragraph containing the
+    /// caret (selection end, or start when reversed).
+    #[must_use]
+    pub fn resolved_direction(&self) -> crate::text_engine::TextDirection {
+        self.engine.resolved_direction()
+    }
+
     /// Display text + source->rendered map for the current
     /// presentation: whitespace collapse (Normal/PreLine,
     /// mirroring the vendored GPUI collapse) composed with
@@ -647,10 +675,23 @@ impl gpui::Element for SelectablePaintElement {
         let selection_colour = theme.colors.get(SemanticColor::Selection);
         let mut lines = Vec::with_capacity(shaped.len());
         let mut quads = Vec::new();
+        // Direction-aware block alignment (CSS `start`): an
+        // RTL paragraph anchors its lines to the right edge
+        // of the content box. Per-line paragraph direction
+        // resolves through the display->source map
+        // (whitespace-collapse/transform aware); glyph
+        // order itself is content-derived (GPUI shapes bidi
+        // runs natively, no base-direction override).
         for (index, (range, line)) in shaped.into_iter().enumerate() {
             let top = bounds.top() + line_height_px * index;
+            let content_start = display_map.rendered_to_source(range.start);
+            let align_offset = if state.engine.resolved_direction_at(content_start).is_rtl() {
+                (f32::from(bounds.size.width) - f32::from(line.width())).max(0.0)
+            } else {
+                0.0
+            };
             let line_bounds = Bounds::new(
-                point(bounds.left(), top),
+                point(bounds.left() + px(align_offset), top),
                 size(bounds.size.width, line_height_px),
             );
             let display_selection =
@@ -676,6 +717,7 @@ impl gpui::Element for SelectablePaintElement {
                 range,
                 line,
                 bounds: line_bounds,
+                align_offset,
             });
         }
         (lines, quads, display_map)

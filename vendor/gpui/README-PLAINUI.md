@@ -169,3 +169,8 @@ text/selection/scroll/grid fields). Items marked
   containers), element-path→layout recording +
   `Window::parent_layout_bounds` (sticky containing-block
   constraints).
+- *(renderer)* DirectComposition slot: the scene target uses the
+  HWND's topmost slot (`CreateTargetForHwnd(hwnd, true)`; upstream
+  0.3.0 passes `false`), leaving the non-topmost slot to a glass
+  backdrop host. Side effect: the scene also composites above any
+  child windows of the same HWND.

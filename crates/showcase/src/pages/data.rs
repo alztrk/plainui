@@ -129,6 +129,8 @@ impl Showcase {
 
     pub(crate) fn virtualization_page(&self, cx: &mut Context<Self>) -> Div {
         let theme = self.theme.clone();
+        let row_foreground = theme.colors.get(SemanticColor::Foreground);
+        let row_border = theme.colors.get(SemanticColor::Border);
         let weak_sort = Self::weak(cx);
         let weak_select = Self::weak(cx);
         let scroll_jump = self.virtual_scroll.clone();
@@ -146,20 +148,44 @@ impl Showcase {
                             .flex_col()
                             .gap(theme.tokens.spacing(2.0))
                             .child(
-                                div().w(px(340.0)).h(px(220.0)).flex().flex_col().child(
-                                    VirtualList::new("virt-fixed", 10_000, 36.0)
-                                        .scroll_handle(self.virtual_scroll.clone())
-                                        .accessible_label("Virtual rows")
-                                        .item(|ix, _window, _cx| {
-                                            div()
-                                                .h(px(36.0))
-                                                .flex()
-                                                .items_center()
-                                                .px(px(12.0))
-                                                .child(format!("Row {ix}"))
-                                                .into_any_element()
-                                        }),
-                                ),
+                                div()
+                                    .w(px(340.0))
+                                    .h(px(220.0))
+                                    .flex()
+                                    .gap(theme.tokens.spacing(2.0))
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w(px(0.0))
+                                            .h_full()
+                                            .flex()
+                                            .flex_col()
+                                            .child(
+                                                VirtualList::new("virt-fixed", 10_000, 36.0)
+                                                    .scroll_handle(self.virtual_scroll.clone())
+                                                    .accessible_label("Virtual rows")
+                                                    .item(move |ix, _window, _cx| {
+                                                        div()
+                                                            .w_full()
+                                                            .h(px(36.0))
+                                                            .flex()
+                                                            .items_center()
+                                                            .px(px(12.0))
+                                                            .border_b_1()
+                                                            .border_color(row_border)
+                                                            .text_color(row_foreground)
+                                                            .child(format!("Row {ix}"))
+                                                            .into_any_element()
+                                                    }),
+                                            ),
+                                    )
+                                    .child(
+                                        Scrollbar::vertical_uniform(
+                                            "fixed-list-bar",
+                                            &self.virtual_scroll,
+                                        )
+                                        .tab_focus(true),
+                                    ),
                             )
                             .child(Button::with_id("virt-jump", "Go to row 5000").on_click(
                                 move |_event, _window, _cx| {
@@ -168,6 +194,7 @@ impl Showcase {
                                         5_000,
                                         VirtualAlign::Center,
                                     );
+                                    _window.refresh();
                                 },
                             )),
                     ),
@@ -177,24 +204,50 @@ impl Showcase {
                 self.section(
                     "Variable-height list (GPUI list)",
                     self.preview(
-                        div().w(px(340.0)).h(px(220.0)).flex().flex_col().child(
-                            VariableVirtualList::new(self.variable_state.clone())
-                                .accessible_label("Variable rows")
-                                .item(|ix, _window, _cx| {
-                                    let height = match ix % 3 {
-                                        0 => 56.0,
-                                        1 => 28.0,
-                                        _ => 42.0,
-                                    };
-                                    div()
-                                        .h(px(height))
-                                        .flex()
-                                        .items_center()
-                                        .px(px(12.0))
-                                        .child(format!("Variable row {ix} ({height:.0}px)"))
-                                        .into_any_element()
-                                }),
-                        ),
+                        div()
+                            .w(px(340.0))
+                            .h(px(220.0))
+                            .flex()
+                            .gap(theme.tokens.spacing(2.0))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w(px(0.0))
+                                    .h_full()
+                                    .flex()
+                                    .flex_col()
+                                    .child(
+                                        VariableVirtualList::new(self.variable_state.clone())
+                                            .accessible_label("Variable rows")
+                                            .item(move |ix, _window, _cx| {
+                                                let height = match ix % 3 {
+                                                    0 => 56.0,
+                                                    1 => 28.0,
+                                                    _ => 42.0,
+                                                };
+                                                div()
+                                                    .w_full()
+                                                    .h(px(height))
+                                                    .flex()
+                                                    .items_center()
+                                                    .px(px(12.0))
+                                                    .border_b_1()
+                                                    .border_color(row_border)
+                                                    .text_color(row_foreground)
+                                                    .child(format!(
+                                                        "Variable row {ix} ({height:.0}px)"
+                                                    ))
+                                                    .into_any_element()
+                                            }),
+                                    ),
+                            )
+                            .child(
+                                Scrollbar::vertical_list(
+                                    "variable-list-bar",
+                                    self.variable_state.clone(),
+                                )
+                                .tab_focus(true),
+                            ),
                     ),
                 ),
             )

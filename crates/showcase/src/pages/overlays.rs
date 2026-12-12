@@ -2,7 +2,7 @@
 
 use super::helpers::{note, row, snippet};
 use crate::app::Showcase;
-use plainui::gpui::{Context, Div, ParentElement, Styled, div, px};
+use plainui::gpui::{Context, Div, InteractiveElement, ParentElement, Styled, div, px};
 use plainui::prelude::*;
 use plainui::semantic::SemanticColor;
 use plainui::styling::TokenStyleExt;
@@ -346,7 +346,8 @@ impl Showcase {
                     .gap(theme.tokens.spacing(3.0))
                     .child(
                         DropdownMenu::new()
-                            .trigger(Button::new("Open menu"))
+                            .id("preview-dropdown")
+                            .trigger(div().w(px(224.0)).flex().flex_col().child(Button::new("Open menu")))
                             .item(MenuItem::header("View"))
                             .item(MenuItem::new("zoom-in", "Zoom in").shortcut("Ctrl++"))
                             .item(MenuItem::new("grid", "Grid").checkbox(true))
@@ -384,8 +385,14 @@ impl Showcase {
                     .gap(theme.tokens.spacing(3.0))
                     .child(
                         ContextMenu::new()
+                            .id("preview-context")
+                            .trigger_focus(self.context_focus.clone())
                             .trigger(
                                 div()
+                                    .id("context-target")
+                                    .track_focus(&self.context_focus)
+                                    .tab_stop(true)
+                                    .focus({let ring = theme.colors.focus_ring; move |style| style.border_color(ring)})
                                     .w(px(360.0))
                                     .h(px(96.0))
                                     .flex()
@@ -620,7 +627,7 @@ impl Showcase {
             .child(self.section(
                 "Hover card",
                 div().flex().flex_col().gap(theme.tokens.spacing(3.0)).child(
-                    HoverCard::new()
+                    HoverCard::new().id("preview-hover")
                         .trigger(Button::new("Hover me").variant(ButtonVariant::Secondary))
                         .content(
                             div()

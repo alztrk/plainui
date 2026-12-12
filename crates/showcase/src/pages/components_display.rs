@@ -196,13 +196,24 @@ impl Showcase {
             )
             .child(
                 self.section(
-                    "Deterministic colours",
+                    "Group and overflow",
                     self.preview(
                         row(theme)
-                            .child(Avatar::new("AB"))
-                            .child(Avatar::new("CD"))
-                            .child(Avatar::new("EF"))
-                            .child(Avatar::new("GH")),
+                            .child(
+                                AvatarGroup::new()
+                                    .avatar(Avatar::new("UX"))
+                                    .avatar(Avatar::new("AM"))
+                                    .avatar(Avatar::new("KW")),
+                            )
+                            .child(
+                                AvatarGroup::new()
+                                    .max_visible(3)
+                                    .avatar(Avatar::new("UX"))
+                                    .avatar(Avatar::new("AM"))
+                                    .avatar(Avatar::new("KW"))
+                                    .avatar(Avatar::new("HD"))
+                                    .avatar(Avatar::new("PD")),
+                            ),
                     ),
                 ),
             )
@@ -370,45 +381,107 @@ impl Showcase {
             ))
     }
 
-    pub(crate) fn spinner_page(&self) -> Div {
-        let theme = &self.theme;
-        div()
-            .flex()
-            .flex_col()
-            .gap(theme.tokens.spacing(6.0))
-            .child(self.section(
-                "Default rotation",
-                self.preview(
-                    row(theme).child(Spinner::new("spinner-default")).child(
-                        Spinner::new("spinner-lg").size(theme.tokens.icon_size(IconSize::Xl)),
-                    ),
-                ),
-            ))
-            .child(self.section(
-                "Static (zero duration)",
-                self.preview(Spinner::new("spinner-static").duration(std::time::Duration::ZERO)),
-            ))
+    fn loading_speed(&self, cx: &Context<Self>) -> Div {
+        let mut controls = row(&self.theme);
+        for (label, ms) in [("Off", 0), ("Slow", 2000), ("Normal", 1200), ("Fast", 600)] {
+            let variant = if self.loading_period_ms == ms {
+                ButtonVariant::Solid
+            } else {
+                ButtonVariant::Outline
+            };
+            controls = controls.child(
+                Button::with_id(("loading-period", ms), label)
+                    .size(ButtonSize::Sm)
+                    .variant(variant)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.loading_period_ms = ms;
+                        cx.notify();
+                    })),
+            );
+        }
+        self.section("Animation speed", controls)
     }
 
-    pub(crate) fn skeleton_page(&self) -> Div {
+    pub(crate) fn spinner_page(&self, cx: &Context<Self>) -> Div {
         let theme = &self.theme;
+        let duration = std::time::Duration::from_millis(self.loading_period_ms);
+        let mut page = div()
+            .flex()
+            .flex_col()
+            .gap(theme.tokens.spacing(6.0))
+            .child(self.loading_speed(cx));
+        for (label, variant) in [
+            ("Spokes", SpinnerVariant::Spokes),
+            ("Dots", SpinnerVariant::Dots),
+            ("Bars", SpinnerVariant::Bars),
+        ] {
+            let mut sizes = row(theme);
+            for (index, size) in [IconSize::Md, IconSize::Xl].into_iter().enumerate() {
+                sizes = sizes.child(
+                    Spinner::new((label, index))
+                        .variant(variant)
+                        .size(theme.tokens.icon_size(size))
+                        .duration(duration),
+                );
+            }
+            page = page.child(self.section(label, self.preview(sizes)));
+        }
+        page
+    }
+
+    pub(crate) fn skeleton_page(&self, cx: &Context<Self>) -> Div {
+        let theme = &self.theme;
+        let duration = std::time::Duration::from_millis(self.loading_period_ms);
+        let block = |id| Skeleton::new(id).duration(duration);
+        let mut list = col(theme);
+        for index in 0..3_usize {
+            list = list.child(
+                row(theme)
+                    .child(
+                        Skeleton::new(("profile-avatar", index))
+                            .duration(duration)
+                            .shape(SkeletonShape::Circle),
+                    )
+                    .child(
+                        Skeleton::new(("profile-text", index))
+                            .duration(duration)
+                            .shape(SkeletonShape::Text)
+                            .lines(2)
+                            .width_steps(48.0),
+                    ),
+            );
+        }
         div()
             .flex()
             .flex_col()
             .gap(theme.tokens.spacing(6.0))
+            .child(self.loading_speed(cx))
+            .child(self.section("Profile list", self.preview(list)))
             .child(
                 self.section(
-                    "Block and circle",
+                    "Media preview",
                     self.preview(
-                        row(theme)
-                            .child(Skeleton::new("sk-block"))
-                            .child(Skeleton::new("sk-circle").shape(SkeletonShape::Circle)),
+                        col(theme)
+                            .child(block("media-image").width_steps(62.0))
+                            .child(
+                                block("media-text")
+                                    .shape(SkeletonShape::Text)
+                                    .width_steps(62.0)
+                                    .lines(2),
+                            ),
                     ),
                 ),
             )
-            .child(self.section(
-                "Text lines",
-                self.preview(Skeleton::new("sk-text").shape(SkeletonShape::Text).lines(4)),
-            ))
+            .child(
+                self.section(
+                    "Paragraph",
+                    self.preview(
+                        block("paragraph")
+                            .shape(SkeletonShape::Text)
+                            .width_steps(62.0)
+                            .lines(4),
+                    ),
+                ),
+            )
     }
 }

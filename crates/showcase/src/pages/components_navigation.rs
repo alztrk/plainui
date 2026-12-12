@@ -65,14 +65,14 @@ impl Showcase {
                 self.section(
                     "Accordion (multiple-open, controlled first item)",
                     self.preview(
-                        Accordion::new("acc-multi")
+                        Accordion::uncontrolled("acc-multi", self.multi_accordion.clone())
                             .theme(theme.clone())
                             .mode(AccordionMode::Multiple)
-                            .open_indices(&[0])
+                            .on_change(|_, window, _| window.refresh())
                             .item(AccordionItem::new(
                                 "acc-multi-a",
-                                "First (starts open)",
-                                body("Multiple mode: this item stays open while others toggle independently."),
+                                "First item",
+                                body("Other items can stay open."),
                             ))
                             .item(AccordionItem::new(
                                 "acc-multi-b",

@@ -549,8 +549,16 @@ impl Showcase {
             .flex()
             .flex_col()
             .gap(theme.tokens.spacing(6.0))
-            .child(self.section("Multi-line", self.preview(col(theme).child(self.textarea_input.clone()))))
-            .child(self.section("Notes", self.preview(div().typography_token(&theme.tokens, TextSize::Sm, Weight::Normal, LineHeight::Normal).text_theme(theme, SemanticColor::MutedForeground).child("Enter inserts a new line. The field shows its first four lines; longer content scrolls with the wheel and tracks the caret line."))))
+            .child(
+                self.section(
+                    "Resize vertically",
+                    self.preview(
+                        div()
+                            .w(px(420.0))
+                            .child(col(theme).child(self.textarea_input.clone())),
+                    ),
+                ),
+            )
     }
 
     pub(crate) fn label_page(&self, _cx: &mut Context<Self>) -> Div {
@@ -815,12 +823,12 @@ impl Showcase {
                             .flex()
                             .justify_center()
                             .child(
-                                Slider::new("slider-vertical", 0.0, 100.0, self.slider_value)
+                                Slider::new("slider-vertical", 0.0, 100.0, self.vertical_value)
                                     .orientation(Orientation::Vertical)
-                                    .focus_handle(self.slider_focus.clone())
+                                    .focus_handle(self.vertical_focus.clone())
                                     .on_change(move |value, _w, app| {
                                         let _ = weak_v.update(app, |this, cx| {
-                                            this.slider_value = value;
+                                            this.vertical_value = value;
                                             this.last_event =
                                                 format!("Vertical slider: {value:.0}");
                                             cx.notify();

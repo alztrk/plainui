@@ -748,6 +748,7 @@ pub struct CodeBlock {
     font_family: SharedString,
     on_copy: Option<RichTextActionHandler>,
     theme: Option<Theme>,
+    dark_chrome: bool,
     styles: StyleProps,
 }
 
@@ -773,6 +774,7 @@ impl CodeBlock {
             font_family: "Consolas".into(),
             on_copy: None,
             theme: None,
+            dark_chrome: false,
             styles: StyleProps::default(),
         }
     }
@@ -820,6 +822,20 @@ impl CodeBlock {
         self
     }
 
+    /// Force the built-in dark-theme colour set inside the block
+    /// (elevated surface, border, foreground and comment/keyword/
+    /// string/number highlights) regardless of the surrounding
+    /// theme — the always-dark code card used on light pages.
+    /// Typography/spacing tokens still come from the resolved
+    /// theme; only the colour palette (and mode) is replaced by
+    /// [`Theme::dark`]'s. Default is off; builder order does not
+    /// matter.
+    #[must_use]
+    pub const fn dark_chrome(mut self) -> CodeBlock {
+        self.dark_chrome = true;
+        self
+    }
+
     /// Reusable style overrides for the container.
     #[must_use]
     pub fn style(mut self, style: Style) -> CodeBlock {
@@ -833,7 +849,12 @@ impl IntoElement for CodeBlock {
 
     #[allow(clippy::too_many_lines)] // header + per-line rows assembly in one pass
     fn into_element(self) -> AnyElement {
-        let theme = resolve_theme(self.theme.clone());
+        let mut theme = resolve_theme(self.theme.clone());
+        if self.dark_chrome {
+            let dark = Theme::dark();
+            theme.colors = dark.colors;
+            theme.mode = dark.mode;
+        }
         let tokens = theme.tokens.clone();
         let mut column = div()
             .id(self.id.clone())
@@ -866,6 +887,7 @@ impl IntoElement for CodeBlock {
                 let on_copy = self.on_copy.clone();
                 header = header.child(
                     crate::components::button::Button::with_id((self.id.clone(), "copy"), "Copy")
+                        .theme(theme.clone())
                         .variant(crate::components::button::ButtonVariant::Ghost)
                         .size(crate::components::button::ButtonSize::Sm)
                         .on_click(move |_event, window, cx| {

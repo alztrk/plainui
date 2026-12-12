@@ -57,6 +57,9 @@ fn snippet_inner(
     // Long single-line examples scroll horizontally inside the card
     // instead of overflowing it on narrow windows. The wrapper id is
     // derived from the call site so repeated snippets stay unique.
+    // The CodeBlock itself is the card (dark chrome, border,
+    // radius, header with language + Copy); this wrapper is only
+    // the horizontal scroll container.
     div()
         .id(format!(
             "snippet-scroll-{}-{}",
@@ -64,13 +67,15 @@ fn snippet_inner(
             location.line()
         ))
         .min_w_0()
+        .w_full()
         .overflow_x_scroll()
         .child(
             CodeBlock::new(location, code)
                 .language(snippet_language(code))
                 .show_line_numbers(true)
                 .on_copy(on_copy)
-                .theme(theme.clone()),
+                .theme(theme.clone())
+                .dark_chrome(),
         )
 }
 

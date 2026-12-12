@@ -1588,9 +1588,16 @@ impl Showcase {
     }
 
     pub(crate) fn preview(&self, body: impl IntoElement) -> Div {
+        let theme = &self.theme;
         div()
             .max_w_full()
-            .child(Card::new().theme(self.theme.clone()).child(body))
+            .p(theme.tokens.spacing(6.0))
+            .rounded_token(&theme.tokens, plainui::tokens::Radius::Xl)
+            .border_1()
+            .border_color(theme.colors.get(SemanticColor::Border))
+            .bg(theme.colors.get(SemanticColor::Surface))
+            .shadow_theme(theme, plainui::tokens::ShadowLevel::Sm)
+            .child(body)
     }
 
     #[allow(clippy::too_many_lines)] // Exhaustive dispatch for every live page.

@@ -175,28 +175,6 @@ fn section_heading(theme: &Theme, text: impl Into<gpui::SharedString>) -> Div {
     )
 }
 
-/// Border-only pill for quiet metadata (version, "Docs"): Xs
-/// muted text, no fill.
-fn mono_pill(theme: &Theme, text: impl Into<gpui::SharedString>) -> Div {
-    div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .rounded_token(&theme.tokens, Radius::Full)
-        .border_1()
-        .border_theme(theme, SemanticColor::Border)
-        .px(theme.tokens.spacing(2.0))
-        .py(theme.tokens.spacing(0.5))
-        .child(text_token(
-            theme,
-            TextSize::Xs,
-            Weight::Normal,
-            LineHeight::Snug,
-            SemanticColor::MutedForeground,
-            text,
-        ))
-}
-
 /// Count in a fixed-width, right-aligned slot so single- and
 /// double-digit counts align optically in a column: Xs muted
 /// text, no pill fill.
@@ -530,16 +508,14 @@ impl Showcase {
                 |row| row.child(search_slot),
             )
             .child(drag_spacer("docs-titlebar-drag-right"))
-            .when(width >= 540.0, |row| row.child(mono_pill(theme, "Docs")))
             .when(!narrow, |row| {
-                row.child(mono_pill(theme, concat!("v", env!("CARGO_PKG_VERSION"))))
-                    .child(
-                        div()
-                            .flex_none()
-                            .w(px(1.0))
-                            .h(theme.tokens.spacing(6.0))
-                            .bg(theme.colors.get(SemanticColor::Border)),
-                    )
+                row.child(
+                    div()
+                        .flex_none()
+                        .w(px(1.0))
+                        .h(theme.tokens.spacing(6.0))
+                        .bg(theme.colors.get(SemanticColor::Border)),
+                )
             })
             .child(self.appearance(cx))
             .when(cfg!(target_os = "windows"), |row| {

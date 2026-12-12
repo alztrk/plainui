@@ -35,6 +35,7 @@ pub(crate) struct Docs {
     tabs_focus: FocusHandle,
     tile_focus: std::collections::HashMap<Page, FocusHandle>,
     nav_focus: std::collections::HashMap<Page, FocusHandle>,
+    outline_focus: [FocusHandle; SECTIONS.len()],
     previous_focus: FocusHandle,
     next_focus: FocusHandle,
     active_section: usize,
@@ -79,6 +80,7 @@ impl Docs {
             tabs_focus: cx.focus_handle(),
             tile_focus: Page::all().map(|page| (page, cx.focus_handle())).collect(),
             nav_focus: Page::all().map(|page| (page, cx.focus_handle())).collect(),
+            outline_focus: std::array::from_fn(|_| cx.focus_handle()),
             previous_focus: cx.focus_handle(),
             next_focus: cx.focus_handle(),
             active_section: 0,
@@ -1364,21 +1366,22 @@ impl Showcase {
     }
 
     fn outline(&self, cx: &mut Context<Self>) -> Div {
+        let theme = &self.theme;
         let mut list = div()
             .flex_none()
-            .w(px(190.0))
+            .w(px(208.0))
             .flex()
             .flex_col()
             .border_l_1()
-            .border_theme(&self.theme, SemanticColor::Border)
-            .px(self.theme.tokens.spacing(3.0))
-            .pt(self.theme.tokens.spacing(6.0))
-            .gap(self.theme.tokens.spacing(1.0))
+            .border_theme(theme, SemanticColor::Border)
+            .px(theme.tokens.spacing(3.0))
+            .pt(theme.tokens.spacing(6.0))
+            .gap(theme.tokens.spacing(1.0))
             .child(
                 div()
                     .w_full()
-                    .pb(self.theme.tokens.spacing(2.0))
-                    .child(micro_caption(&self.theme, "On this page")),
+                    .pb(theme.tokens.spacing(2.0))
+                    .child(micro_caption(theme, "On this page")),
             );
         for (index, title) in SECTIONS.iter().copied().enumerate() {
             let title = if index == 0 && self.page == Page::ComponentsOverview {
@@ -1387,30 +1390,46 @@ impl Showcase {
                 title
             };
             let active = self.docs.active_section == index;
-            let theme = &self.theme;
-            let outline_button = Button::with_id(("outline", index), title)
-                .theme(theme.clone())
-                .size(ButtonSize::Sm)
-                .full_width(true)
-                .radius_token(Radius::Md)
-                .variant(ButtonVariant::Ghost)
-                .style_override(ButtonStyleOverride {
-                    foreground: Some(theme.colors.get(if active {
-                        SemanticColor::Primary
-                    } else {
-                        SemanticColor::MutedForeground
-                    })),
-                    hover_background: Some(
-                        theme
-                            .colors
-                            .hover_over(theme.colors.get(SemanticColor::Background)),
-                    ),
-                    ..Default::default()
-                })
-                .content(
+            let primary = theme.colors.get(SemanticColor::Primary);
+            let focus_ring = theme.colors.get(SemanticColor::FocusRing);
+            let hover_bg = theme
+                .colors
+                .hover_over(theme.colors.get(SemanticColor::Background));
+            let mut item = div()
+                .id(("outline", index))
+                .relative()
+                .flex()
+                .flex_none()
+                .items_center()
+                .min_w_0()
+                .px(theme.tokens.spacing(3.0))
+                .py(theme.tokens.spacing(1.5))
+                .rounded_token(&theme.tokens, Radius::Md)
+                .border_1()
+                .border_color(gpui::transparent_black())
+                .when(active, |row| row.bg(gpui::Hsla { a: 0.12, ..primary }))
+                .text_color(theme.colors.get(if active {
+                    SemanticColor::Primary
+                } else {
+                    SemanticColor::SecondaryForeground
+                }))
+                .hover(move |style| style.bg(hover_bg))
+                .focus_visible(move |style| style.border_color(focus_ring))
+                .track_focus(&self.docs.outline_focus[index])
+                .cursor_pointer()
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if title == "Usage" {
+                        this.docs.code_visible = true;
+                    }
+                    this.docs.active_section = index;
+                    this.content_scroll.scroll_to_top_of_item(index + 1);
+                    cx.notify();
+                }))
+                .child(
                     div()
                         .flex_1()
                         .min_w_0()
+                        .text_left()
                         .truncate()
                         .typography_token(
                             &theme.tokens,
@@ -1423,24 +1442,13 @@ impl Showcase {
                             LineHeight::Snug,
                         )
                         .child(title),
-                )
-                .focus_visible(|style| style.border_semantic(SemanticColor::FocusRing))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    if title == "Usage" {
-                        this.docs.code_visible = true;
-                    }
-                    this.docs.active_section = index;
-                    this.content_scroll.scroll_to_top_of_item(index + 1);
-                    cx.notify();
-                }));
-            // No overflow_hidden here: the active bar overlaps the
-            // container's left border rail (negative left offset by
-            // the container's px + the 1px rail).
-            let mut item_wrap = div().relative().w_full().min_w_0().child(outline_button);
+                );
             if active {
+                // Bar overlaps the container's left border rail:
+                // offset by the container px + the 1px rail.
                 let rail_offset = -(f32::from(theme.tokens.spacing(3.0))
                     + f32::from(theme.tokens.border_width(BorderWidth::Thin)));
-                item_wrap = item_wrap.child(
+                item = item.child(
                     div()
                         .absolute()
                         .left(px(rail_offset))
@@ -1448,10 +1456,10 @@ impl Showcase {
                         .bottom(theme.tokens.spacing(1.0))
                         .w(theme.tokens.border_width(BorderWidth::Thick))
                         .rounded_token(&theme.tokens, Radius::Full)
-                        .bg(theme.colors.get(SemanticColor::Primary)),
+                        .bg(primary),
                 );
             }
-            list = list.child(item_wrap);
+            list = list.child(item);
         }
         list
     }
@@ -1529,12 +1537,12 @@ impl Showcase {
                     .child(section),
             );
         }
-        // Scrollbar tracking the same handle: Auto draws it only when
-        // the article overflows (a persistent filled track reads as a
-        // stray pale bar along the edge).
+        // Scrollbar tracking the same handle: AutoHide appears only
+        // while scrolling/hovered (like the sidebar), so no pale
+        // track bar sits along the edge at rest.
         div().flex_1().min_w_0().flex().child(article).child(
             Scrollbar::vertical("docs-article-bar", self.content_scroll.clone())
-                .visibility(ScrollbarVisibility::Auto),
+                .visibility(ScrollbarVisibility::AutoHide),
         )
     }
 }

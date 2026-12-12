@@ -10,7 +10,7 @@ mod headless_check;
 mod pages;
 
 use plainui::gpui::{
-    App, AppContext, Bounds, TitlebarOptions, WindowBounds, WindowOptions, px, size,
+    App, AppContext, Bounds, TitlebarOptions, WindowBounds, WindowOptions, point, px, size,
 };
 use plainui::prelude::*;
 use plainui::semantic::SemanticColor;
@@ -107,12 +107,15 @@ fn main() {
             let opening = cx.open_window(
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
-                    // Shortest safe title: the docs header brand
-                    // already shows "PlainUI" in-window, so the
-                    // native titlebar repeats only the name once.
+                    // Custom titlebar: the docs header IS the titlebar
+                    // (single chrome row). Windows draws caption
+                    // buttons from window_control_area hitboxes in the
+                    // header; macOS draws traffic lights at this
+                    // position; Linux keeps native decorations.
                     titlebar: Some(TitlebarOptions {
-                        title: Some("PlainUI".into()),
-                        ..Default::default()
+                        title: None,
+                        appears_transparent: true,
+                        traffic_light_position: Some(point(px(18.0), px(26.0))),
                     }),
                     window_min_size: Some(size(px(480.0), px(420.0))),
                     ..Default::default()

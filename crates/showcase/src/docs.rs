@@ -7,7 +7,8 @@ use crate::docs_catalog::groups;
 use crate::pages::helpers::{copied, note, snippet};
 use plainui::gpui::{
     AppContext, ClipboardItem, Context, Div, Entity, FocusHandle, InteractiveElement, IntoElement,
-    ParentElement, Render, StatefulInteractiveElement, Styled, Window, div, point, prelude::*, px,
+    ParentElement, Render, StatefulInteractiveElement, Styled, Window, WindowControlArea, div,
+    point, prelude::*, px,
 };
 use plainui::prelude::*;
 use plainui::styling::TokenStyleExt;
@@ -362,7 +363,7 @@ impl Showcase {
             div()
                 .flex()
                 .flex_none()
-                .w(theme.tokens.spacing(64.0))
+                .w(theme.tokens.spacing(96.0))
                 .child(
                     search.full_width(true).content(
                         div()
@@ -390,18 +391,105 @@ impl Showcase {
         }
     }
 
+    /// Window caption buttons (minimize/maximize/close) for the
+    /// custom transparent titlebar on Windows: GPUI hit-tests these
+    /// areas and the platform performs the action (no click handler).
+    /// Rendered only on Windows; macOS uses native traffic lights.
+    fn caption_buttons(&self) -> Div {
+        let theme = &self.theme;
+        let fg = theme.colors.get(SemanticColor::Foreground);
+        let hover_bg = theme
+            .colors
+            .hover_over(theme.colors.get(SemanticColor::Surface));
+        let destructive = theme.colors.get(SemanticColor::Destructive);
+        let primary_fg = theme.colors.get(SemanticColor::PrimaryForeground);
+        let caption = |id: &'static str, area: WindowControlArea| {
+            div()
+                .id(id)
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .w(px(46.0))
+                .h_full()
+                .window_control_area(area)
+        };
+        div().flex().flex_none().h_full().items_center().child(
+            div()
+                .flex()
+                .flex_none()
+                .h_full()
+                .child(
+                    caption("caption-min", WindowControlArea::Min)
+                        .hover(move |style| style.bg(hover_bg))
+                        .child(div().flex_none().w(px(10.0)).h(px(1.0)).bg(fg)),
+                )
+                .child(
+                    caption("caption-max", WindowControlArea::Max)
+                        .hover(move |style| style.bg(hover_bg))
+                        .child(
+                            div()
+                                .flex_none()
+                                .w(px(10.0))
+                                .h(px(10.0))
+                                .border_1()
+                                .border_color(fg),
+                        ),
+                )
+                .child(
+                    caption("caption-close", WindowControlArea::Close)
+                        .group("caption-close")
+                        .hover(move |style| style.bg(destructive))
+                        .child(
+                            div()
+                                .flex_none()
+                                .group_hover("caption-close", move |style| {
+                                    style.text_color(primary_fg)
+                                })
+                                .child(Icon::new(IconKind::X).size(16.0)),
+                        ),
+                ),
+        )
+    }
+
+    /// Single-row header that doubles as the custom titlebar:
+    /// brand block aligned to the sidebar column, centered pill
+    /// search, quiet version pill + divider + appearance at the
+    /// right, then (Windows) the caption buttons flush to the edge.
+    /// Empty stretches between clusters are window-drag areas.
     fn header(&self, cx: &mut Context<Self>, width: f32) -> Div {
         let narrow = width < 760.0;
         let theme = &self.theme;
         let brand = self.brand_button(cx);
         let search_slot = self.search_trigger(cx, narrow);
+        // macOS traffic lights overlay the top-left of the transparent
+        // titlebar; pad the brand row past them on that platform.
+        let brand_pl = if cfg!(target_os = "macos") {
+            px(84.0)
+        } else {
+            theme.tokens.spacing(5.0)
+        };
+        // Windows caption buttons sit flush against the right edge.
+        let header_pr = if cfg!(target_os = "windows") {
+            px(0.0)
+        } else {
+            theme.tokens.spacing(5.5)
+        };
+        let drag_spacer = |id: &'static str| {
+            let spacer = div().id(id).flex_1().h_full();
+            if cfg!(target_os = "windows") {
+                spacer.window_control_area(WindowControlArea::Drag)
+            } else {
+                spacer
+            }
+        };
         div()
             .flex()
             .items_center()
             .flex_none()
-            .gap(theme.tokens.spacing(3.0))
             .h(theme.tokens.spacing(16.0))
-            .px(theme.tokens.spacing(if narrow { 2.5 } else { 5.5 }))
+            .pl(brand_pl)
+            .pr(header_pr)
             .border_b_1()
             .border_theme(theme, SemanticColor::Border)
             .bg(theme.colors.get(SemanticColor::Surface))
@@ -417,9 +505,15 @@ impl Showcase {
                         })),
                 )
             })
-            .child(brand)
-            .when(width >= 540.0, |row| row.child(mono_pill(theme, "Docs")))
-            .child(div().flex_1())
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .when(!narrow, |brand_col| brand_col.w(px(SIDEBAR_WIDTH)))
+                    .child(brand),
+            )
+            .child(drag_spacer("docs-titlebar-drag-left"))
             .when_else(
                 width < 450.0,
                 |row| {
@@ -435,10 +529,22 @@ impl Showcase {
                 },
                 |row| row.child(search_slot),
             )
+            .child(drag_spacer("docs-titlebar-drag-right"))
+            .when(width >= 540.0, |row| row.child(mono_pill(theme, "Docs")))
             .when(!narrow, |row| {
                 row.child(mono_pill(theme, concat!("v", env!("CARGO_PKG_VERSION"))))
+                    .child(
+                        div()
+                            .flex_none()
+                            .w(px(1.0))
+                            .h(theme.tokens.spacing(6.0))
+                            .bg(theme.colors.get(SemanticColor::Border)),
+                    )
             })
             .child(self.appearance(cx))
+            .when(cfg!(target_os = "windows"), |row| {
+                row.child(self.caption_buttons())
+            })
     }
 
     fn set_mode(&mut self, mode: Option<ThemeMode>, cx: &mut Context<Self>) {

@@ -16,6 +16,9 @@
 //! against the active config.
 //!
 //! ```rust
+//! # use plainui::command::{Command, CommandRegistry};
+//! # use plainui::gpui::{App, Window};
+//! # fn demo(window: &mut Window, cx: &mut App) -> Result<(), plainui::command::CommandError> {
 //! let registry = CommandRegistry::new();
 //! registry.register(
 //!     Command::new("demo.increment", "Increment")
@@ -25,6 +28,8 @@
 //! );
 //! registry.bind_keys(cx); // returns skipped invalid specs
 //! registry.dispatch("demo.increment", window, cx)?;
+//! # Ok(())
+//! # }
 //! ```
 
 use gpui::{AnyElement, App, AppContext, ElementId, IntoElement, KeyBinding, Window};

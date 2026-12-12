@@ -234,11 +234,16 @@ impl PeerSnapshot {
 
 pub(super) const PEER_REGISTRY_CAP: usize = 256;
 
+/// Bounded peer registry (snapshots by key with generation,
+/// FIFO eviction order).
+pub(crate) type PeerRegistry = (
+    HashMap<String, (PeerSnapshot, u64)>,
+    std::collections::VecDeque<String>,
+);
+
 thread_local! {
-    static PEER_REGISTRY: RefCell<(
-        HashMap<String, (PeerSnapshot, u64)>,
-        std::collections::VecDeque<String>,
-    )> = RefCell::new((HashMap::new(), std::collections::VecDeque::new()));
+    static PEER_REGISTRY: RefCell<PeerRegistry> =
+        RefCell::new((HashMap::new(), std::collections::VecDeque::new()));
 }
 
 /// Lifecycle sweep: drop peer entries neither published nor

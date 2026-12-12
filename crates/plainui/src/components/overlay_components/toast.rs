@@ -67,6 +67,9 @@ impl ToastVariant {
     }
 }
 
+/// Toast action/close handler (runs, then the toast closes).
+pub type ToastHandler = Rc<dyn Fn(&mut Window, &mut App)>;
+
 /// Static toast payload (programmatic manager entries and the
 /// `Toast` element share this shape).
 #[derive(Clone)]
@@ -87,9 +90,9 @@ pub struct ToastData {
     /// Action button label.
     pub action_label: Option<String>,
     /// Action handler (runs, then the toast closes).
-    pub on_action: Option<Rc<dyn Fn(&mut Window, &mut App)>>,
+    pub on_action: Option<ToastHandler>,
     /// Close handler (any reason, once).
-    pub on_close: Option<Rc<dyn Fn(&mut Window, &mut App)>>,
+    pub on_close: Option<ToastHandler>,
 }
 
 impl ToastData {

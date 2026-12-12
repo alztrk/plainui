@@ -2,7 +2,7 @@
 //! width/height ratio.
 //!
 //! Implemented via GPUI's `aspect_ratio` style field (verified in
-//! the vendored GPUI 0.2.2: `style.rs` `aspect_ratio: Option<f32>`,
+//! the vendored GPUI: `style.rs` `aspect_ratio: Option<f32>`,
 //! propagated to Taffy in `taffy.rs`), applied through PlainUI's
 //! `Style::aspect_ratio` builder — no padding-top trick needed.
 //! The child is laid out absolute-fill inside a full-width box, so
@@ -348,7 +348,7 @@ impl IntoElement for AspectRatio {
         if let Some(child) = self.child {
             element = element.child(div().absolute().inset_0().child(child));
         }
-        // GPUI 0.2.2 has no Styled::aspect_ratio helper; PlainUI's
+        // GPUI has no Styled::aspect_ratio helper; PlainUI's
         // Style builder writes the gpui style field (see module docs).
         let styles = StyleProps {
             style: Style::new()

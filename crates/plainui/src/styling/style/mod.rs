@@ -28,7 +28,7 @@
 //! machinery and components' interactive-state refinements
 //! (hover/focus/active), so PlainUI styling composes with raw GPUI
 //! styling instead of replacing it. Unsupported GPUI features are
-//! never faked (e.g. letter-spacing has no setter in GPUI 0.2.2 and
+//! never faked (e.g. letter-spacing has no setter in GPUI and
 //! is intentionally absent here).
 
 mod builders;

@@ -287,7 +287,7 @@ impl IconButton {
     }
 
     /// Accessible/tooltip name for this action. Stored for the future
-    /// accessibility layer; GPUI 0.2.2 has no element aria-label setter.
+    /// accessibility layer; GPUI has no element aria-label setter.
     #[must_use]
     pub fn label(mut self, label: impl Into<gpui::SharedString>) -> IconButton {
         self.label = Some(label.into());

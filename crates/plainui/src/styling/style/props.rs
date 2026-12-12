@@ -98,7 +98,7 @@ impl StyleProps {
     }
 
     /// Apply the active/pressed refinement (stateful elements only —
-    /// GPUI 0.2.2 exposes `active` on `StatefulInteractiveElement`).
+    /// GPUI exposes `active` on `StatefulInteractiveElement`).
     /// Skipped while disabled.
     pub fn apply_active<E>(self, element: E, theme: &Theme, disabled: bool) -> E
     where

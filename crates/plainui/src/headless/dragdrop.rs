@@ -15,7 +15,7 @@
 //! type — no stringly-typed drag data.
 //!
 //! Keyboard note: GPUI drag sessions are pointer-driven; there
-//! is no keyboard drag equivalent in 0.2.2. Equivalent actions
+//! is no keyboard drag equivalent in the pinned GPUI. Equivalent actions
 //! remain available through commands/semantic actions in
 //! recipes (documented limitation, not faked).
 

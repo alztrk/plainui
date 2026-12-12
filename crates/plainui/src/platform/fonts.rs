@@ -1,7 +1,7 @@
 //! Fonts: runtime registration from bytes and font-stack
 //! application to GPUI text styles.
 //!
-//! GPUI 0.2.2 registers fonts through its text system
+//! GPUI registers fonts through its text system
 //! (`add_fonts` from raw bytes) — there is no font-file
 //! discovery API, so discovery stays with the application
 //! (walk a directory in your code, pass the bytes here).

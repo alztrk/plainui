@@ -7,7 +7,7 @@ use super::easing::*;
 pub enum MotionPreference {
     /// Follow the system preference. On Windows this queries the
     /// native "show animations" setting (`SPI_GETCLIENTAREAANIMATION`);
-    /// elsewhere GPUI 0.2.2 exposes no reduced-motion query, so
+    /// elsewhere GPUI exposes no reduced-motion query, so
     /// `System` resolves to `Full` unless `PLAINUI_REDUCED_MOTION`
     /// is set in the environment (the env override wins everywhere).
     #[default]
@@ -46,7 +46,7 @@ impl MotionPreference {
     }
 }
 
-/// Native reduced-motion query. GPUI 0.2.2 has no
+/// Native reduced-motion query. GPUI has no
 /// `App::reduce_motion` (that is GPUI `main`-only), and adding the
 /// `windows` crate as a direct dependency for one settings call
 /// would breach the no-new-dependencies bar (ARCHITECTURE §5);

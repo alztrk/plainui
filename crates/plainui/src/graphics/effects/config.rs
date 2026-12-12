@@ -167,7 +167,7 @@ impl EffectConfig {
 
     /// Content blur radius (logical px). **Capability-gated**:
     /// reported by `EffectCapabilities`/`RendererCapabilities`,
-    /// not rendered on GPUI 0.2.2 (no subtree snapshot path).
+    /// not rendered on GPUI (no subtree snapshot path).
     #[must_use]
     pub const fn blur(mut self, radius_px: f32) -> EffectConfig {
         self.blur = Some(radius_px);
@@ -175,7 +175,7 @@ impl EffectConfig {
     }
 
     /// Backdrop blur radius (logical px). **Capability-gated**
-    /// (no scene readback in GPUI 0.2.2).
+    /// (no scene readback in GPUI).
     #[must_use]
     pub const fn backdrop_blur(mut self, radius_px: f32) -> EffectConfig {
         self.backdrop_blur = Some(radius_px);

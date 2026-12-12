@@ -223,7 +223,7 @@ impl PlatformInfo {
     pub fn about_lines(&self) -> Vec<String> {
         vec![
             format!(
-                "PlainUI on GPUI 0.2.2 (vendored) — {} / {}",
+                "PlainUI on GPUI 0.3.0 (vendored) - {} / {}",
                 self.os, self.arch
             ),
             format!(

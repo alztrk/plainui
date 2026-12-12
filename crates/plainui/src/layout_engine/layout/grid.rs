@@ -992,7 +992,7 @@ impl Grid {
     }
 
     /// Append a child at an explicit grid placement (1-based
-    /// row/column lines) with optional spans. GPUI 0.2.2 maps
+    /// row/column lines) with optional spans. GPUI maps
     /// placements to Taffy grid lines directly.
     #[must_use]
     pub fn child_at(

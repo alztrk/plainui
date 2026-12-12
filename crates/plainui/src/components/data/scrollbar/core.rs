@@ -692,7 +692,7 @@ impl GpuiElement for ScrollbarPaint {
         }
         // Scroll-activity tracking + one-shot corrective frames.
         // NOTE: never call Window::refresh() from here — it is a
-        // no-op while drawing in GPUI 0.2.2; request_animation_frame
+        // no-op while drawing in GPUI; request_animation_frame
         // is the in-draw scheduling mechanism.
         let offset = self.handle.offset();
         let max_offset = self.handle.max_offset();

@@ -147,7 +147,7 @@ pub struct Separator {
     theme: Option<Theme>,
     orientation: Orientation,
     /// Whether the separator is purely decorative (stored for the
-    /// future accessibility layer; GPUI 0.2.2 has no element role API).
+    /// future accessibility layer; GPUI has no element role API).
     decorative: bool,
     role: SemanticColor,
     styles: StyleProps,

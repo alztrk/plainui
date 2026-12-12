@@ -2,7 +2,7 @@
 //! glass/glow compositions, transforms, and colour filters for
 //! every PlainUI component and raw GPUI element.
 //!
-//! Capability truth (vendored GPUI 0.2.2 + PlainUI fx patch):
+//! Capability truth (vendored GPUI + PlainUI fx patch):
 //! **real everywhere** — linear gradients (two-stop `Background`),
 //! advanced gradient textures, box shadows, opacity, paint
 //! translation, borders/radii. **Real where `Window::fx_supported()`**

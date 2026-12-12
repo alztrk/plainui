@@ -361,7 +361,7 @@ impl CommandRegistry {
     /// Bind every command keybinding into the GPUI keymap as
     /// [`InvokePlainUiCommand`](crate::command::InvokePlainUiCommand) payloads. Invalid keystroke
     /// specs are skipped and returned (sorted) instead of
-    /// panicking. Call once after registration: GPUI 0.2.2 has
+    /// panicking. Call once after registration: GPUI has
     /// no keybinding-removal API, so re-registering a changed
     /// keybinding needs a re-bind (later bindings win in
     /// practice; document your call order).

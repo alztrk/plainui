@@ -253,7 +253,7 @@ impl TransformConfig {
     /// window; scale/rotate/skew parts render through the fx
     /// capture composite on fx-supported windows and are
     /// otherwise computed for hit-testing and reporting only
-    /// (GPUI 0.2.2 public API has no subtree transform stack).
+    /// (GPUI public API has no subtree transform stack).
     #[must_use]
     pub fn to_matrix(self, origin: Option<Point<Pixels>>) -> crate::rendering::Transform2D {
         use crate::rendering::Transform2D;

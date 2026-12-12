@@ -277,7 +277,7 @@ impl Element for ContainerMeasure {
         // publishes the actual bounds and schedules a follow-up
         // frame when they change, so sizes converge in one
         // extra frame. (Measuring the child as a root inside a
-        // Taffy measure closure is not possible on GPUI 0.2.2:
+        // Taffy measure closure is not possible on GPUI:
         // the layout engine is taken during compute, so any
         // nested layout call unwraps `None` and aborts.)
         let previous_size = id
@@ -325,7 +325,7 @@ impl Element for ContainerMeasure {
                 // frame applies the new measurement (deadband +
                 // freeze above guarantee this converges).
                 // request_animation_frame, not refresh(): refresh()
-                // is a no-op while drawing in GPUI 0.2.2.
+                // is a no-op while drawing in GPUI.
                 crate::motion::request_frame_coalesced(window);
             }
         }

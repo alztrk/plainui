@@ -1,4 +1,4 @@
-//! Focus transition watcher: GPUI 0.2.2 has no element-level
+//! Focus transition watcher: GPUI has no element-level
 //! `on_focus`/`on_blur` callbacks (only entity-level focus listeners
 //! on `Context`), so focus/blur handlers for element components are
 //! implemented by observing `FocusHandle::is_focused` transitions in

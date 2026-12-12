@@ -189,7 +189,7 @@ impl Theme {
     }
 
     /// Theme following the current OS window appearance (GPUI
-    /// `App::window_appearance`, available in the pinned GPUI 0.2.2).
+    /// `App::window_appearance`, available in the pinned GPUI).
     /// Reads the current value only — reacting to later OS changes is
     /// the application's job (store the theme, refresh on appearance
     /// notifications, then `cx.notify()`).

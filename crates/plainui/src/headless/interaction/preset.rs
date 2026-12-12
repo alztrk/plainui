@@ -250,7 +250,7 @@ pub(crate) fn apply_interaction_stateful(
         return element.into_any_element();
     }
     if config.on_click.is_some() || config.on_double_click.is_some() {
-        // GPUI 0.2.2 has no on_double_click; ClickEvent.click_count
+        // GPUI has no on_double_click; ClickEvent.click_count
         // distinguishes single (1) from double (2+) clicks.
         let single = config.on_click.clone();
         let double = config.on_double_click.clone();
@@ -281,7 +281,7 @@ pub(crate) fn apply_interaction_stateful(
         element = element.on_mouse_move(move |event, window, cx| handler(event, window, cx));
     }
     if config.on_mouse_enter.is_some() || config.on_mouse_leave.is_some() {
-        // GPUI 0.2.2 Stateful has on_hover (transition-only), which
+        // GPUI Stateful has on_hover (transition-only), which
         // maps exactly onto enter/leave edges.
         let enter = config.on_mouse_enter.clone();
         let leave = config.on_mouse_leave.clone();

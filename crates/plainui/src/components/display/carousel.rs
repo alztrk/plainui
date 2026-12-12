@@ -15,7 +15,7 @@
 //! frame through the shared coalesced scheduler
 //! (`crate::motion::request_frame_coalesced`, the same mechanism
 //! `AnimatedView` uses while an animation runs — never
-//! `Window::refresh()`, which is a no-op mid-draw in GPUI 0.2.2).
+//! `Window::refresh()`, which is a no-op mid-draw in GPUI).
 //! When the deadline passes, advancement itself (handle write +
 //! `on_change`) is deferred to a one-shot `Window::on_next_frame`
 //! callback so no user handler runs inside the draw phase. The

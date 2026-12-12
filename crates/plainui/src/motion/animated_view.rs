@@ -46,7 +46,7 @@ pub(super) struct AnimatedRuntime {
 /// [`AnimationHandle::progress`]); on fx-supported windows they
 /// also render for real via the fx capture composite, and only
 /// elsewhere are they reported-but-not-painted (no public
-/// transform API in GPUI 0.2.2).
+/// transform API in GPUI).
 pub struct AnimatedView {
     pub(super) id: Option<ElementId>,
     pub(super) child: AnyElement,
@@ -595,7 +595,7 @@ pub trait MotionExt: Sized {
         config: AnimationConfig,
         handle: FocusHandle,
     ) -> Animated<Self>;
-    /// Paint-translation layout animation (GPUI 0.2.2 has no FLIP
+    /// Paint-translation layout animation (GPUI has no FLIP
     /// layout animation; size changes apply instantly next frame,
     /// position animates as a paint offset).
     fn layout_animation(self, id: impl Into<ElementId>, config: AnimationConfig) -> Animated<Self>;

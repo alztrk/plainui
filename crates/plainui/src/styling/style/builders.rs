@@ -904,7 +904,7 @@ impl Style {
         self.text_color(color)
     }
 
-    /// Focus-style ring: border width + colour (GPUI 0.2.2 has no
+    /// Focus-style ring: border width + colour (GPUI has no
     /// separate ring property; this is the border-based equivalent).
     #[must_use]
     pub const fn ring(mut self, width: f32, color: StyleColor) -> Style {

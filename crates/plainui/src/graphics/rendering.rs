@@ -89,7 +89,7 @@ impl Default for RenderingConfig {
     }
 }
 
-/// What the pinned GPUI 0.2.2 public paint API can actually do,
+/// What the pinned GPUI public paint API can actually do,
 /// as seen by the Native Rendering Engine. Machine-readable form
 /// of `RENDERING_CAPABILITIES.md`.
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -268,7 +268,7 @@ impl Element for TooltipLayer {
             if was_visible != visible {
                 // Bubble layout inclusion changes next frame.
                 // NOTE: Window::refresh() is a no-op while drawing
-                // in GPUI 0.2.2 (invalidator gate) — the previous
+                // in GPUI (invalidator gate) — the previous
                 // code relied on it from prepaint, so a flip on an
                 // idle window never scheduled the follow-up frame
                 // and the tooltip stayed hidden until unrelated

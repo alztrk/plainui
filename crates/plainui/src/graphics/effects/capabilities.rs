@@ -6,7 +6,7 @@ use gpui::Window;
 
 use super::transform_filter::*;
 
-/// What the pinned GPUI 0.2.2 public API can actually render.
+/// What the pinned GPUI public API can actually render.
 /// Query before applying an effect that needs a missing
 /// capability.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -20,27 +20,27 @@ pub struct EffectCapabilities {
     pub opacity: bool,
     /// Paint translation.
     pub translate: bool,
-    /// Scale transform. Not in the GPUI 0.2.2 public API; rendered
+    /// Scale transform. Not in the GPUI public API; rendered
     /// on fx-supported windows (the fx capture composite applies
     /// the transform matrix — see `EffectView`/`AnimatedView`).
     pub scale: bool,
     /// Rotation transform (same fx gating as `scale`).
     pub rotate: bool,
-    /// Blur (not in GPUI 0.2.2 public API; fx path only).
+    /// Blur (not in GPUI public API; fx path only).
     pub blur: bool,
-    /// Backdrop blur (not in GPUI 0.2.2 public API; fx path only).
+    /// Backdrop blur (not in GPUI public API; fx path only).
     pub backdrop_blur: bool,
-    /// Procedural GPU radial gradients (not in GPUI 0.2.2 public
+    /// Procedural GPU radial gradients (not in GPUI public
     /// API; fx path). `EffectView` also renders radial shapes via
     /// its cached-texture fallback on non-fx windows.
     pub radial_gradient: bool,
-    /// Colour filters (not in GPUI 0.2.2 public API; fx composite
+    /// Colour filters (not in GPUI public API; fx composite
     /// path only — skipped on non-fx windows).
     pub color_filter: bool,
 }
 
 impl EffectCapabilities {
-    /// Capabilities of the pinned GPUI 0.2.2 public API
+    /// Capabilities of the pinned GPUI public API
     /// (window-less baseline; fx-gated parts are reported by
     /// [`Self::for_window`]).
     #[must_use]

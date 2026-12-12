@@ -432,7 +432,7 @@ pub enum ContainerSize {
 
 /// Cursor role, mapping faithfully onto GPUI [`CursorStyle`].
 ///
-/// GPUI 0.2.2 has no dedicated "wait/busy" cursor variant in its
+/// GPUI has no dedicated "wait/busy" cursor variant in its
 /// inspected enum, so no `Wait` role is offered rather than faking one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum CursorToken {
@@ -960,7 +960,7 @@ impl Tokens {
 
     /// Absolute letter-spacing (`em × font size`) in px.
     ///
-    /// Note: GPUI 0.2.2's `Styled` API has no letter-spacing setter in the
+    /// Note: GPUI's `Styled` API has no letter-spacing setter in the
     /// inspected source, so this is a token value for future text
     /// rendering paths rather than something styling helpers apply today.
     #[must_use]

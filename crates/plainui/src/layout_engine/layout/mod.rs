@@ -3,7 +3,7 @@
 //! [`Wrap`], [`Split`], [`Box`], and the theme/config-scoping
 //! [`Container`].
 //!
-//! GPUI 0.2.2 exposes flex fully; grid shipped as counts only
+//! GPUI exposes flex fully; grid shipped as counts only
 //! upstream, so PlainUI's vendored GPUI carries a minimal patch
 //! adding explicit track templates (`Style::grid_template_*`,
 //! see `vendor/gpui/README-PLAINUI.md`) — [`Grid`] exposes

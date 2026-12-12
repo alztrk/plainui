@@ -21,7 +21,7 @@
 //! throwaway one per render and drops still report correctly
 //! (only the highlight is inert).
 //!
-//! Keyboard (container-level): GPUI 0.2.2 has no per-card focus
+//! Keyboard (container-level): GPUI has no per-card focus
 //! handles enumerable by the component (cards are drag sources,
 //! not focusable entities), so keyboard focus is modelled at
 //! board level like TreeView/ListView: Tab to the board via
@@ -34,7 +34,7 @@
 //! tail). Focus changes are reported via `on_focus_card`; the
 //! focused card is controlled with `.focused_card(..)` (unset
 //! defaults to the first card for highlight purposes). There
-//! is no keyboard *drag* in GPUI 0.2.2 (documented engine
+//! is no keyboard *drag* in GPUI (documented engine
 //! limitation, not faked) — Ctrl+arrows is a discrete move.
 //!
 //! Accessibility: Group containers per column, ListItem per

@@ -11,10 +11,10 @@
 //! elapsed wall time, never frame counts, so 60/120/144 Hz and
 //! slow frames all produce identical durations. Frames are only
 //! requested (`Window::request_animation_frame` — `refresh()` is a
-//! no-op while drawing in GPUI 0.2.2) while an animation is
+//! no-op while drawing in GPUI) while an animation is
 //! actually running — idle components cost nothing.
 //!
-//! Capability truth (GPUI 0.2.2 public API): **opacity** and
+//! Capability truth (GPUI public API): **opacity** and
 //! **translation** (element-offset painting) are real on every
 //! window. **Scale/rotation** are not in GPUI's public element
 //! API, but on fx-supported windows (`Window::fx_supported()`)

@@ -8,7 +8,7 @@ use crate::styling::TokenStyleExt;
 use crate::text_engine::ParagraphDirection;
 use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{LineHeight, Radius, TextSize, Weight};
-use gpui::{AnyElement, ElementId, Hsla, IntoElement, ParentElement, Styled, div, px};
+use gpui::{AnyElement, ElementId, Hsla, IntoElement, ParentElement, Styled, div};
 
 /// Timeline reading direction.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -507,6 +507,7 @@ impl IntoElement for Timeline {
         let comp_theme = self.theme.clone();
         let theme = resolve_theme(self.theme.clone());
         let tokens = &theme.tokens;
+        let hairline = tokens.border_width(crate::tokens::BorderWidth::Hairline);
         let line_color: Hsla = theme.colors.get(SemanticColor::Border);
         let total = self.events.len();
         let rtl = self.resolved_direction().is_rtl();
@@ -547,7 +548,7 @@ impl IntoElement for Timeline {
                         .w(tokens.spacing(7.0));
                     rail = rail.child(dot);
                     if index + 1 < total {
-                        rail = rail.child(div().w(px(1.0)).flex_1().bg(line_color));
+                        rail = rail.child(div().w(hairline).flex_1().bg(line_color));
                     }
                     let text = event_text(&mut event, &theme, false, flipped);
                     let mut row = div().flex().flex_row().gap(tokens.spacing(3.0));
@@ -595,12 +596,12 @@ impl IntoElement for Timeline {
                     let left_line = if index == 0 {
                         div().flex_1()
                     } else {
-                        div().flex_1().h(px(1.0)).bg(line_color)
+                        div().flex_1().h(hairline).bg(line_color)
                     };
                     let right_line = if index + 1 == total {
                         div().flex_1()
                     } else {
-                        div().flex_1().h(px(1.0)).bg(line_color)
+                        div().flex_1().h(hairline).bg(line_color)
                     };
                     let mut segment = div()
                         .flex()

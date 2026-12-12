@@ -47,6 +47,7 @@
 use crate::accessibility::{AccessibilityConfig, AccessibilityInfo, SemanticRole};
 use crate::components::button::{Button, ButtonSize, ButtonVariant};
 use crate::style::{Style, StyleProps};
+use crate::styling::TokenStyleExt;
 use crate::theme::{Theme, resolve_theme};
 use gpui::{
     AnyElement, App, AppContext, Bounds, Context, Display, DragMoveEvent, Element, ElementId,
@@ -1172,6 +1173,9 @@ impl IntoElement for Carousel {
             .flex()
             .flex_col()
             .gap(tokens.spacing(2.0))
+            .border_1()
+            .border_color(gpui::transparent_black())
+            .rounded_token(tokens, crate::tokens::Radius::Md)
             .child(div().flex_1().child(page_area));
 
         // Controls row: prev / dots / next.
@@ -1225,9 +1229,16 @@ impl IntoElement for Carousel {
                     ),
                     label,
                 )
-                .variant(ButtonVariant::Ghost)
+                // Current page gets the Solid (primary) variant,
+                // never the disabled treatment; only a disabled
+                // carousel disables its dots.
+                .variant(if index == current {
+                    ButtonVariant::Solid
+                } else {
+                    ButtonVariant::Ghost
+                })
                 .size(ButtonSize::Xs)
-                .disabled(disabled || index == current)
+                .disabled(disabled)
                 .on_click(move |_event, window, cx| dot_nav(window, cx));
                 dots = dots.child(dot);
             }

@@ -478,7 +478,7 @@ impl IntoElement for AvatarGroup {
             row = row.flex_row_reverse();
         }
         let overlap_px = f32::from(tokens.spacing(self.overlap_steps));
-        let ring = theme.colors.get(SemanticColor::Background);
+        let ring = theme.colors.get(SemanticColor::Border);
         let last = visible_count.saturating_sub(1);
         for (index, child) in self.children.into_iter().take(visible_count).enumerate() {
             let z = match self.stacking {

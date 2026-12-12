@@ -264,6 +264,11 @@ pub(super) struct Resolved {
     pub(super) border: Hsla,
     pub(super) hover: Hsla,
     pub(super) active: Hsla,
+    /// Foreground paired with `hover` (unchanged for opaque fills
+    /// so solid-variant contrast is preserved; overlay-composited
+    /// for translucent/transparent fills).
+    pub(super) hover_foreground: Hsla,
+    pub(super) active_foreground: Hsla,
     pub(super) gradient_from: Option<Hsla>,
 }
 
@@ -314,12 +319,28 @@ pub(super) fn resolve(theme: &Theme, variant: ButtonVariant) -> Resolved {
     } else {
         composite_over(background, c.surface)
     };
+    // Translucent/transparent fills (Soft/Outline/Ghost/Link):
+    // shift the foreground with the same overlay so text tracks
+    // the lightened hover surface. Opaque fills keep their paired
+    // foreground exactly (contrast-preserving).
+    let hover_foreground = if background.a >= 0.99 {
+        foreground
+    } else {
+        c.hover_over(foreground)
+    };
+    let active_foreground = if background.a >= 0.99 {
+        foreground
+    } else {
+        c.pressed_over(foreground)
+    };
     Resolved {
         background,
         foreground,
         border,
         hover: c.hover_over(effective_bg),
         active: c.pressed_over(effective_bg),
+        hover_foreground,
+        active_foreground,
         gradient_from,
     }
 }

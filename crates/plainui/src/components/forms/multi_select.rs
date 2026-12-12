@@ -803,11 +803,11 @@ where
                     .typography_token(tokens, TextSize::Sm, Weight::Normal, LineHeight::Snug)
                     .child(if open {
                         crate::icons::Icon::semantic(crate::icons::SemanticIcon::ChevronUp)
-                            .size(16.0)
+                            .size(f32::from(tokens.icon_size(crate::tokens::IconSize::Sm)))
                             .into_any_element()
                     } else {
                         crate::icons::Icon::semantic(crate::icons::SemanticIcon::ChevronDown)
-                            .size(16.0)
+                            .size(f32::from(tokens.icon_size(crate::tokens::IconSize::Sm)))
                             .into_any_element()
                     }),
             );

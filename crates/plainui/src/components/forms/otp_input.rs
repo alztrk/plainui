@@ -555,6 +555,9 @@ impl IntoElement for OTPInput {
             .flex_row()
             .items_center()
             .gap(tokens.spacing(2.0))
+            .border_1()
+            .border_color(gpui::transparent_black())
+            .rounded_token(tokens, Radius::Md)
             .cursor(if self.disabled {
                 CursorStyle::OperationNotAllowed
             } else {
@@ -567,7 +570,7 @@ impl IntoElement for OTPInput {
             let border_color = if self.disabled {
                 colors.get(SemanticColor::Border)
             } else if is_active {
-                colors.primary
+                colors.focus_ring
             } else {
                 colors.input_border
             };
@@ -606,6 +609,10 @@ impl IntoElement for OTPInput {
                     digit.to_string()
                 });
             }
+            if !self.disabled && !is_active {
+                let hover_border = colors.hover_over(colors.input_border);
+                bx = bx.hover(move |style| style.border_color(hover_border));
+            }
             if !self.disabled {
                 let click_handle = self.handle.clone();
                 let click_change = self.on_change.clone();
@@ -641,6 +648,8 @@ impl IntoElement for OTPInput {
             && let Some(focus) = &self.focus_handle
         {
             root = root.track_focus(focus).tab_stop(true);
+            let ring = colors.focus_ring;
+            root = root.focus(move |style| style.border_color(ring));
             let handler_digits = digits.clone();
             let handler_caret = caret;
             let key_handle = self.handle.clone();

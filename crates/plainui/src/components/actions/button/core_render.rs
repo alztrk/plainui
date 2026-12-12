@@ -25,6 +25,8 @@ pub(super) fn render_button_core(params: CoreParams) -> Stateful<Div> {
         resolved.gradient_from = None;
         resolved.hover = colors.hover_over(colors.primary);
         resolved.active = colors.pressed_over(colors.primary);
+        resolved.hover_foreground = resolved.foreground;
+        resolved.active_foreground = resolved.foreground;
     }
     if params.disabled {
         resolved.background = colors.disabled;
@@ -33,6 +35,8 @@ pub(super) fn render_button_core(params: CoreParams) -> Stateful<Div> {
         resolved.gradient_from = None;
         resolved.hover = colors.disabled;
         resolved.active = colors.disabled;
+        resolved.hover_foreground = resolved.foreground;
+        resolved.active_foreground = resolved.foreground;
     }
     let ov = params.style_override;
     if let Some(bg) = ov.background {
@@ -40,6 +44,14 @@ pub(super) fn render_button_core(params: CoreParams) -> Stateful<Div> {
     }
     if let Some(fg) = ov.foreground {
         resolved.foreground = fg;
+        // A caller-pinned foreground wins on hover/active too;
+        // otherwise a custom fg could be washed by the overlay.
+        if ov.hover_background.is_none() {
+            resolved.hover_foreground = fg;
+        }
+        if ov.active_background.is_none() {
+            resolved.active_foreground = fg;
+        }
     }
     if let Some(border) = ov.border_color {
         resolved.border = border;
@@ -181,13 +193,15 @@ pub(super) fn render_button_core(params: CoreParams) -> Stateful<Div> {
     if interactive {
         let hover_bg = resolved.hover;
         let active_bg = resolved.active;
+        let hover_text = resolved.hover_foreground;
+        let active_text = resolved.active_foreground;
         let hover_plain = params.hover_plain_style;
         let active_plain = params.active_plain_style;
         let theme_hover = theme.clone();
         let theme_active = theme.clone();
         element = element
             .hover(move |style| {
-                let style = style.bg(hover_bg);
+                let style = style.bg(hover_bg).text_color(hover_text);
                 if hover_plain.is_empty() {
                     style
                 } else {
@@ -195,7 +209,7 @@ pub(super) fn render_button_core(params: CoreParams) -> Stateful<Div> {
                 }
             })
             .active(move |style| {
-                let style = style.bg(active_bg);
+                let style = style.bg(active_bg).text_color(active_text);
                 if active_plain.is_empty() {
                     style
                 } else {
@@ -204,8 +218,18 @@ pub(super) fn render_button_core(params: CoreParams) -> Stateful<Div> {
             });
     }
 
-    if let Some(handle) = &params.focus_handle {
-        element = element.track_focus(handle).tab_stop(true);
+    // Focus fallback (Chip-remove/Alert-close precedent): with no
+    // explicit handle, GPUI derives/persists an internal handle
+    // keyed by the element id for `.focusable()` divs, so every
+    // enabled button is a tab stop with a visible ring. Disabled
+    // buttons without a handle stay unfocusable.
+    let focus_enabled = params.focus_handle.is_some() || !params.disabled;
+    if focus_enabled {
+        if let Some(handle) = &params.focus_handle {
+            element = element.track_focus(handle).tab_stop(true);
+        } else {
+            element = element.focusable().tab_stop(true);
+        }
         let ring = colors.focus_ring;
         if let Some(handler) = &params.on_key_down {
             let handler = handler.clone();
@@ -222,7 +246,9 @@ pub(super) fn render_button_core(params: CoreParams) -> Stateful<Div> {
         let focus_plain = params.focus_plain_style;
         let theme_focus = theme.clone();
         element = element.focus(move |style| {
-            let style = style.border_color(ring);
+            // border_2: a flush 1px recolor is too faint on
+            // Solid/Ghost transparent borders.
+            let style = style.border_color(ring).border_2();
             if focus_plain.is_empty() {
                 style
             } else {

@@ -12,7 +12,7 @@ use std::rc::Rc;
 
 use gpui::{
     App, AppContext, Context, Entity, InteractiveElement, IntoElement, ParentElement, Render,
-    StatefulInteractiveElement, Styled, Window, div, px,
+    StatefulInteractiveElement, Styled, Window, div,
 };
 
 use crate::components::actions::button::{Button, ButtonSize, ButtonVariant};
@@ -237,7 +237,7 @@ impl Render for TransferListState {
                 .flex_col()
                 .gap(tokens.spacing(2.0))
                 .flex_1()
-                .min_w(px(160.0));
+                .min_w(tokens.spacing(40.0));
             col = col.child(
                 div()
                     .typography_token(&tokens, TextSize::Sm, Weight::SemiBold, LineHeight::Snug)
@@ -256,7 +256,7 @@ impl Render for TransferListState {
                 ))
                 .flex()
                 .flex_col()
-                .h(px(200.0))
+                .h(tokens.spacing(50.0))
                 .overflow_y_scroll()
                 .rounded_token(&tokens, Radius::Md)
                 .border_1()
@@ -435,7 +435,7 @@ impl Render for TransferListState {
                     .flex()
                     .flex_col()
                     .gap(tokens.spacing(2.0))
-                    .pt(px(56.0))
+                    .pt(tokens.spacing(14.0))
                     .child(move_button(
                         ">",
                         "move-marked-right",

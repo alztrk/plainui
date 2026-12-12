@@ -8,7 +8,7 @@ use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{Radius, TextSize, Weight};
 use gpui::{
     AnyElement, App, ClickEvent, CursorStyle, ElementId, FocusHandle, Hsla, InteractiveElement,
-    IntoElement, ParentElement, StatefulInteractiveElement, Styled, Window, div, px,
+    IntoElement, ParentElement, StatefulInteractiveElement, Styled, Window, div,
 };
 use std::rc::Rc;
 
@@ -783,12 +783,29 @@ impl IntoElement for Checkbox {
         } else {
             colors.hover_over(bg)
         };
+        // Row hover covers label+box (not just the inner box):
+        // surface-composited hover wash, transparent when disabled.
+        let row_hover_bg: gpui::Hsla = if self.disabled {
+            gpui::Hsla {
+                a: 0.0,
+                ..colors.get(SemanticColor::Surface)
+            }
+        } else {
+            colors.hover_over(colors.get(SemanticColor::Surface))
+        };
         let mut element = div()
             .id(self.id.clone())
             .flex()
             .flex_row()
             .items_center()
             .gap(tokens.spacing(2.0))
+            // Transparent border reserves the focus-ring space on
+            // the row (the bordered element the `.focus` recolor
+            // targets); the inner box keeps its own border.
+            .border_1()
+            .border_color(gpui::transparent_black())
+            .rounded_token(tokens, Radius::Sm)
+            .hover(move |style| style.bg(row_hover_bg))
             .cursor(if self.disabled {
                 CursorStyle::OperationNotAllowed
             } else {
@@ -808,7 +825,7 @@ impl IntoElement for Checkbox {
                     .bg(bg)
                     .hover(move |style| style.bg(hover_bg))
                     .text_color(fg)
-                    .text_size(px(14.0))
+                    .text_size(tokens.font_size(TextSize::Base))
                     .font_weight(Weight::Bold.to_gpui())
                     .child(glyph),
             );
@@ -1077,7 +1094,10 @@ mod tests {
             captured.set(Some(value));
         });
         let (_root, cx) = cx.add_window_view(|_window, _cx| ClickRoot(handler));
-        cx.simulate_click(point(px(12.0), px(12.0)), gpui::Modifiers::default());
+        cx.simulate_click(
+            point(gpui::px(12.0), gpui::px(12.0)),
+            gpui::Modifiers::default(),
+        );
         assert_eq!(seen.get(), Some(true));
         let _ = CheckboxState::new(true);
     }

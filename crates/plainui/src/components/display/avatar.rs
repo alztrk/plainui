@@ -389,17 +389,47 @@ impl Avatar {
         out
     }
 
-    fn derived_background(&self) -> Hsla {
-        let families = crate::colors::palette::ALL;
-        let chromatic = &families[3..];
+    /// Deterministic (per-initials) semantic colour pair: the
+    /// background role cycles by name hash over the theme's
+    /// chromatic roles, and the foreground is that role's paired
+    /// foreground role — custom themes re-skin avatars for free.
+    fn derived_colors(&self) -> (Hsla, Hsla) {
+        use crate::semantic::SemanticColor;
+        const PAIRS: [(SemanticColor, SemanticColor); 7] = [
+            (SemanticColor::Primary, SemanticColor::PrimaryForeground),
+            (SemanticColor::Secondary, SemanticColor::SecondaryForeground),
+            (SemanticColor::Accent, SemanticColor::AccentForeground),
+            (SemanticColor::Info, SemanticColor::InfoForeground),
+            (SemanticColor::Success, SemanticColor::SuccessForeground),
+            (SemanticColor::Warning, SemanticColor::WarningForeground),
+            (
+                SemanticColor::Destructive,
+                SemanticColor::DestructiveForeground,
+            ),
+        ];
         let sum: usize = self.initials.bytes().map(usize::from).sum();
-        let family = chromatic[sum % chromatic.len()];
+        let (bg_role, fg_role) = PAIRS[sum % PAIRS.len()];
         let theme = resolve_theme(self.theme.clone());
-        let shade = match theme.mode {
-            crate::theme::ThemeMode::Light => crate::colors::Shade::S600,
-            crate::theme::ThemeMode::Dark => crate::colors::Shade::S400,
-        };
-        family.get(shade).into()
+        (theme.colors.get(bg_role), theme.colors.get(fg_role))
+    }
+
+    /// White or ink, whichever contrasts more against `bg`.
+    fn contrasting_fg(bg: Hsla) -> Hsla {
+        let white = gpui::white();
+        let ink: Hsla = crate::colors::palette::INK
+            .get(crate::colors::Shade::S950)
+            .into();
+        let white_contrast = crate::colors::manipulate::contrast_ratio(
+            gpui::Rgba::from(bg),
+            gpui::Rgba::from(white),
+        );
+        let ink_contrast =
+            crate::colors::manipulate::contrast_ratio(gpui::Rgba::from(bg), gpui::Rgba::from(ink));
+        if white_contrast >= ink_contrast {
+            white
+        } else {
+            ink
+        }
     }
 }
 
@@ -418,12 +448,13 @@ impl IntoElement for Avatar {
         let comp_theme = self.theme.clone();
         let theme = resolve_theme(self.theme.clone());
         let diameter = theme.tokens.control_height(self.size.control());
-        let bg = self.background.unwrap_or_else(|| self.derived_background());
-        let fg: Hsla = match theme.mode {
-            crate::theme::ThemeMode::Light => gpui::white(),
-            crate::theme::ThemeMode::Dark => crate::colors::palette::INK
-                .get(crate::colors::Shade::S950)
-                .into(),
+        // Explicit backgrounds have no paired role: pick white
+        // vs ink by whichever contrasts more against the actual
+        // background luminance.
+        let (bg, fg) = if let Some(custom) = self.background {
+            (custom, Self::contrasting_fg(custom))
+        } else {
+            self.derived_colors()
         };
         let mut element = div()
             .relative()

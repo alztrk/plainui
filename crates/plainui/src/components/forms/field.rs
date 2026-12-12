@@ -158,7 +158,9 @@ impl IntoElement for Field {
                 .flex_row()
                 .items_start()
                 .gap(tokens.spacing(4.0))
-                .children(label_el.map(|el| div().w(px(140.0)).child(el).into_any_element()))
+                .children(
+                    label_el.map(|el| div().w(tokens.spacing(35.0)).child(el).into_any_element()),
+                )
                 .child(lower.flex_1())
         } else {
             div()
@@ -182,8 +184,6 @@ impl IntoElement for Field {
         crate::accessibility::wrap_accessible(body.into_any_element(), info, None)
     }
 }
-
-use gpui::px;
 
 /// Group of related fields with an optional title/description and
 /// shared spacing. Children are typically [`Field`]s.

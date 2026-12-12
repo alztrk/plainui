@@ -1224,6 +1224,8 @@ impl IntoElement for RangeSlider {
             .relative()
             .w_full()
             .h_full()
+            .border_1()
+            .border_color(gpui::transparent_black())
             .child(paint);
         if high_layer_tracked && let Some(handle) = high_focus.clone() {
             inner = inner.track_focus(&handle).tab_stop(true);
@@ -1254,6 +1256,8 @@ impl IntoElement for RangeSlider {
             .relative()
             .w_full()
             .h(hit_height)
+            .border_1()
+            .border_color(gpui::transparent_black())
             .cursor(match self.cursor {
                 Some(cursor) if !self.disabled => cursor,
                 _ if self.disabled => gpui::CursorStyle::OperationNotAllowed,

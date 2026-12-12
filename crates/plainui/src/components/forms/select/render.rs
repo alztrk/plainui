@@ -176,16 +176,21 @@ where
                         .typography_token(tokens, TextSize::Sm, Weight::Normal, LineHeight::Snug)
                         .child(if open {
                             crate::icons::Icon::semantic(crate::icons::SemanticIcon::ChevronUp)
-                                .size(16.0)
+                                .size(f32::from(tokens.icon_size(crate::tokens::IconSize::Sm)))
                                 .into_any_element()
                         } else {
                             crate::icons::Icon::semantic(crate::icons::SemanticIcon::ChevronDown)
-                                .size(16.0)
+                                .size(f32::from(tokens.icon_size(crate::tokens::IconSize::Sm)))
                                 .into_any_element()
                         }),
                 ),
         };
 
+        if !self.disabled {
+            let hover_bg = colors.hover_over(background);
+            let hover_border = colors.hover_over(colors.input_border);
+            trigger = trigger.hover(move |style| style.bg(hover_bg).border_color(hover_border));
+        }
         if !self.disabled
             && let Some(handle) = &self.focus_handle
         {

@@ -915,6 +915,12 @@ struct CalCore {
     on_view_change: Option<CalendarViewChangeHandler>,
 }
 
+/// Fully transparent paint of the same hue (invisible
+/// background/border placeholder for calendar cells).
+fn transparent_paint(color: Hsla) -> Hsla {
+    Hsla { a: 0.0, ..color }
+}
+
 fn date_enabled(
     date: PlainDate,
     min: Option<PlainDate>,
@@ -1186,63 +1192,39 @@ fn render_calendar(core: CalCore) -> Stateful<Div> {
 
             let (bg, fg, border) = if cell_disabled {
                 (
-                    Hsla {
-                        a: 0.0,
-                        ..colors.primary
-                    },
+                    transparent_paint(colors.primary),
                     colors.get(SemanticColor::DisabledForeground),
-                    Hsla {
-                        a: 0.0,
-                        ..colors.focus_ring
-                    },
+                    transparent_paint(colors.focus_ring),
                 )
             } else if is_selected || is_endpoint {
                 (
                     colors.primary,
                     colors.primary_foreground,
-                    Hsla {
-                        a: 0.0,
-                        ..colors.focus_ring
-                    },
+                    transparent_paint(colors.focus_ring),
                 )
             } else if in_range {
                 (
                     colors.get(SemanticColor::Muted),
                     colors.get(SemanticColor::SurfaceElevatedForeground),
-                    Hsla {
-                        a: 0.0,
-                        ..colors.focus_ring
-                    },
+                    transparent_paint(colors.focus_ring),
                 )
             } else if is_focused {
                 (
-                    Hsla {
-                        a: 0.0,
-                        ..colors.primary
-                    },
+                    transparent_paint(colors.primary),
                     colors.get(SemanticColor::Foreground),
                     colors.focus_ring,
                 )
             } else if is_today {
                 (
-                    Hsla {
-                        a: 0.0,
-                        ..colors.primary
-                    },
+                    transparent_paint(colors.primary),
                     colors.get(SemanticColor::Foreground),
                     colors.primary,
                 )
             } else {
                 (
-                    Hsla {
-                        a: 0.0,
-                        ..colors.primary
-                    },
+                    transparent_paint(colors.primary),
                     colors.get(SemanticColor::Foreground),
-                    Hsla {
-                        a: 0.0,
-                        ..colors.focus_ring
-                    },
+                    transparent_paint(colors.focus_ring),
                 )
             };
 
@@ -1350,45 +1332,27 @@ fn render_calendar(core: CalCore) -> Stateful<Div> {
                     let is_today_month = today.year == month.year && today.month == m;
                     let (bg, fg, border) = if cell_disabled {
                         (
-                            Hsla {
-                                a: 0.0,
-                                ..colors.primary
-                            },
+                            transparent_paint(colors.primary),
                             colors.get(SemanticColor::DisabledForeground),
-                            Hsla {
-                                a: 0.0,
-                                ..colors.focus_ring
-                            },
+                            transparent_paint(colors.focus_ring),
                         )
                     } else if is_view_month {
                         (
                             colors.primary,
                             colors.primary_foreground,
-                            Hsla {
-                                a: 0.0,
-                                ..colors.focus_ring
-                            },
+                            transparent_paint(colors.focus_ring),
                         )
                     } else if is_today_month {
                         (
-                            Hsla {
-                                a: 0.0,
-                                ..colors.primary
-                            },
+                            transparent_paint(colors.primary),
                             colors.get(SemanticColor::Foreground),
                             colors.primary,
                         )
                     } else {
                         (
-                            Hsla {
-                                a: 0.0,
-                                ..colors.primary
-                            },
+                            transparent_paint(colors.primary),
                             colors.get(SemanticColor::Foreground),
-                            Hsla {
-                                a: 0.0,
-                                ..colors.focus_ring
-                            },
+                            transparent_paint(colors.focus_ring),
                         )
                     };
                     let mut cell_el = div()
@@ -1481,57 +1445,33 @@ fn render_calendar(core: CalCore) -> Stateful<Div> {
                     let is_today_year = y == today.year;
                     let (bg, fg, border) = if cell_disabled {
                         (
-                            Hsla {
-                                a: 0.0,
-                                ..colors.primary
-                            },
+                            transparent_paint(colors.primary),
                             colors.get(SemanticColor::DisabledForeground),
-                            Hsla {
-                                a: 0.0,
-                                ..colors.focus_ring
-                            },
+                            transparent_paint(colors.focus_ring),
                         )
                     } else if is_current_year {
                         (
                             colors.primary,
                             colors.primary_foreground,
-                            Hsla {
-                                a: 0.0,
-                                ..colors.focus_ring
-                            },
+                            transparent_paint(colors.focus_ring),
                         )
                     } else if is_today_year {
                         (
-                            Hsla {
-                                a: 0.0,
-                                ..colors.primary
-                            },
+                            transparent_paint(colors.primary),
                             colors.get(SemanticColor::Foreground),
                             colors.primary,
                         )
                     } else if out_of_decade {
                         (
-                            Hsla {
-                                a: 0.0,
-                                ..colors.primary
-                            },
+                            transparent_paint(colors.primary),
                             colors.get(SemanticColor::MutedForeground),
-                            Hsla {
-                                a: 0.0,
-                                ..colors.focus_ring
-                            },
+                            transparent_paint(colors.focus_ring),
                         )
                     } else {
                         (
-                            Hsla {
-                                a: 0.0,
-                                ..colors.primary
-                            },
+                            transparent_paint(colors.primary),
                             colors.get(SemanticColor::Foreground),
-                            Hsla {
-                                a: 0.0,
-                                ..colors.focus_ring
-                            },
+                            transparent_paint(colors.focus_ring),
                         )
                     };
                     let mut cell_el = div()
@@ -2333,11 +2273,11 @@ fn picker_trigger(
                 .typography_token(tokens, TextSize::Sm, Weight::Normal, LineHeight::Snug)
                 .child(if open {
                     crate::icons::Icon::semantic(crate::icons::SemanticIcon::ChevronUp)
-                        .size(16.0)
+                        .size(f32::from(tokens.icon_size(crate::tokens::IconSize::Sm)))
                         .into_any_element()
                 } else {
                     crate::icons::Icon::semantic(crate::icons::SemanticIcon::ChevronDown)
-                        .size(16.0)
+                        .size(f32::from(tokens.icon_size(crate::tokens::IconSize::Sm)))
                         .into_any_element()
                 }),
         );

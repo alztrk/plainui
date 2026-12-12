@@ -13,7 +13,7 @@ use std::rc::Rc;
 
 use gpui::{
     App, AppContext, Context, ElementId, Entity, InteractiveElement, IntoElement, ParentElement,
-    Render, StatefulInteractiveElement, Styled, Window, div, px,
+    Render, StatefulInteractiveElement, Styled, Window, div,
 };
 
 use crate::components::data::treeview::{TreeItem, TreeView, TreeViewHandle};
@@ -354,13 +354,16 @@ impl Render for TreeSelectState {
         let panel_theme = theme.clone();
         let builder: crate::components::overlay_layer::OverlayContentBuilder =
             Rc::new(move |ctx| {
+                let panel_tokens = &panel_theme.tokens;
                 let mut panel = div()
                     .flex()
                     .flex_col()
-                    .gap(px(4.0))
-                    .w(px(280.0))
-                    .max_h(px(320.0))
-                    .p(px(8.0));
+                    .gap(panel_tokens.spacing(1.0))
+                    .w(panel_tokens.spacing(70.0))
+                    .max_h(panel_tokens.spacing(80.0))
+                    .p(panel_tokens.spacing(2.0))
+                    .rounded_token(panel_tokens, crate::tokens::Radius::Md)
+                    .shadow_theme(&panel_theme, crate::tokens::ShadowLevel::Lg);
                 if searchable {
                     panel = panel.child(div().child(search_entity.clone()));
                 }
@@ -396,7 +399,13 @@ impl Render for TreeSelectState {
                             .child("No matches"),
                     );
                 } else {
-                    panel = panel.child(div().h(px(220.0)).flex().flex_col().child(tree));
+                    panel = panel.child(
+                        div()
+                            .h(panel_tokens.spacing(55.0))
+                            .flex()
+                            .flex_col()
+                            .child(tree),
+                    );
                 }
                 let mut element = panel.into_any_element();
                 if ctx.opacity < 0.999 {

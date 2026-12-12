@@ -53,6 +53,24 @@ impl SearchCore {
     }
 }
 
+/// Leading search glyph rendered inside the text input's own border
+/// (via its leading slot), following the field's theme.
+struct SearchGlyphView {
+    core: Rc<SearchCore>,
+}
+
+impl Render for SearchGlyphView {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = resolve_theme(self.core.theme.borrow().clone());
+        div()
+            .text_color(theme.colors.get(SemanticColor::MutedForeground))
+            .child(
+                Icon::new(IconKind::Search)
+                    .size_px(theme.tokens.icon_size(crate::tokens::IconSize::Sm)),
+            )
+    }
+}
+
 /// Search field entity (owns a `TextInputState`).
 pub struct SearchFieldState {
     core: Rc<SearchCore>,
@@ -87,12 +105,14 @@ impl SearchFieldState {
             on_clear: RefCell::new(None),
             weak_self: RefCell::new(None),
         });
+        let glyph = cx.new(|_| SearchGlyphView { core: core.clone() });
         let input = {
             let change_core = core.clone();
             let submit_core = core.clone();
             cx.new(|inner_cx| {
                 TextInputState::new(inner_cx)
                     .placeholder("Search")
+                    .leading(glyph)
                     .on_change(move |text: &str, window: &mut Window, app: &mut App| {
                         *change_core.last_value.borrow_mut() = text.to_string();
                         if let Some(handler) = &*change_core.on_change.borrow() {
@@ -318,11 +338,6 @@ impl Render for SearchFieldState {
             .flex_row()
             .items_center()
             .gap(px(4.0))
-            .child(
-                div()
-                    .text_color(theme.colors.get(SemanticColor::MutedForeground))
-                    .child(Icon::new(IconKind::Search)),
-            )
             .child(div().flex_1().child(input));
         for element in trailing {
             row = row.child(element);

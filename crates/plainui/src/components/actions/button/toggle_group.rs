@@ -22,6 +22,7 @@
 use crate::accessibility::{AccessibilityInfo, SemanticRole};
 use crate::components::button::{ButtonSize, ButtonVariant, ToggleButton};
 use crate::style::{Style, StyleProps};
+use crate::styling::TokenStyleExt;
 use crate::theme::{Theme, resolve_theme};
 use gpui::{
     AnyElement, App, ElementId, FocusHandle, InteractiveElement, IntoElement, KeyDownEvent,
@@ -468,7 +469,13 @@ impl IntoElement for ToggleGroup {
         let selection =
             synced_selection(self.items.len(), &effective, self.multiple, self.required);
 
-        let mut row = div().flex().flex_row().gap(theme.tokens.spacing(1.0));
+        let mut row = div()
+            .flex()
+            .flex_row()
+            .gap(theme.tokens.spacing(1.0))
+            .border_1()
+            .border_color(gpui::transparent_black())
+            .rounded_token(&theme.tokens, crate::tokens::Radius::Md);
         for (index, (id, label)) in self.items.clone().into_iter().enumerate() {
             let is_selected = effective.contains(&index);
             let item_selection = selection.clone();
@@ -499,6 +506,8 @@ impl IntoElement for ToggleGroup {
             && let Some(handle) = &self.focus_handle
         {
             row = row.track_focus(handle).tab_stop(true);
+            let ring = theme.colors.focus_ring;
+            row = row.focus(move |style| style.border_color(ring).border_2());
             let handler = self.on_change.clone();
             let key_handle = self.handle.clone();
             let key_selection = selection.clone();

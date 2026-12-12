@@ -599,10 +599,16 @@ impl IntoElement for Sidebar {
                     row.text_theme(&theme, SemanticColor::SurfaceForeground)
                 };
                 if let Some(icon) = item.icon.take() {
-                    row = row.child(div().flex().items_center().child(icon));
+                    row = row.child(div().flex().flex_none().items_center().child(icon));
                 }
                 if !collapsed {
-                    row = row.child(item.label.clone());
+                    row = row.child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .child(item.label.clone()),
+                    );
                 }
                 if !item_disabled {
                     let click_handler = on_select.clone();

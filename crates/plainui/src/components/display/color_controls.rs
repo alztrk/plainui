@@ -149,7 +149,9 @@ impl ColorSwatch {
         ColorSwatch {
             theme: None,
             color: normalize_color(color),
-            size: px(24.0),
+            // 0 = unset: render falls back to tokens.spacing(6.0)
+            // (24px at default density) so themed density flows.
+            size: px(0.0),
             selected: false,
             disabled: false,
         }
@@ -190,13 +192,18 @@ impl IntoElement for ColorSwatch {
     fn into_element(self) -> AnyElement {
         let theme = resolve_theme(self.theme.clone());
         let tokens = &theme.tokens;
+        let size = if self.size == px(0.0) {
+            tokens.spacing(6.0)
+        } else {
+            self.size
+        };
         let mut color = self.color;
         if self.disabled {
             color.a *= 0.45;
         }
         let fill: AnyElement = if self.color.a < 0.02 {
             // Transparent: 2x2 checkerboard of sunken/white.
-            let mut rows = div().flex().flex_col().w(self.size).h(self.size);
+            let mut rows = div().flex().flex_col().w(size).h(size);
             for row in 0..2 {
                 let mut cells = div().flex().flex_row().flex_1();
                 for col in 0..2 {
@@ -211,11 +218,11 @@ impl IntoElement for ColorSwatch {
             }
             rows.into_any_element()
         } else {
-            div().w(self.size).h(self.size).bg(color).into_any_element()
+            div().w(size).h(size).bg(color).into_any_element()
         };
         let mut swatch = div()
-            .w(self.size)
-            .h(self.size)
+            .w(size)
+            .h(size)
             .rounded_token(tokens, Radius::Sm)
             .border_1()
             .border_theme(
@@ -265,7 +272,8 @@ impl ColorPalette {
             theme: None,
             colors,
             selected: None,
-            swatch_size: px(24.0),
+            // 0 = unset: render falls back to tokens.spacing(6.0).
+            swatch_size: px(0.0),
             on_select: None,
         }
     }
@@ -307,12 +315,18 @@ impl IntoElement for ColorPalette {
 
     fn into_element(self) -> AnyElement {
         let theme = resolve_theme(self.theme.clone());
+        let tokens = &theme.tokens;
+        let swatch_size = if self.swatch_size == px(0.0) {
+            tokens.spacing(6.0)
+        } else {
+            self.swatch_size
+        };
         let mut root = div()
             .flex()
             .flex_row()
             .flex_wrap()
-            .gap(px(6.0))
-            .max_w(px(320.0));
+            .gap(tokens.spacing(1.5))
+            .max_w(tokens.spacing(80.0));
         let selected = self.selected;
         let on_select = self.on_select.clone();
         for (index, color) in self.colors.iter().enumerate() {
@@ -323,7 +337,7 @@ impl IntoElement for ColorPalette {
                 .cursor(gpui::CursorStyle::PointingHand)
                 .child(
                     ColorSwatch::new(color)
-                        .size(self.swatch_size)
+                        .size(swatch_size)
                         .selected(is_selected)
                         .theme(theme.clone()),
                 );
@@ -507,7 +521,7 @@ impl IntoElement for ColorPicker {
             .flex()
             .flex_col()
             .gap(tokens.spacing(3.0))
-            .w(px(280.0));
+            .w(tokens.spacing(70.0));
 
         let header = div()
             .flex()
@@ -516,14 +530,14 @@ impl IntoElement for ColorPicker {
             .gap(tokens.spacing(3.0))
             .child(
                 ColorSwatch::new(current)
-                    .size(px(40.0))
+                    .size(tokens.spacing(10.0))
                     .theme(theme.clone()),
             )
             .child(
                 div()
                     .flex()
                     .flex_col()
-                    .gap(px(2.0))
+                    .gap(tokens.spacing(0.5))
                     .child(
                         div()
                             .typography_token(
@@ -689,8 +703,8 @@ impl IntoElement for ColorPicker {
                     );
                 },
             )
-            .w(px(280.0))
-            .h(px(140.0));
+            .w(tokens.spacing(70.0))
+            .h(tokens.spacing(35.0));
 
             let owner: Rc<str> = format!("color-picker-sv:{base_id:?}").into();
             let handle_down = self.handle.clone();

@@ -32,6 +32,7 @@
 use crate::accessibility::{AccessibilityConfig, AccessibilityInfo, SemanticRole};
 use crate::semantic::SemanticColor;
 use crate::style::{Style, StyleProps};
+use crate::styling::TokenStyleExt;
 use crate::theme::{Theme, resolve_theme};
 use gpui::{
     AnyElement, App, AppContext, Bounds, Context, DragMoveEvent, Element as GpuiElement, ElementId,
@@ -845,6 +846,9 @@ impl IntoElement for Rating {
         let mut root = div()
             .id((comp_id.clone(), "root"))
             .flex()
+            .border_1()
+            .border_color(gpui::transparent_black())
+            .rounded_token(tokens, crate::tokens::Radius::Sm)
             .cursor(if self.disabled {
                 gpui::CursorStyle::OperationNotAllowed
             } else {

@@ -2,8 +2,8 @@
 //! actions and a close button.
 //!
 //! `Alert` is a bordered, rounded notice box for inline placement;
-//! `Banner` is the same content edge-to-edge (full width, square
-//! corners) for page/app-level bars. Both differ from the rich-text
+//! `Banner` is the same content edge-to-edge (full width, `Md`
+//! corners like `Alert`) for page/app-level bars. Both differ from the rich-text
 //! `Callout` (presentation-only) by carrying action slots and an
 //! optional close button with an `on_close` handler.
 
@@ -219,7 +219,7 @@ fn render_close_button(
         .flex()
         .items_center()
         .justify_center()
-        .size(tokens.spacing(6.0))
+        .size(tokens.spacing(5.0))
         .rounded_token(tokens, Radius::Sm)
         .text_color(theme.colors.get(SemanticColor::MutedForeground))
         .child(Icon::new(IconKind::X).size_px(tokens.icon_size(crate::tokens::IconSize::Sm)));
@@ -229,11 +229,15 @@ fn render_close_button(
     let base_id: ElementId = identity.unwrap_or_else(|| ElementId::from("plainui-alert-close"));
     let close_id: ElementId = (base_id, "close").into();
     let ring = theme.colors.focus_ring;
+    let hover_bg = theme
+        .colors
+        .hover_over(theme.colors.get(SemanticColor::Muted));
     let mut close_el = glyph
         .id(close_id)
         .cursor(gpui::CursorStyle::PointingHand)
         .border_1()
         .border_color(gpui::transparent_black())
+        .hover(move |style| style.bg(hover_bg))
         .focus(move |style| style.border_color(ring));
     if let Some(handle) = &focus_handle {
         close_el = close_el.track_focus(handle).tab_stop(true);
@@ -294,7 +298,10 @@ fn render_notice(mut parts: NoticeParts, theme: &Theme) -> gpui::Div {
         .py(tokens.spacing(3.0))
         .bg(bg);
     if parts.banner {
-        outer = outer.w_full().px(tokens.spacing(4.0));
+        outer = outer
+            .w_full()
+            .px(tokens.spacing(4.0))
+            .rounded_token(tokens, Radius::Md);
     } else {
         outer = outer
             .px(tokens.spacing(4.0))
@@ -413,7 +420,7 @@ fn wrap_notice(
 }
 
 // `Banner` wraps an `Alert` whose private `banner` layout flag is
-// set (full-width, square corners, actions beside the message);
+// set (full-width, Md corners (matching Alert), actions beside the message);
 // its builders forward to the inner `Alert`, so state, `config`
 // application, rendering (`render_notice`), the close-button
 // focus/semantic wiring, and the motion/effect/a11y wraps exist
@@ -762,7 +769,7 @@ impl IntoElement for Alert {
     }
 }
 
-/// Full-width, edge-to-edge message bar (square corners, actions
+/// Full-width, edge-to-edge message bar (Md corners like Alert, actions
 /// beside the message). Shares variant/icon/close semantics with
 /// [`Alert`].
 pub struct Banner {

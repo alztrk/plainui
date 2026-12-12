@@ -472,12 +472,20 @@ where
             })
         };
 
+        let ring_hover_bg: Hsla = if self.disabled {
+            colors.get(SemanticColor::Input)
+        } else {
+            colors.hover_over(colors.get(SemanticColor::Input))
+        };
         let mut element = div()
             .id(self.id.clone())
             .flex()
             .flex_row()
             .items_center()
             .gap(tokens.spacing(2.0))
+            .border_1()
+            .border_color(gpui::transparent_black())
+            .rounded_token(tokens, Radius::Sm)
             .cursor(if self.disabled {
                 CursorStyle::OperationNotAllowed
             } else {
@@ -494,6 +502,7 @@ where
                     .border_2()
                     .border_color(outer)
                     .bg(colors.get(SemanticColor::Input))
+                    .hover(move |style| style.bg(ring_hover_bg))
                     .child(div().size(dot_px).rounded_token(tokens, Radius::Full).bg(
                         if self.selected {
                             dot_bg

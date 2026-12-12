@@ -163,7 +163,10 @@ impl Render for TextInputState {
         if !self.disabled {
             element = element.track_focus(&self.focus_handle.clone());
             let ring = theme.colors.get(SemanticColor::FocusRing);
-            element = element.focus(move |style| style.border_color(ring));
+            let hover_border = theme.colors.hover_over(border_colour);
+            element = element
+                .hover(move |style| style.border_color(hover_border))
+                .focus(move |style| style.border_color(ring));
         }
         element = element
             .on_action(cx.listener(Self::act_backspace))

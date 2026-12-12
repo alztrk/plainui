@@ -371,8 +371,8 @@ impl IntoElement for Kbd {
             if index > 0 {
                 row = row.child(
                     div()
-                        .typography_token(tokens, TextSize::Xs, Weight::Normal, LineHeight::Snug)
-                        .text_color(theme.colors.get(SemanticColor::MutedForeground))
+                        .typography_token(tokens, TextSize::Xs, Weight::Medium, LineHeight::Snug)
+                        .text_color(theme.colors.get(SemanticColor::Foreground))
                         .child(self.separator.clone()),
                 );
             }

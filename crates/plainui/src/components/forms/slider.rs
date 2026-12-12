@@ -23,6 +23,7 @@ use crate::components::separator::Orientation;
 use crate::components::tooltip::{IntoTooltipSpec, TooltipSpec};
 use crate::semantic::SemanticColor;
 use crate::style::{Style as PlainStyle, StyleProps};
+use crate::styling::TokenStyleExt;
 use crate::theme::{Theme, resolve_theme};
 use gpui::{
     AnyElement, App, AppContext, Bounds, Context, DragMoveEvent, Edges, Element as GpuiElement,
@@ -30,7 +31,7 @@ use gpui::{
     IntoElement, KeyDownEvent, LayoutId, MouseButton, MouseDownEvent, ParentElement, Pixels,
     Render, StatefulInteractiveElement, Style, Styled, Window, div, point, px, relative, size,
 };
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 /// Slider change handler receiving the new value.
@@ -754,6 +755,9 @@ struct SliderPaint {
     orientation: Orientation,
     marks: Vec<f32>,
     bounds_sink: Rc<RefCell<Option<Bounds<Pixels>>>>,
+    /// Minimal hover tracking (set from the root's `on_hover`),
+    /// read fresh each paint so thumb/fill react to hover.
+    hovered: Rc<Cell<bool>>,
 }
 
 impl GpuiElement for SliderPaint {
@@ -792,6 +796,7 @@ impl GpuiElement for SliderPaint {
     ) {
     }
 
+    #[allow(clippy::too_many_lines)] // quad assembly for track/fill/thumb in one pass
     fn paint(
         &mut self,
         _id: Option<&GlobalElementId>,
@@ -819,6 +824,14 @@ impl GpuiElement for SliderPaint {
             colors.get(SemanticColor::Border)
         } else {
             colors.primary
+        };
+        let (fill_colour, thumb_border) = if self.hovered.get() && !self.disabled {
+            (
+                colors.hover_over(fill_colour),
+                colors.hover_over(thumb_border),
+            )
+        } else {
+            (fill_colour, thumb_border)
         };
         let thumb_d = px(16.0);
         let (track_bounds, fill_bounds, thumb_bounds) = match self.orientation {
@@ -952,6 +965,7 @@ impl IntoElement for Slider {
         let hit_height = resolve_theme(self.theme.clone())
             .tokens
             .control_height(crate::tokens::ControlSize::Sm);
+        let hovered_cell: Rc<Cell<bool>> = Rc::new(Cell::new(false));
         let paint = SliderPaint {
             theme: resolve_theme(self.theme.clone()),
             fraction: if self.inverted {
@@ -974,6 +988,7 @@ impl IntoElement for Slider {
                 })
                 .collect(),
             bounds_sink: bounds_sink.clone(),
+            hovered: hovered_cell.clone(),
         };
         let mut element = match self.orientation {
             Orientation::Horizontal => div().id(self.id.clone()).relative().w_full().h(hit_height),
@@ -985,17 +1000,13 @@ impl IntoElement for Slider {
                 _ if self.disabled => gpui::CursorStyle::OperationNotAllowed,
                 _ => gpui::CursorStyle::PointingHand,
             })
-            .child(paint);
-        if let Some(peer) = &self.peer_id {
-            let peer = peer.clone();
-            let disabled = self.disabled;
-            element = element.on_hover(move |hovered, window, _cx| {
-                crate::responsive::update_peer_state(window, &peer, |peer| {
-                    peer.hovered = *hovered;
-                    peer.disabled = disabled;
-                });
-            });
-        }
+            .child(paint)
+            .border_1()
+            .border_color(gpui::transparent_black())
+            .rounded_token(
+                &resolve_theme(self.theme.clone()).tokens,
+                crate::tokens::Radius::Sm,
+            );
         if let Some(handle) = &self.focus_handle {
             element = element.track_focus(handle).tab_stop(true);
             let ring = resolve_theme(self.theme.clone()).colors.focus_ring;
@@ -1213,10 +1224,30 @@ impl IntoElement for Slider {
         let mut element =
             self.styles
                 .apply_active(element, &resolve_theme(self.theme.clone()), self.disabled);
-        if (self.on_mouse_enter.is_some() || self.on_mouse_leave.is_some()) && !self.disabled {
-            let enter_handler = self.on_mouse_enter.clone();
-            let leave_handler = self.on_mouse_leave.clone();
+        {
+            // Single on_hover (GPUI allows one per element):
+            // paint hover cell + peer state + enter/leave.
+            let hovered_cell = hovered_cell.clone();
+            let hover_peer = self.peer_id.clone();
+            let hover_disabled = self.disabled;
+            let enter_handler = if self.disabled {
+                None
+            } else {
+                self.on_mouse_enter.clone()
+            };
+            let leave_handler = if self.disabled {
+                None
+            } else {
+                self.on_mouse_leave.clone()
+            };
             element = element.on_hover(move |hovered, window, cx| {
+                hovered_cell.set(*hovered);
+                if let Some(peer) = &hover_peer {
+                    crate::responsive::update_peer_state(window, peer, |peer| {
+                        peer.hovered = *hovered;
+                        peer.disabled = hover_disabled;
+                    });
+                }
                 if *hovered {
                     if let Some(handler) = &enter_handler {
                         handler(window, cx);

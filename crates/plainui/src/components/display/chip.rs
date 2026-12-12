@@ -150,6 +150,7 @@ pub struct Chip {
     icon: Option<AnyElement>,
     size: ChipSize,
     selected: bool,
+    disabled: bool,
     removable: bool,
     on_remove: Option<ChipRemoveHandler>,
     remove_focus_handle: Option<FocusHandle>,
@@ -183,6 +184,7 @@ impl Chip {
             icon: None,
             size: ChipSize::Md,
             selected: false,
+            disabled: false,
             removable: false,
             on_remove: None,
             remove_focus_handle: None,
@@ -355,6 +357,14 @@ impl Chip {
         self
     }
 
+    /// Disabled state: semantic disabled colors, disabled style
+    /// slot, and an inert remove (×) control.
+    #[must_use]
+    pub fn disabled(mut self, disabled: bool) -> Chip {
+        self.disabled = disabled;
+        self
+    }
+
     /// Show the remove (×) button.
     #[must_use]
     pub fn removable(mut self, removable: bool) -> Chip {
@@ -407,6 +417,7 @@ impl Chip {
 /// handler with a keyboard click event (the `Button` pattern).
 /// Without a handler it renders as the same inert glyph.
 fn render_chip_remove(
+    disabled: bool,
     on_remove: Option<&ChipRemoveHandler>,
     focus_handle: Option<FocusHandle>,
     label: &gpui::SharedString,
@@ -427,7 +438,7 @@ fn render_chip_remove(
         .size(tokens.spacing(5.0))
         .rounded_token(tokens, Radius::Full)
         .child("✕");
-    let Some(handler) = on_remove.cloned() else {
+    let Some(handler) = on_remove.cloned().filter(|_| !disabled) else {
         return glyph.into_any_element();
     };
     let ring = theme.colors.focus_ring;
@@ -504,6 +515,7 @@ impl IntoElement for Chip {
         if self.selected {
             a11y_info.selected = Some(true);
         }
+        a11y_info.disabled = self.disabled;
         let motion_cfg = self.motion;
         let effect_cfg = self.effect;
         let comp_theme = self.theme.clone();
@@ -514,7 +526,12 @@ impl IntoElement for Chip {
             ChipSize::Md => (7.0, TextSize::Sm),
             ChipSize::Lg => (8.0, TextSize::Base),
         };
-        let (bg, fg) = if self.selected {
+        let (bg, fg) = if self.disabled {
+            (
+                theme.colors.get(SemanticColor::Disabled),
+                theme.colors.get(SemanticColor::DisabledForeground),
+            )
+        } else if self.selected {
             (
                 theme.colors.get(SemanticColor::Primary),
                 theme.colors.get(SemanticColor::PrimaryForeground),
@@ -556,6 +573,7 @@ impl IntoElement for Chip {
         row = row.child(div().child(self.label.clone()));
         if self.removable {
             row = row.child(render_chip_remove(
+                self.disabled,
                 remove_handler.as_ref(),
                 remove_focus_handle,
                 &chip_label,
@@ -566,7 +584,9 @@ impl IntoElement for Chip {
         }
         crate::accessibility::wrap_accessible(
             crate::motion::wrap_config_motion_effect(
-                self.styles.apply_all(row, &theme, false).into_any_element(),
+                self.styles
+                    .apply_all(row, &theme, self.disabled)
+                    .into_any_element(),
                 comp_id.as_ref(),
                 motion_cfg,
                 effect_cfg,

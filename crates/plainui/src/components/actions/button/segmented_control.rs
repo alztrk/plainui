@@ -434,11 +434,23 @@ impl IntoElement for SegmentedControl {
             .gap(tokens.spacing(1.0))
             .p(tokens.spacing(1.0))
             .rounded_token(tokens, Radius::Md)
+            .border_1()
+            .border_color(gpui::transparent_black())
             .bg(colors.get(SemanticColor::Muted));
         for (index, (id, label)) in self.entries.iter().enumerate() {
             let is_selected = selection.is_selected(index);
             let (background, foreground): (Hsla, Hsla) = match (is_selected, self.disabled) {
-                (_, true) => (
+                // Disabled selected segment keeps a primary-ish,
+                // desaturated fill so the selection stays readable;
+                // unselected segments take the disabled colors.
+                (true, true) => (
+                    Hsla {
+                        a: 0.6,
+                        ..colors.get(SemanticColor::Primary)
+                    },
+                    colors.get(SemanticColor::PrimaryForeground),
+                ),
+                (false, true) => (
                     colors.get(SemanticColor::Disabled),
                     colors.get(SemanticColor::DisabledForeground),
                 ),
@@ -467,6 +479,10 @@ impl IntoElement for SegmentedControl {
                 .bg(background)
                 .text_color(foreground)
                 .child(label.clone());
+            if !self.disabled && !is_selected {
+                let hover_bg = colors.hover_over(background);
+                segment = segment.hover(move |style| style.bg(hover_bg));
+            }
             if !self.disabled && (self.on_change.is_some() || self.handle.is_some()) {
                 let handler = self.on_change.clone();
                 let click_handle = self.handle.clone();
@@ -530,6 +546,8 @@ impl IntoElement for SegmentedControl {
             && let Some(handle) = &self.focus_handle
         {
             track = track.track_focus(handle).tab_stop(true);
+            let ring = colors.focus_ring;
+            track = track.focus(move |style| style.border_color(ring).border_2());
             let handler = self.on_change.clone();
             let key_handle = self.handle.clone();
             let key_selection = selection.clone();

@@ -3,7 +3,7 @@
 use crate::semantic::SemanticColor;
 use crate::style::{Style, StyleProps};
 use crate::theme::{Theme, resolve_theme};
-use gpui::{AnyElement, ElementId, IntoElement, Styled, div, px};
+use gpui::{AnyElement, ElementId, IntoElement, Styled, div};
 
 /// Separator orientation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
@@ -391,12 +391,15 @@ impl IntoElement for Separator {
         let comp_theme = self.theme.clone();
         let theme = resolve_theme(self.theme.clone());
         let colour = theme.colors.get(self.role);
+        let hairline = theme
+            .tokens
+            .border_width(crate::tokens::BorderWidth::Hairline);
         let element = match self.orientation {
-            Orientation::Horizontal => div().w_full().h(px(1.0)).bg(colour),
+            Orientation::Horizontal => div().w_full().h(hairline).bg(colour),
             // h_full() against an auto-height flex row resolves to 0
             // (percentage of indefinite parent); stretch fills the
             // row's cross size instead, even under items_center.
-            Orientation::Vertical => div().w(px(1.0)).self_stretch().bg(colour),
+            Orientation::Vertical => div().w(hairline).self_stretch().bg(colour),
         };
         crate::accessibility::wrap_accessible(
             crate::motion::wrap_config_motion_effect(

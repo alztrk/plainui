@@ -14,10 +14,11 @@
 
 use crate::semantic::SemanticColor;
 use crate::style::{Style, StyleProps};
+use crate::styling::TokenStyleExt;
 use crate::theme::{Theme, resolve_theme};
 use gpui::{
     AnyElement, App, ClickEvent, CursorStyle, ElementId, FocusHandle, Hsla, InteractiveElement,
-    IntoElement, KeyDownEvent, ParentElement, StatefulInteractiveElement, Styled, Window, div, px,
+    IntoElement, KeyDownEvent, ParentElement, StatefulInteractiveElement, Styled, Window, div,
 };
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -643,6 +644,9 @@ impl IntoElement for ListBox {
             .flex_col()
             .gap(tokens.spacing(1.0))
             .p(tokens.spacing(1.0))
+            .border_1()
+            .border_color(gpui::transparent_black())
+            .rounded_token(&tokens, crate::tokens::Radius::Md)
             .overflow_y_scroll();
         if let Some(scroll) = &self.scroll_handle {
             container = container.track_scroll(scroll);
@@ -734,7 +738,7 @@ impl IntoElement for ListBox {
                 .items_center()
                 .px(tokens.spacing(3.0))
                 .py(tokens.spacing(2.0))
-                .rounded(px(6.0))
+                .rounded_token(&tokens, crate::tokens::Radius::Md)
                 .cursor(if item_disabled {
                     CursorStyle::OperationNotAllowed
                 } else {
@@ -752,6 +756,10 @@ impl IntoElement for ListBox {
             };
             if let Some(bg) = background {
                 row = row.bg(bg);
+            }
+            if !item_disabled && !is_selected && !is_active {
+                let hover_bg = colors.hover_over(colors.get(SemanticColor::Surface));
+                row = row.hover(move |style| style.bg(hover_bg));
             }
             if !item_disabled {
                 let row_behavior = behavior.clone();

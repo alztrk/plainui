@@ -497,7 +497,7 @@ impl IntoElement for Dropzone {
             .gap(tokens.spacing(2.0))
             .px(tokens.spacing(6.0))
             .py(tokens.spacing(8.0))
-            .rounded_token(&tokens, Radius::Lg)
+            .rounded_token(&tokens, Radius::Md)
             .border_1()
             .border_theme(
                 &theme,

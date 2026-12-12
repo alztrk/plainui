@@ -476,9 +476,12 @@ impl IntoElement for Badge {
                 Weight::SemiBold,
                 LineHeight::Snug,
             );
-        if let Some(border) = border {
-            row = row.border_1().border_color(border);
-        }
+        // Every variant reserves the same 1px border space
+        // (transparent except Outline) so height never shifts
+        // by variant.
+        row = row
+            .border_1()
+            .border_color(border.unwrap_or_else(gpui::transparent_black));
         if self.dot {
             row = row.child(
                 div()

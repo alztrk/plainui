@@ -532,7 +532,12 @@ impl IntoElement for Switch {
         let colors = &theme.colors;
         let track_h = tokens.control_height(crate::tokens::ControlSize::Sm);
         let track_w = track_h * 1.75;
-        let knob_size = track_h - tokens.spacing(2.0);
+        // Single inset term drives the vertical centering, the
+        // track padding, and the checked travel, so left/right
+        // (and top/bottom) insets stay symmetric at any density:
+        // knob = track_h - 2*inset, travel = track_w - knob - 2*inset.
+        let inset = tokens.spacing(1.0);
+        let knob_size = track_h - inset * 2.0;
         let checked = self.handle.as_ref().map_or(self.checked, SwitchHandle::get);
         a11y_info.checked = Some(checked);
         a11y_info.disabled = self.disabled;
@@ -633,12 +638,20 @@ impl IntoElement for Switch {
         } else {
             None
         };
+        let track_hover_bg: gpui::Hsla = if self.disabled {
+            track_bg
+        } else {
+            colors.hover_over(track_bg)
+        };
         let mut element = div()
             .id(self.id.clone())
             .flex()
             .flex_row()
             .items_center()
             .gap(tokens.spacing(2.0))
+            .border_1()
+            .border_color(gpui::transparent_black())
+            .rounded_token(tokens, Radius::Sm)
             .cursor(if self.disabled {
                 CursorStyle::OperationNotAllowed
             } else {
@@ -652,17 +665,16 @@ impl IntoElement for Switch {
                     .h(track_h)
                     .flex()
                     .items_center()
-                    .px(tokens.spacing(1.0))
+                    .px(inset)
                     .rounded_token(tokens, Radius::Full)
                     .bg(track_bg)
+                    .hover(move |style| style.bg(track_hover_bg))
                     .child(
                         div()
                             .size(knob_size)
                             .rounded_token(tokens, Radius::Full)
                             .bg(knob_bg)
-                            .when(checked, |this| {
-                                this.ml(track_w - knob_size - tokens.spacing(2.0))
-                            }),
+                            .when(checked, |this| this.ml(track_w - knob_size - inset * 2.0)),
                     ),
             );
         if self.label_position == crate::components::checkbox::LabelPosition::Trailing

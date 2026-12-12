@@ -242,7 +242,7 @@ primary development platform; macOS and Linux are supported by design but
 not yet verified in CI (see `GPUI_CAPABILITIES.md` §12).
 
 ```sh
-git clone <this-repository>
+git clone https://github.com/alztrk/plainui.git
 cd plainui
 cargo test
 cargo run -p plainui-showcase            # component gallery showcase

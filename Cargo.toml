@@ -20,8 +20,8 @@ description = "PlainUI is a native, customizable UI library for GPUI"
 license = "MIT"
 keywords = ["gui", "ui", "widgets", "design-system", "gpui"]
 categories = ["gui"]
-# Repository/authors: intentionally not set until the public repository
-# and ownership are decided by the project owner.
+repository = "https://github.com/alztrk/plainui"
+# Authors: intentionally not set; contributions are credited via git history.
 
 [workspace.dependencies]
 # GPUI is pre-1.0 and breaking changes are expected between releases, so

@@ -28,7 +28,7 @@ design assets from other UI libraries.
 ## Setup
 
 ```sh
-git clone <this-repository>
+git clone https://github.com/alztrk/plainui.git
 cd plainui
 cargo test
 ```

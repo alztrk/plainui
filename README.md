@@ -34,6 +34,7 @@ git clone https://github.com/alztrk/plainui.git
 cd plainui
 cargo run -p plainui-showcase            # component gallery showcase
 cargo run --example hello_world -p plainui
+cargo run --example form_demo -p plainui  # minimal form (input + checkbox + button)
 ```
 
 `plainui-showcase` is a non-published binary that uses the library exactly

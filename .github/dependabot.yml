@@ -14,3 +14,6 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # Toolchain is pinned to 1.100.1 project-wide (CI refs + rust-toolchain.toml).
+    ignore:
+      - dependency-name: "dtolnay/rust-toolchain"

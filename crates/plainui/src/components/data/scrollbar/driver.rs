@@ -162,8 +162,15 @@ impl ScrollDriverState {
 
 pub(super) const SCROLL_DRIVER_CAP: usize = 64;
 
+/// Bounded per-window scroll-driver registry (states by key, FIFO
+/// eviction order).
+pub(crate) type ScrollDriverStates = (
+    HashMap<String, Rc<RefCell<ScrollDriverState>>>,
+    VecDeque<String>,
+);
+
 thread_local! {
-    static SCROLL_DRIVER_STATES: RefCell<(HashMap<String, Rc<RefCell<ScrollDriverState>>>, VecDeque<String>)> =
+    static SCROLL_DRIVER_STATES: RefCell<ScrollDriverStates> =
         RefCell::new((HashMap::new(), VecDeque::new()));
 }
 

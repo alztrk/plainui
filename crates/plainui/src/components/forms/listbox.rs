@@ -25,6 +25,10 @@ use std::rc::Rc;
 /// Change handler receiving the new selected indices.
 pub type ListBoxHandler = Rc<dyn Fn(Vec<usize>, &mut Window, &mut App) + 'static>;
 
+/// Internal shared apply path (new selection + new active row)
+/// for mouse, keyboard and semantic input.
+pub(crate) type ListBoxApplyHandler = Rc<dyn Fn(Vec<usize>, Option<usize>, &mut Window, &mut App)>;
+
 /// Custom item-row content renderer: `(label, index, selected,
 /// active)`. Cx-less because `IntoElement::into_element` has no
 /// `Window`/`App` (unlike `ListView`'s `uniform_list` callback).
@@ -608,7 +612,7 @@ impl IntoElement for ListBox {
         let peer_id = self.peer_id.clone();
         let disabled = self.disabled;
         // Shared apply path for mouse, keyboard and semantic input.
-        let apply: Rc<dyn Fn(Vec<usize>, Option<usize>, &mut Window, &mut App)> = {
+        let apply: ListBoxApplyHandler = {
             let handle = handle.clone();
             let on_change = on_change.clone();
             let peer_id = peer_id.clone();

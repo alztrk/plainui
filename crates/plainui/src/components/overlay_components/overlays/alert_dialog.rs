@@ -14,6 +14,10 @@ use super::dialog::*;
 /// [`AlertDialog::uncontrolled`] (same handle type as `Dialog`).
 pub type AlertDialogHandle = DialogHandle;
 
+/// Confirm/cancel handler (runs the caller's action; the dialog
+/// itself never performs destructive work).
+pub(crate) type AlertDialogHandler = Rc<dyn Fn(&mut Window, &mut App)>;
+
 /// Alert dialog: a Dialog preset with strict dismissal by default
 /// and confirm/cancel actions. It never performs destructive work
 /// itself — actions run only through user callbacks.
@@ -21,8 +25,8 @@ pub struct AlertDialog {
     pub(super) dialog: Dialog,
     pub(super) confirm_label: String,
     pub(super) cancel_label: Option<String>,
-    pub(super) on_confirm: Option<Rc<dyn Fn(&mut Window, &mut App)>>,
-    pub(super) on_cancel: Option<Rc<dyn Fn(&mut Window, &mut App)>>,
+    pub(super) on_confirm: Option<AlertDialogHandler>,
+    pub(super) on_cancel: Option<AlertDialogHandler>,
     pub(super) destructive: bool,
 }
 

@@ -82,12 +82,16 @@ pub(crate) fn nearest_scroll_bounds(
     nearest_scroll_state(window, own_path).map(|(bounds, _, _)| bounds)
 }
 
+/// Nearest-scroll candidate: (path length, bounds, offset, max
+/// offset); the longest matching path prefix wins.
+pub(crate) type NearestScrollCandidate = (usize, Bounds<Pixels>, gpui::Point<Pixels>, Size<Pixels>);
+
 /// Nearest scroll state (bounds, offset, max offset) for a path.
 pub(super) fn nearest_scroll_state(
     window: &Window,
     own_path: &[ElementId],
 ) -> Option<(Bounds<Pixels>, gpui::Point<Pixels>, Size<Pixels>)> {
-    let mut best: Option<(usize, Bounds<Pixels>, gpui::Point<Pixels>, Size<Pixels>)> = None;
+    let mut best: Option<NearestScrollCandidate> = None;
     if let Some(publish) = crate::components::scrollbar::lookup_scroll_for_path(window, own_path) {
         best = Some((
             publish.path.len(),

@@ -248,6 +248,10 @@ fn yes_no(value: bool) -> &'static str {
     if value { "available" } else { "unavailable" }
 }
 
+/// Menu-bar item selection handler (direct override; runs instead
+/// of command dispatch).
+pub type MenuItemSelectHandler = Rc<dyn Fn(&mut Window, &mut App) + 'static>;
+
 /// One menu-bar item definition (data; rendering composes the
 /// shared dropdown menus).
 #[derive(Clone)]
@@ -257,7 +261,7 @@ pub struct MenuItemDef {
     /// Command id dispatched on selection, when bound.
     pub command_id: Option<&'static str>,
     /// Direct handler override (runs instead of command dispatch).
-    pub on_select: Option<Rc<dyn Fn(&mut Window, &mut App) + 'static>>,
+    pub on_select: Option<MenuItemSelectHandler>,
     /// Explicit shortcut hint (registry keybinding wins when set).
     pub shortcut: Option<String>,
     /// Disabled state (registry enablement wins when bound).
@@ -528,10 +532,7 @@ impl IntoElement for MenuBar {
     }
 }
 
-fn find_handler_in(
-    defs: &[MenuItemDef],
-    value: &str,
-) -> Option<Rc<dyn Fn(&mut Window, &mut App) + 'static>> {
+fn find_handler_in(defs: &[MenuItemDef], value: &str) -> Option<MenuItemSelectHandler> {
     for def in defs {
         if def.submenu.is_none() {
             let matches_value = match def.command_id {

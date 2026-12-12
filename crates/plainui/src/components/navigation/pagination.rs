@@ -656,7 +656,7 @@ impl IntoElement for Pagination {
 
         let handler = self.on_change.clone();
         let handle = self.handle.clone();
-        let apply: Rc<dyn Fn(usize, &mut Window, &mut App)> = {
+        let apply: PageChangeHandler = {
             let handler = handler.clone();
             let handle = handle.clone();
             let selection = selection.clone();

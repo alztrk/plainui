@@ -162,11 +162,14 @@ impl<K: ContextKey> GpuiElement for ContextProvider<K> {
     }
 }
 
+/// Context-consumer render callback over the provided value type.
+pub(crate) type ContextRenderFn<V> = Rc<dyn Fn(&V) -> AnyElement>;
+
 /// Runtime context consumer: calls `render` with the nearest
 /// provided value during layout (or renders nothing when no
 /// provider exists).
 pub struct ContextConsumer<K: ContextKey> {
-    render: Rc<dyn Fn(&K::Value) -> AnyElement>,
+    render: ContextRenderFn<K::Value>,
     child: Option<AnyElement>,
 }
 

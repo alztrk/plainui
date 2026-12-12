@@ -106,6 +106,6 @@ byte-exact — see `.gitattributes`) plus a sorted static index
 (`src/icon_packs/<pack>.rs`, generated). Lookup is a binary search
 over the index and a borrowed byte slice — no per-icon allocation,
 no startup parsing, no registry HashMaps. GPUI's own SVG raster
-cache then handles repeat renders. Regenerate with
-`python scripts/generate_icon_packs.py` after updating pinned
-upstream checkouts (workflow in `THIRD_PARTY_ICONS.md`).
+cache then handles repeat renders. Packs are committed as pinned
+snapshots; updating one is a maintainer task (workflow in
+`THIRD_PARTY_ICONS.md`).

@@ -88,9 +88,9 @@ module_name_repetitions = "allow"
 # Prose words like "PlainUI"/"WebView" in doc comments are not code
 # identifiers; backticking product names everywhere hurts readability.
 doc_markdown = "allow"
-# Generated icon indexes (scripts/generate_icon_packs.py) emit plain
-# byte offsets; module-level allows do not cross include!() spans, so
-# this lint is allowed workspace-wide instead of 39k generated warnings.
+# Committed icon indexes emit plain byte offsets; module-level allows do
+# not cross include!() spans, so this lint is allowed workspace-wide
+# instead of 39k index warnings.
 unreadable_literal = "allow"
 
 [profile.dev]

@@ -40,16 +40,16 @@ Machine-readable copy: `crates/plainui/assets/icons/manifest.json`.
 
 1. Update the pinned checkout:
    `git -C <upstream> fetch && git checkout <new-commit>` with a
-   sparse checkout limited to the asset directories the generator
-   reads (see `scripts/generate_icon_packs.py` collectors).
+   sparse checkout limited to the asset directories recorded in the
+   manifest (`crates/plainui/assets/icons/manifest.json`).
 2. Re-verify the license file at the new commit (diff it; record
    changes here and in the manifest).
-3. Run `python scripts/generate_icon_packs.py [<pack> ...]`
-   (upstream root via `PLAINUI_ICON_UPSTREAM`, default
-   `%TEMP%/opencode/icon-upstream`).
+3. Regenerate the affected pack snapshot (blob + index module) from
+   the updated checkout with the maintainer-local generator; it is
+   kept outside this public repository and is not shipped.
 4. Verify semantic-mapping names still resolve
    (`pack_semantic_icon` in `crates/plainui/src/icons/lookup.rs` falls
    back to core when a name disappears — fix the table if so).
 5. `cargo check` with the pack feature, no-default-features, and
-   `icons-all`; commit blobs + generated modules + manifest +
-   license texts together.
+   `icons-all`; commit blobs + index modules + manifest + license
+   texts together.

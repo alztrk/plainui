@@ -119,10 +119,9 @@ substantive.
   (`POINTER_CAPTURE.md`). Never add coordinate-synthetic activation
   or per-component drag/capture mechanisms.
 - **Icons** (`ICONS.md`, `THIRD_PARTY_ICONS.md`): packs are pinned
-  upstream snapshots behind features; license texts and the
-  manifest are part of the change; regenerate with
-  `scripts/generate_icon_packs.py`, never hand-edit generated
-  indexes/blobs. PlainUI's MIT license never covers third-party
+  upstream snapshots committed behind features; license texts and the
+  manifest are part of the change; do not hand-edit the committed
+  index/blob data. PlainUI's MIT license never covers third-party
   pack assets.
 - **Windows-first implementation, deferred platforms**: Linux/macOS
   bridges stay honestly reported (`MetadataOnly`, capability

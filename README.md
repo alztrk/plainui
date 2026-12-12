@@ -221,7 +221,6 @@ Implemented today (foundation + core, summarised):
 │                             #   (see vendor/gpui/README-PLAINUI.md)
 ├─ docs/                      # public guides (see docs/README.md)
 ├─ examples/plainui.toml      # example configuration (schema v1)
-├─ scripts/generate_icon_packs.py  # regenerate icon packs (do not hand-edit)
 ├─ .github/workflows/ci.yml
 ├─ README.md / AGENTS.md / CONTRIBUTING.md / CHANGELOG.md / LICENSE
 ├─ rustfmt.toml / clippy.toml / .editorconfig / .gitignore

@@ -147,13 +147,21 @@ impl Render for TextGhost {
     }
 }
 
+/// Drag ghost builder receiving the payload and cursor offset.
+pub(crate) type DragGhostHandler<T> =
+    Rc<dyn Fn(&T, Point<Pixels>, &mut Window, &mut App) -> AnyView + 'static>;
+
 /// Typed drag source wrapping a child element.
 ///
 /// ```rust
+/// # use plainui::gpui::{ParentElement, div};
+/// # use plainui::headless::dragdrop::{DragSession, DragSource};
+/// # let session = DragSession::<String>::new();
+/// # let chip = div().child("Apple");
 /// DragSource::new("chip-apple", "Apple".to_string())
 ///     .session(session.clone())
 ///     .child(chip)
-///     .ghost_text()
+///     .ghost_text();
 /// ```
 pub struct DragSource<T>
 where
@@ -163,7 +171,7 @@ where
     value: T,
     child: Option<AnyElement>,
     session: Option<DragSession<T>>,
-    ghost: Option<Rc<dyn Fn(&T, Point<Pixels>, &mut Window, &mut App) -> AnyView + 'static>>,
+    ghost: Option<DragGhostHandler<T>>,
     on_drag_start: Option<DragPayloadHandler<T>>,
     disabled: bool,
 }
@@ -325,6 +333,9 @@ where
 /// Drop handler receiving the dropped payload.
 pub type DropHandler<T> = Rc<dyn Fn(&T, &mut Window, &mut App) + 'static>;
 
+/// Drop-target acceptance predicate over the payload.
+pub(crate) type DropAcceptHandler<T> = Rc<dyn Fn(&T) -> bool + 'static>;
+
 /// Typed drop target with session-driven hover highlighting.
 pub struct DropTarget<T>
 where
@@ -334,7 +345,7 @@ where
     target_key: String,
     child: Option<AnyElement>,
     session: Option<DragSession<T>>,
-    accept: Option<Rc<dyn Fn(&T) -> bool + 'static>>,
+    accept: Option<DropAcceptHandler<T>>,
     on_drop: Option<DropHandler<T>>,
     disabled: bool,
     theme: Option<crate::theme::Theme>,

@@ -34,6 +34,7 @@ pub(super) struct OverlayContentPrepaint {
 }
 
 impl OverlayContent {
+    #[allow(clippy::too_many_lines)] // placement geometry in one pass
     fn compute_frame(
         &self,
         anchor: Bounds<Pixels>,

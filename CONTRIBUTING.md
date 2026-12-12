@@ -37,16 +37,16 @@ Run all of these before opening a change; CI runs the same commands
 
 ```sh
 cargo fmt --all --check
-cargo clippy --locked --all-targets --all-features
+cargo clippy --locked --all-targets --all-features -- -D warnings
 cargo check --locked --all-targets
 cargo test --locked
 ```
 
 Formatting is `rustfmt.toml`; lint policy lives in `[workspace.lints]`
 (`unsafe_code` denied, `dbg_macro`/`todo` denied, Clippy pedantic on).
-Clippy currently runs **advisory** in CI while a pedantic-warning backlog
-is cleared — do not add new warnings, and do not sprinkle `#[allow(...)]`
-without a comment explaining why the lint is wrong here.
+The tree is **clippy-warning-free** and CI promotes warnings to errors —
+do not add new warnings, and do not sprinkle `#[allow(...)]` without a
+comment explaining why the lint is wrong here.
 
 If a machine-local `sccache` wrapper (`~/.cargo/config.toml`) makes every
 compilation fail inside the wrapper, disable it for that invocation only

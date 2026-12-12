@@ -16,7 +16,7 @@ use super::transform_filter::*;
 use super::view::*;
 
 pub(super) fn transition_progress(
-    transition: Transition,
+    transition: &Transition,
     property: Property,
     elapsed: Duration,
 ) -> f32 {
@@ -48,6 +48,7 @@ pub(super) fn lerp_angle_deg(from: f32, to: f32, t: f32) -> f32 {
     sanitize(from) + delta * sanitize(t)
 }
 
+#[allow(clippy::large_types_passed_by_value)] // both configs are consumed by the shape match; per-frame interpolation avoids cloning them
 pub(super) fn interpolate_advanced(
     from: AdvancedGradientConfig,
     to: AdvancedGradientConfig,
@@ -162,6 +163,7 @@ pub(super) fn interpolate_advanced(
 /// Drives [`TransitionView`]; also usable directly by owners that
 /// compute an effect per frame.
 #[must_use]
+#[allow(clippy::too_many_lines)] // per-property effect interpolation in one pass
 pub fn interpolate_effect(
     from: EffectConfig,
     to: EffectConfig,
@@ -172,15 +174,15 @@ pub fn interpolate_effect(
         |property: Property, a: Option<f32>, b: Option<f32>, present_default: f32| -> Option<f32> {
             match (a, b) {
                 (Some(x), Some(y)) => {
-                    Some(x.interpolate(y, transition_progress(transition, property, elapsed)))
+                    Some(x.interpolate(y, transition_progress(&transition, property, elapsed)))
                 }
                 (Some(x), None) => Some(x.interpolate(
                     present_default,
-                    transition_progress(transition, property, elapsed),
+                    transition_progress(&transition, property, elapsed),
                 )),
                 (None, Some(y)) => Some(
                     present_default
-                        .interpolate(y, transition_progress(transition, property, elapsed)),
+                        .interpolate(y, transition_progress(&transition, property, elapsed)),
                 ),
                 (None, None) => None,
             }
@@ -189,7 +191,7 @@ pub fn interpolate_effect(
         |property: Property, a: Option<StyleColor>, b: Option<StyleColor>| -> Option<StyleColor> {
             match (a, b) {
                 (Some(x), Some(y)) => {
-                    Some(x.interpolate(y, transition_progress(transition, property, elapsed)))
+                    Some(x.interpolate(y, transition_progress(&transition, property, elapsed)))
                 }
                 (Some(x), None) => Some(x),
                 (None, Some(y)) => Some(y),
@@ -202,7 +204,7 @@ pub fn interpolate_effect(
         (Some(a), Some(b)) => Some(interpolate_advanced(
             a,
             b,
-            transition_progress(transition, Property::Background, elapsed),
+            transition_progress(&transition, Property::Background, elapsed),
         )),
         (Some(a), None) => Some(a),
         (None, Some(b)) => Some(b),
@@ -210,7 +212,7 @@ pub fn interpolate_effect(
     };
     out.gradient = match (from.gradient, to.gradient) {
         (Some(a), Some(b)) => {
-            let t = transition_progress(transition, Property::Background, elapsed);
+            let t = transition_progress(&transition, Property::Background, elapsed);
             Some(
                 GradientConfig::new(a.from.interpolate(b.from, t), a.to.interpolate(b.to, t))
                     .direction(GradientDirection::Angle(lerp_angle_deg(
@@ -261,15 +263,15 @@ pub fn interpolate_effect(
         0.0,
     );
     out.border_color = opt_color(Property::BorderColor, from.border_color, to.border_color);
-    let tt = transition_progress(transition, Property::TranslateX, elapsed);
+    let tt = transition_progress(&transition, Property::TranslateX, elapsed);
     out.translate_x = from.translate_x.interpolate(to.translate_x, tt);
-    let ty = transition_progress(transition, Property::TranslateY, elapsed);
+    let ty = transition_progress(&transition, Property::TranslateY, elapsed);
     out.translate_y = from.translate_y.interpolate(to.translate_y, ty);
     out.blur = opt_f32(Property::Opacity, from.blur, to.blur, 0.0);
     out.backdrop_blur = opt_f32(Property::Opacity, from.backdrop_blur, to.backdrop_blur, 0.0);
     out.color_filter = match (from.color_filter, to.color_filter) {
         (Some(a), Some(b)) => {
-            let t = transition_progress(transition, Property::Opacity, elapsed);
+            let t = transition_progress(&transition, Property::Opacity, elapsed);
             let mut f = ColorFilterConfig::new()
                 .brightness(a.brightness.interpolate(b.brightness, t))
                 .contrast(a.contrast.interpolate(b.contrast, t))
@@ -287,42 +289,42 @@ pub fn interpolate_effect(
     };
 
     // Blur quality / inner effects (discrete quality, lerped inner).
-    out.blur_quality = if transition_progress(transition, Property::Opacity, elapsed) < 0.5 {
+    out.blur_quality = if transition_progress(&transition, Property::Opacity, elapsed) < 0.5 {
         from.blur_quality
     } else {
         to.blur_quality
     };
-    out.custom_shader = if transition_progress(transition, Property::Opacity, elapsed) < 0.5 {
+    out.custom_shader = if transition_progress(&transition, Property::Opacity, elapsed) < 0.5 {
         from.custom_shader
     } else {
         to.custom_shader
     };
-    out.mask = if transition_progress(transition, Property::Opacity, elapsed) < 0.5 {
+    out.mask = if transition_progress(&transition, Property::Opacity, elapsed) < 0.5 {
         from.mask
     } else {
         to.mask
     };
-    out.blend_mode = if transition_progress(transition, Property::Opacity, elapsed) < 0.5 {
+    out.blend_mode = if transition_progress(&transition, Property::Opacity, elapsed) < 0.5 {
         from.blend_mode
     } else {
         to.blend_mode
     };
-    out.isolate = if transition_progress(transition, Property::Opacity, elapsed) < 0.5 {
+    out.isolate = if transition_progress(&transition, Property::Opacity, elapsed) < 0.5 {
         from.isolate
     } else {
         to.isolate
     };
-    out.shader_texture = if transition_progress(transition, Property::Opacity, elapsed) < 0.5 {
+    out.shader_texture = if transition_progress(&transition, Property::Opacity, elapsed) < 0.5 {
         from.shader_texture
     } else {
         to.shader_texture
     };
-    out.shader_textures_extra = if transition_progress(transition, Property::Opacity, elapsed) < 0.5
-    {
-        from.shader_textures_extra
-    } else {
-        to.shader_textures_extra
-    };
+    out.shader_textures_extra =
+        if transition_progress(&transition, Property::Opacity, elapsed) < 0.5 {
+            from.shader_textures_extra
+        } else {
+            to.shader_textures_extra
+        };
     let inner_lerp = |a: &InnerShadowConfig, b: &InnerShadowConfig, t: f32| InnerShadowConfig {
         color: a.color.interpolate(b.color, t),
         blur: a.blur.interpolate(b.blur, t),
@@ -330,7 +332,7 @@ pub fn interpolate_effect(
         offset_y: a.offset_y.interpolate(b.offset_y, t),
         intensity: a.intensity.interpolate(b.intensity, t),
     };
-    let t_inner = transition_progress(transition, Property::Opacity, elapsed);
+    let t_inner = transition_progress(&transition, Property::Opacity, elapsed);
     out.inner_shadow = match (from.inner_shadow, to.inner_shadow) {
         (Some(a), Some(b)) => Some(inner_lerp(&a, &b, t_inner)),
         (Some(a), None) => Some(a),
@@ -345,7 +347,7 @@ pub fn interpolate_effect(
     };
     // Shadow layers interpolate pairwise (missing = zero layer in
     // the other's colour family, fading in/out).
-    let t_shadow = transition_progress(transition, Property::Shadow, elapsed);
+    let t_shadow = transition_progress(&transition, Property::Shadow, elapsed);
     for i in 0..16 {
         let (a, b) = (from.shadows[i], to.shadows[i]);
         let layer = match (a, b) {
@@ -512,7 +514,7 @@ impl Element for TransitionView {
                         }
                         let started = state.started.unwrap_or(now);
                         let elapsed = now.duration_since(started);
-                        let progress = transition_progress(transition, Property::Opacity, elapsed);
+                        let progress = transition_progress(&transition, Property::Opacity, elapsed);
                         let effect =
                             interpolate_effect(state.from, target_for(active), transition, elapsed);
                         let finished = progress >= 1.0

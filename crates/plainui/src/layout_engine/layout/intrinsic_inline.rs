@@ -113,12 +113,9 @@ pub(super) fn intrinsic_available(
 ) -> gpui::AvailableSpace {
     match mode {
         Some(StyleLength::MinContent) => gpui::AvailableSpace::MinContent,
-        Some(StyleLength::FitContent(limit)) => match limit {
-            DefiniteLength::Absolute(abs) => {
-                gpui::AvailableSpace::Definite(abs.to_pixels(rem_size))
-            }
-            _ => gpui::AvailableSpace::MaxContent,
-        },
+        Some(StyleLength::FitContent(DefiniteLength::Absolute(abs))) => {
+            gpui::AvailableSpace::Definite(abs.to_pixels(rem_size))
+        }
         _ => gpui::AvailableSpace::MaxContent,
     }
 }
@@ -201,6 +198,7 @@ impl Element for Intrinsic {
 }
 
 /// One inline item (text token source or opaque element).
+#[allow(clippy::large_enum_variant)] // boxed variants would add allocation to the inline measuring path
 pub(super) enum InlineItem {
     Text(String, Style),
     Element(gpui::AnyElement),
@@ -208,6 +206,7 @@ pub(super) enum InlineItem {
 
 /// One measured inline piece.
 #[derive(Clone)]
+#[allow(clippy::large_enum_variant)] // public piece kind; boxing the shaped line would change the API and add allocation
 pub enum InlinePieceKind {
     /// Shaped text piece.
     Text(gpui::ShapedLine),
@@ -408,6 +407,7 @@ impl Element for Inline {
         None
     }
 
+    #[allow(clippy::too_many_lines)] // measure + shape + layout in one request_layout pass
     fn request_layout(
         &mut self,
         _id: Option<&GlobalElementId>,

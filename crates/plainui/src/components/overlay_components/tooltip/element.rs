@@ -18,6 +18,7 @@ use super::state::*;
 impl IntoElement for Tooltip {
     type Element = TooltipLayer;
 
+    #[allow(clippy::too_many_lines)] // bubble sizing + layer assembly in one pass
     fn into_element(self) -> TooltipLayer {
         let theme = resolve_theme(self.theme.clone());
         let tokens = &theme.tokens;

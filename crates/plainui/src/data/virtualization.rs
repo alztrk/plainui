@@ -91,6 +91,7 @@ impl FixedWindow {
 
     /// Visible index range for `offset`/`viewport` (with overdraw).
     #[must_use]
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // offset/viewport are sanitized to >= 0 and the result is clamped to count below
     pub fn visible_range(&self, offset: f32, viewport: f32) -> Range<usize> {
         if self.count == 0 || self.item_len <= 0.0 {
             return 0..0;
@@ -156,6 +157,7 @@ impl VariableWindow {
     }
 
     /// Record a measured height for `index`.
+    #[allow(clippy::float_cmp)] // exact change detection: only a different measured height dirties the list
     pub fn measure(&self, index: usize, height: f32) {
         let height = sanitize(height).max(0.0);
         let mut heights = self.heights.borrow_mut();

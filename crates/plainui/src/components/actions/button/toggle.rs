@@ -138,6 +138,7 @@ impl ToggleButton {
     /// no shared applier for a non-`Button` struct — so no mapping
     /// is invented here.
     #[must_use]
+    #[allow(clippy::needless_pass_by_value)] // builder consumes config by value by design (config-builder pattern)
     pub fn config(mut self, config: ButtonConfig) -> ToggleButton {
         if let Some(variant) = config.variant {
             self.variant = variant;
@@ -456,6 +457,7 @@ impl ToggleButton {
 impl IntoElement for ToggleButton {
     type Element = AnyElement;
 
+    #[allow(clippy::too_many_lines)] // toggle assembly + press/keyboard wiring in one pass
     fn into_element(self) -> AnyElement {
         let mut a11y_info = self.accessibility.clone();
         if a11y_info.name.is_none() {

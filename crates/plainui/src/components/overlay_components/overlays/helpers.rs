@@ -268,6 +268,7 @@ pub(super) fn surface(theme: &Theme, radius: Radius) -> Div {
         .shadow_theme(theme, ShadowLevel::Lg)
 }
 
+#[allow(clippy::large_types_passed_by_value)] // effect is forwarded by value to wrap_config_motion_effect
 pub(super) fn wrap_content(
     element: AnyElement,
     theme: &Theme,

@@ -524,6 +524,7 @@ impl AnimationConfig {
     /// The `checked_sub(delay).unwrap()` is reached only when
     /// `elapsed >= delay` (earlier elapsed times return above), so it
     /// does not panic in practice.
+    #[allow(clippy::unwrap_used)] // elapsed >= delay is guaranteed by the guard above (see doc comment)
     pub fn sample(self, elapsed: Duration) -> Option<AnimSample> {
         let delay = Duration::from_millis(self.delay_ms);
         if elapsed < delay {
@@ -547,6 +548,7 @@ impl AnimationConfig {
         self.sample_timed(active)
     }
 
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // active/duration ratio is >= 0 (saturates at u32::MAX); fract is in 0..1
     fn sample_timed(self, active: Duration) -> Option<AnimSample> {
         let duration = Duration::from_millis(self.duration_ms.max(1));
         let cycle_index = (active.as_secs_f64() / duration.as_secs_f64()).floor() as u32;

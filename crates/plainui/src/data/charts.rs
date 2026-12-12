@@ -268,6 +268,7 @@ const PALETTE: [SemanticColor; 6] = [
     SemanticColor::Destructive,
 ];
 
+#[allow(clippy::float_cmp, clippy::cast_possible_truncation)] // exact-integer test; |value| < 1e15 fits i64
 fn format_tick(value: f64) -> String {
     if value == value.trunc() && value.abs() < 1e15 {
         format!("{}", value as i64)
@@ -458,6 +459,7 @@ impl Chart {
             .collect()
     }
 
+    #[allow(clippy::float_cmp)] // exact degenerate-range (lo == hi) check is intentional
     fn domain(&self) -> (f64, f64) {
         let mut lo = f64::INFINITY;
         let mut hi = f64::NEG_INFINITY;
@@ -496,6 +498,7 @@ impl Chart {
 
     /// Numeric x domain for scatter (padded like the y domain
     /// for line-like kinds); `(0, 1)` when there are no points.
+    #[allow(clippy::float_cmp)] // exact degenerate-range (lo == hi) check is intentional
     fn x_domain(&self) -> (f64, f64) {
         let mut lo = f64::INFINITY;
         let mut hi = f64::NEG_INFINITY;
@@ -776,6 +779,7 @@ fn bar_layout(
 
 /// Positive pie slices as `(slice_index, value, start_angle, sweep)`.
 #[allow(clippy::cast_precision_loss)] // slice fractions are small by construction
+#[allow(clippy::cast_possible_truncation)] // slice fraction is in 0..=1, narrowed to the f32 angle domain
 fn pie_slices(values: &[f64], total: f64) -> Vec<(usize, f64, f32, f32)> {
     let mut slices = Vec::new();
     let mut start_angle = -std::f32::consts::FRAC_PI_2;
@@ -810,7 +814,12 @@ fn pie_total(values: &[f64]) -> f64 {
 
 /// Resolve a pointer position to the hovered point, using
 /// exactly the geometry the painters use.
-#[allow(clippy::cast_precision_loss, clippy::cast_sign_loss)] // category indexes are small by construction
+#[allow(
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss,
+    clippy::cast_possible_truncation,
+    clippy::too_many_lines
+)] // category indexes are small by construction; nearest index is clamped to category_count - 1
 fn hover_at(
     geom: &HoverGeom,
     bounds: Bounds<Pixels>,
@@ -1001,6 +1010,7 @@ struct PlotData {
 impl IntoElement for Chart {
     type Element = AnyElement;
 
+    #[allow(clippy::too_many_lines)] // chart dispatch + paint wiring in one pass
     fn into_element(self) -> AnyElement {
         let theme = resolve_theme(self.theme.clone());
         let comp_id = self.id.clone();
@@ -1547,6 +1557,8 @@ fn paint_pie(
         } else {
             base_color
         };
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        // sweep is in 0..=TAU, so the step count is small and >= 0
         let steps = ((sweep / 0.15).ceil() as usize).max(2);
         let hole = if plot.kind == ChartKind::Donut {
             plot.donut_hole
@@ -1664,6 +1676,7 @@ impl Default for Sparkline {
 impl IntoElement for Sparkline {
     type Element = AnyElement;
 
+    #[allow(clippy::too_many_lines, clippy::cast_possible_truncation)] // single-pass paint; normalized 0..1 fraction narrowed to f32 px
     fn into_element(self) -> AnyElement {
         let theme = resolve_theme(None);
         let color = self

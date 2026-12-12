@@ -256,6 +256,7 @@ impl AnimatedView {
         sample
     }
 
+    #[allow(clippy::too_many_lines)] // preference/spring/keyframe sampling in one advance pass
     fn advance_inner(
         &self,
         state: &mut AnimatedRuntime,
@@ -757,6 +758,7 @@ where
 /// when it has one; `None` uses structural (positional) identity
 /// via the idless views — independent per tree position and
 /// unaffected by content changes (see `AnimatedView::new_idless`).
+#[allow(clippy::large_types_passed_by_value, clippy::needless_pass_by_value)] // pub(crate) wrapper shared with components: effect is stored by move, theme cloned into the view
 pub(crate) fn wrap_config_motion_effect(
     element: AnyElement,
     id: Option<&ElementId>,

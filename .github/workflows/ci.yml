@@ -1,10 +1,8 @@
 name: CI
 
 # Phase 0 CI policy:
-# - Format, check and test are the required gates. Clippy (pedantic)
-#   currently runs advisory: a pedantic-warning backlog remains, so
-#   the Clippy step does not pass -D warnings yet; restore it once the
-#   backlog is cleared (tracked by the project owner).
+# - Format, check, Clippy (-D warnings, pedantic) and test are the
+#   required gates; the tree is clippy-warning-free.
 # - Windows is the primary, required build/test gate (the platform
 #   Phase 0 was developed and verified on).
 # - macOS and Linux jobs are best-effort in Phase 0: GPUI's native
@@ -48,9 +46,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Cargo check
         run: cargo check --locked --all-targets
-      # Advisory until the pedantic backlog is cleared (see header).
-      - name: Clippy (advisory)
-        run: cargo clippy --locked --all-targets --all-features
+      - name: Clippy
+        run: cargo clippy --locked --all-targets --all-features -- -D warnings
       - name: Test
         run: cargo test --locked
 

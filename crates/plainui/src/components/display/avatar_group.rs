@@ -482,8 +482,8 @@ impl IntoElement for AvatarGroup {
         let last = visible_count.saturating_sub(1);
         for (index, child) in self.children.into_iter().take(visible_count).enumerate() {
             let z = match self.stacking {
-                AvatarStacking::FirstOnTop => (last - index) as i32,
-                AvatarStacking::LastOnTop => index as i32,
+                AvatarStacking::FirstOnTop => i32::try_from(last - index).unwrap_or(i32::MAX),
+                AvatarStacking::LastOnTop => i32::try_from(index).unwrap_or(i32::MAX),
             };
             let mut slot = div()
                 .flex_none()
@@ -520,7 +520,7 @@ impl IntoElement for AvatarGroup {
             };
             let z = match self.stacking {
                 AvatarStacking::FirstOnTop => -1,
-                AvatarStacking::LastOnTop => visible_count as i32,
+                AvatarStacking::LastOnTop => i32::try_from(visible_count).unwrap_or(i32::MAX),
             };
             let mut chip = div()
                 .flex_none()

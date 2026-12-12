@@ -270,6 +270,7 @@ impl Sidebar {
 
     /// Apply a reusable [`SidebarConfig`]: only set fields apply.
     #[must_use]
+    #[allow(clippy::needless_pass_by_value)] // builder consumes config by value by design
     pub fn config(mut self, config: SidebarConfig) -> Sidebar {
         if let Some(v) = config.collapsed {
             self.collapsed = v;
@@ -478,6 +479,7 @@ impl Sidebar {
 impl IntoElement for Sidebar {
     type Element = AnyElement;
 
+    #[allow(clippy::too_many_lines)] // sidebar assembly + wiring in one pass
     fn into_element(mut self) -> AnyElement {
         let comp_id = self.id.clone();
         let theme = resolve_theme(self.theme.clone());

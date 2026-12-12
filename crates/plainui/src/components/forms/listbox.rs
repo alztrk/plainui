@@ -265,6 +265,7 @@ impl crate::config::ComponentConfigMerge for ListBoxConfig {
 }
 
 /// Option listbox (single or multiple selection).
+#[allow(clippy::struct_excessive_bools)] // multiple/required/wrap/disabled are independent states
 pub struct ListBox {
     id: ElementId,
     items: Vec<ListBoxItem>,
@@ -598,6 +599,7 @@ impl ListBox {
 impl IntoElement for ListBox {
     type Element = AnyElement;
 
+    #[allow(clippy::too_many_lines)] // list + selection-state assembly in one pass
     fn into_element(self) -> AnyElement {
         let comp_id = self.id.clone();
         let theme = resolve_theme(self.theme.clone());

@@ -320,7 +320,7 @@ pub(crate) fn flatten_tree(
     fn walk(
         items: &[TreeItem],
         depth: usize,
-        parent_id: Option<String>,
+        parent_id: Option<&str>,
         handle: Option<&TreeViewHandle>,
         expanded_ids: Option<&Vec<String>>,
         out: &mut Vec<FlatTreeNode>,
@@ -335,13 +335,13 @@ pub(crate) fn flatten_tree(
                 has_children: item.has_children(),
                 expanded,
                 disabled: item.disabled,
-                parent_id: parent_id.clone(),
+                parent_id: parent_id.map(str::to_owned),
             });
             if expanded {
                 walk(
                     &item.children,
                     depth + 1,
-                    Some(item.id.clone()),
+                    Some(&item.id),
                     handle,
                     expanded_ids,
                     out,
@@ -995,6 +995,7 @@ impl TreeView {
 impl IntoElement for TreeView {
     type Element = AnyElement;
 
+    #[allow(clippy::too_many_lines)] // row assembly + selection/keyboard wiring in one pass
     fn into_element(self) -> AnyElement {
         let theme = resolve_theme(self.theme.clone());
         let tokens = theme.tokens.clone();
@@ -1725,6 +1726,7 @@ where
 impl IntoElement for TreeGrid {
     type Element = AnyElement;
 
+    #[allow(clippy::too_many_lines)] // grid row/cell assembly + selection wiring in one pass
     fn into_element(self) -> AnyElement {
         let theme = resolve_theme(self.theme.clone());
         let tokens = theme.tokens.clone();
@@ -1790,7 +1792,7 @@ impl IntoElement for TreeGrid {
             let mut cell_info = AccessibilityInfo::for_role(SemanticRole::GridCell);
             cell_info.name = Some(label.into());
             cell_info.grid_row = Some(-1);
-            cell_info.grid_column = Some(column_ix as i32);
+            cell_info.grid_column = Some(i32::try_from(column_ix).unwrap_or(i32::MAX));
             cell_info.grid_row_span = Some(1);
             cell_info.grid_column_span = Some(1);
             header = header.child(wrap_accessible(cell.into_any_element(), cell_info, None));
@@ -1896,7 +1898,7 @@ impl IntoElement for TreeGrid {
                 }
                 let mut tree_info = AccessibilityInfo::for_role(SemanticRole::GridCell);
                 tree_info.name = Some(node.label.clone().into());
-                tree_info.grid_row = Some(row_ix as i32);
+                tree_info.grid_row = Some(i32::try_from(row_ix).unwrap_or(i32::MAX));
                 tree_info.grid_column = Some(0);
                 tree_info.grid_row_span = Some(1);
                 tree_info.grid_column_span = Some(1);
@@ -1921,8 +1923,8 @@ impl IntoElement for TreeGrid {
                     let cell_div = grid_cell_align(cell_div, column.align);
                     let mut cell_info = AccessibilityInfo::for_role(SemanticRole::GridCell);
                     cell_info.name = Some(text.into());
-                    cell_info.grid_row = Some(row_ix as i32);
-                    cell_info.grid_column = Some((column_ix + 1) as i32);
+                    cell_info.grid_row = Some(i32::try_from(row_ix).unwrap_or(i32::MAX));
+                    cell_info.grid_column = Some(i32::try_from(column_ix + 1).unwrap_or(i32::MAX));
                     cell_info.grid_row_span = Some(1);
                     cell_info.grid_column_span = Some(1);
                     row_element = row_element.child(wrap_accessible(
@@ -1968,7 +1970,7 @@ impl IntoElement for TreeGrid {
                     });
                 }
                 let mut row_info = AccessibilityInfo::for_role(SemanticRole::GridRow);
-                row_info.grid_row = Some(row_ix as i32);
+                row_info.grid_row = Some(i32::try_from(row_ix).unwrap_or(i32::MAX));
                 row_info.grid_row_span = Some(1);
                 row_info.grid_column_span = Some(1);
                 row_info.selected = Some(is_selected);

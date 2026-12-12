@@ -147,7 +147,7 @@ impl ToggleBehavior {
         self.config.read_only
     }
 
-    fn next_state(&self) -> TriState {
+    fn next_state(self) -> TriState {
         match (self.state(), self.config.allow_indeterminate) {
             // With indeterminate outside the cycle (checkbox
             // semantics), toggling from indeterminate checks.
@@ -189,6 +189,7 @@ impl ToggleBehavior {
     /// [`ActionError::ReadOnly`] while read-only, or
     /// [`ActionError::Unsupported`] for actions other than
     /// `Toggle`/`Invoke`.
+    #[allow(clippy::needless_pass_by_value)] // public handler API: action is matched by value like every other handler
     pub fn handle_action(
         &mut self,
         action: crate::semantic_actions::SemanticAction,
@@ -301,6 +302,7 @@ impl ExpandableBehavior {
     ///
     /// Returns [`ActionError::Disabled`] while disabled, or
     /// [`ActionError::Unsupported`] for other actions.
+    #[allow(clippy::needless_pass_by_value)] // public handler API: action is matched by value like every other handler
     pub fn handle_action(
         &mut self,
         action: crate::semantic_actions::SemanticAction,
@@ -496,6 +498,7 @@ impl RangeBehavior {
     /// Returns [`ActionError::Disabled`] while disabled,
     /// [`ActionError::ReadOnly`] while read-only, or
     /// [`ActionError::Unsupported`] for other actions.
+    #[allow(clippy::needless_pass_by_value, clippy::cast_possible_truncation)] // public handler API takes the action by value; SetValue f64 is narrowed to the f32 value domain (request_set clamps)
     pub fn handle_action(
         &mut self,
         action: crate::semantic_actions::SemanticAction,
@@ -602,6 +605,7 @@ impl PressableBehavior {
     /// Returns [`ActionError::Disabled`] while disabled, or
     /// [`ActionError::Unsupported`] while loading or for actions other
     /// than `Invoke`.
+    #[allow(clippy::needless_pass_by_value)] // public handler API: action is matched by value like every other handler
     pub fn handle_action(
         &mut self,
         action: crate::semantic_actions::SemanticAction,
@@ -900,6 +904,7 @@ impl SelectionBehavior {
     /// `AddToSelection` on a single-selection behaviour, or when the
     /// removal target is out of range, disabled, or would remove the
     /// last required selection.
+    #[allow(clippy::needless_pass_by_value)] // public handler API: action is matched by value like every other handler
     pub fn handle_select(
         &mut self,
         index: usize,
@@ -1016,6 +1021,7 @@ impl OverlayTriggerBehavior {
     ///
     /// Returns [`ActionError::Disabled`] while disabled, or
     /// [`ActionError::Unsupported`] for other actions.
+    #[allow(clippy::needless_pass_by_value)] // public handler API: action is matched by value like every other handler
     pub fn handle_action(
         &mut self,
         action: crate::semantic_actions::SemanticAction,

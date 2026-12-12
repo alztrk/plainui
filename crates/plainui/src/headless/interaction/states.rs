@@ -5,6 +5,7 @@
 /// state — wire the events from any element (or
 /// [`InteractionHandlers`]) into the `pointer_*`/`key_*` methods.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[allow(clippy::struct_excessive_bools)] // independent press-state flags
 pub struct PressableState {
     pub(super) hovered: bool,
     pub(super) pressed: bool,

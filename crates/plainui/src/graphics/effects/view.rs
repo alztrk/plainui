@@ -48,6 +48,7 @@ impl EffectView {
         EffectView::with_identity(None, child, config)
     }
 
+    #[allow(clippy::large_types_passed_by_value)] // config is stored by move; callers (pub constructors) already own it
     fn with_identity(id: Option<ElementId>, child: AnyElement, config: EffectConfig) -> EffectView {
         EffectView {
             id,
@@ -195,6 +196,7 @@ impl Element for EffectView {
         }
     }
 
+    #[allow(clippy::too_many_lines)] // gradient/shadow/filter paint dispatch in one pass
     fn paint(
         &mut self,
         _id: Option<&GlobalElementId>,
@@ -294,7 +296,7 @@ impl Element for EffectView {
                     params,
                     stops_color,
                     stops_pos,
-                    stop_count: (stops.len().min(8)) as u32,
+                    stop_count: u32::try_from(stops.len().min(8)).unwrap_or(8),
                     repeating: advanced.repeating,
                     opacity: 1.0,
                 });

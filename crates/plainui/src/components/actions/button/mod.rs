@@ -44,8 +44,8 @@ pub type HoverHandler = Rc<dyn Fn(&bool, &mut Window, &mut App) + 'static>;
 /// Escape-hatch transform applied to the fully-styled button element.
 pub type CustomizeHandler = Rc<dyn Fn(Stateful<Div>) -> Stateful<Div>>;
 
-mod button;
 mod button_config;
+mod button_impl;
 mod core_render;
 mod core_types;
 mod group;
@@ -56,8 +56,8 @@ mod split_button;
 mod tests;
 mod toggle;
 mod toggle_group;
-pub use button::Button;
 pub use button_config::ButtonConfig;
+pub use button_impl::Button;
 pub use core_types::{
     ButtonBehavior, ButtonSize, ButtonStructure, ButtonStyleOverride, ButtonVariant,
     ContentAlignment, IconPosition,

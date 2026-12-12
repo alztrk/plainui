@@ -245,6 +245,7 @@ pub enum LabelPosition {
 
 /// Checkbox with optional label text (controlled or uncontrolled via
 /// [`CheckboxHandle`]).
+#[allow(clippy::struct_excessive_bools)] // checked/indeterminate/disabled/read-only are independent states
 pub struct Checkbox {
     id: ElementId,
     theme: Option<Theme>,

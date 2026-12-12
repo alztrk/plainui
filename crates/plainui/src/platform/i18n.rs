@@ -293,6 +293,7 @@ impl std::fmt::Debug for Translator {
 impl Translator {
     /// New translator starting at `initial`.
     #[must_use]
+    #[allow(clippy::needless_pass_by_value)] // pub constructor: the table is stored by move in the Translator
     pub fn new(table: StringTable, initial: Locale) -> Translator {
         Translator {
             locale: Signal::new(initial.to_bcp47()),

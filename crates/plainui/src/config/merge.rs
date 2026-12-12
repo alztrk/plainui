@@ -7,6 +7,7 @@ impl PlainUIConfig {
     /// set scalar fields in `overrides` win; vec entries replace by
     /// key or append.
     #[must_use]
+    #[allow(clippy::too_many_lines)] // field-by-field merge in one pass
     pub fn merge_overrides(mut self, overrides: PlainUIConfig) -> PlainUIConfig {
         if overrides.theme_default.is_some() {
             self.theme_default = overrides.theme_default;

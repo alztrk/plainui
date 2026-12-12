@@ -10,6 +10,7 @@ use super::transform_filter::*;
 /// Query before applying an effect that needs a missing
 /// capability.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(clippy::struct_excessive_bools)] // independent renderer capability flags
 pub struct EffectCapabilities {
     /// Two-stop linear gradients.
     pub linear_gradient: bool,
@@ -60,6 +61,7 @@ impl EffectCapabilities {
 
     /// Whether every part of `transform` can be rendered.
     #[must_use]
+    #[allow(clippy::float_cmp)] // exact identity-transform (scale 1.0 / rotate 0.0) checks
     pub fn supports_transform(self, transform: TransformConfig) -> bool {
         (transform.scale == 1.0 || self.scale) && (transform.rotate_deg == 0.0 || self.rotate)
     }

@@ -627,6 +627,7 @@ where
 impl IntoElement for Table {
     type Element = AnyElement;
 
+    #[allow(clippy::too_many_lines)] // header/row assembly + selection wiring in one pass
     fn into_element(mut self) -> AnyElement {
         let theme = resolve_theme(self.theme.clone());
         let tokens = theme.tokens.clone();
@@ -676,7 +677,7 @@ impl IntoElement for Table {
                 let mut cell_info = AccessibilityInfo::for_role(SemanticRole::GridCell);
                 cell_info.name = Some(label.into());
                 cell_info.grid_row = Some(-1);
-                cell_info.grid_column = Some(column_ix as i32);
+                cell_info.grid_column = Some(i32::try_from(column_ix).unwrap_or(i32::MAX));
                 cell_info.grid_row_span = Some(1);
                 cell_info.grid_column_span = Some(1);
                 header = header.child(wrap_accessible(cell.into_any_element(), cell_info, None));
@@ -750,8 +751,8 @@ impl IntoElement for Table {
                 if row_semantics {
                     let mut cell_info = AccessibilityInfo::for_role(SemanticRole::GridCell);
                     cell_info.name = Some(text.into());
-                    cell_info.grid_row = Some(row_ix as i32);
-                    cell_info.grid_column = Some(column_ix as i32);
+                    cell_info.grid_row = Some(i32::try_from(row_ix).unwrap_or(i32::MAX));
+                    cell_info.grid_column = Some(i32::try_from(column_ix).unwrap_or(i32::MAX));
                     cell_info.grid_row_span = Some(1);
                     cell_info.grid_column_span = Some(1);
                     row_element = row_element.child(wrap_accessible(
@@ -778,7 +779,7 @@ impl IntoElement for Table {
                 });
             }
             let mut row_info = AccessibilityInfo::for_role(SemanticRole::GridRow);
-            row_info.grid_row = Some(row_ix as i32);
+            row_info.grid_row = Some(i32::try_from(row_ix).unwrap_or(i32::MAX));
             row_info.grid_row_span = Some(1);
             row_info.grid_column_span = Some(1);
             row_info.selected = Some(is_selected);
@@ -799,16 +800,16 @@ impl IntoElement for Table {
                     SemanticAction::Select
                     | SemanticAction::Invoke
                     | SemanticAction::AddToSelection => {
-                        let mut handled = false;
+                        let mut selection_applied = false;
                         if let Some(handle) = &row_handle {
                             handle.set_selected(Some(row_ix));
-                            handled = true;
+                            selection_applied = true;
                         }
                         if let Some(handler) = &handler {
                             handler(row_ix, window, cx);
-                            handled = true;
+                            selection_applied = true;
                         }
-                        if handled {
+                        if selection_applied {
                             Ok(())
                         } else {
                             Err(ActionError::Unsupported)

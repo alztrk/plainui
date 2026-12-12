@@ -15,6 +15,7 @@ use super::primitives::*;
 impl Style {
     /// Empty style (no overrides).
     #[must_use]
+    #[allow(clippy::too_many_lines)] // exhaustive all-None field initialization
     pub const fn new() -> Style {
         Style {
             background: None,
@@ -132,6 +133,7 @@ impl Style {
     /// Merge `other` over `self`: fields set in `other` win, fields
     /// unset in `other` keep `self`'s values.
     #[must_use]
+    #[allow(clippy::too_many_lines)] // per-field merge table over every Style field
     pub const fn merge(self, other: Style) -> Style {
         let mut merged = Style {
             background: match other.background {
@@ -2110,6 +2112,7 @@ impl Style {
     /// Apply this style onto a GPUI `Styled` element (or a
     /// `StyleRefinement`, which also implements `Styled`), resolving
     /// colours against `theme`. Only set fields are written.
+    #[allow(clippy::too_many_lines)] // per-property application to the GPUI element in one pass
     pub fn apply<E: Styled>(mut self, mut element: E, theme: &Theme) -> E {
         // Explicit unsets clear their property groups even when
         // this style is applied without a merge.
@@ -2264,21 +2267,22 @@ impl Style {
         // Logical-to-physical mapping for this application
         // (physical properties win over logical ones per corner/side).
         let ltr = inline_start_is_left();
-        let (radius_ss_phys, radius_se_phys, radius_es_phys, radius_ee_phys) = if ltr {
-            (
-                self.radius_ss,
-                self.radius_se,
-                self.radius_es,
-                self.radius_ee,
-            )
-        } else {
-            (
-                self.radius_se,
-                self.radius_ss,
-                self.radius_ee,
-                self.radius_es,
-            )
-        };
+        let (top_left_logical, top_right_logical, bottom_left_logical, bottom_right_logical) =
+            if ltr {
+                (
+                    self.radius_ss,
+                    self.radius_se,
+                    self.radius_es,
+                    self.radius_ee,
+                )
+            } else {
+                (
+                    self.radius_se,
+                    self.radius_ss,
+                    self.radius_ee,
+                    self.radius_es,
+                )
+            };
         if self.radius.is_some()
             || self.radius_tl.is_some()
             || self.radius_tr.is_some()
@@ -2291,10 +2295,10 @@ impl Style {
         {
             let pick =
                 |specific: Option<Pixels>| specific.or(self.radius).map(AbsoluteLength::Pixels);
-            style.corner_radii.top_left = pick(self.radius_tl.or(radius_ss_phys));
-            style.corner_radii.top_right = pick(self.radius_tr.or(radius_se_phys));
-            style.corner_radii.bottom_right = pick(self.radius_br.or(radius_ee_phys));
-            style.corner_radii.bottom_left = pick(self.radius_bl.or(radius_es_phys));
+            style.corner_radii.top_left = pick(self.radius_tl.or(top_left_logical));
+            style.corner_radii.top_right = pick(self.radius_tr.or(top_right_logical));
+            style.corner_radii.bottom_right = pick(self.radius_br.or(bottom_right_logical));
+            style.corner_radii.bottom_left = pick(self.radius_bl.or(bottom_left_logical));
         }
         let (border_inline_start_phys, border_inline_end_phys) = if ltr {
             (self.border_inline_start, self.border_inline_end)

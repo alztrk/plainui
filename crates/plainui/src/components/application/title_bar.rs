@@ -99,6 +99,7 @@ impl TitleBar {
 
     /// Apply a reusable [`TitleBarConfig`]: only set fields apply.
     #[must_use]
+    #[allow(clippy::needless_pass_by_value)] // builder consumes config by value by design
     pub fn config(mut self, config: TitleBarConfig) -> TitleBar {
         if let Some(v) = config.dense {
             self.dense = v;

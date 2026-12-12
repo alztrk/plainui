@@ -182,6 +182,7 @@ impl Fixed {
         Fixed::new().child(child)
     }
 
+    #[allow(clippy::large_types_passed_by_value)] // style is stored by move in the Fixed node
     pub(crate) fn from_style(style: Style, child: gpui::AnyElement) -> Fixed {
         let (top, right, bottom, left) = position_insets_from_style(&style);
         Fixed {
@@ -446,6 +447,7 @@ impl Sticky {
         Sticky::new().child(child)
     }
 
+    #[allow(clippy::large_types_passed_by_value)] // style is stored by move in the Sticky node
     pub(crate) fn from_style(style: Style, child: gpui::AnyElement) -> Sticky {
         let (top, right, bottom, left) = position_insets_from_style(&style);
         Sticky {

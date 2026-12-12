@@ -403,6 +403,7 @@ where
 {
     type Element = AnyElement;
 
+    #[allow(clippy::too_many_lines)] // disc + label assembly in one pass
     fn into_element(mut self) -> AnyElement {
         let comp_id = self.id.clone();
         let mut a11y_info = self.accessibility.clone();

@@ -579,6 +579,7 @@ fn candidate_count(config: &OverlayConfig) -> usize {
 /// every frame in which any input may have changed (scroll, resize,
 /// DPI, trigger movement, content resize) — the result is cheap.
 #[must_use]
+#[allow(clippy::too_many_lines)] // placement geometry computed in one pass
 pub fn compute_overlay(
     anchor: Bounds<Pixels>,
     content: Size<Pixels>,
@@ -828,6 +829,7 @@ pub enum ScrollBehavior {
 
 /// Dismissal behaviour for overlays (const-friendly).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(clippy::struct_excessive_bools)] // independent dismissal flags
 pub struct DismissConfig {
     /// Close on Escape (topmost overlay only).
     pub on_escape: bool,
@@ -986,6 +988,7 @@ thread_local! {
 
 /// Push an overlay onto its window's stack (called on open
 /// transition). Re-pushing the same identity is a no-op touch.
+#[allow(clippy::needless_pass_by_value)] // pub(crate) call shape shared with the overlay layer, which hands over a freshly built path
 pub(crate) fn stack_push(window_id: WindowId, path: Vec<ElementId>, kind: OverlayKind) {
     let generation = crate::lifecycle::current_generation();
     let key = stack_key(&path);

@@ -498,6 +498,7 @@ fn event_text(event: &mut TimelineEvent, theme: &Theme, centered: bool, right: b
 impl IntoElement for Timeline {
     type Element = AnyElement;
 
+    #[allow(clippy::too_many_lines)] // item/rail assembly + a11y wiring in one pass
     fn into_element(self) -> AnyElement {
         let comp_id = self.identity.clone();
         let a11y_info = self.accessibility.clone();

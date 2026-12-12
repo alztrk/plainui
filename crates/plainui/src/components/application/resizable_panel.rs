@@ -232,6 +232,7 @@ impl ResizablePanel {
 
     /// Apply a reusable [`ResizablePanelConfig`]: only set fields apply.
     #[must_use]
+    #[allow(clippy::needless_pass_by_value)] // builder consumes config by value by design
     pub fn config(mut self, config: ResizablePanelConfig) -> ResizablePanel {
         if let Some(v) = config.orientation {
             self.orientation = v;
@@ -462,6 +463,7 @@ impl ResizablePanel {
 impl IntoElement for ResizablePanel {
     type Element = AnyElement;
 
+    #[allow(clippy::too_many_lines)] // resize assembly + wiring in one pass
     fn into_element(mut self) -> AnyElement {
         let theme = resolve_theme(self.theme.clone());
         let colors = &theme.colors;

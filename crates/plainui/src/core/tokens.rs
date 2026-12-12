@@ -1136,7 +1136,10 @@ mod tests {
     fn shadows_follow_levels() {
         let tokens = Tokens::default();
         let colour = hsla(0.0, 0.0, 0.0, 0.2);
-        assert!(tokens.shadow(ShadowLevel::None, colour).is_empty());
+        assert_eq!(
+            tokens.shadow(ShadowLevel::None, colour),
+            [] as [gpui::BoxShadow; 0]
+        );
         let sm = tokens.shadow(ShadowLevel::Sm, colour)[0].clone();
         let xl = tokens.shadow(ShadowLevel::Xl, colour)[0].clone();
         assert!(xl.blur_radius > sm.blur_radius);

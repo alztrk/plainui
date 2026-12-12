@@ -376,6 +376,7 @@ impl ListView {
 impl IntoElement for ListView {
     type Element = AnyElement;
 
+    #[allow(clippy::too_many_lines)] // row assembly + selection/keyboard wiring in one pass
     fn into_element(self) -> AnyElement {
         let theme = resolve_theme(self.theme.clone());
         let tokens = theme.tokens.clone();

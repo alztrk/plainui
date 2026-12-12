@@ -257,6 +257,7 @@ impl CarouselConfig {
 }
 
 /// Paged carousel (one page visible at a time).
+#[allow(clippy::struct_excessive_bools)] // loop/arrows/indicators/disabled/autoplay flags are independent UI states
 pub struct Carousel {
     id: ElementId,
     theme: Option<Theme>,
@@ -449,6 +450,7 @@ impl gpui::Render for CarouselPageDragGhost {
 }
 
 /// Static per-render configuration for [`CarouselAutoplayDriver`].
+#[allow(clippy::struct_excessive_bools)] // enabled/pause-on-hover/loop/disabled are independent driver states
 struct CarouselDriverConfig {
     runtime: Rc<RefCell<CarouselRuntime>>,
     interval: Option<Duration>,
@@ -975,6 +977,11 @@ impl Carousel {
 impl IntoElement for Carousel {
     type Element = AnyElement;
 
+    #[allow(
+        clippy::too_many_lines,
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss
+    )] // page/controls assembly in one pass; SetValue cast saturates then mins to len-1
     fn into_element(mut self) -> AnyElement {
         let comp_id = self.id.clone();
         let len = self.pages.len();
@@ -986,8 +993,8 @@ impl IntoElement for Carousel {
         let mut a11y_info = self.accessibility.clone();
         if len > 0 {
             a11y_info.value_min = Some(0.0);
-            a11y_info.value_max = Some(f64::from((len - 1) as u32));
-            a11y_info.value_now = Some(f64::from(current as u32));
+            a11y_info.value_max = Some(f64::from(u32::try_from(len - 1).unwrap_or(u32::MAX)));
+            a11y_info.value_now = Some(f64::from(u32::try_from(current).unwrap_or(u32::MAX)));
             a11y_info.value_text = Some(format!("Page {} of {len}", current + 1).into());
         }
         a11y_info.disabled = disabled;

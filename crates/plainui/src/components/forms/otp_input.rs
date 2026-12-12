@@ -505,6 +505,7 @@ fn insert_at(current: &str, caret: usize, inserted: &str, length: usize) -> (Str
 impl IntoElement for OTPInput {
     type Element = AnyElement;
 
+    #[allow(clippy::too_many_lines)] // cell row assembly in one pass
     fn into_element(self) -> AnyElement {
         let theme = resolve_theme(self.theme.clone());
         let tokens = &theme.tokens;

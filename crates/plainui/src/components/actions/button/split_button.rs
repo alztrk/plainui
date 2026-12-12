@@ -8,7 +8,7 @@ use crate::tokens::Radius;
 use gpui::{AnyElement, App, ElementId, IntoElement, ParentElement, Styled, Window, div, px};
 use std::rc::Rc;
 
-use super::button::*;
+use super::button_impl::*;
 use super::core_types::*;
 use super::group::*;
 
@@ -437,6 +437,7 @@ impl SplitButton {
 impl IntoElement for SplitButton {
     type Element = AnyElement;
 
+    #[allow(clippy::too_many_lines)] // main + menu-button assembly + handler wiring in one pass
     fn into_element(self) -> AnyElement {
         let motion_cfg = self.motion;
         let effect_cfg = self.effect;

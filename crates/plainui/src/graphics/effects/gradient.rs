@@ -250,19 +250,20 @@ impl AdvancedGradientConfig {
 
 /// Mix two gradient stop colours in the configured space
 /// (premultiplied-alpha aware for encoded spaces).
+#[allow(clippy::too_many_lines)] // one mix per interpolation space, dispatched in a single match
 pub(super) fn mix_gradient_color(
-    a: Hsla,
-    b: Hsla,
-    t: f32,
+    start_color: Hsla,
+    end_color: Hsla,
+    mix_factor: f32,
     interpolation: GradientInterpolation,
     hue: HueInterpolation,
 ) -> Hsla {
-    let t = crate::motion::sanitize(t).clamp(0.0, 1.0);
-    let lerp = |x: f32, y: f32| x + (y - x) * t;
+    let t = crate::motion::sanitize(mix_factor).clamp(0.0, 1.0);
+    let lerp = |from_val: f32, to_val: f32| from_val + (to_val - from_val) * t;
     match interpolation {
         GradientInterpolation::Oklch => {
-            let oa = crate::colors::Oklch::from(a);
-            let ob = crate::colors::Oklch::from(b);
+            let oa = crate::colors::Oklch::from(start_color);
+            let ob = crate::colors::Oklch::from(end_color);
             let delta_shorter = (ob.h - oa.h + 180.0).rem_euclid(360.0) - 180.0;
             let hb = match hue {
                 HueInterpolation::Shorter => oa.h + delta_shorter,
@@ -301,7 +302,10 @@ pub(super) fn mix_gradient_color(
             })
         }
         GradientInterpolation::Oklab => {
-            let (oa, ob) = (crate::colors::Oklch::from(a), crate::colors::Oklch::from(b));
+            let (oa, ob) = (
+                crate::colors::Oklch::from(start_color),
+                crate::colors::Oklch::from(end_color),
+            );
             let to_lab = |o: &crate::colors::Oklch| {
                 let rad = o.h.to_radians();
                 (o.l, o.c * rad.cos(), o.c * rad.sin())
@@ -346,8 +350,8 @@ pub(super) fn mix_gradient_color(
                     v
                 }
             };
-            let ca: gpui::Rgba = a.into();
-            let cb: gpui::Rgba = b.into();
+            let ca: gpui::Rgba = start_color.into();
+            let cb: gpui::Rgba = end_color.into();
             // Premultiplied interpolation (transparent stops do
             // not tint mid-gradient colours).
             let pa = [
@@ -619,14 +623,14 @@ impl AdvancedGradientConfig {
     #[must_use]
     pub fn rasterize_rgba(&self, theme: &Theme, width: u32, height: u32) -> Vec<u8> {
         let stops = self.sorted_resolved_stops(theme);
-        let w = width.max(1) as f32;
-        let h = height.max(1) as f32;
+        let texel_width = width.max(1) as f32;
+        let texel_height = height.max(1) as f32;
         let mut out = Vec::with_capacity((width as usize) * (height as usize) * 4);
-        for y in 0..height.max(1) {
-            for x in 0..width.max(1) {
-                let u = (x as f32 + 0.5) / w;
-                let v = (y as f32 + 0.5) / h;
-                let t = self.sample_t(u, v, w, h);
+        for row in 0..height.max(1) {
+            for col in 0..width.max(1) {
+                let u = (col as f32 + 0.5) / texel_width;
+                let v = (row as f32 + 0.5) / texel_height;
+                let t = self.sample_t(u, v, texel_width, texel_height);
                 let color = self.color_at(&stops, t);
                 out.extend_from_slice(&crate::rendering::hsla_to_rgba8(color));
             }
@@ -744,6 +748,7 @@ impl GradientMeshConfig {
     /// Rasterize to top-down RGBA8 with per-cell bilinear
     /// interpolation in OKLCH (via `Hsla::interpolate`).
     #[must_use]
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // gx/gy are clamped to 0..cols-1 / 0..rows-1 before flooring
     pub fn rasterize_rgba(&self, theme: &Theme, width: u32, height: u32) -> Vec<u8> {
         use crate::motion::Interpolate;
         let w = width.max(1) as f32;

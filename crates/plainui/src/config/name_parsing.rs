@@ -13,6 +13,7 @@ pub(crate) fn parse_hex_color(raw: &str) -> Option<Hsla> {
 
 /// Validate and map a placement name (`auto`, `top-start`, …).
 #[cfg(feature = "toml-config")]
+#[allow(clippy::option_option)] // outer None = invalid; inner None = `auto`; Some = explicit placement
 pub(crate) fn parse_placement_name(raw: &str) -> Option<Option<OverlayPlacement>> {
     let normalized = raw.trim().to_lowercase().replace('_', "-");
     if normalized == "auto" {

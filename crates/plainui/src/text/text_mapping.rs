@@ -71,9 +71,9 @@ pub fn floor_char_boundary(text: &str, byte_offset: usize) -> usize {
 /// sequence once; conversions are binary searches.
 #[derive(Clone, Debug, Default)]
 pub struct TextIndexMap {
-    source_offsets: Vec<usize>,
-    rendered_offsets: Vec<usize>,
-    source_utf16_offsets: Vec<usize>,
+    source: Vec<usize>,
+    rendered: Vec<usize>,
+    source_utf16: Vec<usize>,
 }
 
 impl TextIndexMap {
@@ -97,46 +97,46 @@ impl TextIndexMap {
         source: &str,
         mut rendered_len: impl FnMut(char, usize) -> usize,
     ) -> TextIndexMap {
-        let mut source_offsets = Vec::with_capacity(source.chars().count() + 1);
-        let mut rendered_offsets = Vec::with_capacity(source_offsets.capacity());
-        let mut source_utf16_offsets = Vec::with_capacity(source_offsets.capacity());
-        source_offsets.push(0);
-        rendered_offsets.push(0);
-        source_utf16_offsets.push(0);
+        let mut src_offsets = Vec::with_capacity(source.chars().count() + 1);
+        let mut dst_offsets = Vec::with_capacity(src_offsets.capacity());
+        let mut source_utf16 = Vec::with_capacity(src_offsets.capacity());
+        src_offsets.push(0);
+        dst_offsets.push(0);
+        source_utf16.push(0);
         for (index, ch) in source.chars().enumerate() {
-            source_offsets.push(source_offsets[index] + ch.len_utf8());
-            rendered_offsets.push(rendered_offsets[index] + rendered_len(ch, index));
-            source_utf16_offsets.push(source_utf16_offsets[index] + ch.len_utf16());
+            src_offsets.push(src_offsets[index] + ch.len_utf8());
+            dst_offsets.push(dst_offsets[index] + rendered_len(ch, index));
+            source_utf16.push(source_utf16[index] + ch.len_utf16());
         }
         TextIndexMap {
-            source_offsets,
-            rendered_offsets,
-            source_utf16_offsets,
+            source: src_offsets,
+            rendered: dst_offsets,
+            source_utf16,
         }
     }
 
     /// Whether the map is empty (no chars).
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.source_offsets.len() <= 1
+        self.source.len() <= 1
     }
 
     /// Source character count.
     #[must_use]
     pub fn char_count(&self) -> usize {
-        self.source_offsets.len().saturating_sub(1)
+        self.source.len().saturating_sub(1)
     }
 
     /// Source byte length.
     #[must_use]
     pub fn source_len(&self) -> usize {
-        self.source_offsets.last().copied().unwrap_or(0)
+        self.source.last().copied().unwrap_or(0)
     }
 
     /// Rendered byte length.
     #[must_use]
     pub fn rendered_len(&self) -> usize {
-        self.rendered_offsets.last().copied().unwrap_or(0)
+        self.rendered.last().copied().unwrap_or(0)
     }
 
     fn char_index_floor(offsets: &[usize], byte_offset: usize) -> usize {
@@ -159,31 +159,31 @@ impl TextIndexMap {
     /// Source byte offset -> rendered byte offset.
     #[must_use]
     pub fn source_to_rendered(&self, source_byte: usize) -> usize {
-        if self.source_offsets.is_empty() {
+        if self.source.is_empty() {
             return 0;
         }
-        let index = Self::char_index_floor(&self.source_offsets, source_byte);
-        self.rendered_offsets[index]
+        let index = Self::char_index_floor(&self.source, source_byte);
+        self.rendered[index]
     }
 
     /// Rendered byte offset -> source byte offset.
     #[must_use]
     pub fn rendered_to_source(&self, rendered_byte: usize) -> usize {
-        if self.rendered_offsets.is_empty() {
+        if self.rendered.is_empty() {
             return 0;
         }
-        let index = Self::char_index_floor(&self.rendered_offsets, rendered_byte);
-        self.source_offsets[index]
+        let index = Self::char_index_floor(&self.rendered, rendered_byte);
+        self.source[index]
     }
 
     /// Source byte offset -> source UTF-16 offset.
     #[must_use]
     pub fn source_to_utf16(&self, source_byte: usize) -> usize {
-        if self.source_offsets.is_empty() {
+        if self.source.is_empty() {
             return 0;
         }
-        let index = Self::char_index_floor(&self.source_offsets, source_byte);
-        self.source_utf16_offsets[index]
+        let index = Self::char_index_floor(&self.source, source_byte);
+        self.source_utf16[index]
     }
 
     /// Source byte range -> rendered byte range.
@@ -203,15 +203,15 @@ impl TextIndexMap {
     /// UTF-16 offsets come from `self`.
     #[must_use]
     pub fn compose(&self, other: &TextIndexMap) -> TextIndexMap {
-        let rendered_offsets = self
-            .rendered_offsets
+        let rendered = self
+            .rendered
             .iter()
             .map(|&mid| other.source_to_rendered(mid))
             .collect();
         TextIndexMap {
-            source_offsets: self.source_offsets.clone(),
-            rendered_offsets,
-            source_utf16_offsets: self.source_utf16_offsets.clone(),
+            source: self.source.clone(),
+            rendered,
+            source_utf16: self.source_utf16.clone(),
         }
     }
 
@@ -231,12 +231,12 @@ impl TextIndexMap {
     #[must_use]
     pub fn whitespace_collapsed(source: &str, keep_newlines: bool) -> (String, TextIndexMap) {
         let mut rendered = String::with_capacity(source.len());
-        let mut rendered_offsets: Vec<usize> = Vec::with_capacity(source.chars().count() + 1);
-        let mut source_offsets: Vec<usize> = Vec::with_capacity(source.chars().count() + 1);
-        let mut source_utf16_offsets: Vec<usize> = Vec::with_capacity(source.chars().count() + 1);
-        source_offsets.push(0);
-        source_utf16_offsets.push(0);
-        rendered_offsets.push(0);
+        let mut dst_offsets: Vec<usize> = Vec::with_capacity(source.chars().count() + 1);
+        let mut src_offsets: Vec<usize> = Vec::with_capacity(source.chars().count() + 1);
+        let mut source_utf16: Vec<usize> = Vec::with_capacity(source.chars().count() + 1);
+        src_offsets.push(0);
+        source_utf16.push(0);
+        dst_offsets.push(0);
         let mut pending_space = false;
         let mut at_start = true;
         for ch in source.chars() {
@@ -244,14 +244,14 @@ impl TextIndexMap {
             let collapsible = ch == ' ' || ch == '\t' || (is_newline && !keep_newlines);
             if is_newline && keep_newlines {
                 pending_space = false;
-                rendered_offsets.push(rendered.len());
+                dst_offsets.push(rendered.len());
                 rendered.push(ch);
                 at_start = false;
             } else if collapsible {
                 // Recorded at the position the collapsed
                 // space will occupy (or the current end when
                 // the run is trimmed/dropped).
-                rendered_offsets.push(rendered.len());
+                dst_offsets.push(rendered.len());
                 if !at_start && !pending_space {
                     pending_space = true;
                 }
@@ -260,21 +260,20 @@ impl TextIndexMap {
                     rendered.push(' ');
                     pending_space = false;
                 }
-                rendered_offsets.push(rendered.len());
+                dst_offsets.push(rendered.len());
                 rendered.push(ch);
                 at_start = false;
             }
-            source_offsets.push(source_offsets.last().copied().unwrap_or(0) + ch.len_utf8());
-            source_utf16_offsets
-                .push(source_utf16_offsets.last().copied().unwrap_or(0) + ch.len_utf16());
+            src_offsets.push(src_offsets.last().copied().unwrap_or(0) + ch.len_utf8());
+            source_utf16.push(source_utf16.last().copied().unwrap_or(0) + ch.len_utf16());
         }
-        rendered_offsets.push(rendered.len());
+        dst_offsets.push(rendered.len());
         (
             rendered,
             TextIndexMap {
-                source_offsets,
-                rendered_offsets,
-                source_utf16_offsets,
+                source: src_offsets,
+                rendered: dst_offsets,
+                source_utf16,
             },
         )
     }
@@ -337,31 +336,30 @@ impl TextIndexMap {
         let mut rendered = String::with_capacity(prefix_len + 3);
         rendered.push_str(&source[..prefix_len]);
         rendered.push('…');
-        let mut rendered_offsets: Vec<usize> = Vec::with_capacity(source.chars().count() + 1);
-        let mut source_offsets: Vec<usize> = Vec::with_capacity(source.chars().count() + 1);
-        let mut source_utf16_offsets: Vec<usize> = Vec::with_capacity(source.chars().count() + 1);
-        source_offsets.push(0);
-        source_utf16_offsets.push(0);
-        rendered_offsets.push(0);
+        let mut dst_offsets: Vec<usize> = Vec::with_capacity(source.chars().count() + 1);
+        let mut src_offsets: Vec<usize> = Vec::with_capacity(source.chars().count() + 1);
+        let mut source_utf16: Vec<usize> = Vec::with_capacity(source.chars().count() + 1);
+        src_offsets.push(0);
+        source_utf16.push(0);
+        dst_offsets.push(0);
         for ch in source.chars() {
-            let src_start = *source_offsets.last().unwrap_or(&0);
+            let src_start = *src_offsets.last().unwrap_or(&0);
             let off = if src_start < prefix_len {
                 src_start
             } else {
                 prefix_len
             };
-            rendered_offsets.push(off);
-            source_offsets.push(src_start + ch.len_utf8());
-            source_utf16_offsets
-                .push(source_utf16_offsets.last().copied().unwrap_or(0) + ch.len_utf16());
+            dst_offsets.push(off);
+            src_offsets.push(src_start + ch.len_utf8());
+            source_utf16.push(source_utf16.last().copied().unwrap_or(0) + ch.len_utf16());
         }
-        rendered_offsets.push(prefix_len + '…'.len_utf8());
+        dst_offsets.push(prefix_len + '…'.len_utf8());
         (
             rendered,
             TextIndexMap {
-                source_offsets,
-                rendered_offsets,
-                source_utf16_offsets,
+                source: src_offsets,
+                rendered: dst_offsets,
+                source_utf16,
             },
         )
     }

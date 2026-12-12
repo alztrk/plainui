@@ -450,6 +450,7 @@ pub(super) fn backdrop_spec(config: &DialogConfig) -> Option<BackdropSpec> {
 impl IntoElement for Dialog {
     type Element = gpui::AnyElement;
 
+    #[allow(clippy::too_many_lines)] // trigger + dialog panel assembly in one pass
     fn into_element(mut self) -> gpui::AnyElement {
         let theme = resolve_theme(self.theme.clone());
         let trigger_el = if self.trigger.is_empty() {

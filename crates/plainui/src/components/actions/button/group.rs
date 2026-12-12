@@ -16,7 +16,7 @@ use crate::style::{Style, StyleProps};
 use gpui::{AnyElement, App, FocusHandle, IntoElement, ParentElement, Styled, Window, div};
 use std::rc::Rc;
 
-use super::button::*;
+use super::button_impl::*;
 use super::core_types::*;
 
 /// Reusable button-group configuration (static data only; callbacks

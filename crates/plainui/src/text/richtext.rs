@@ -131,7 +131,7 @@ impl SpanStyle {
             && !self.strikethrough
     }
 
-    fn to_highlight(&self, theme: &Theme) -> gpui::HighlightStyle {
+    fn to_highlight(self, theme: &Theme) -> gpui::HighlightStyle {
         gpui::HighlightStyle {
             color: self.color.map(|color| color.resolve(theme)),
             font_weight: self.weight.map(font_weight),
@@ -579,6 +579,7 @@ impl IntoElement for TextLink {
 /// sharedvocabulary) get theme-colored runs. Deliberately not a
 /// full grammar — boundaries are ASCII delimiters, so ranges are
 /// always char-boundary safe.
+#[allow(clippy::too_many_lines)] // keyword/number/string scanning in one pass
 fn code_highlights(
     code: &str,
     language: Option<&str>,

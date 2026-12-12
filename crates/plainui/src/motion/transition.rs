@@ -382,28 +382,28 @@ impl SpringConfig {
         let zeta = damping / (2.0 * (stiffness * mass).sqrt());
         let (y, dy) = if (zeta - 1.0).abs() < 1e-6 {
             // Critically damped.
-            let e = (-w0 * t).exp();
-            let y = (y0 + (velocity + w0 * y0) * t) * e;
-            let dy = (velocity * e) - w0 * (y0 + (velocity + w0 * y0) * t) * e;
+            let decay = (-w0 * t).exp();
+            let y = (y0 + (velocity + w0 * y0) * t) * decay;
+            let dy = (velocity * decay) - w0 * (y0 + (velocity + w0 * y0) * t) * decay;
             (y, dy)
         } else if zeta < 1.0 {
             let wd = w0 * (1.0 - zeta * zeta).sqrt();
-            let e = (-zeta * w0 * t).exp();
-            let a = y0;
-            let b = (velocity + zeta * w0 * y0) / wd;
-            let y = e * (a * (wd * t).cos() + b * (wd * t).sin());
-            let dy = e
-                * ((b * wd - zeta * w0 * a) * (wd * t).cos()
-                    - (a * wd + zeta * w0 * b) * (wd * t).sin());
+            let decay = (-zeta * w0 * t).exp();
+            let amp_a = y0;
+            let amp_b = (velocity + zeta * w0 * y0) / wd;
+            let y = decay * (amp_a * (wd * t).cos() + amp_b * (wd * t).sin());
+            let dy = decay
+                * ((amp_b * wd - zeta * w0 * amp_a) * (wd * t).cos()
+                    - (amp_a * wd + zeta * w0 * amp_b) * (wd * t).sin());
             (y, dy)
         } else {
             let sq = (zeta * zeta - 1.0).sqrt();
             let r1 = -w0 * (zeta + sq);
             let r2 = -w0 * (zeta - sq);
-            let a = (velocity - r2 * y0) / (r1 - r2);
-            let b = y0 - a;
-            let y = a * (r1 * t).exp() + b * (r2 * t).exp();
-            let dy = a * r1 * (r1 * t).exp() + b * r2 * (r2 * t).exp();
+            let coef_r1 = (velocity - r2 * y0) / (r1 - r2);
+            let coef_r2 = y0 - coef_r1;
+            let y = coef_r1 * (r1 * t).exp() + coef_r2 * (r2 * t).exp();
+            let dy = coef_r1 * r1 * (r1 * t).exp() + coef_r2 * r2 * (r2 * t).exp();
             (y, dy)
         };
         (sanitize(to + y), sanitize(dy))

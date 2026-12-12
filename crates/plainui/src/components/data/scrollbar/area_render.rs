@@ -32,12 +32,13 @@ impl gpui::RenderOnce for ScrollAreaView {
                 })
             })
         });
-        area.render_viewport(handle)
+        area.render_viewport(&handle)
     }
 }
 
 impl ScrollArea {
-    fn render_viewport(self, handle: gpui::ScrollHandle) -> AnyElement {
+    #[allow(clippy::too_many_lines, clippy::cast_possible_truncation)] // viewport + scrollbars assembly in one pass; percent casts are clamped 0..=100 px values
+    fn render_viewport(self, handle: &gpui::ScrollHandle) -> AnyElement {
         let theme = resolve_theme(self.theme.clone());
         // Accessibility: scroll-state registration (dynamic) +
         // semantic ScrollTo/ScrollIntoView handler on the real
@@ -267,7 +268,7 @@ impl ScrollArea {
             ScrollOrientation::Horizontal | ScrollOrientation::Both => viewport.overflow_x_scroll(),
             ScrollOrientation::Vertical => viewport,
         };
-        viewport = viewport.track_scroll(&handle).child(content);
+        viewport = viewport.track_scroll(handle).child(content);
         if self.focus_handle.is_some() || self.tab_focus {
             let key_handle = ScrollTarget::Viewport(handle.clone());
             let key_orientation = self.orientation;

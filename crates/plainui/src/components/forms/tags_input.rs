@@ -285,6 +285,7 @@ impl Render for TagsInputState {
         let theme = resolve_theme(core.theme.borrow().clone());
         let tokens = theme.tokens.clone();
         let tags = core.tags.borrow().clone();
+        #[allow(clippy::expect_used)] // weak_self is set in new() before render
         let weak = core
             .weak_self
             .borrow()

@@ -68,6 +68,8 @@ impl NumberCore {
 
     /// Commit a normalized value: store, clear invalid, fire handler.
     fn commit(&self, next: f32, window: &mut Window, cx: &mut App) {
+        #[allow(clippy::float_cmp)]
+        // exact change detection: handler fires only on an actual value change
         let changed = next != self.value.get();
         self.value.set(next);
         self.invalid.set(false);
@@ -95,6 +97,7 @@ impl NumberCore {
         let Some(next) = next else {
             return false;
         };
+        #[allow(clippy::float_cmp)] // exact change detection for text-field sync
         let changed = next != self.value.get();
         self.commit(next, window, cx);
         if changed {

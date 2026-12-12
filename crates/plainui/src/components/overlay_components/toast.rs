@@ -482,9 +482,10 @@ pub fn notify(cx: &mut App, data: ToastData) -> ToastHandle {
     }
 }
 
+#[allow(clippy::too_many_lines)] // toast row assembly + layer wiring in one pass
 fn build_toast_layer(
-    data: ToastData,
-    config: ToastConfig,
+    data: &ToastData,
+    config: &ToastConfig,
     index: usize,
     theme: Option<Theme>,
     manager_entry: Option<(WindowId, u64)>,
@@ -813,7 +814,7 @@ impl IntoElement for Toast {
 
     fn into_element(self) -> gpui::AnyElement {
         let data = self.data.clone();
-        let layer = build_toast_layer(data, self.config, 0, self.theme.clone(), None);
+        let layer = build_toast_layer(&data, &self.config, 0, self.theme.clone(), None);
         let layer = layer.id_hint(self.identity.clone());
         crate::accessibility::wrap_accessible(
             layer.into_any_element(),
@@ -941,8 +942,8 @@ impl Element for ToastHostElement {
             };
             let toast_title = data.title.clone();
             let mut layer = build_toast_layer(
-                data,
-                config,
+                &data,
+                &config,
                 index,
                 self.theme.clone(),
                 Some((window_id, id)),

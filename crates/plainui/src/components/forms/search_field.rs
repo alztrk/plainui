@@ -233,6 +233,7 @@ impl Focusable for SearchFieldState {
 }
 
 impl Render for SearchFieldState {
+    #[allow(clippy::too_many_lines)] // field + clear-button assembly in one pass
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let core = self.core.clone();
         let input = self.input.clone();
@@ -278,6 +279,7 @@ impl Render for SearchFieldState {
         } else if has_text && !disabled && !read_only {
             let clear_core = core.clone();
             let clear_input = input.clone();
+            #[allow(clippy::expect_used)] // weak_self is set in new() before render
             let weak_for_clear = core
                 .weak_self
                 .borrow()
@@ -326,6 +328,7 @@ impl Render for SearchFieldState {
             row = row.child(element);
         }
         if core.clear_on_escape.get() && !disabled && !read_only {
+            #[allow(clippy::expect_used)] // weak_self is set in new() before render
             let weak = core
                 .weak_self
                 .borrow()

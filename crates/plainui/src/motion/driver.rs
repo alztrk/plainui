@@ -84,6 +84,7 @@ impl StaggerConfig {
 
     /// Delay offset (ms) for child `index` of `count`.
     #[must_use]
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // rank derives from index/count (bounded by the item count) and is >= 0
     pub fn delay_for(self, index: usize, count: usize) -> u64 {
         if count == 0 {
             return 0;
@@ -124,6 +125,7 @@ impl Default for StaggerConfig {
 /// same analytic spring progress (per-property duration/easing
 /// overrides are ignored in spring mode).
 #[must_use]
+#[allow(clippy::too_many_lines)] // per-property style interpolation in one pass
 pub fn interpolate_style(
     from: Style,
     to: Style,

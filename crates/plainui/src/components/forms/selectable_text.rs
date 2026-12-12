@@ -258,6 +258,7 @@ impl SelectableTextState {
     /// reconfiguration goes through `cx.update` + setters
     /// (`set_theme`, `set_text`) or by rebuilding the entity.
     #[must_use]
+    #[allow(clippy::needless_pass_by_value)] // consuming entity-builder shape, mirrors TextInputState::config
     pub fn config(mut self, config: SelectableTextConfig) -> SelectableTextState {
         if let Some(v) = config.font_size {
             self.font_size = v;
@@ -759,6 +760,7 @@ impl gpui::Element for SelectablePaintElement {
 }
 
 impl Render for SelectableTextState {
+    #[allow(clippy::too_many_lines)] // text + selection paint wiring in one pass
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let logical_lines = self.display_map().0.matches('\n').count() + 1;
         let theme = resolve_theme(self.theme.clone());

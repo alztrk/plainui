@@ -57,6 +57,7 @@ mod values;
 use self::{parsers::*, style_keys::*, values::*};
 
 /// Parse TOML text into a validated [`PlainUIConfig`].
+#[allow(clippy::too_many_lines)] // single-pass schema parser: every key family handled in one table walk
 pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
     struct Doc {
         tables: std::collections::HashSet<String>,
@@ -146,6 +147,8 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
                     "{path}: unknown semantic colour role {key:?}"
                 )));
             };
+            #[allow(clippy::expect_used)]
+            // `path` was just listed by direct_keys, so the key is present
             let value = take(&mut values, &path).expect("listed key");
             let TomlValue::String(raw) = &value else {
                 return Err(validation(format!("{path}: expected a #RRGGBB colour")));
@@ -1398,7 +1401,8 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
         }
         config.autocomplete.disabled = want_bool(&mut values, "components.autocomplete.disabled")?;
         config.autocomplete.max_visible =
-            want_u64(&mut values, "components.autocomplete.max_visible")?.map(|v| v as usize);
+            want_u64(&mut values, "components.autocomplete.max_visible")?
+                .map(|v| usize::try_from(v).unwrap_or(usize::MAX));
         if let Some(raw) = want_str(&mut values, "components.autocomplete.empty_text")? {
             config.autocomplete.empty_text = Some(Box::leak(raw.into_boxed_str()) as &'static str);
         }
@@ -1457,8 +1461,8 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
         }
         config.time_picker.show_seconds =
             want_bool(&mut values, "components.time_picker.show_seconds")?;
-        config.time_picker.step =
-            want_u64(&mut values, "components.time_picker.step")?.map(|v| v as u32);
+        config.time_picker.step = want_u64(&mut values, "components.time_picker.step")?
+            .map(|v| u32::try_from(v).unwrap_or(u32::MAX));
         config.list_view.row_height =
             want_positive(&mut values, "components.list_view.row_height")?;
         config.table.row_height = want_positive(&mut values, "components.table.row_height")?;
@@ -1466,8 +1470,8 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
         config.table.hover_rows = want_bool(&mut values, "components.table.hover_rows")?;
         config.data_table.row_height =
             want_positive(&mut values, "components.data_table.row_height")?;
-        config.data_table.page_size =
-            want_u64(&mut values, "components.data_table.page_size")?.map(|v| v as usize);
+        config.data_table.page_size = want_u64(&mut values, "components.data_table.page_size")?
+            .map(|v| usize::try_from(v).unwrap_or(usize::MAX));
         config.data_table.zebra = want_bool(&mut values, "components.data_table.zebra")?;
         config.data_table.hover_rows = want_bool(&mut values, "components.data_table.hover_rows")?;
         config.tree_view.row_height =
@@ -1526,8 +1530,8 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
             }
         }
         config.kanban.column_width = want_positive(&mut values, "components.kanban.column_width")?;
-        config.breadcrumb.max_visible =
-            want_u64(&mut values, "components.breadcrumb.max_visible")?.map(|v| v as usize);
+        config.breadcrumb.max_visible = want_u64(&mut values, "components.breadcrumb.max_visible")?
+            .map(|v| usize::try_from(v).unwrap_or(usize::MAX));
         if let Some(raw) = want_str(&mut values, "components.selectable_text.font_size")? {
             config.selectable_text.font_size = Some(match raw.trim().to_lowercase().as_str() {
                 "xs" => TextSize::Xs,
@@ -1574,11 +1578,12 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
         config.data_grid.row_height =
             want_positive(&mut values, "components.data_grid.row_height")?;
         config.data_grid.frozen_columns =
-            want_u64(&mut values, "components.data_grid.frozen_columns")?.map(|v| v as usize);
-        config.data_grid.frozen_rows =
-            want_u64(&mut values, "components.data_grid.frozen_rows")?.map(|v| v as usize);
-        config.data_grid.group_by =
-            want_u64(&mut values, "components.data_grid.group_by")?.map(|v| v as usize);
+            want_u64(&mut values, "components.data_grid.frozen_columns")?
+                .map(|v| usize::try_from(v).unwrap_or(usize::MAX));
+        config.data_grid.frozen_rows = want_u64(&mut values, "components.data_grid.frozen_rows")?
+            .map(|v| usize::try_from(v).unwrap_or(usize::MAX));
+        config.data_grid.group_by = want_u64(&mut values, "components.data_grid.group_by")?
+            .map(|v| usize::try_from(v).unwrap_or(usize::MAX));
         config.split_button.disabled = want_bool(&mut values, "components.split_button.disabled")?;
         config.button_group.disabled = want_bool(&mut values, "components.button_group.disabled")?;
         // Direction defaults for navigation components
@@ -2211,7 +2216,6 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
                     &mut values,
                     &format!("typographies.{name}.line_height"),
                 )?,
-                ..crate::config::TypographyPreset::default()
             };
             if preset.font_family.is_some()
                 || preset.font_size.is_some()
@@ -2239,6 +2243,8 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
                     let Some(role) = SemanticColors::role_from_name(&key) else {
                         return Err(validation(format!("{path}: unknown semantic role")));
                     };
+                    #[allow(clippy::expect_used)]
+                    // `path` was just listed by direct_keys, so the key is present
                     let value = take(&mut values, &path).expect("listed key");
                     let TomlValue::String(raw) = &value else {
                         return Err(validation(format!("{path}: expected a colour")));
@@ -3442,6 +3448,8 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
             let Some(role) = SemanticColors::role_from_name(&key) else {
                 return Err(validation(format!("{path}: unknown semantic role")));
             };
+            #[allow(clippy::expect_used)]
+            // `path` was just listed by direct_keys, so the key is present
             let value = take(&mut values, &path).expect("listed key");
             let TomlValue::String(raw) = &value else {
                 return Err(validation(format!("{path}: expected a colour")));

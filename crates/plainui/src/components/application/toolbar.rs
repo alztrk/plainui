@@ -162,6 +162,7 @@ impl Toolbar {
 
     /// Apply a reusable [`ToolbarConfig`]: only set fields apply.
     #[must_use]
+    #[allow(clippy::needless_pass_by_value)] // builder consumes config by value by design
     pub fn config(mut self, config: ToolbarConfig) -> Toolbar {
         if let Some(v) = config.orientation {
             self.orientation = v;

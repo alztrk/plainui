@@ -9,6 +9,7 @@ use super::role::*;
 /// runtime/dynamic text goes through `AccessibilityInfo` builders
 /// on components). Merge rule: only set fields override.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[allow(clippy::struct_excessive_bools)] // independent per-field accessibility state flags
 pub struct AccessibilityConfig {
     /// Master switch for registration (default `true`).
     pub enabled: bool,
@@ -208,6 +209,7 @@ impl AccessibilityConfig {
 /// component's own semantics, then merged with
 /// [`AccessibilityConfig`]s (later merges win per set field).
 #[derive(Clone, Debug, PartialEq, Default)]
+#[allow(clippy::struct_excessive_bools)] // independent per-field accessibility state flags
 pub struct AccessibilityInfo {
     /// Semantic role.
     pub role: SemanticRole,

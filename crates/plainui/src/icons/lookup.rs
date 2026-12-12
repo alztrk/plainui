@@ -272,6 +272,7 @@ pub(super) fn leak_icon_name(text: &str) -> &'static str {
     Box::leak(text.to_owned().into_boxed_str())
 }
 
+#[allow(clippy::too_many_lines)] // static (pack, role) -> icon dispatch table
 pub(super) fn pack_semantic_icon(pack: IconPack, role: SemanticIcon) -> Option<PackIcon> {
     let (name, style): (&'static str, &'static str) = match (pack, role) {
         (

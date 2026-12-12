@@ -1011,9 +1011,9 @@ impl Grid {
         });
         let mut wrapper = div();
         wrapper.style().grid_location = Some(gpui::GridLocation {
-            row: gpui::GridPlacement::Line(row.max(1) as i16)
+            row: gpui::GridPlacement::Line(row.max(1).cast_signed())
                 ..gpui::GridPlacement::Span(row_span.max(1)),
-            column: gpui::GridPlacement::Line(column.max(1) as i16)
+            column: gpui::GridPlacement::Line(column.max(1).cast_signed())
                 ..gpui::GridPlacement::Span(column_span.max(1)),
         });
         self.children

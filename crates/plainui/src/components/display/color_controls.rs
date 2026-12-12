@@ -38,6 +38,7 @@ pub fn normalize_color(color: Hsla) -> Hsla {
 
 /// Format a colour as `#RRGGBB` (or `#RRGGBBAA` when alpha < 1).
 #[must_use]
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // Rgba channels from Hsla are in 0..=1, scaled by 255
 pub fn format_hex_color(color: Hsla) -> String {
     let rgba: Rgba = color.into();
     if rgba.a < 0.999 {
@@ -475,6 +476,11 @@ impl ColorPicker {
 impl IntoElement for ColorPicker {
     type Element = AnyElement;
 
+    #[allow(
+        clippy::too_many_lines,
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss
+    )] // picker assembly in one pass; channel casts are 0..=255, grid counts are bounds px / 10px steps
     fn into_element(self) -> AnyElement {
         let theme = resolve_theme(self.theme.clone());
         let tokens = theme.tokens.clone();
@@ -556,7 +562,7 @@ impl IntoElement for ColorPicker {
         // Copy / reset actions appended to the header row.
         let header = {
             let handle_copy = self.handle.clone();
-            let handler_copy = self.on_change.clone();
+            let on_change_copy = self.on_change.clone();
             let initial = self.initial;
             let current_for_copy = current;
             header
@@ -587,7 +593,7 @@ impl IntoElement for ColorPicker {
                         commit_color(
                             initial,
                             handle_copy.as_ref(),
-                            handler_copy.as_ref(),
+                            on_change_copy.as_ref(),
                             window,
                             app,
                         );
@@ -688,13 +694,13 @@ impl IntoElement for ColorPicker {
 
             let owner: Rc<str> = format!("color-picker-sv:{base_id:?}").into();
             let handle_down = self.handle.clone();
-            let handler_down = self.on_change.clone();
+            let on_change_down = self.on_change.clone();
             let sink_down = bounds_sink.clone();
             let owner_down = owner.clone();
             let current_down = current;
             let apply_at = {
                 let handle = handle_down.clone();
-                let handler = handler_down.clone();
+                let handler = on_change_down.clone();
                 let sink = sink_down.clone();
                 let owner_mv = owner_down.clone();
                 move |position: Point<Pixels>, window: &mut Window, app: &mut App| {
@@ -775,8 +781,8 @@ impl IntoElement for ColorPicker {
                           handler: Option<ColorChangeHandler>,
                           apply: Rc<dyn Fn(Hsla, f32) -> Hsla + 'static>|
          -> AnyElement {
-            let handle_for_change = handle.clone();
-            let handler_for_change = handler.clone();
+            let handle_capture = handle.clone();
+            let on_change_capture = handler.clone();
             let apply_for_change = apply.clone();
             let current_for_change = value;
             let _ = current_for_change;
@@ -789,9 +795,9 @@ impl IntoElement for ColorPicker {
             .theme(theme.clone())
             .on_change(move |next_value, window, app| {
                 let next = apply_for_change(current_placeholder(), next_value);
-                let handler_ref = &handler_for_change;
-                let handle_ref = &handle_for_change;
-                commit_color(next, handle_ref.as_ref(), handler_ref.as_ref(), window, app);
+                let change_ref = &on_change_capture;
+                let handle_ref = &handle_capture;
+                commit_color(next, handle_ref.as_ref(), change_ref.as_ref(), window, app);
             });
             div()
                 .flex()
@@ -940,27 +946,27 @@ fn hsla_to_hsv(color: Hsla) -> (f32, f32, f32) {
 
 /// (hue, saturation, value, alpha) -> Hsla (all inputs 0..=1).
 fn hsv_to_hsla(hue: f32, saturation: f32, value: f32, alpha: f32) -> Hsla {
-    let h = hue.rem_euclid(1.0) * 6.0;
-    let c = value * saturation;
-    let x = c * (1.0 - (h % 2.0 - 1.0).abs());
-    let m = value - c;
-    let (r, g, b) = if h < 1.0 {
-        (c, x, 0.0)
-    } else if h < 2.0 {
-        (x, c, 0.0)
-    } else if h < 3.0 {
-        (0.0, c, x)
-    } else if h < 4.0 {
-        (0.0, x, c)
-    } else if h < 5.0 {
-        (x, 0.0, c)
+    let sector = hue.rem_euclid(1.0) * 6.0;
+    let chroma = value * saturation;
+    let triangle = chroma * (1.0 - (sector % 2.0 - 1.0).abs());
+    let base = value - chroma;
+    let (red, green, blue) = if sector < 1.0 {
+        (chroma, triangle, 0.0)
+    } else if sector < 2.0 {
+        (triangle, chroma, 0.0)
+    } else if sector < 3.0 {
+        (0.0, chroma, triangle)
+    } else if sector < 4.0 {
+        (0.0, triangle, chroma)
+    } else if sector < 5.0 {
+        (triangle, 0.0, chroma)
     } else {
-        (c, 0.0, x)
+        (chroma, 0.0, triangle)
     };
     Hsla::from(Rgba {
-        r: r + m,
-        g: g + m,
-        b: b + m,
+        r: red + base,
+        g: green + base,
+        b: blue + base,
         a: alpha.clamp(0.0, 1.0),
     })
 }

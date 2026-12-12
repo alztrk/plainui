@@ -115,6 +115,7 @@ pub(super) fn svg(body: &'static str) -> &'static str {
     body
 }
 
+#[allow(clippy::too_many_lines)] // static path -> SVG dispatch table
 pub(super) fn icon_svg(path: &str) -> Option<&'static str> {
     Some(match path {
         "icons/search.svg" => svg(

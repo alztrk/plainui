@@ -550,7 +550,7 @@ fn kanban_key_down(
     let Some(card) = column.cards.get(card_ix) else {
         return;
     };
-    let card_id = card.id.clone();
+    let focused_card_id = card.id.clone();
     let ctrl = event.keystroke.modifiers.control || event.keystroke.modifiers.secondary(cx);
     match event.keystroke.key.as_str() {
         "down" | "up" => {
@@ -587,13 +587,15 @@ fn kanban_key_down(
                 // Move the card: same on_move contract as a drop.
                 // Focus follows via the owner's rebuild (it
                 // re-applies focused_card after applying the move).
-                let target = col_ix as i32 + delta;
-                if target >= 0 && (target as usize) < columns.len() {
-                    let dest = &columns[target as usize];
+                let target = i32::try_from(col_ix).unwrap_or(i32::MAX) + delta;
+                if let Ok(target_ix) = usize::try_from(target)
+                    && target_ix < columns.len()
+                {
+                    let dest = &columns[target_ix];
                     let index = card_ix.min(dest.cards.len());
                     if let Some(handler) = on_move {
                         handler(
-                            card_id.clone(),
+                            focused_card_id.clone(),
                             column.id.clone(),
                             dest.id.clone(),
                             index,
@@ -605,9 +607,12 @@ fn kanban_key_down(
             } else {
                 // Move focus to the adjacent non-empty column at
                 // the clamped index.
-                let mut target = col_ix as i32 + delta;
-                while target >= 0 && (target as usize) < columns.len() {
-                    let dest = &columns[target as usize];
+                let mut target = i32::try_from(col_ix).unwrap_or(i32::MAX) + delta;
+                while let Ok(target_ix) = usize::try_from(target) {
+                    if target_ix >= columns.len() {
+                        break;
+                    }
+                    let dest = &columns[target_ix];
                     if dest.cards.is_empty() {
                         target += delta;
                         continue;
@@ -627,6 +632,7 @@ fn kanban_key_down(
 impl IntoElement for Kanban {
     type Element = AnyElement;
 
+    #[allow(clippy::too_many_lines)] // column/card assembly + drag/keyboard wiring in one pass
     fn into_element(mut self) -> AnyElement {
         let header_slot = self.header_slot.take();
         let card_renderer = self.card_renderer.clone();

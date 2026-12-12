@@ -15,6 +15,7 @@ use std::collections::HashMap;
 
 /// Reusable focus behaviour defaults (const-friendly).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(clippy::struct_excessive_bools)] // independent focus-behaviour flags
 pub struct FocusConfig {
     /// Restore the pre-overlay focus when a modal scope closes.
     pub restore_on_close: bool,

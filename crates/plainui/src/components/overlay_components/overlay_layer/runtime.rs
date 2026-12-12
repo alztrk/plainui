@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use super::api::*;
 
 #[derive(Default)]
+#[allow(clippy::struct_excessive_bools)] // open/initialized/drag/resize lifecycle flags are independent
 pub(super) struct OverlayRuntime {
     pub(super) shared: std::rc::Rc<std::cell::RefCell<LayerShared>>,
     pub(super) menu_focus: Option<gpui::FocusHandle>,

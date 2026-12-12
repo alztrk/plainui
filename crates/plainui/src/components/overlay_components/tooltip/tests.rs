@@ -1,7 +1,7 @@
 //! tests (split from `tooltip.rs`; see the parent module docs).
 
 #[cfg(test)]
-#[allow(clippy::expect_used)]
+#[allow(clippy::expect_used, clippy::module_inception)] // test-module convention
 mod tests {
     use super::super::*;
     use crate::components::Button;

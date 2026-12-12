@@ -79,6 +79,7 @@ impl Responsive {
 /// is returned unchanged. `theme`, when set, is forwarded to
 /// every wrapper for semantic-colour resolution in rule styles.
 #[must_use]
+#[allow(clippy::needless_pass_by_value)] // pub builder helper shared by component `.responsive()` builders; theme is cloned per rule
 pub fn wrap_responsive_rules(
     child: AnyElement,
     theme: Option<Theme>,

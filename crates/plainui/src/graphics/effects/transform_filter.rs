@@ -189,9 +189,9 @@ impl TransformConfig {
 
     /// Skew (degrees; fx-gated — rendered via fx capture where supported).
     #[must_use]
-    pub const fn skew(mut self, shear_x_deg: f32, shear_y_deg: f32) -> TransformConfig {
-        self.skew_x_deg = shear_x_deg;
-        self.skew_y_deg = shear_y_deg;
+    pub const fn skew(mut self, horizontal_deg: f32, vertical_deg: f32) -> TransformConfig {
+        self.skew_x_deg = horizontal_deg;
+        self.skew_y_deg = vertical_deg;
         self
     }
 
@@ -219,6 +219,7 @@ impl TransformConfig {
 
     /// Whether this is the identity transform.
     #[must_use]
+    #[allow(clippy::float_cmp)] // exact identity-transform checks
     pub fn is_identity(self) -> bool {
         self.translate_x == 0.0
             && self.translate_y == 0.0
@@ -401,6 +402,7 @@ impl ColorFilterConfig {
 
     /// Whether this filter is the identity (no-op).
     #[must_use]
+    #[allow(clippy::float_cmp)] // exact identity-filter checks
     pub fn is_identity(self) -> bool {
         self.brightness == 1.0
             && self.contrast == 1.0
@@ -416,39 +418,55 @@ impl ColorFilterConfig {
     /// straight-alpha RGBA by the fx shader), resolved against
     /// `theme` for the tint colour.
     #[must_use]
+    #[allow(clippy::too_many_lines)] // colour-filter steps composed in one pass
     pub fn to_matrix(self, theme: &Theme) -> Mat4 {
-        let mut m = MAT4_IDENTITY;
+        let mut matrix = MAT4_IDENTITY;
         let mut apply = |step: Mat4| {
-            m = mat4_mul(step, m);
+            matrix = mat4_mul(step, matrix);
         };
         // Brightness (multiplier).
-        let b = sanitize(self.brightness);
+        let brightness_val = sanitize(self.brightness);
         apply([
-            [b, 0.0, 0.0, 0.0],
-            [0.0, b, 0.0, 0.0],
-            [0.0, 0.0, b, 0.0],
+            [brightness_val, 0.0, 0.0, 0.0],
+            [0.0, brightness_val, 0.0, 0.0],
+            [0.0, 0.0, brightness_val, 0.0],
             [0.0, 0.0, 0.0, 1.0],
         ]);
         // Contrast around 0.5.
-        let c = sanitize(self.contrast);
-        let off = (1.0 - c) * 0.5;
+        let contrast_val = sanitize(self.contrast);
+        let off = (1.0 - contrast_val) * 0.5;
         apply([
-            [c, 0.0, 0.0, off],
-            [0.0, c, 0.0, off],
-            [0.0, 0.0, c, off],
+            [contrast_val, 0.0, 0.0, off],
+            [0.0, contrast_val, 0.0, off],
+            [0.0, 0.0, contrast_val, off],
             [0.0, 0.0, 0.0, 1.0],
         ]);
         // Saturate (SVG feColorMatrix saturate).
-        let s = sanitize(self.saturate);
+        let saturate_val = sanitize(self.saturate);
         apply([
-            [0.213 + 0.787 * s, 0.715 - 0.715 * s, 0.072 - 0.072 * s, 0.0],
-            [0.213 - 0.213 * s, 0.715 + 0.285 * s, 0.072 - 0.072 * s, 0.0],
-            [0.213 - 0.213 * s, 0.715 - 0.715 * s, 0.072 + 0.928 * s, 0.0],
+            [
+                0.213 + 0.787 * saturate_val,
+                0.715 - 0.715 * saturate_val,
+                0.072 - 0.072 * saturate_val,
+                0.0,
+            ],
+            [
+                0.213 - 0.213 * saturate_val,
+                0.715 + 0.285 * saturate_val,
+                0.072 - 0.072 * saturate_val,
+                0.0,
+            ],
+            [
+                0.213 - 0.213 * saturate_val,
+                0.715 - 0.715 * saturate_val,
+                0.072 + 0.928 * saturate_val,
+                0.0,
+            ],
             [0.0, 0.0, 0.0, 1.0],
         ]);
         // Grayscale: lerp identity -> luminance grey.
-        let g = sanitize(self.grayscale).clamp(0.0, 1.0);
-        if g > 0.0 {
+        let grayscale_val = sanitize(self.grayscale).clamp(0.0, 1.0);
+        if grayscale_val > 0.0 {
             let gray: Mat4 = [
                 [0.2126, 0.7152, 0.0722, 0.0],
                 [0.2126, 0.7152, 0.0722, 0.0],
@@ -456,9 +474,10 @@ impl ColorFilterConfig {
                 [0.0, 0.0, 0.0, 1.0],
             ];
             let mut mixed = MAT4_IDENTITY;
-            for i in 0..4 {
-                for j in 0..4 {
-                    mixed[i][j] = MAT4_IDENTITY[i][j] * (1.0 - g) + gray[i][j] * g;
+            for row in 0..4 {
+                for col in 0..4 {
+                    mixed[row][col] = MAT4_IDENTITY[row][col] * (1.0 - grayscale_val)
+                        + gray[row][col] * grayscale_val;
                 }
             }
             apply(mixed);
@@ -473,9 +492,9 @@ impl ColorFilterConfig {
                 [0.0, 0.0, 0.0, 1.0],
             ];
             let mut mixed = MAT4_IDENTITY;
-            for i in 0..4 {
-                for j in 0..4 {
-                    mixed[i][j] = MAT4_IDENTITY[i][j] * (1.0 - sep) + sepia[i][j] * sep;
+            for row in 0..4 {
+                for col in 0..4 {
+                    mixed[row][col] = MAT4_IDENTITY[row][col] * (1.0 - sep) + sepia[row][col] * sep;
                 }
             }
             apply(mixed);
@@ -483,11 +502,11 @@ impl ColorFilterConfig {
         // Invert.
         let inv = sanitize(self.invert).clamp(0.0, 1.0);
         if inv > 0.0 {
-            let k = 1.0 - 2.0 * inv;
+            let invert_scale = 1.0 - 2.0 * inv;
             apply([
-                [k, 0.0, 0.0, inv],
-                [0.0, k, 0.0, inv],
-                [0.0, 0.0, k, inv],
+                [invert_scale, 0.0, 0.0, inv],
+                [0.0, invert_scale, 0.0, inv],
+                [0.0, 0.0, invert_scale, inv],
                 [0.0, 0.0, 0.0, 1.0],
             ]);
         }
@@ -529,6 +548,6 @@ impl ColorFilterConfig {
                 [0.0, 0.0, 0.0, 1.0],
             ]);
         }
-        m
+        matrix
     }
 }

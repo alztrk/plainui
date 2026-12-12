@@ -12,6 +12,7 @@ use super::states::*;
 /// `TextInputState::editable_config` snapshots this policy
 /// from the entity's current fields.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[allow(clippy::struct_excessive_bools)] // independent editable-policy flags
 pub struct EditableConfig {
     /// Read-only (no edits; selection/copy still work).
     pub read_only: bool,

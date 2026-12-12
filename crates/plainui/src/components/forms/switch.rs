@@ -519,6 +519,7 @@ impl Switch {
 impl IntoElement for Switch {
     type Element = AnyElement;
 
+    #[allow(clippy::too_many_lines)] // track + thumb assembly in one pass
     fn into_element(mut self) -> AnyElement {
         let comp_id = self.id.clone();
         let mut a11y_info = self.accessibility.clone();

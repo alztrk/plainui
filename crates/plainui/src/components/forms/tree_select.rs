@@ -241,11 +241,13 @@ impl TreeSelectState {
 }
 
 impl Render for TreeSelectState {
+    #[allow(clippy::too_many_lines)] // trigger + tree panel assembly in one pass
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = resolve_theme(self.theme.borrow().clone());
         let tokens = theme.tokens.clone();
         let disabled = self.disabled.get();
         let open = self.open.get();
+        #[allow(clippy::expect_used)] // weak_self is set in new() before render
         let weak = self
             .weak_self
             .borrow()

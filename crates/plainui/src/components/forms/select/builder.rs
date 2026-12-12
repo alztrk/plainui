@@ -75,6 +75,7 @@ impl<V> SelectGroup<V> {
 }
 
 /// Controlled select dropdown.
+#[allow(clippy::struct_excessive_bools)] // open/disabled/wrap-navigation/typeahead are independent states
 pub struct Select<V> {
     pub(super) id: ElementId,
     pub(super) theme: Option<Theme>,

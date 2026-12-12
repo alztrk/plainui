@@ -466,6 +466,7 @@ impl PropertyGrid {
 impl IntoElement for PropertyGrid {
     type Element = AnyElement;
 
+    #[allow(clippy::too_many_lines)] // row/editor assembly + a11y wiring in one pass
     fn into_element(self) -> AnyElement {
         let theme = resolve_theme(self.theme.clone());
         let tokens = theme.tokens.clone();
@@ -493,7 +494,7 @@ impl IntoElement for PropertyGrid {
             // Label cell.
             let mut label_info = AccessibilityInfo::for_role(SemanticRole::GridCell);
             label_info.name = Some(row.label.clone().into());
-            label_info.grid_row = Some(row_ix as i32);
+            label_info.grid_row = Some(i32::try_from(row_ix).unwrap_or(i32::MAX));
             label_info.grid_column = Some(0);
             label_info.grid_row_span = Some(1);
             label_info.grid_column_span = Some(1);
@@ -596,14 +597,14 @@ impl IntoElement for PropertyGrid {
             };
             let mut value_info = AccessibilityInfo::for_role(SemanticRole::GridCell);
             value_info.name = Some(row.label.clone().into());
-            value_info.grid_row = Some(row_ix as i32);
+            value_info.grid_row = Some(i32::try_from(row_ix).unwrap_or(i32::MAX));
             value_info.grid_column = Some(1);
             value_info.grid_row_span = Some(1);
             value_info.grid_column_span = Some(1);
             let value_cell = wrap_accessible(editor, value_info, None);
 
             let mut row_info = AccessibilityInfo::for_role(SemanticRole::GridRow);
-            row_info.grid_row = Some(row_ix as i32);
+            row_info.grid_row = Some(i32::try_from(row_ix).unwrap_or(i32::MAX));
             row_info.grid_row_span = Some(1);
             row_info.grid_column_span = Some(1);
             let row_element = div()

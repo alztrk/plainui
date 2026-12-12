@@ -271,13 +271,13 @@ pub(super) fn high_contrast_windows() -> Option<bool> {
     // the buffer outlives the call and is only read afterwards.
     unsafe {
         let mut hc = HighContrast {
-            cb_size: std::mem::size_of::<HighContrast>() as u32,
+            cb_size: u32::try_from(std::mem::size_of::<HighContrast>()).unwrap_or(u32::MAX),
             flags: 0,
             default_scheme: std::ptr::null_mut(),
         };
         let ok = SystemParametersInfoW(
             66, // SPI_GETHIGHCONTRAST
-            std::mem::size_of::<HighContrast>() as u32,
+            u32::try_from(std::mem::size_of::<HighContrast>()).unwrap_or(u32::MAX),
             std::ptr::from_mut(&mut hc).cast::<std::ffi::c_void>(),
             0,
         );

@@ -302,6 +302,7 @@ impl gpui::Render for FileInputState {
         let tokens = theme.tokens.clone();
         let disabled = self.disabled.get();
         let paths = self.paths.borrow().clone();
+        #[allow(clippy::expect_used)] // weak_self is set in new() before render
         let weak = self
             .weak_self
             .borrow()

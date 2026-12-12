@@ -493,8 +493,8 @@ impl ShaderTextureBinding {
                     .values()
                     .map(|img| {
                         let sz = img.size(0);
-                        (sz.width.0.max(0) as usize)
-                            .saturating_mul(sz.height.0.max(0) as usize)
+                        (usize::try_from(sz.width.0.max(0)).unwrap_or(0))
+                            .saturating_mul(usize::try_from(sz.height.0.max(0)).unwrap_or(0))
                             .saturating_mul(4)
                     })
                     .sum();
@@ -526,8 +526,8 @@ impl ShaderTextureBinding {
             return Err(ShaderError::UnsupportedTextureFormat);
         };
         let size = image.size(0);
-        let width = size.width.0.max(0) as u32;
-        let height = size.height.0.max(0) as u32;
+        let width = u32::try_from(size.width.0.max(0)).unwrap_or(0);
+        let height = u32::try_from(size.height.0.max(0)).unwrap_or(0);
         if width == 0 || height == 0 {
             return Err(ShaderError::UnsupportedTextureFormat);
         }
@@ -595,7 +595,7 @@ impl ShaderUniform {
             ShaderUniform::Vec2(v) => out[0] = [v[0], v[1], 0.0, 0.0],
             ShaderUniform::Vec3(v) => out[0] = [v[0], v[1], v[2], 0.0],
             ShaderUniform::Vec4(v) => out[0] = v,
-            ShaderUniform::Int(v) => out[0] = [f32::from_bits(v as u32), 0.0, 0.0, 0.0],
+            ShaderUniform::Int(v) => out[0] = [f32::from_bits(v.cast_unsigned()), 0.0, 0.0, 0.0],
             ShaderUniform::UInt(v) => out[0] = [f32::from_bits(v), 0.0, 0.0, 0.0],
             ShaderUniform::Bool(v) => out[0] = [if v { 1.0 } else { 0.0 }, 0.0, 0.0, 0.0],
             ShaderUniform::Color(c) => {
@@ -1253,8 +1253,8 @@ pub fn registered_texture_stats() -> (usize, usize) {
             .values()
             .map(|img| {
                 let sz = img.size(0);
-                (sz.width.0.max(0) as usize)
-                    .saturating_mul(sz.height.0.max(0) as usize)
+                (usize::try_from(sz.width.0.max(0)).unwrap_or(0))
+                    .saturating_mul(usize::try_from(sz.height.0.max(0)).unwrap_or(0))
                     .saturating_mul(4)
             })
             .sum();

@@ -623,7 +623,7 @@ mod tests {
                 "duplicate role {}",
                 role.name()
             );
-            assert!(!role.name().is_empty());
+            assert_ne!(role.name(), "");
         }
         assert_eq!(SemanticColor::ALL.last(), Some(&SemanticColor::Shadow));
     }

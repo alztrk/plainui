@@ -257,6 +257,7 @@ impl Render for EditableTextState {
         let editing = core.editing.get();
         let read_only = core.read_only.get();
         if editing {
+            #[allow(clippy::expect_used)] // weak_self is set in new() before render
             let weak = core
                 .weak_self
                 .borrow()
@@ -284,6 +285,7 @@ impl Render for EditableTextState {
             return column.into_any_element();
         }
         let value = core.value.borrow().clone();
+        #[allow(clippy::expect_used)] // weak_self is set in new() before render
         let weak = core
             .weak_self
             .borrow()

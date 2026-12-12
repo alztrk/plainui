@@ -170,6 +170,7 @@ impl Easing {
     /// Output may overshoot [0, 1] for back/elastic curves — that is
     /// the point of those curves; scalar consumers clamp as needed.
     #[must_use]
+    #[allow(clippy::too_many_lines, clippy::float_cmp)] // easing curve table in one match; exact 0.0/1.0 endpoint checks after clamping t to [0, 1]
     pub fn eval(self, t: f32) -> f32 {
         let t = sanitize(t).clamp(0.0, 1.0);
         match self {

@@ -7,6 +7,7 @@ use toml::Value as TomlValue;
 
 use super::values::*;
 
+#[allow(clippy::too_many_lines)] // style-key dispatch table in one pass over the listed keys
 pub(super) fn style_from_keys(
     values: &mut HashMap<String, TomlValue>,
     prefix: &str,
@@ -14,6 +15,8 @@ pub(super) fn style_from_keys(
     let mut style = Style::new();
     for key in direct_keys(values, prefix) {
         let path = format!("{prefix}{key}");
+        #[allow(clippy::expect_used)]
+        // `path` was just listed by direct_keys, so the key is present
         let value = take(values, &path).expect("key listed");
         match key.as_str() {
             "background" => style = style.bg(want_color(&value, &path)?),
@@ -506,6 +509,7 @@ pub(super) fn style_from_keys(
     Ok(style)
 }
 
+#[allow(clippy::cast_possible_truncation)] // TOML numbers are narrowed to the f32 px/value domain by design
 pub(super) fn num(value: &TomlValue, path: &str) -> Result<f32> {
     let v = value
         .as_float()
@@ -598,6 +602,7 @@ pub(super) fn style_length_from_value(
 }
 
 /// Signed number (margins/insets may be negative).
+#[allow(clippy::cast_possible_truncation)] // TOML numbers are narrowed to the f32 px/value domain by design
 pub(super) fn num_signed(value: &TomlValue, path: &str) -> Result<f32> {
     let v = value
         .as_float()

@@ -599,6 +599,7 @@ impl Default for Breadcrumb {
 impl IntoElement for Breadcrumb {
     type Element = AnyElement;
 
+    #[allow(clippy::too_many_lines)] // item/overflow assembly + keyboard wiring in one pass
     fn into_element(self) -> AnyElement {
         enum BreadcrumbSlot {
             Item(usize),

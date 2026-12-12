@@ -456,6 +456,8 @@ pub struct DataTable {
     /// `None` = unset (fall back to `selected`);
     /// `Some(global)` = driven by global index (`Some(None)`
     /// explicitly clears, overriding `selected`).
+    #[allow(clippy::option_option)]
+    // tri-state: unset (fall back) / explicitly cleared / global index
     selected_global: Option<Option<usize>>,
     on_select_global: Option<DataTableSelectGlobalHandler>,
     handle: Option<DataTableHandle>,
@@ -841,6 +843,7 @@ impl DataTable {
 impl IntoElement for DataTable {
     type Element = AnyElement;
 
+    #[allow(clippy::too_many_lines)] // header/row assembly + selection wiring in one pass
     fn into_element(mut self) -> AnyElement {
         let theme = resolve_theme(self.theme.clone());
         let tokens = theme.tokens.clone();
@@ -955,7 +958,7 @@ impl IntoElement for DataTable {
             );
             cell_info.name = Some(label.into());
             cell_info.grid_row = Some(-1);
-            cell_info.grid_column = Some(column_ix as i32);
+            cell_info.grid_column = Some(i32::try_from(column_ix).unwrap_or(i32::MAX));
             cell_info.grid_row_span = Some(1);
             cell_info.grid_column_span = Some(1);
             // Own semantic surface: a sortable header cell

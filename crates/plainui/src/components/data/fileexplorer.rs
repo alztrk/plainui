@@ -182,7 +182,10 @@ pub fn format_file_size(bytes: u64) -> String {
 /// epoch render as `—`.
 #[must_use]
 pub fn format_file_time(time: SystemTime) -> String {
-    let Ok(secs) = time.duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64) else {
+    let Ok(secs) = time
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs().cast_signed())
+    else {
         return "—".to_string();
     };
     let days = secs.div_euclid(86_400);
@@ -792,6 +795,7 @@ const TILE_HEIGHT: f32 = 96.0;
 impl IntoElement for FileExplorer {
     type Element = AnyElement;
 
+    #[allow(clippy::too_many_lines)] // toolbar/header/row assembly + selection wiring in one pass
     fn into_element(mut self) -> AnyElement {
         let toolbar_slot = self.toolbar_slot.take();
         let entry_renderer = self.entry_renderer.clone();
@@ -871,7 +875,7 @@ impl IntoElement for FileExplorer {
             let mut cell_info = AccessibilityInfo::for_role(SemanticRole::GridCell);
             cell_info.name = Some((*label).into());
             cell_info.grid_row = Some(-1);
-            cell_info.grid_column = Some(column_ix as i32);
+            cell_info.grid_column = Some(i32::try_from(column_ix).unwrap_or(i32::MAX));
             cell_info.grid_row_span = Some(1);
             cell_info.grid_column_span = Some(1);
             header = header.child(wrap_accessible(cell.into_any_element(), cell_info, None));
@@ -1098,7 +1102,7 @@ impl IntoElement for FileExplorer {
                 });
             }
             let mut row_info = AccessibilityInfo::for_role(SemanticRole::GridRow);
-            row_info.grid_row = Some(row_ix as i32);
+            row_info.grid_row = Some(i32::try_from(row_ix).unwrap_or(i32::MAX));
             row_info.grid_row_span = Some(1);
             row_info.grid_column_span = Some(1);
             row_info.selected = Some(is_selected);
@@ -1231,8 +1235,9 @@ impl IntoElement for FileExplorer {
             let ring = colors.focus_ring;
             column = column.focus(move |style| style.border_color(ring));
         }
-        if self.focus_handle.is_some() && on_select.is_some() {
-            let handler = on_select.clone().unwrap();
+        if let Some(handler) = on_select.clone()
+            && self.focus_handle.is_some()
+        {
             column = column.on_key_down(move |event: &KeyDownEvent, window, cx| {
                 let next = match event.keystroke.key.as_str() {
                     "down" => Some(selected.unwrap_or(0).saturating_add(1)),

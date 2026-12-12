@@ -161,10 +161,14 @@ impl HotkeyInputState {
         self
     }
 
-    fn record(&self, formatted: String, window: &mut Window, cx: &mut App) {
-        (*self.binding.borrow_mut()).clone_from(&formatted);
+    fn record(&self, formatted: &str, window: &mut Window, cx: &mut App) {
+        {
+            let mut binding = self.binding.borrow_mut();
+            binding.clear();
+            binding.push_str(formatted);
+        }
         if let Some(handler) = &*self.on_change.borrow() {
-            handler(&formatted, window, cx);
+            handler(formatted, window, cx);
         }
     }
 }
@@ -224,7 +228,7 @@ impl Render for HotkeyInputState {
                 }
                 let key = event.keystroke.key.as_str();
                 if key == "escape" || key == "backspace" || key == "delete" {
-                    this.record(String::new(), window, cx);
+                    this.record("", window, cx);
                     cx.notify();
                     window.prevent_default();
                     return;
@@ -233,7 +237,7 @@ impl Render for HotkeyInputState {
                     return;
                 }
                 let formatted = format_hotkey(event);
-                this.record(formatted, window, cx);
+                this.record(&formatted, window, cx);
                 cx.notify();
                 window.prevent_default();
             }))

@@ -411,6 +411,7 @@ impl Badge {
 impl IntoElement for Badge {
     type Element = AnyElement;
 
+    #[allow(clippy::too_many_lines)] // badge/dot assembly + a11y wiring in one pass
     fn into_element(self) -> AnyElement {
         let comp_id = self.identity.clone();
         let mut a11y_info = self.accessibility.clone();

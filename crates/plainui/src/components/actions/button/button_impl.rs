@@ -799,6 +799,7 @@ pub(super) fn button_semantic_handler(
 impl IntoElement for Button {
     type Element = AnyElement;
 
+    #[allow(clippy::too_many_lines)] // label/icon/state assembly + handler wiring in one pass
     fn into_element(self) -> AnyElement {
         let button_id = self.id.clone();
         let motion_cfg = self.motion;

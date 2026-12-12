@@ -671,6 +671,7 @@ impl Rating {
 impl IntoElement for Rating {
     type Element = AnyElement;
 
+    #[allow(clippy::too_many_lines)] // star/row assembly + pointer/keyboard wiring in one pass
     fn into_element(self) -> AnyElement {
         let comp_id = self.id.clone();
         let effective = self.effective_value();
@@ -680,7 +681,7 @@ impl IntoElement for Rating {
 
         let mut a11y_info = self.accessibility.clone();
         a11y_info.value_min = Some(0.0);
-        a11y_info.value_max = Some(f64::from(max as u32));
+        a11y_info.value_max = Some(f64::from(u32::try_from(max).unwrap_or(u32::MAX)));
         a11y_info.value_now = Some(f64::from(effective));
         a11y_info.value_text = Some(format!("{effective} of {max} stars").into());
         a11y_info.disabled = self.disabled;

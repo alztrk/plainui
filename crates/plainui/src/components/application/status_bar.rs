@@ -98,6 +98,7 @@ impl StatusBar {
 
     /// Apply a reusable [`StatusBarConfig`]: only set fields apply.
     #[must_use]
+    #[allow(clippy::needless_pass_by_value)] // builder consumes config by value by design
     pub fn config(mut self, config: StatusBarConfig) -> StatusBar {
         if let Some(v) = config.size {
             self.size = v;

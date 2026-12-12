@@ -201,9 +201,11 @@ impl TransferListState {
 }
 
 impl Render for TransferListState {
+    #[allow(clippy::too_many_lines)] // dual-list panels assembly in one pass
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = resolve_theme(self.theme.borrow().clone());
         let tokens = theme.tokens.clone();
+        #[allow(clippy::expect_used)] // weak_self is set in new() before render
         let weak = self
             .weak_self
             .borrow()

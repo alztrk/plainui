@@ -9,7 +9,7 @@ use gpui::{
 };
 use std::rc::Rc;
 
-use super::button::*;
+use super::button_impl::*;
 use super::core_render::*;
 use super::core_types::*;
 use super::*;
@@ -112,6 +112,7 @@ impl IconButton {
     /// (not `Solid`), and there is no shared applier for a non-`Button`
     /// struct — so no mapping is invented here.
     #[must_use]
+    #[allow(clippy::needless_pass_by_value)] // builder consumes config by value by design (config-builder pattern)
     pub fn config(mut self, config: ButtonConfig) -> IconButton {
         if let Some(variant) = config.variant {
             self.variant = variant;

@@ -42,6 +42,7 @@ pub enum Slot {
 
 /// Component state snapshot passed to state-factory slots.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[allow(clippy::struct_excessive_bools)] // independent interaction-state flags
 pub struct SlotContext {
     /// Hovered.
     pub hovered: bool,

@@ -345,6 +345,7 @@ impl Form {
 
     /// Register a field (builder form).
     #[must_use]
+    #[allow(clippy::should_implement_trait)] // builder-style registration, not std `Add` arithmetic
     pub fn add<F>(self, field: F) -> Form
     where
         F: FormFieldLike,

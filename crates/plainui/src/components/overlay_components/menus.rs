@@ -634,6 +634,11 @@ impl<V> Default for DropdownMenu<V> {
     }
 }
 
+#[allow(
+    clippy::too_many_lines,
+    clippy::too_many_arguments,
+    clippy::large_types_passed_by_value
+)] // assembly in one pass; effect moves into the static closure
 fn menu_content_builder<V>(
     items: Vec<MenuItem<V>>,
     on_select: Option<MenuSelectHandler<V>>,
@@ -916,6 +921,7 @@ where
                         // Submenu layer anchored to this row (included
                         // only while this item is the open submenu).
                         if has_submenu && ctx.submenu_index == Some(index) {
+                            #[allow(clippy::expect_used)] // guarded by has_submenu above
                             let submenu = item.submenu.take().expect("submenu present");
                             let sub_builder = menu_content_builder_taken(
                                 *submenu,
@@ -1020,7 +1026,9 @@ where
                                 true
                             }
                             "end" => {
-                                actions_key.set_menu_index(window, *enabled.last().unwrap());
+                                if let Some(last) = enabled.last() {
+                                    actions_key.set_menu_index(window, *last);
+                                }
                                 true
                             }
                             "pageup" => {
@@ -1050,8 +1058,10 @@ where
                                 true
                             }
                             _ => {
-                                if typeahead_flag && key.chars().count() == 1 {
-                                    let ch = key.chars().next().unwrap();
+                                if typeahead_flag
+                                    && key.chars().count() == 1
+                                    && let Some(ch) = key.chars().next()
+                                {
                                     let labels: Vec<(usize, String)> = enabled
                                         .iter()
                                         .map(|&i| (i, entries_key[i].label_lower.clone()))

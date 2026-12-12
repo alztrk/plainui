@@ -444,6 +444,7 @@ impl Default for Drawer {
 impl IntoElement for Drawer {
     type Element = gpui::AnyElement;
 
+    #[allow(clippy::too_many_lines)] // drawer surface assembly in one pass
     fn into_element(self) -> gpui::AnyElement {
         let header = slot_cell(self.header);
         let body = slot_cell(self.body);

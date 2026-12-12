@@ -613,6 +613,7 @@ impl DockLayoutHandle {
     ///
     /// Returns the [`PersistenceError`] from [`save_layout_docks`] if the
     /// snapshot cannot be stored.
+    #[allow(clippy::needless_pass_by_value)] // shared Rc store handle passed by value
     pub fn persist(
         &self,
         store: Rc<dyn PersistStore>,
@@ -766,6 +767,7 @@ fn clamp_float_position(
 /// `dock: zone.edge_side()`) once and fire `on_dock_drop`;
 /// on a miss keep the existing floating save. The binding
 /// dedupes repeat writes.
+#[allow(clippy::too_many_arguments)] // shared drag-end context mirrors the mouse handlers
 fn finish_float_drag(
     persist: Option<&LayoutDockPersistence>,
     dock: Option<EdgeSide>,
@@ -966,6 +968,7 @@ impl Render for DockEdgeDragGhost {
 }
 
 /// Dockable panel chrome (title bar + content + optional resize edge).
+#[allow(clippy::struct_excessive_bools)] // independent chrome flags
 pub struct DockablePanel {
     id: ElementId,
     theme: Option<Theme>,
@@ -1048,6 +1051,7 @@ impl DockablePanel {
 
     /// Apply a reusable [`DockablePanelConfig`]: only set fields apply.
     #[must_use]
+    #[allow(clippy::needless_pass_by_value)] // builder consumes config by value by design
     pub fn config(mut self, config: DockablePanelConfig) -> DockablePanel {
         if let Some(v) = config.pinned {
             self.pinned = v;
@@ -1432,6 +1436,7 @@ impl DockablePanel {
 impl IntoElement for DockablePanel {
     type Element = AnyElement;
 
+    #[allow(clippy::too_many_lines)] // dock layout assembly + wiring in one pass
     fn into_element(mut self) -> AnyElement {
         let theme = resolve_theme(self.theme.clone());
         let tokens = &theme.tokens;

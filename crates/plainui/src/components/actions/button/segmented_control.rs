@@ -397,6 +397,7 @@ impl SegmentedControl {
 impl IntoElement for SegmentedControl {
     type Element = AnyElement;
 
+    #[allow(clippy::too_many_lines)] // segment assembly + selection/keyboard wiring in one pass
     fn into_element(self) -> AnyElement {
         let mut a11y_info = self.accessibility.clone();
         a11y_info.selection_required = true;

@@ -777,6 +777,7 @@ fn normalize_pair(
 
 /// Move thumb `thumb` (0 = low, 1 = high) to `value` (snapped,
 /// clamped against the other thumb so thumbs never cross).
+#[allow(clippy::too_many_arguments)] // thumb-move bounds bundle mirrors normalize_pair
 fn move_thumb(
     min: f32,
     max: f32,
@@ -812,6 +813,7 @@ fn move_thumb(
 /// so the pair keeps its shape and distance, clamped inside
 /// `[min, max]` and re-normalized against step/distance
 /// policies at the end.
+#[allow(clippy::too_many_arguments)] // range-move bounds bundle mirrors normalize_pair
 fn move_range(
     min: f32,
     max: f32,

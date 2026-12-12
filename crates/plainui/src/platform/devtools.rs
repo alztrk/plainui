@@ -39,7 +39,7 @@ thread_local! {
 pub fn measure<R>(name: impl Into<String>, f: impl FnOnce() -> R) -> R {
     let start = Instant::now();
     let result = f();
-    let micros = start.elapsed().as_micros() as u64;
+    let micros = u64::try_from(start.elapsed().as_micros()).unwrap_or(u64::MAX);
     PERF_SAMPLES.with(|samples| {
         let mut samples = samples.borrow_mut();
         samples.push_back(PerfSample {

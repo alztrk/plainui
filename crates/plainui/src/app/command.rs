@@ -369,6 +369,7 @@ impl CommandRegistry {
     ///
     /// Panics if a command's key-context predicate cannot be parsed, or a
     /// keybinding that passed validation cannot be loaded by GPUI.
+    #[allow(clippy::unwrap_used)] // documented # Panics: context was validated at registration
     pub fn bind_keys(&self, cx: &mut App) -> Vec<String> {
         let mut skipped = Vec::new();
         let mut bindings: Vec<KeyBinding> = Vec::new();

@@ -226,6 +226,7 @@ impl Element for AnchoredLayer {
         None
     }
 
+    #[allow(clippy::too_many_lines)] // measure + placement in one pass
     fn request_layout(
         &mut self,
         id: Option<&GlobalElementId>,
@@ -360,6 +361,7 @@ impl Element for AnchoredLayer {
         )
     }
 
+    #[allow(clippy::too_many_lines)] // positioning + subtree prepaint in one pass
     fn prepaint(
         &mut self,
         id: Option<&GlobalElementId>,
@@ -748,6 +750,7 @@ impl Element for AnchoredLayer {
         hitbox
     }
 
+    #[allow(clippy::too_many_lines)] // subtree paint + hitbox in one pass
     fn paint(
         &mut self,
         id: Option<&GlobalElementId>,

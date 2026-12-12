@@ -153,6 +153,7 @@ impl SplitPanel {
 
     /// Apply a reusable [`SplitPanelConfig`]: only set fields apply.
     #[must_use]
+    #[allow(clippy::needless_pass_by_value)] // builder consumes config by value by design
     pub fn config(mut self, config: SplitPanelConfig) -> SplitPanel {
         if let Some(v) = config.orientation {
             self.orientation = v;
@@ -326,6 +327,7 @@ impl IntoElement for SplitPanel {
         // only with a registered handler and a retained
         // binding whose cached value differs from the ratio
         // being rendered. The binding dedupes the store write.
+        #[allow(clippy::float_cmp)] // exact compare is the change detector (persist dedupe)
         if let Some(handler) = &self.on_ratio_change
             && let Some(persist) = &self.ratio_persist
             && persist

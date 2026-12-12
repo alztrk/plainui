@@ -446,16 +446,16 @@ impl VectorPath {
     #[must_use]
     pub fn cubic_to(
         mut self,
-        ca_x: f32,
-        ca_y: f32,
-        cb_x: f32,
-        cb_y: f32,
+        control_start_horizontal: f32,
+        control_start_vertical: f32,
+        control_end_horizontal: f32,
+        control_end_vertical: f32,
         x: f32,
         y: f32,
     ) -> VectorPath {
         self.commands.push(PathCmd::CubicTo {
-            control_a: Vec2::new(ca_x, ca_y),
-            control_b: Vec2::new(cb_x, cb_y),
+            control_a: Vec2::new(control_start_horizontal, control_start_vertical),
+            control_b: Vec2::new(control_end_horizontal, control_end_vertical),
             end: Vec2::new(x, y),
         });
         self
@@ -760,13 +760,13 @@ fn quadratic_point(from: Vec2, control: Vec2, to: Vec2, t: f32) -> Vec2 {
     a + (b - a) * t
 }
 
-fn cubic_point(from: Vec2, control_a: Vec2, control_b: Vec2, to: Vec2, t: f32) -> Vec2 {
-    let a = from + (control_a - from) * t;
-    let b = control_a + (control_b - control_a) * t;
-    let c = control_b + (to - control_b) * t;
-    let d = a + (b - a) * t;
-    let e = b + (c - b) * t;
-    d + (e - d) * t
+fn cubic_point(from: Vec2, control_a: Vec2, control_b: Vec2, to: Vec2, factor: f32) -> Vec2 {
+    let pa = from + (control_a - from) * factor;
+    let pb = control_a + (control_b - control_a) * factor;
+    let pc = control_b + (to - control_b) * factor;
+    let pd = pa + (pb - pa) * factor;
+    let pe = pb + (pc - pb) * factor;
+    pd + (pe - pd) * factor
 }
 
 /// Walk flattened segments (curves sampled, arcs = endpoint chord)
@@ -877,7 +877,7 @@ fn for_each_flattened_segment<F: FnMut(Vec2, Vec2)>(
 /// Paint callback: draw with the painter (local coords), the
 /// canvas bounds, and the app context.
 pub type CanvasPaintFn =
-    Rc<dyn for<'a, 'w> Fn(&mut CanvasPainter<'w>, Bounds<Pixels>, &mut App) + 'static>;
+    Rc<dyn for<'w> Fn(&mut CanvasPainter<'w>, Bounds<Pixels>, &mut App) + 'static>;
 
 /// Local-coordinate painter over a GPUI window/canvas bounds.
 ///
@@ -1082,6 +1082,8 @@ impl CanvasPainter<'_> {
             return;
         }
         let sweep = end_degrees - start_degrees;
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        // sweep > 0 checked above; the cast saturates and is clamped to 2..=720
         let steps = ((sweep / 4.0).ceil() as usize).clamp(2, 720);
         let mut points = Vec::with_capacity(steps + 1);
         for step in 0..=steps {

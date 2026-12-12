@@ -407,7 +407,7 @@ impl Chip {
 /// handler with a keyboard click event (the `Button` pattern).
 /// Without a handler it renders as the same inert glyph.
 fn render_chip_remove(
-    on_remove: Option<ChipRemoveHandler>,
+    on_remove: Option<&ChipRemoveHandler>,
     focus_handle: Option<FocusHandle>,
     label: &gpui::SharedString,
     accessible_label: Option<gpui::SharedString>,
@@ -427,7 +427,7 @@ fn render_chip_remove(
         .size(tokens.spacing(5.0))
         .rounded_token(tokens, Radius::Full)
         .child("✕");
-    let Some(handler) = on_remove.clone() else {
+    let Some(handler) = on_remove.cloned() else {
         return glyph.into_any_element();
     };
     let ring = theme.colors.focus_ring;
@@ -459,7 +459,7 @@ fn render_chip_remove(
         crate::accessibility::SemanticRole::Button,
     );
     info.name = Some(name);
-    let semantic_handler = on_remove.clone();
+    let semantic_handler = on_remove.cloned();
     crate::accessibility::wrap_accessible_with_actions(
         remove.into_any_element(),
         info,
@@ -556,7 +556,7 @@ impl IntoElement for Chip {
         row = row.child(div().child(self.label.clone()));
         if self.removable {
             row = row.child(render_chip_remove(
-                remove_handler,
+                remove_handler.as_ref(),
                 remove_focus_handle,
                 &chip_label,
                 remove_accessible_label,

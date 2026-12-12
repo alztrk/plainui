@@ -97,6 +97,11 @@ pub(super) fn role_is_control(role: SemanticRole) -> bool {
 /// live tree and publish it to GPUI's provider (Windows only;
 /// no-op elsewhere). Called once per frame from the lifecycle
 /// sweep; the platform setter compares before storing.
+#[allow(
+    clippy::too_many_lines,
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap
+)] // one-pass snapshot build; UTF-16 offset is bounded by the text length and fits i32
 pub(crate) fn sync_uia_snapshot(window: &mut Window) {
     // Semantic-action dispatch works on every platform (UIA is
     // just one caller); install once per window.

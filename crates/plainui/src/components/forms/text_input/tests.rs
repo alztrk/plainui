@@ -1,7 +1,7 @@
 //! tests (split from `text_input.rs`; see the parent module docs).
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::float_cmp)]
+#[allow(clippy::expect_used, clippy::float_cmp, clippy::module_inception)] // test-module convention
 mod tests {
     use super::super::paint::TextPaintElement;
     use super::super::*;

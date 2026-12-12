@@ -319,10 +319,12 @@ fn civil_from_days(days: i64) -> (i32, u32, u32) {
     let y = yoe + era * 400;
     let doy = doe - (365 * yoe + yoe / 4 - yoe / 100); // [0, 365]
     let mp = (5 * doy + 2) / 153; // [0, 11]
-    let day = (doy - (153 * mp + 2) / 5 + 1) as u32; // [1, 31]
-    let month = if mp < 10 { mp + 3 } else { mp - 9 } as u32; // [1, 12]
+    let day = u32::try_from(doy - (153 * mp + 2) / 5 + 1).unwrap_or(1); // [1, 31]
+    let month = u32::try_from(if mp < 10 { mp + 3 } else { mp - 9 }).unwrap_or(1); // [1, 12]
     let year = if month <= 2 { y + 1 } else { y };
-    (year as i32, month, day)
+    #[allow(clippy::cast_possible_truncation)] // supported dates keep the year inside i32
+    let year_i32 = year as i32;
+    (year_i32, month, day)
 }
 
 /// A calendar date (proleptic Gregorian). Fields are public; use
@@ -375,7 +377,9 @@ impl PlainDate {
     pub fn today() -> PlainDate {
         let days = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| (d.as_secs() / 86_400) as i64);
+            .map_or(0, |d| {
+                i64::try_from(d.as_secs() / 86_400).unwrap_or(i64::MAX)
+            });
         PlainDate::from_epoch_days(days)
     }
 
@@ -422,7 +426,7 @@ impl PlainDate {
     #[must_use]
     pub fn weekday(self) -> Weekday {
         let index = (self.to_epoch_days().rem_euclid(7) + 3) % 7;
-        Weekday::from_index(index as u32)
+        Weekday::from_index(u32::try_from(index).unwrap_or_default()) // index in [0, 6]
     }
 
     /// This date shifted by `days` (negative = backwards), crossing
@@ -438,8 +442,10 @@ impl PlainDate {
     #[must_use]
     pub fn add_months(self, months: i32) -> PlainDate {
         let total = i64::from(self.year) * 12 + i64::from(self.month - 1) + i64::from(months);
+        #[allow(clippy::cast_possible_truncation)]
+        // validated years + i32 month shift stay inside i32
         let year = total.div_euclid(12) as i32;
-        let month = (total.rem_euclid(12) + 1) as u32;
+        let month = u32::try_from(total.rem_euclid(12) + 1).unwrap_or(1); // [1, 12]
         let day = self.day.min(days_in_month(year, month));
         PlainDate { year, month, day }
     }
@@ -622,7 +628,7 @@ impl PlainTime {
     #[must_use]
     pub fn add_seconds(self, seconds: i64) -> PlainTime {
         let total = (i64::from(self.to_seconds()) + seconds).rem_euclid(86_400);
-        PlainTime::from_seconds_wrapping(total as u32)
+        PlainTime::from_seconds_wrapping(u32::try_from(total).unwrap_or_default()) // total in [0, 86_400)
     }
 
     /// This time shifted by `minutes`, wrapping around midnight.
@@ -1453,10 +1459,10 @@ fn render_calendar(core: CalCore) -> Stateful<Div> {
         CalendarView::Year => {
             let decade_start = month.year - month.year.rem_euclid(10);
             let mut yg = div().flex().flex_col().gap(tokens.spacing(1.0));
-            for row_i in 0..4_u32 {
+            for row_i in 0..4_i32 {
                 let mut r = div().flex().flex_row().gap(tokens.spacing(1.0));
-                for col_i in 0..3_u32 {
-                    let y = decade_start - 1 + (row_i * 3 + col_i) as i32;
+                for col_i in 0..3_i32 {
+                    let y = decade_start - 1 + row_i * 3 + col_i;
                     let first = PlainDate {
                         year: y,
                         month: 1,
@@ -1709,14 +1715,14 @@ fn clamp_date(date: PlainDate, min: Option<PlainDate>, max: Option<PlainDate>) -
 /// Wrap a user month-change handler so an uncontrolled handle is
 /// updated first (mirrors the `Select` uncontrolled pattern).
 fn wrap_month_for_cal(
-    handle: Option<CalendarHandle>,
-    user: Option<DateMonthChangeHandler>,
+    handle: Option<&CalendarHandle>,
+    user: Option<&DateMonthChangeHandler>,
 ) -> Option<DateMonthChangeHandler> {
-    match (&handle, &user) {
+    match (handle, user) {
         (None, None) => None,
         (Some(h), user) => {
             let h = h.clone();
-            let user = user.clone();
+            let user = user.cloned();
             Some(Rc::new(move |month, window, cx| {
                 h.0.borrow_mut().month = month.first_of_month();
                 if let Some(u) = &user {
@@ -1725,19 +1731,19 @@ fn wrap_month_for_cal(
                 crate::motion::request_frame_coalesced(window);
             }))
         }
-        (None, user) => user.clone(),
+        (None, user) => user.cloned(),
     }
 }
 
 fn wrap_focus_for_cal(
-    handle: Option<CalendarHandle>,
-    user: Option<DateFocusChangeHandler>,
+    handle: Option<&CalendarHandle>,
+    user: Option<&DateFocusChangeHandler>,
 ) -> Option<DateFocusChangeHandler> {
-    match (&handle, &user) {
+    match (handle, user) {
         (None, None) => None,
         (Some(h), user) => {
             let h = h.clone();
-            let user = user.clone();
+            let user = user.cloned();
             Some(Rc::new(move |date, window, cx| {
                 {
                     let mut state = h.0.borrow_mut();
@@ -1750,7 +1756,7 @@ fn wrap_focus_for_cal(
                 crate::motion::request_frame_coalesced(window);
             }))
         }
-        (None, user) => user.clone(),
+        (None, user) => user.cloned(),
     }
 }
 
@@ -1780,14 +1786,14 @@ fn wrap_view_for_cal(
 }
 
 fn wrap_commit_for_cal(
-    handle: Option<CalendarHandle>,
-    user: Option<DateSelectHandler>,
+    handle: Option<&CalendarHandle>,
+    user: Option<&DateSelectHandler>,
 ) -> Option<DateSelectHandler> {
-    match (&handle, &user) {
+    match (handle, user) {
         (None, None) => None,
         (Some(h), user) => {
             let h = h.clone();
-            let user = user.clone();
+            let user = user.cloned();
             Some(Rc::new(move |date, window, cx| {
                 h.0.borrow_mut().set_value(Some(date));
                 if let Some(u) = &user {
@@ -1796,7 +1802,7 @@ fn wrap_commit_for_cal(
                 crate::motion::request_frame_coalesced(window);
             }))
         }
-        (None, user) => user.clone(),
+        (None, user) => user.cloned(),
     }
 }
 
@@ -2207,10 +2213,11 @@ impl IntoElement for Calendar {
         };
         let focused = clamp_date(focused, self.min_date, self.max_date);
 
-        let on_commit = wrap_commit_for_cal(self.handle.clone(), self.on_select.clone());
-        let on_month_change = wrap_month_for_cal(self.handle.clone(), self.on_month_change.clone());
+        let on_commit = wrap_commit_for_cal(self.handle.as_ref(), self.on_select.as_ref());
+        let on_month_change =
+            wrap_month_for_cal(self.handle.as_ref(), self.on_month_change.as_ref());
         let on_focus_change =
-            wrap_focus_for_cal(self.handle.clone(), self.on_focus_date_change.clone());
+            wrap_focus_for_cal(self.handle.as_ref(), self.on_focus_date_change.as_ref());
         let view_mode = if let Some(handle) = &self.handle {
             handle.0.borrow().view
         } else if let Some(view_handle) = &self.view_handle {
@@ -2284,8 +2291,8 @@ fn picker_trigger(
     disabled: bool,
     text: gpui::SharedString,
     is_placeholder: bool,
-    focus_handle: Option<FocusHandle>,
-    on_open_change: Option<PickerOpenHandler>,
+    focus_handle: Option<&FocusHandle>,
+    on_open_change: Option<&PickerOpenHandler>,
 ) -> Stateful<Div> {
     let tokens = &theme.tokens;
     let colors = &theme.colors;
@@ -2335,11 +2342,11 @@ fn picker_trigger(
                 }),
         );
 
-    if !disabled && let Some(handle) = &focus_handle {
+    if !disabled && let Some(handle) = focus_handle {
         trigger = trigger.track_focus(handle).tab_stop(true);
         let ring = colors.focus_ring;
         trigger = trigger.focus(move |style| style.border_color(ring));
-        if let Some(handler) = on_open_change.clone() {
+        if let Some(handler) = on_open_change.cloned() {
             trigger = trigger.on_key_down(move |event: &KeyDownEvent, window, cx| {
                 match event.keystroke.key.as_str() {
                     "enter" | "space" => handler(!open, window, cx),
@@ -2872,6 +2879,7 @@ impl DatePicker {
 impl IntoElement for DatePicker {
     type Element = AnyElement;
 
+    #[allow(clippy::too_many_lines)] // trigger + popover calendar assembly in one pass
     fn into_element(self) -> AnyElement {
         let theme = resolve_theme(self.theme.clone());
         let today = self.today.unwrap_or_else(PlainDate::today);
@@ -2909,9 +2917,9 @@ impl IntoElement for DatePicker {
 
         // Month/focus wrappers for the popover calendar.
         let dp_handle = self.handle.clone().map(|h| CalendarHandle(h.0.clone()));
-        let on_month_change = wrap_month_for_cal(dp_handle.clone(), self.on_month_change.clone());
+        let on_month_change = wrap_month_for_cal(dp_handle.as_ref(), self.on_month_change.as_ref());
         let on_focus_change =
-            wrap_focus_for_cal(dp_handle.clone(), self.on_focus_date_change.clone());
+            wrap_focus_for_cal(dp_handle.as_ref(), self.on_focus_date_change.as_ref());
 
         let pop_id = self.id.clone();
         let cal_id: ElementId = (pop_id.clone(), "calendar").into();
@@ -2991,8 +2999,8 @@ impl IntoElement for DatePicker {
             self.disabled,
             text,
             is_placeholder,
-            self.focus_handle.clone(),
-            self.on_open_change.clone(),
+            self.focus_handle.as_ref(),
+            self.on_open_change.as_ref(),
         );
         let trigger = self.styles.apply_all(trigger, &theme, self.disabled);
 
@@ -3445,6 +3453,7 @@ fn time_column(
 impl IntoElement for TimePicker {
     type Element = AnyElement;
 
+    #[allow(clippy::too_many_lines)] // trigger + popover time-list assembly in one pass
     fn into_element(self) -> AnyElement {
         let theme = resolve_theme(self.theme.clone());
         let value = match &self.handle {
@@ -3583,8 +3592,8 @@ impl IntoElement for TimePicker {
             self.disabled,
             text,
             is_placeholder,
-            self.focus_handle.clone(),
-            self.on_open_change.clone(),
+            self.focus_handle.as_ref(),
+            self.on_open_change.as_ref(),
         );
         let trigger = self.styles.apply_all(trigger, &theme, self.disabled);
 
@@ -4081,6 +4090,7 @@ impl DateRangePicker {
 impl IntoElement for DateRangePicker {
     type Element = AnyElement;
 
+    #[allow(clippy::too_many_lines)] // trigger + popover range-calendar assembly in one pass
     fn into_element(self) -> AnyElement {
         let theme = resolve_theme(self.theme.clone());
         let today = self.today.unwrap_or_else(PlainDate::today);
@@ -4349,8 +4359,8 @@ impl IntoElement for DateRangePicker {
             self.disabled,
             text,
             is_placeholder,
-            self.focus_handle.clone(),
-            self.on_open_change.clone(),
+            self.focus_handle.as_ref(),
+            self.on_open_change.as_ref(),
         );
         let trigger = self.styles.apply_all(trigger, &theme, self.disabled);
 

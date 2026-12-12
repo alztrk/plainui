@@ -541,6 +541,7 @@ impl Default for CommandPalette {
 impl IntoElement for CommandPalette {
     type Element = gpui::AnyElement;
 
+    #[allow(clippy::too_many_lines)] // trigger + palette panel assembly in one pass
     fn into_element(mut self) -> gpui::AnyElement {
         let theme = resolve_theme(self.theme.clone());
         let trigger_el = if self.trigger.is_empty() {

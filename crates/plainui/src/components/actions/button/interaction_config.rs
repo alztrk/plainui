@@ -2,7 +2,7 @@
 
 use gpui::{App, ClickEvent, Window};
 
-use super::button::*;
+use super::button_impl::*;
 use super::icon_button::*;
 use super::toggle::*;
 use super::*;

@@ -207,7 +207,7 @@ struct NoticeParts {
 /// `Dismiss` actions run the same `on_close` path with a
 /// keyboard click event.
 fn render_close_button(
-    on_close: Option<NoticeHandler>,
+    on_close: Option<&NoticeHandler>,
     focus_handle: Option<FocusHandle>,
     accessible_label: Option<gpui::SharedString>,
     identity: Option<ElementId>,
@@ -223,7 +223,7 @@ fn render_close_button(
         .rounded_token(tokens, Radius::Sm)
         .text_color(theme.colors.get(SemanticColor::MutedForeground))
         .child(Icon::new(IconKind::X).size_px(tokens.icon_size(crate::tokens::IconSize::Sm)));
-    let Some(handler) = on_close.clone() else {
+    let Some(handler) = on_close.cloned() else {
         return glyph.into_any_element();
     };
     let base_id: ElementId = identity.unwrap_or_else(|| ElementId::from("plainui-alert-close"));
@@ -369,7 +369,7 @@ fn render_notice(mut parts: NoticeParts, theme: &Theme) -> gpui::Div {
 
     if closable {
         outer = outer.child(render_close_button(
-            close_handler,
+            close_handler.as_ref(),
             close_focus_handle,
             close_accessible_label,
             close_identity,
@@ -379,12 +379,13 @@ fn render_notice(mut parts: NoticeParts, theme: &Theme) -> gpui::Div {
     outer
 }
 
+#[allow(clippy::too_many_arguments, clippy::large_types_passed_by_value)] // wrap pipeline inputs; styles/effect are consumed downstream (apply_all / wrap_config_motion_effect), caller moves owned config
 fn wrap_notice(
     element: gpui::Div,
     styles: StyleProps,
     theme: &Theme,
     comp_theme: Option<Theme>,
-    comp_id: Option<ElementId>,
+    comp_id: Option<&ElementId>,
     motion: Option<(
         crate::motion::AnimationConfig,
         crate::motion::AnimationTrigger,
@@ -401,7 +402,7 @@ fn wrap_notice(
     crate::accessibility::wrap_accessible(
         crate::motion::wrap_config_motion_effect(
             styles.apply_all(element, theme, false).into_any_element(),
-            comp_id.as_ref(),
+            comp_id,
             motion,
             effect,
             comp_theme,
@@ -752,7 +753,7 @@ impl IntoElement for Alert {
             self.styles,
             &theme,
             comp_theme,
-            comp_id,
+            comp_id.as_ref(),
             motion_cfg,
             effect_cfg,
             info,
@@ -1093,7 +1094,7 @@ impl IntoElement for Banner {
             self.styles,
             &theme,
             comp_theme,
-            comp_id,
+            comp_id.as_ref(),
             motion_cfg,
             effect_cfg,
             info,

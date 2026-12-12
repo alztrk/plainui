@@ -1,6 +1,7 @@
 //! tests (split from `button.rs`; see the parent module docs).
 
 #[cfg(test)]
+#[allow(clippy::module_inception)] // Rust test-module convention
 mod tests {
     use super::super::core_types::resolve;
     use super::super::*;

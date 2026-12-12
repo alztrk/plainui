@@ -261,6 +261,7 @@ pub(super) const SCROLL_LINE_STEP: f32 = 40.0;
 /// the single offset path shared by keyboard handling and the
 /// semantic actions (`ScrollTo`/`SetValue`/`Increment`/
 /// `Decrement`) of standalone scrollbars and scroll areas.
+#[allow(clippy::float_cmp)] // exact compare is the change detector (unchanged-offset shortcut)
 pub(super) fn set_scroll_amounts(
     handle: &ScrollTarget,
     orientation: ScrollOrientation,
@@ -816,7 +817,7 @@ impl GpuiElement for ScrollbarPaint {
 impl IntoElement for Scrollbar {
     type Element = AnyElement;
 
-    #[allow(clippy::too_many_lines)] // paint + pointer/drag wiring in one pass
+    #[allow(clippy::too_many_lines, clippy::cast_possible_truncation)] // paint + pointer/drag wiring in one pass; percent casts are clamped 0..=100 then scaled to a 0..=1 fraction
     fn into_element(self) -> AnyElement {
         let theme = resolve_theme(self.theme.clone());
         let thickness = self.thickness.unwrap_or_else(|| {

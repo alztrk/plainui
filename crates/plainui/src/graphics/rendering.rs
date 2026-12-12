@@ -92,6 +92,7 @@ impl Default for RenderingConfig {
 /// as seen by the Native Rendering Engine. Machine-readable form
 /// of `RENDERING_CAPABILITIES.md`.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[allow(clippy::struct_excessive_bools)] // independent renderer capability flags
 pub struct RendererCapabilities {
     /// GPU adapter description (empty when unknown/unsupported).
     pub adapter_name: String,
@@ -264,11 +265,11 @@ impl Transform2D {
 
     /// Skew by angles in degrees (x-shear, y-shear).
     #[must_use]
-    pub fn skew(shear_x_deg: f32, shear_y_deg: f32) -> Transform2D {
+    pub fn skew(horizontal_deg: f32, vertical_deg: f32) -> Transform2D {
         Transform2D {
             a: 1.0,
-            b: shear_y_deg.to_radians().tan(),
-            c: shear_x_deg.to_radians().tan(),
+            b: vertical_deg.to_radians().tan(),
+            c: horizontal_deg.to_radians().tan(),
             d: 1.0,
             e: 0.0,
             f: 0.0,
@@ -467,6 +468,7 @@ pub fn gradient_cache_bytes() -> usize {
 /// Bucket a bounds size to a raster size: longest side capped at
 /// `max_px`, aspect preserved, never zero.
 #[must_use]
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // dims are positive-finite and the scaled size is <= max_px, which fits u32
 pub fn bucket_size(width: f32, height: f32, max_px: u32) -> (u32, u32) {
     let max_px = max_px.max(1) as f32;
     let w = if width.is_finite() && width > 0.0 {
@@ -490,6 +492,7 @@ pub fn bucket_size(width: f32, height: f32, max_px: u32) -> (u32, u32) {
 /// BMP is the simplest lossless format GPUI's image pipeline
 /// decodes (`image` crate), avoiding a PNG encoder dependency.
 #[must_use]
+#[allow(clippy::cast_possible_truncation)] // BMP header size fields are u32; encoding takes their low 32 bits
 pub fn encode_bmp_bgra(rgba_top_down: &[u8], width: u32, height: u32) -> Vec<u8> {
     let row_bytes = (width as usize).saturating_mul(4);
     let pixel_bytes = row_bytes.saturating_mul(height as usize);
@@ -503,8 +506,8 @@ pub fn encode_bmp_bgra(rgba_top_down: &[u8], width: u32, height: u32) -> Vec<u8>
     out.extend_from_slice(&data_offset.to_le_bytes());
     // BITMAPINFOHEADER
     out.extend_from_slice(&40u32.to_le_bytes());
-    out.extend_from_slice(&(width as i32).to_le_bytes());
-    out.extend_from_slice(&(height as i32).to_le_bytes()); // positive = bottom-up
+    out.extend_from_slice(&width.cast_signed().to_le_bytes());
+    out.extend_from_slice(&height.cast_signed().to_le_bytes()); // positive = bottom-up
     out.extend_from_slice(&1u16.to_le_bytes()); // planes
     out.extend_from_slice(&32u16.to_le_bytes()); // bpp
     out.extend_from_slice(&0u32.to_le_bytes()); // compression = BI_RGB
@@ -534,6 +537,7 @@ pub fn encode_bmp_bgra(rgba_top_down: &[u8], width: u32, height: u32) -> Vec<u8>
 
 /// Convert an HSLA colour to RGBA8 via GPUI's colour conversion.
 #[must_use]
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // channels are clamped to 0..=1 (x255 after rounding fits u8)
 pub fn hsla_to_rgba8(color: Hsla) -> [u8; 4] {
     let rgba: gpui::Rgba = color.into();
     let to_byte =
@@ -575,6 +579,7 @@ pub struct ResourceDiagnostics {
 /// Resource diagnostics for a concrete window (estimates only;
 /// see struct docs).
 #[must_use]
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // viewport dims x scale are >= 0 (.max(0.0)) and bounded by the window size
 pub fn resource_diagnostics(window: &gpui::Window) -> ResourceDiagnostics {
     let size = window.viewport_size();
     let scale = window.scale_factor();

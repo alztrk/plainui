@@ -288,6 +288,8 @@ impl gpui::Element for TextPaintElement {
                         }
                     }
                 };
+                #[allow(clippy::float_cmp)]
+                // exact caret endpoints: any difference means the glide is still running
                 let animating = (shown - target_x).abs() > 0.01
                     || state.caret_smooth.is_some_and(|(_, from, to, started)| {
                         from != to && now.duration_since(started).as_secs_f32() * 1000.0 < ANIM_MS

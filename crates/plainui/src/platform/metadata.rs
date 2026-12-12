@@ -39,6 +39,7 @@ pub struct ComponentMetadata {
     pub semantic_actions: &'static [&'static str],
 }
 
+#[allow(clippy::too_many_arguments)] // parameters mirror ComponentMetadata fields 1:1 for the static entry table
 const fn entry(
     name: &'static str,
     module_path: &'static str,

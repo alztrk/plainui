@@ -1931,6 +1931,7 @@ impl GpuiElement for DataGridElement {
 impl IntoElement for DataGrid {
     type Element = AnyElement;
 
+    #[allow(clippy::too_many_lines, clippy::expect_used)] // grid assembly + handler wiring in one pass; frozen_n > 0 implies both frozen parts were built
     fn into_element(self) -> AnyElement {
         let theme = resolve_theme(self.theme.clone());
         let tokens = theme.tokens.clone();
@@ -2352,7 +2353,7 @@ impl IntoElement for DataGrid {
                         cell_info.description = Some("Sort focus: press Enter to sort".into());
                     }
                     cell_info.grid_row = Some(-1);
-                    cell_info.grid_column = Some(display_ix as i32);
+                    cell_info.grid_column = Some(i32::try_from(display_ix).unwrap_or(i32::MAX));
                     cell_info.grid_row_span = Some(1);
                     cell_info.grid_column_span = Some(1);
                     Some(crate::accessibility::wrap_accessible(
@@ -2671,8 +2672,13 @@ impl IntoElement for DataGrid {
                                                     crate::accessibility::SemanticRole::GridCell,
                                                 );
                                                     cell_info.name = Some(text.into());
-                                                    cell_info.grid_row = Some(row_ix as i32);
-                                                    cell_info.grid_column = Some(display_ix as i32);
+                                                    cell_info.grid_row = Some(
+                                                        i32::try_from(row_ix).unwrap_or(i32::MAX),
+                                                    );
+                                                    cell_info.grid_column = Some(
+                                                        i32::try_from(display_ix)
+                                                            .unwrap_or(i32::MAX),
+                                                    );
                                                     cell_info.grid_row_span = Some(1);
                                                     cell_info.grid_column_span = Some(1);
                                                     Some(crate::accessibility::wrap_accessible(
@@ -2757,7 +2763,7 @@ impl IntoElement for DataGrid {
                                     crate::accessibility::AccessibilityInfo::for_role(
                                         crate::accessibility::SemanticRole::GridRow,
                                     );
-                                row_info.grid_row = Some(row_ix as i32);
+                                row_info.grid_row = Some(i32::try_from(row_ix).unwrap_or(i32::MAX));
                                 row_info.grid_row_span = Some(1);
                                 row_info.grid_column_span = Some(1);
                                 row_info.selected = Some(is_selected);
@@ -2788,16 +2794,16 @@ impl IntoElement for DataGrid {
                                             // enough to support the action.
                                             match action {
                             SemanticAction::Select | SemanticAction::Invoke => {
-                                let mut handled = false;
+                                let mut selection_applied = false;
                                 if let Some(handle) = &row_handle {
                                     handle.set_selected(Some(row_ix));
-                                    handled = true;
+                                    selection_applied = true;
                                 }
                                 if let Some(handler) = &handler {
                                     handler(row_ix, window, cx);
-                                    handled = true;
+                                    selection_applied = true;
                                 }
-                                if handled {
+                                if selection_applied {
                                     Ok(())
                                 } else {
                                     Err(crate::semantic_actions::ActionError::Unsupported)
@@ -3297,10 +3303,13 @@ impl IntoElement for DataGrid {
                                                 .iter()
                                                 .position(|&col| col == current)
                                                 .map_or(sortable[0], |pos| {
-                                                    let len = sortable.len() as isize;
-                                                    let next =
-                                                        (pos as isize + delta).rem_euclid(len);
-                                                    sortable[next as usize]
+                                                    let len = isize::try_from(sortable.len())
+                                                        .unwrap_or(isize::MAX);
+                                                    let next = (isize::try_from(pos)
+                                                        .unwrap_or(isize::MAX)
+                                                        + delta)
+                                                        .rem_euclid(len);
+                                                    sortable[usize::try_from(next).unwrap_or(0)]
                                                 }),
                                             None => sortable[0],
                                         };

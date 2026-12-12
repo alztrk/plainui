@@ -12,7 +12,7 @@ pub(super) fn validation(message: impl Into<String>) -> ConfigError {
     ConfigError::Validation(message.into())
 }
 
-pub(super) fn take<'a>(values: &mut HashMap<String, TomlValue>, path: &str) -> Option<TomlValue> {
+pub(super) fn take(values: &mut HashMap<String, TomlValue>, path: &str) -> Option<TomlValue> {
     values.remove(path)
 }
 
@@ -27,6 +27,7 @@ pub(super) fn want_str(
     })
 }
 
+#[allow(clippy::cast_possible_truncation)] // TOML numbers are narrowed to the f32 px/value domain by design
 pub(super) fn want_f32(values: &mut HashMap<String, TomlValue>, path: &str) -> Result<Option<f32>> {
     Ok(match take(values, path) {
         Some(v) => Some(
@@ -89,7 +90,7 @@ pub(super) fn want_u64(values: &mut HashMap<String, TomlValue>, path: &str) -> R
             if n < 0 {
                 return Err(validation(format!("{path}: must be >= 0, got {n}")));
             }
-            Some(n as u64)
+            Some(u64::try_from(n).unwrap_or(0)) // n >= 0 checked above
         }
         None => None,
     })

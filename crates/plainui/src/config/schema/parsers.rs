@@ -87,6 +87,7 @@ pub(super) fn parse_effect_shadows(
     Ok(())
 }
 
+#[allow(clippy::large_types_passed_by_value)] // value is stored by move into the matched config slot
 pub(super) fn set_component_custom_variant(
     config: &mut PlainUIConfig,
     name: &str,
@@ -209,6 +210,7 @@ pub(super) fn set_component_motion(
     }
 }
 
+#[allow(clippy::large_types_passed_by_value)] // value is stored by move into the matched config slot
 pub(super) fn set_component_effect(
     config: &mut PlainUIConfig,
     name: &str,
@@ -535,6 +537,7 @@ pub(super) fn parse_inner_effect(
     Ok(Some(inner))
 }
 
+#[allow(clippy::cast_possible_truncation)] // TOML numbers are narrowed to the f32 px/value domain by design
 pub(super) fn signed_num(value: &TomlValue, path: &str) -> Result<f32> {
     let v = value
         .as_float()
@@ -576,10 +579,12 @@ pub(super) fn peer_state_from_name(name: &str) -> Option<crate::responsive::Peer
 /// for nth-child, `a`/`b` for An+B, `values` label list for
 /// and/or, `value` label for not); remaining keys are the
 /// style payload.
+#[allow(clippy::too_many_lines)] // condition-key dispatch plus payload assembly in one table walk
 pub(super) fn style_conditions_from(
     values: &mut HashMap<String, TomlValue>,
     preset_name: &str,
 ) -> Result<Vec<(crate::responsive::ScopeCondition, Style)>> {
+    #[allow(clippy::too_many_lines, clippy::expect_used)] // recursive condition resolution; expect guarded by the non-empty check above
     fn resolve(
         values: &mut HashMap<String, TomlValue>,
         prefix: &str,
@@ -653,15 +658,24 @@ pub(super) fn style_conditions_from(
                             "{base}.n: position must be >= 1, got {n}"
                         )));
                     }
-                    ScopeCondition::NthChild(n as usize)
+                    ScopeCondition::NthChild(usize::try_from(n).unwrap_or(usize::MAX)) // n >= 1 checked above
                 }
                 "nth_child_anb" | "nth-child-anb" => {
                     let get_int =
                         |values: &mut HashMap<String, TomlValue>, key: &str| -> Result<i32> {
                             match take(values, &format!("{base}.{key}")) {
-                                Some(v) => v.as_integer().map(|n| n as i32).ok_or_else(|| {
-                                    validation(format!("{base}.{key}: expected an integer"))
-                                }),
+                                Some(v) => v
+                                    .as_integer()
+                                    .map(|n| {
+                                        i32::try_from(n).unwrap_or(if n < 0 {
+                                            i32::MIN
+                                        } else {
+                                            i32::MAX
+                                        })
+                                    })
+                                    .ok_or_else(|| {
+                                        validation(format!("{base}.{key}: expected an integer"))
+                                    }),
                                 None => Ok(0),
                             }
                         };

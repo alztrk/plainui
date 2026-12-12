@@ -90,6 +90,7 @@ impl ScopeCondition {
 
     /// Logical NOT.
     #[must_use]
+    #[allow(clippy::should_implement_trait)] // builder combinator named to mirror `and`/`or` (not the std `Not` trait)
     pub fn not(self) -> ScopeCondition {
         ScopeCondition::Not(Box::new(self))
     }
@@ -136,6 +137,7 @@ pub enum PeerState {
 
 /// Published peer state snapshot (see [`publish_peer_state`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[allow(clippy::struct_excessive_bools)] // independent peer-state flags
 pub struct PeerSnapshot {
     /// Hovered.
     pub hovered: bool,
@@ -374,6 +376,7 @@ pub(super) fn update_peer_hover(window: &Window, id: &str, hovered: bool) {
 
 /// Runtime snapshot a [`ScopeCondition`] matches against.
 #[derive(Clone, Debug, Default, PartialEq)]
+#[allow(clippy::struct_excessive_bools)] // independent snapshot state flags
 pub struct ScopeSnapshot {
     /// Scope hovered.
     pub hovered: bool,
@@ -436,17 +439,16 @@ impl ScopeCondition {
                 .find(|(peer_id, _)| peer_id == id)
                 .is_some_and(|(_, peer)| peer.matches(*state)),
             ScopeCondition::FirstChild => snapshot.index == Some(0),
-            ScopeCondition::LastChild => {
-                snapshot.index.is_some()
-                    && snapshot.sibling_count.is_some()
-                    && snapshot.index.unwrap() + 1 == snapshot.sibling_count.unwrap()
-            }
+            ScopeCondition::LastChild => match (snapshot.index, snapshot.sibling_count) {
+                (Some(index), Some(count)) => index + 1 == count,
+                _ => false,
+            },
             ScopeCondition::OnlyChild => snapshot.sibling_count == Some(1),
             ScopeCondition::OddChild => snapshot.index.is_some_and(|ix| ix % 2 == 0),
             ScopeCondition::EvenChild => snapshot.index.is_some_and(|ix| ix % 2 == 1),
             ScopeCondition::NthChild(n) => snapshot.index.is_some_and(|ix| ix + 1 == *n),
             ScopeCondition::NthChildAnB { a, b } => snapshot.index.is_some_and(|ix| {
-                let position = (ix + 1) as i32;
+                let position = i32::try_from(ix + 1).unwrap_or(i32::MAX);
                 if *a == 0 {
                     position == *b
                 } else {
@@ -499,6 +501,7 @@ pub(super) fn scope_hovered(key: &str) -> bool {
 /// owner-supplied values re-read every frame (the owner rebuilds
 /// the scope when they change). Sibling ("peer") styling is not
 /// provided — compose scopes explicitly instead.
+#[allow(clippy::struct_excessive_bools)] // independent owner-supplied state flags
 pub struct StyleScope {
     pub(super) id: String,
     pub(super) child: Option<AnyElement>,

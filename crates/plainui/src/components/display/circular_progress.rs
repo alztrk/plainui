@@ -159,6 +159,7 @@ impl CircularProgress {
     }
 }
 
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // steps clamped to 1..=144 immediately after the saturating cast
 fn arc_path(
     bounds: Bounds<Pixels>,
     stroke: Pixels,

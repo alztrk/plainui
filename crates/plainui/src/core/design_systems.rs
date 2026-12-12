@@ -181,6 +181,7 @@ impl DesignSystemKind {
     }
 }
 
+#[allow(clippy::float_cmp)] // exact identity scale: 1.0 must leave tokens bit-identical
 fn scale_radii(theme: &mut Theme, factor: f32) {
     if factor == 1.0 {
         return;

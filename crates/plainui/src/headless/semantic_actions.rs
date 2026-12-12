@@ -96,10 +96,10 @@ impl ActionError {
     #[must_use]
     pub const fn hresult(self) -> i32 {
         match self {
-            ActionError::NotRegistered => 0x8004_0201u32 as i32, // UIA_E_ELEMENTNOTAVAILABLE
-            ActionError::Unsupported => 0x8004_0200u32 as i32,   // UIA_E_NOT_SUPPORTED
-            ActionError::Disabled | ActionError::ReadOnly => 0x8007_0005u32 as i32, // E_ACCESSDENIED
-            ActionError::InvalidValue => 0x8007_0057u32 as i32,                     // E_INVALIDARG
+            ActionError::NotRegistered => 0x8004_0201u32.cast_signed(), // UIA_E_ELEMENTNOTAVAILABLE
+            ActionError::Unsupported => 0x8004_0200u32.cast_signed(),   // UIA_E_NOT_SUPPORTED
+            ActionError::Disabled | ActionError::ReadOnly => 0x8007_0005u32.cast_signed(), // E_ACCESSDENIED
+            ActionError::InvalidValue => 0x8007_0057u32.cast_signed(), // E_INVALIDARG
         }
     }
 }
@@ -273,6 +273,7 @@ pub(crate) fn ensure_installed(window: &mut Window) {
     ));
 }
 
+#[allow(clippy::cast_possible_truncation)] // selection offsets arrive as integral f64 byte offsets; the fraction is truncated then range-checked by try_from
 fn from_gpui_request(request: &gpui::SemanticActionRequest) -> Option<SemanticAction> {
     Some(match request.kind {
         gpui::SemanticActionKind::Invoke => SemanticAction::Invoke,

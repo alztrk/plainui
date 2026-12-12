@@ -172,6 +172,7 @@ pub fn close_window(window: &mut Window) {
 
 /// Honest platform snapshot (capability facts, never assumed).
 #[derive(Clone, Debug, PartialEq)]
+#[allow(clippy::struct_excessive_bools)] // independent platform capability flags
 pub struct PlatformInfo {
     /// `std::env::consts::OS` (`"windows"`, `"macos"`, `"linux"`, …).
     pub os: &'static str,

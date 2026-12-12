@@ -1,11 +1,14 @@
 # Changelog
 
-All notable changes to PlainUI are recorded here. PlainUI 1.0 is
-API-stabilized in this repository; it is not yet published to crates.io.
+All notable changes to PlainUI are recorded here. PlainUI is published
+from this repository (current release 1.1.0, API-stabilized since 1.0);
+it is not yet on crates.io.
 Dates are commit dates; runtime behaviour is owner-verified manually
 and compile verification is reported per change.
 
 ## Unreleased
+
+## 1.1.0 - 2026-12-12
 
 ### GPUI 0.3.0 migration (vendored core + Windows siblings)
 

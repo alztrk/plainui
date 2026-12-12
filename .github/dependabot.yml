@@ -1,0 +1,16 @@
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    # GPUI is pinned exactly (=0.3.0, vendored): Dependabot PRs that bump
+    # it must be treated as refactors (re-apply gpui-patch series, full
+    # check run), never merged blindly. Other crates are routine.
+    ignore:
+      - dependency-name: "gpui"
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

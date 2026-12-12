@@ -24,10 +24,10 @@ use app::Showcase;
 fn install_panic_log() {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
-        let location = info
-            .location()
-            .map(|loc| format!("{}:{}:{}", loc.file(), loc.line(), loc.column()))
-            .unwrap_or_else(|| "<unknown>".to_string());
+        let location = info.location().map_or_else(
+            || "<unknown>".to_string(),
+            |loc| format!("{}:{}:{}", loc.file(), loc.line(), loc.column()),
+        );
         let payload = if let Some(text) = info.payload().downcast_ref::<&str>() {
             (*text).to_string()
         } else if let Some(text) = info.payload().downcast_ref::<String>() {
@@ -39,7 +39,7 @@ fn install_panic_log() {
         let report = format!("=== panic at {location} ===\n{payload}\n\n{backtrace}\n\n");
         let exe_dir = std::env::current_exe()
             .ok()
-            .and_then(|path| path.parent().map(|dir| dir.to_path_buf()));
+            .and_then(|path| path.parent().map(std::path::Path::to_path_buf));
         let mut candidates = Vec::new();
         if let Some(dir) = exe_dir {
             candidates.push(dir.join("plainui-showcase-panic.log"));
@@ -113,7 +113,7 @@ fn main() {
                 },
                 |_window, cx| cx.new(Showcase::new),
             );
-            let _ = cx.spawn(async move |cx| match opening.await {
+            std::mem::drop(cx.spawn(async move |cx| match opening.await {
                 Ok(_) => {
                     cx.update(|cx| cx.activate(true));
                 }
@@ -121,6 +121,6 @@ fn main() {
                     eprintln!("failed to open PlainUI Showcase window: {error}");
                     std::process::exit(1);
                 }
-            });
+            }));
         });
 }

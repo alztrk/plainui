@@ -11,13 +11,19 @@ use crate::theme::Theme;
 use gpui::{AnyElement, AnyView, Entity, IntoElement, Render};
 use std::rc::Rc;
 
+/// Component-state factory: builds a slot element from the
+/// owning component's state snapshot plus the theme.
+pub type SlotStateFactory = Rc<dyn Fn(&SlotContext, &Theme) -> AnyElement>;
+
 /// A named/unnamed content slot (leading, trailing, header,
 /// content, actions, …). Resolve with [`Slot::resolve`] under the
 /// owner's theme scope. `Element` slots are one-shot (consumed by
 /// resolve, like any `AnyElement`); `Factory`/`View` slots resolve
 /// fresh content every frame.
+#[derive(Default)]
 pub enum Slot {
     /// No content.
+    #[default]
     Empty,
     /// One-shot element content (built once by the caller).
     Element(AnyElement),
@@ -31,7 +37,7 @@ pub enum Slot {
     /// Component-state factory: builds content from the owning
     /// component's state snapshot (see [`SlotContext`]) plus the
     /// theme. Only invoked when the owner resolves the slot.
-    StateFactory(Rc<dyn Fn(&SlotContext, &Theme) -> AnyElement>),
+    StateFactory(SlotStateFactory),
 }
 
 /// Component state snapshot passed to state-factory slots.
@@ -131,12 +137,6 @@ impl SlotContext {
     }
 }
 
-impl Default for Slot {
-    fn default() -> Slot {
-        Slot::Empty
-    }
-}
-
 impl Slot {
     /// Empty slot.
     #[must_use]
@@ -193,11 +193,10 @@ impl Slot {
     #[must_use]
     pub fn resolve(&mut self, theme: &Theme) -> AnyElement {
         match self {
-            Slot::Empty => gpui::div().into_any_element(),
+            Slot::Empty | Slot::ContextFactory(_) => gpui::div().into_any_element(),
             Slot::View(view) => view.clone().into_any_element(),
             Slot::Factory(factory) => factory(theme),
             Slot::StateFactory(factory) => factory(&SlotContext::new(), theme),
-            Slot::ContextFactory(_) => gpui::div().into_any_element(),
             Slot::Element(_) => match std::mem::replace(self, Slot::Empty) {
                 Slot::Element(element) => element,
                 _ => gpui::div().into_any_element(),

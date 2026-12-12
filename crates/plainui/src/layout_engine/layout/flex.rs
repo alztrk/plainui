@@ -398,7 +398,9 @@ impl Flex {
         let theme = self.theme.clone();
         let config = self.scoped_config.clone();
         let direction = self.direction;
-        let converted = child_scoped_dir(&theme, &config, direction, || child.into_any_element());
+        let converted = child_scoped_dir(theme.as_ref(), config.as_ref(), direction, || {
+            child.into_any_element()
+        });
         self.children.push((0, converted));
         self
     }
@@ -412,7 +414,9 @@ impl Flex {
         let theme = self.theme.clone();
         let config = self.scoped_config.clone();
         let direction = self.direction;
-        let converted = child_scoped_dir(&theme, &config, direction, || child.into_any_element());
+        let converted = child_scoped_dir(theme.as_ref(), config.as_ref(), direction, || {
+            child.into_any_element()
+        });
         self.children.push((order, converted));
         self
     }
@@ -425,7 +429,7 @@ impl Flex {
         let theme = self.theme.clone();
         let config = self.scoped_config.clone();
         let direction = self.direction;
-        let converted = child_scoped_dir(&theme, &config, direction, || {
+        let converted = child_scoped_dir(theme.as_ref(), config.as_ref(), direction, || {
             div().z_index(z_index).child(child).into_any_element()
         });
         self.children.push((0, converted));

@@ -31,7 +31,7 @@ pub struct PerfSample {
 pub const MAX_PERF_SAMPLES: usize = 128;
 
 thread_local! {
-    static PERF_SAMPLES: RefCell<VecDeque<PerfSample>> = RefCell::new(VecDeque::new());
+    static PERF_SAMPLES: RefCell<VecDeque<PerfSample>> = const { RefCell::new(VecDeque::new()) };
 }
 
 /// Run `f`, recording its wall-clock duration under `name`.
@@ -342,12 +342,10 @@ impl IntoElement for AccessibilityTreeView {
         let total = nodes.len();
         for node in nodes.iter().take(self.max_nodes) {
             let depth = node.path.len().saturating_sub(1);
-            let label = node
-                .info
-                .name
-                .as_ref()
-                .map(|name| format!("{} {:?}", node.info.role.name(), name))
-                .unwrap_or_else(|| node.info.role.name().to_string());
+            let label = node.info.name.as_ref().map_or_else(
+                || node.info.role.name().to_string(),
+                |name| format!("{} {:?}", node.info.role.name(), name),
+            );
             let focused = node.focused;
             column = column.child(
                 div()

@@ -50,24 +50,24 @@ impl ScrollArea {
         let mut effective_behavior = self.behavior;
         {
             let defaults = crate::config::current().scrollbar;
-            if !effective_behavior.smooth {
-                if let Some(smooth) = defaults.smooth_scroll {
-                    effective_behavior.smooth = smooth;
-                }
+            if !effective_behavior.smooth
+                && let Some(smooth) = defaults.smooth_scroll
+            {
+                effective_behavior.smooth = smooth;
             }
-            if effective_behavior.snap.is_none() {
-                if let Some(interval) = defaults.snap_interval {
-                    effective_behavior.snap = Some(ScrollSnapConfig {
-                        interval: Some(px(interval)),
-                        align: defaults.snap_align.unwrap_or_default(),
-                        ..ScrollSnapConfig::default()
-                    });
-                }
+            if effective_behavior.snap.is_none()
+                && let Some(interval) = defaults.snap_interval
+            {
+                effective_behavior.snap = Some(ScrollSnapConfig {
+                    interval: Some(px(interval)),
+                    align: defaults.snap_align.unwrap_or_default(),
+                    ..ScrollSnapConfig::default()
+                });
             }
-            if self.behavior.duration_ms == 240 {
-                if let Some(duration) = defaults.scroll_duration_ms {
-                    effective_behavior.duration_ms = duration;
-                }
+            if self.behavior.duration_ms == 240
+                && let Some(duration) = defaults.scroll_duration_ms
+            {
+                effective_behavior.duration_ms = duration;
             }
         }
         // Config scroll-padding/overscroll defaults fill in
@@ -75,25 +75,25 @@ impl ScrollArea {
         let mut effective_padding = self.scroll_padding;
         {
             let defaults = crate::config::current().scrollbar;
-            if effective_padding.top == 0.0 {
-                if let Some(v) = defaults.scroll_padding_top {
-                    effective_padding.top = v;
-                }
+            if effective_padding.top == 0.0
+                && let Some(v) = defaults.scroll_padding_top
+            {
+                effective_padding.top = v;
             }
-            if effective_padding.right == 0.0 {
-                if let Some(v) = defaults.scroll_padding_right {
-                    effective_padding.right = v;
-                }
+            if effective_padding.right == 0.0
+                && let Some(v) = defaults.scroll_padding_right
+            {
+                effective_padding.right = v;
             }
-            if effective_padding.bottom == 0.0 {
-                if let Some(v) = defaults.scroll_padding_bottom {
-                    effective_padding.bottom = v;
-                }
+            if effective_padding.bottom == 0.0
+                && let Some(v) = defaults.scroll_padding_bottom
+            {
+                effective_padding.bottom = v;
             }
-            if effective_padding.left == 0.0 {
-                if let Some(v) = defaults.scroll_padding_left {
-                    effective_padding.left = v;
-                }
+            if effective_padding.left == 0.0
+                && let Some(v) = defaults.scroll_padding_left
+            {
+                effective_padding.left = v;
             }
         }
         let effective_overscroll_x = if self.overscroll_x == OverscrollBehavior::Auto {

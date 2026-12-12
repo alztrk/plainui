@@ -71,10 +71,8 @@ impl NumberCore {
         let changed = next != self.value.get();
         self.value.set(next);
         self.invalid.set(false);
-        if changed {
-            if let Some(handler) = &*self.on_change.borrow() {
-                handler(next, window, cx);
-            }
+        if changed && let Some(handler) = &*self.on_change.borrow() {
+            handler(next, window, cx);
         }
     }
 
@@ -225,7 +223,7 @@ impl NumberInputState {
         } else {
             (min, min + 1.0)
         };
-        let defaults = (*crate::config::current().number_input).clone();
+        let defaults = *crate::config::current().number_input;
         let mut initial_range = RangeBehavior::new(min, max, value);
         if let Some(step) = defaults.step.filter(|step| *step > 0.0) {
             initial_range = initial_range.with_step(step);
@@ -469,13 +467,13 @@ impl Render for NumberInputState {
             .items_center()
             .gap(px(4.0))
             .capture_key_down(
-                move |event, _window, cx| match event.keystroke.key.as_str() {
+                move |event, window, cx| match event.keystroke.key.as_str() {
                     "up" => {
-                        key_core.step_by(&key_input, 1.0, _window, cx);
+                        key_core.step_by(&key_input, 1.0, window, cx);
                         cx.stop_propagation();
                     }
                     "down" => {
-                        key_core.step_by(&key_input, -1.0, _window, cx);
+                        key_core.step_by(&key_input, -1.0, window, cx);
                         cx.stop_propagation();
                     }
                     _ => {}

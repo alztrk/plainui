@@ -130,9 +130,12 @@ impl Container {
         let theme = self.theme.clone();
         let config = self.scoped_config.clone();
         let direction = self.direction;
-        self.child = Some(child_scoped_dir(&theme, &config, direction, || {
-            child.into_any_element()
-        }));
+        self.child = Some(child_scoped_dir(
+            theme.as_ref(),
+            config.as_ref(),
+            direction,
+            || child.into_any_element(),
+        ));
         self
     }
 }
@@ -191,10 +194,10 @@ impl IntoElement for Container {
                         if let Some(StyleLength::Px(px)) = value {
                             return Some(f32::from(px));
                         }
-                        if let (Some(StyleLength::Px(lo)), Some(StyleLength::Px(hi))) = (min, max) {
-                            if lo == hi {
-                                return Some(f32::from(lo));
-                            }
+                        if let (Some(StyleLength::Px(lo)), Some(StyleLength::Px(hi))) = (min, max)
+                            && lo == hi
+                        {
+                            return Some(f32::from(lo));
                         }
                         None
                     }

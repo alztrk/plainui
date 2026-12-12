@@ -52,6 +52,7 @@ pub struct StaggerConfig {
 
 impl StaggerConfig {
     /// New stagger definition.
+    #[must_use]
     pub const fn new() -> StaggerConfig {
         StaggerConfig {
             delay_ms: 35,

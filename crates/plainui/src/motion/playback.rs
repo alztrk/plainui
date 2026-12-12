@@ -5,9 +5,10 @@ use std::rc::Rc;
 use std::time::Duration;
 
 /// Playback state read back through an [`AnimationHandle`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
 pub enum AnimationPlayback {
     /// Never started.
+    #[default]
     Idle,
     /// Currently advancing.
     Playing,
@@ -29,12 +30,6 @@ pub(super) struct AnimationControl {
     pub(super) seek_to: Option<Duration>,
     pub(super) playback: AnimationPlayback,
     pub(super) progress: f32,
-}
-
-impl Default for AnimationPlayback {
-    fn default() -> AnimationPlayback {
-        AnimationPlayback::Idle
-    }
 }
 
 /// Programmatic animation controller. Clone the handle into the

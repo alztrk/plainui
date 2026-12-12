@@ -152,6 +152,7 @@ pub struct LayoutConfig {
 
 impl LayoutConfig {
     /// Empty layout config (all inherited/default).
+    #[must_use]
     pub const fn new() -> LayoutConfig {
         LayoutConfig {
             direction: None,
@@ -313,8 +314,8 @@ impl LayoutConfig {
 pub type ScrollHandler = std::rc::Rc<dyn Fn(&gpui::ScrollEvent, &mut Window, &mut App) + 'static>;
 
 pub(super) fn child_scoped<R>(
-    theme: &Option<Theme>,
-    config: &Option<Rc<PlainUIConfig>>,
+    theme: Option<&Theme>,
+    config: Option<&Rc<PlainUIConfig>>,
     f: impl FnOnce() -> R,
 ) -> R {
     child_scoped_dir(theme, config, None, f)
@@ -323,8 +324,8 @@ pub(super) fn child_scoped<R>(
 /// Like [`child_scoped`] plus an optional layout-direction scope
 /// for logical-property resolution during conversion.
 pub(super) fn child_scoped_dir<R>(
-    theme: &Option<Theme>,
-    config: &Option<Rc<PlainUIConfig>>,
+    theme: Option<&Theme>,
+    config: Option<&Rc<PlainUIConfig>>,
     direction: Option<StyleDirection>,
     f: impl FnOnce() -> R,
 ) -> R {

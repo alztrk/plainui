@@ -109,7 +109,7 @@ thread_local! {
     /// they set (the pushed theme is already fully resolved by the
     /// container against its parent scope).
     static THEME_SCOPES: std::cell::RefCell<Vec<Theme>> =
-        std::cell::RefCell::new(Vec::new());
+        const { std::cell::RefCell::new(Vec::new()) };
 }
 
 /// RAII guard for a scoped theme: popping is guaranteed on drop,

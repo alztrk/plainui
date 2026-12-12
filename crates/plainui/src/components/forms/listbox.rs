@@ -25,6 +25,10 @@ use std::rc::Rc;
 /// Change handler receiving the new selected indices.
 pub type ListBoxHandler = Rc<dyn Fn(Vec<usize>, &mut Window, &mut App) + 'static>;
 
+/// Internal shared apply path (new selection + new active row)
+/// for mouse, keyboard and semantic input.
+pub(crate) type ListBoxApplyHandler = Rc<dyn Fn(Vec<usize>, Option<usize>, &mut Window, &mut App)>;
+
 /// Custom item-row content renderer: `(label, index, selected,
 /// active)`. Cx-less because `IntoElement::into_element` has no
 /// `Window`/`App` (unlike `ListView`'s `uniform_list` callback).
@@ -555,10 +559,10 @@ impl ListBox {
     }
 
     fn effective_active(&self, selected: &[usize]) -> Option<usize> {
-        if let Some(handle) = &self.handle {
-            if let Some(active) = handle.0.borrow().active {
-                return Some(active);
-            }
+        if let Some(handle) = &self.handle
+            && let Some(active) = handle.0.borrow().active
+        {
+            return Some(active);
         }
         self.active.or_else(|| selected.first().copied())
     }
@@ -608,7 +612,7 @@ impl IntoElement for ListBox {
         let peer_id = self.peer_id.clone();
         let disabled = self.disabled;
         // Shared apply path for mouse, keyboard and semantic input.
-        let apply: Rc<dyn Fn(Vec<usize>, Option<usize>, &mut Window, &mut App)> = {
+        let apply: ListBoxApplyHandler = {
             let handle = handle.clone();
             let on_change = on_change.clone();
             let peer_id = peer_id.clone();
@@ -616,7 +620,7 @@ impl IntoElement for ListBox {
                 move |next: Vec<usize>, next_active: Option<usize>, window, cx| {
                     if let Some(handle) = &handle {
                         let mut state = handle.0.borrow_mut();
-                        state.selected = next.clone();
+                        state.selected.clone_from(&next);
                         state.active = next_active;
                     }
                     if let Some(peer) = &peer_id {
@@ -646,65 +650,61 @@ impl IntoElement for ListBox {
             let ring = colors.focus_ring;
             container = container.focus(move |style| style.border_color(ring));
         }
-        if !disabled {
-            if let Some(_focus) = &self.focus_handle {
-                let keyboard_behavior = behavior.clone();
-                let apply_key = apply.clone();
-                let multiple = self.multiple;
-                let key_labels = labels.clone();
-                container = container.on_key_down(move |event: &KeyDownEvent, window, cx| {
-                    let mut behavior = keyboard_behavior.clone();
-                    let mut changed;
-                    let mut select_active = false;
-                    match event.keystroke.key.as_str() {
-                        "down" => {
-                            changed = behavior.move_next().is_some();
-                            select_active = !multiple;
-                        }
-                        "up" => {
-                            changed = behavior.move_previous().is_some();
-                            select_active = !multiple;
-                        }
-                        "home" => {
-                            changed = behavior.move_first().is_some();
-                            select_active = !multiple;
-                        }
-                        "end" => {
-                            changed = behavior.move_last().is_some();
-                            select_active = !multiple;
-                        }
-                        "space" | "enter" => {
-                            let Some(active) = behavior.active_index() else {
-                                return;
-                            };
-                            changed = if multiple {
-                                behavior.toggle_select(active)
-                            } else {
-                                behavior.select(active)
-                            };
-                        }
-                        key if key.chars().count() == 1 => {
-                            let refs: Vec<&str> = key_labels.iter().map(String::as_str).collect();
-                            changed = behavior.typeahead(&refs, key).is_some();
-                            select_active = !multiple;
-                        }
-                        _ => return,
+        if !disabled && let Some(_focus) = &self.focus_handle {
+            let keyboard_behavior = behavior.clone();
+            let apply_key = apply.clone();
+            let multiple = self.multiple;
+            let key_labels = labels.clone();
+            container = container.on_key_down(move |event: &KeyDownEvent, window, cx| {
+                let mut behavior = keyboard_behavior.clone();
+                let mut changed;
+                let mut select_active = false;
+                match event.keystroke.key.as_str() {
+                    "down" => {
+                        changed = behavior.move_next().is_some();
+                        select_active = !multiple;
                     }
-                    if select_active {
-                        if let Some(active) = behavior.active_index() {
-                            changed = behavior.select(active) || changed;
-                        }
+                    "up" => {
+                        changed = behavior.move_previous().is_some();
+                        select_active = !multiple;
                     }
-                    if changed {
-                        apply_key(
-                            behavior.selected_indices(),
-                            behavior.active_index(),
-                            window,
-                            cx,
-                        );
+                    "home" => {
+                        changed = behavior.move_first().is_some();
+                        select_active = !multiple;
                     }
-                });
-            }
+                    "end" => {
+                        changed = behavior.move_last().is_some();
+                        select_active = !multiple;
+                    }
+                    "space" | "enter" => {
+                        let Some(active) = behavior.active_index() else {
+                            return;
+                        };
+                        changed = if multiple {
+                            behavior.toggle_select(active)
+                        } else {
+                            behavior.select(active)
+                        };
+                    }
+                    key if key.chars().count() == 1 => {
+                        let refs: Vec<&str> = key_labels.iter().map(String::as_str).collect();
+                        changed = behavior.typeahead(&refs, key).is_some();
+                        select_active = !multiple;
+                    }
+                    _ => return,
+                }
+                if select_active && let Some(active) = behavior.active_index() {
+                    changed = behavior.select(active) || changed;
+                }
+                if changed {
+                    apply_key(
+                        behavior.selected_indices(),
+                        behavior.active_index(),
+                        window,
+                        cx,
+                    );
+                }
+            });
         }
         let item_renderer = self.item_renderer.clone();
         for (index, item) in self.items.into_iter().enumerate() {

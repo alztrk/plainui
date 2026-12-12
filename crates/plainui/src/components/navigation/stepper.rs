@@ -662,7 +662,7 @@ impl IntoElement for Stepper {
 
         let handler = self.on_change.clone();
         let handle = self.handle.clone();
-        let apply: Rc<dyn Fn(usize, &mut Window, &mut App)> = {
+        let apply: StepChangeHandler = {
             let handler = handler.clone();
             let handle = handle.clone();
             let selection = selection.clone();
@@ -701,11 +701,7 @@ impl IntoElement for Stepper {
             let state = step.effective_state(index, current);
             let step_disabled = self.disabled || step.disabled;
             let (bg, fg): (Hsla, Hsla) = match state {
-                StepState::Complete => (
-                    colors.get(SemanticColor::Primary),
-                    colors.get(SemanticColor::PrimaryForeground),
-                ),
-                StepState::Current => (
+                StepState::Complete | StepState::Current => (
                     colors.get(SemanticColor::Primary),
                     colors.get(SemanticColor::PrimaryForeground),
                 ),
@@ -747,7 +743,7 @@ impl IntoElement for Stepper {
             let mut info = crate::accessibility::AccessibilityInfo::for_role(
                 crate::accessibility::SemanticRole::ListItem,
             );
-            info.name = Some(step.title.clone().into());
+            info.name = Some(step.title.clone());
             if !step_disabled {
                 info.description = match state {
                     StepState::Complete => Some(SharedString::from("completed")),

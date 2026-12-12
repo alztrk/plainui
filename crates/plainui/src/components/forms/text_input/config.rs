@@ -34,6 +34,7 @@ pub struct TextInputConfig {
 
 impl TextInputConfig {
     /// Empty configuration (no fields set).
+    #[must_use]
     pub const fn new() -> TextInputConfig {
         TextInputConfig {
             placeholder: None,

@@ -75,8 +75,7 @@ impl OverlayContent {
                     EdgeSide::Right => {
                         let w = self
                             .resize_size
-                            .map(px)
-                            .unwrap_or(content_size.width)
+                            .map_or(content_size.width, px)
                             .min((viewport.size.width - px(pad * 2.0)).max(px(0.0)));
                         let h = viewport.size.height;
                         (
@@ -91,8 +90,7 @@ impl OverlayContent {
                     EdgeSide::Left => {
                         let w = self
                             .resize_size
-                            .map(px)
-                            .unwrap_or(content_size.width)
+                            .map_or(content_size.width, px)
                             .min((viewport.size.width - px(pad * 2.0)).max(px(0.0)));
                         let h = viewport.size.height;
                         (w, h, point(viewport.origin.x - drag, viewport.origin.y))
@@ -100,8 +98,7 @@ impl OverlayContent {
                     EdgeSide::Top => {
                         let h = self
                             .resize_size
-                            .map(px)
-                            .unwrap_or(content_size.height)
+                            .map_or(content_size.height, px)
                             .min((viewport.size.height - px(pad * 2.0)).max(px(0.0)));
                         let w = viewport.size.width;
                         (w, h, point(viewport.origin.x, viewport.origin.y - drag))
@@ -109,8 +106,7 @@ impl OverlayContent {
                     EdgeSide::Bottom => {
                         let h = self
                             .resize_size
-                            .map(px)
-                            .unwrap_or(content_size.height)
+                            .map_or(content_size.height, px)
                             .min((viewport.size.height - px(pad * 2.0)).max(px(0.0)));
                         let w = viewport.size.width;
                         (
@@ -262,29 +258,29 @@ impl Element for OverlayContent {
         _request_layout: &mut OverlayContentState,
         prepaint: &mut OverlayContentPrepaint,
         window: &mut Window,
-        _cx: &mut App,
+        cx: &mut App,
     ) {
         let Some(frame) = prepaint.frame else {
             return;
         };
         if let Some(backdrop) = &self.backdrop {
             let viewport = Bounds::new(point(px(0.0), px(0.0)), window.viewport_size());
-            if let Some(radius) = backdrop.blur_radius {
-                if window.fx_supported() {
-                    window.paint_fx_quad(gpui::FxQuadInput {
-                        bounds: viewport,
-                        source_bounds: viewport,
-                        corner_radii: gpui::Corners::default(),
-                        transform: gpui::TransformationMatrix::unit(),
-                        color_matrix: gpui::Window::FX_IDENTITY_COLOR_MATRIX,
-                        blur_radius: px(radius),
-                        blur_quality: 1,
-                        inner_kind: 0,
-                        inner_color: [0.0; 4],
-                        inner_params: [0.0; 4],
-                        opacity: 1.0,
-                    });
-                }
+            if let Some(radius) = backdrop.blur_radius
+                && window.fx_supported()
+            {
+                window.paint_fx_quad(gpui::FxQuadInput {
+                    bounds: viewport,
+                    source_bounds: viewport,
+                    corner_radii: gpui::Corners::default(),
+                    transform: gpui::TransformationMatrix::unit(),
+                    color_matrix: gpui::Window::FX_IDENTITY_COLOR_MATRIX,
+                    blur_radius: px(radius),
+                    blur_quality: 1,
+                    inner_kind: 0,
+                    inner_color: [0.0; 4],
+                    inner_params: [0.0; 4],
+                    opacity: 1.0,
+                });
             }
             window.paint_quad(gpui::fill(viewport, backdrop.tint));
         }
@@ -293,7 +289,7 @@ impl Element for OverlayContent {
                 bounds: frame.bounds(),
             }),
             |window| {
-                self.content.paint(window, _cx);
+                self.content.paint(window, cx);
             },
         );
     }

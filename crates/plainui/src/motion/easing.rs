@@ -248,7 +248,7 @@ impl Easing {
                 if t < 0.5 {
                     (1.0 - (1.0 - 2.0 * t).powi(2)).sqrt() / 2.0
                 } else {
-                    ((1.0 - (2.0 * t - 2.0).powi(2)).sqrt() + 1.0) / 2.0
+                    f32::midpoint((1.0 - (2.0 * t - 2.0).powi(2)).sqrt(), 1.0)
                 }
             }
             Easing::BackIn => {
@@ -267,7 +267,10 @@ impl Easing {
                 if t < 0.5 {
                     ((2.0 * t).powi(2) * ((C2 + 1.0) * 2.0 * t - C2)) / 2.0
                 } else {
-                    (((2.0 * t - 2.0).powi(2)) * ((C2 + 1.0) * (t * 2.0 - 2.0) + C2) + 2.0) / 2.0
+                    f32::midpoint(
+                        ((2.0 * t - 2.0).powi(2)) * ((C2 + 1.0) * (t * 2.0 - 2.0) + C2),
+                        2.0,
+                    )
                 }
             }
             Easing::ElasticOut => {
@@ -348,20 +351,21 @@ pub(super) fn cubic_bezier_eval(x1: f32, y1: f32, x2: f32, y2: f32, t: f32) -> f
     let mut lo = 0.0f32;
     let mut hi = 1.0f32;
     for _ in 0..40 {
-        let mid = (lo + hi) / 2.0;
+        let mid = f32::midpoint(lo, hi);
         if sample_x(mid) < t {
             lo = mid;
         } else {
             hi = mid;
         }
     }
-    sample_y((lo + hi) / 2.0)
+    sample_y(f32::midpoint(lo, hi))
 }
 
 /// Interpolation contract for animatable values.
 pub trait Interpolate: Copy {
     /// Interpolate from `self` to `other` at `t` (0..1, may overshoot
     /// for back/elastic easings).
+    #[must_use]
     fn interpolate(self, other: Self, t: f32) -> Self;
 }
 

@@ -621,10 +621,7 @@ impl GlassMaterial {
     /// against `theme`; numeric fields sanitized/clamped).
     #[must_use]
     pub fn to_shader(&self, theme: &Theme) -> ShaderConfig {
-        let tint = self
-            .tint
-            .map(|color| color.resolve(theme))
-            .unwrap_or_default();
+        let tint = self.tint.map_or_default(|color| color.resolve(theme));
         let rgba: crate::gpui::Rgba = tint.into();
         let clean = |value: f32, lo: f32, hi: f32| -> f32 {
             if value.is_finite() {
@@ -678,10 +675,7 @@ impl GlassMaterial {
     /// shadow — no backdrop sampling of any kind.
     #[must_use]
     pub fn to_effect_reduced(&self, theme: &Theme) -> EffectConfig {
-        let mut tint = self
-            .tint
-            .map(|color| color.resolve(theme))
-            .unwrap_or_default();
+        let mut tint = self.tint.map_or_default(|color| color.resolve(theme));
         tint.a = tint.a.max(0.92);
         let mut effect = EffectConfig::new()
             .background(StyleColor::Custom(tint))

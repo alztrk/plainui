@@ -609,6 +609,10 @@ impl DockLayoutHandle {
     /// Persist the current snapshot under `key` via
     /// [`save_layout_docks`] (see `layout_persistence` for
     /// the format and its panel-id restrictions).
+    /// # Errors
+    ///
+    /// Returns the [`PersistenceError`] from [`save_layout_docks`] if the
+    /// snapshot cannot be stored.
     pub fn persist(
         &self,
         store: Rc<dyn PersistStore>,
@@ -621,6 +625,10 @@ impl DockLayoutHandle {
     /// [`LayoutDocksPersistence`] binding (dedupes repeat
     /// writes; intended for discrete commits, e.g. a dock
     /// drop — never per drag-move).
+    /// # Errors
+    ///
+    /// Returns the [`PersistenceError`] from the binding's save if the
+    /// entries cannot be stored.
     pub fn persist_bound(&self, binding: &LayoutDocksPersistence) -> Result<(), PersistenceError> {
         binding.save(self.snapshot())
     }
@@ -630,6 +638,7 @@ impl DockLayoutHandle {
     /// binding state wins wholesale after its first load),
     /// then applies it via [`Self::restore`]. Returns the
     /// applied entries.
+    #[must_use]
     pub fn restore_bound(
         &self,
         binding: &LayoutDocksPersistence,
@@ -758,69 +767,61 @@ fn clamp_float_position(
 /// on a miss keep the existing floating save. The binding
 /// dedupes repeat writes.
 fn finish_float_drag(
-    persist: &Option<LayoutDockPersistence>,
+    persist: Option<&LayoutDockPersistence>,
     dock: Option<EdgeSide>,
     latest: (f32, f32),
-    targets: &Option<DockDropTargets>,
-    handler: &Option<DockDropHandler>,
+    targets: Option<&DockDropTargets>,
+    handler: Option<&DockDropHandler>,
     position: Point<Pixels>,
     window: &mut Window,
     cx: &mut App,
-    handle: &Option<DockLayoutHandle>,
+    handle: Option<&DockLayoutHandle>,
     panel_id: &str,
 ) {
     // Registry first (explicit + measured entries), then the
     // handle's registered layout bounds (explicit > measured
     // already held inside each `DockLayout` registration).
     let hit = targets
-        .as_ref()
         .and_then(|targets| dock_drop_zone_at(targets, position))
-        .or_else(|| {
-            handle
-                .as_ref()
-                .and_then(|handle| dock_handle_drop_zone_at(handle, position))
-        });
-    match hit {
-        Some((zone, _preview)) => {
-            if let Some(persist) = persist {
-                let _ = persist.save(DockLayoutState {
+        .or_else(|| handle.and_then(|handle| dock_handle_drop_zone_at(handle, position)));
+    if let Some((zone, _preview)) = hit {
+        if let Some(persist) = persist {
+            let _ = persist.save(DockLayoutState {
+                dock: zone.edge_side(),
+                floating: false,
+                float_position: latest,
+            });
+        }
+        if let Some(handle) = handle {
+            handle.set_panel(
+                panel_id,
+                DockLayoutState {
                     dock: zone.edge_side(),
                     floating: false,
                     float_position: latest,
-                });
-            }
-            if let Some(handle) = handle {
-                handle.set_panel(
-                    panel_id,
-                    DockLayoutState {
-                        dock: zone.edge_side(),
-                        floating: false,
-                        float_position: latest,
-                    },
-                );
-            }
-            if let Some(handler) = handler {
-                handler(zone, window, cx);
-            }
+                },
+            );
         }
-        None => {
-            if let Some(persist) = persist {
-                let _ = persist.save(DockLayoutState {
+        if let Some(handler) = handler {
+            handler(zone, window, cx);
+        }
+    } else {
+        if let Some(persist) = persist {
+            let _ = persist.save(DockLayoutState {
+                dock,
+                floating: true,
+                float_position: latest,
+            });
+        }
+        if let Some(handle) = handle {
+            handle.set_panel(
+                panel_id,
+                DockLayoutState {
                     dock,
                     floating: true,
                     float_position: latest,
-                });
-            }
-            if let Some(handle) = handle {
-                handle.set_panel(
-                    panel_id,
-                    DockLayoutState {
-                        dock,
-                        floating: true,
-                        float_position: latest,
-                    },
-                );
-            }
+                },
+            );
         }
     }
 }
@@ -1496,7 +1497,7 @@ impl IntoElement for DockablePanel {
         // Resize strip orientation: vertical strip (x-axis drag)
         // for the legacy layout and Left/Right docks; horizontal
         // strip (y-axis drag) for Top/Bottom docks.
-        let resize_vertical = !matches!(dock_side, Some(EdgeSide::Top) | Some(EdgeSide::Bottom));
+        let resize_vertical = !matches!(dock_side, Some(EdgeSide::Top | EdgeSide::Bottom));
         let mut title_bar = div()
             .flex()
             .items_center()
@@ -1627,15 +1628,15 @@ impl IntoElement for DockablePanel {
                         crate::pointer_capture::release(window, &up_owner);
                         if was_dragging {
                             finish_float_drag(
-                                &up_persist,
+                                up_persist.as_ref(),
                                 up_dock,
                                 up_latest.get(),
-                                &up_targets,
-                                &up_drop_handler,
+                                up_targets.as_ref(),
+                                up_drop_handler.as_ref(),
                                 event.position,
                                 window,
                                 cx,
-                                &up_handle,
+                                up_handle.as_ref(),
                                 &up_panel_key,
                             );
                         }
@@ -1841,15 +1842,15 @@ impl IntoElement for DockablePanel {
                         crate::pointer_capture::release(window, &up_owner);
                         if was_dragging {
                             finish_float_drag(
-                                &up_persist,
+                                up_persist.as_ref(),
                                 up_dock,
                                 up_latest.get(),
-                                &up_targets,
-                                &up_drop_handler,
+                                up_targets.as_ref(),
+                                up_drop_handler.as_ref(),
                                 event.position,
                                 window,
                                 cx,
-                                &up_handle,
+                                up_handle.as_ref(),
                                 &up_panel_key,
                             );
                         }

@@ -188,6 +188,12 @@ pub(crate) fn sweep_semantic_actions(generation: u64) {
 /// Dispatch a semantic action to the element registered under
 /// `automation_id` (the accessibility path key). `Focus` is
 /// handled generically from the registered focus handle.
+/// # Errors
+///
+/// Returns [`ActionError::NotRegistered`] if no live handler is
+/// registered under `automation_id` (unknown or stale generation),
+/// [`ActionError::Unsupported`] for `Focus` without a focus handle,
+/// or the registered handler's error.
 pub fn dispatch(
     window: &mut Window,
     cx: &mut App,
@@ -226,6 +232,9 @@ pub fn dispatch(
 }
 
 /// Programmatic convenience: dispatch by element path.
+/// # Errors
+///
+/// Returns the errors of [`dispatch`] for the element at `path`.
 pub fn dispatch_to_path(
     window: &mut Window,
     cx: &mut App,

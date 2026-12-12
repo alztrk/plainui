@@ -214,13 +214,13 @@ pub(crate) fn apply_interaction(
     if let Some(handler) = &config.on_mouse_down {
         let handler = handler.clone();
         element = element.on_mouse_down(gpui::MouseButton::Left, move |event, window, cx| {
-            handler(event, window, cx)
+            handler(event, window, cx);
         });
     }
     if let Some(handler) = &config.on_mouse_up {
         let handler = handler.clone();
         element = element.on_mouse_up(gpui::MouseButton::Left, move |event, window, cx| {
-            handler(event, window, cx)
+            handler(event, window, cx);
         });
     }
     if let Some(handler) = &config.on_mouse_move {
@@ -267,13 +267,13 @@ pub(crate) fn apply_interaction_stateful(
     if let Some(handler) = &config.on_mouse_down {
         let handler = handler.clone();
         element = element.on_mouse_down(gpui::MouseButton::Left, move |event, window, cx| {
-            handler(event, window, cx)
+            handler(event, window, cx);
         });
     }
     if let Some(handler) = &config.on_mouse_up {
         let handler = handler.clone();
         element = element.on_mouse_up(gpui::MouseButton::Left, move |event, window, cx| {
-            handler(event, window, cx)
+            handler(event, window, cx);
         });
     }
     if let Some(handler) = &config.on_mouse_move {

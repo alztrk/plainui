@@ -85,6 +85,7 @@ pub struct AlertConfig {
 
 impl AlertConfig {
     /// Empty configuration (no fields set).
+    #[must_use]
     pub const fn new() -> AlertConfig {
         AlertConfig {
             variant: None,
@@ -360,7 +361,7 @@ fn render_notice(mut parts: NoticeParts, theme: &Theme) -> gpui::Div {
             .items_center()
             .flex_none()
             .gap(tokens.spacing(2.0));
-        for action in actions.into_iter() {
+        for action in actions {
             row = row.child(action);
         }
         outer = outer.child(row);
@@ -390,10 +391,12 @@ fn wrap_notice(
     )>,
     effect: Option<crate::effects::EffectConfig>,
     mut info: crate::accessibility::AccessibilityInfo,
-    title: &Option<gpui::SharedString>,
+    title: Option<&gpui::SharedString>,
 ) -> AnyElement {
-    if info.name.is_none() {
-        info.name = title.clone();
+    if info.name.is_none()
+        && let Some(title) = title
+    {
+        info.name = Some(title.clone());
     }
     crate::accessibility::wrap_accessible(
         crate::motion::wrap_config_motion_effect(
@@ -408,15 +411,15 @@ fn wrap_notice(
     )
 }
 
-/// `Banner` wraps an `Alert` whose private `banner` layout flag is
-/// set (full-width, square corners, actions beside the message);
-/// its builders forward to the inner `Alert`, so state, `config`
-/// application, rendering (`render_notice`), the close-button
-/// focus/semantic wiring, and the motion/effect/a11y wraps exist
-/// exactly once, in the `Alert` path. Only the public builder
-/// signatures returning `Banner` (and the `banner` config source
-/// in `Banner::new`) remain per-type, since the distinct type is
-/// part of the public API.
+// `Banner` wraps an `Alert` whose private `banner` layout flag is
+// set (full-width, square corners, actions beside the message);
+// its builders forward to the inner `Alert`, so state, `config`
+// application, rendering (`render_notice`), the close-button
+// focus/semantic wiring, and the motion/effect/a11y wraps exist
+// exactly once, in the `Alert` path. Only the public builder
+// signatures returning `Banner` (and the `banner` config source
+// in `Banner::new`) remain per-type, since the distinct type is
+// part of the public API.
 
 /// Bordered, rounded inline notice box.
 pub struct Alert {
@@ -753,7 +756,7 @@ impl IntoElement for Alert {
             motion_cfg,
             effect_cfg,
             info,
-            &title,
+            title.as_ref(),
         )
     }
 }
@@ -1094,7 +1097,7 @@ impl IntoElement for Banner {
             motion_cfg,
             effect_cfg,
             info,
-            &title,
+            title.as_ref(),
         )
     }
 }

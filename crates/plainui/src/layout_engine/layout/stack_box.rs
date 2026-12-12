@@ -212,11 +212,7 @@ impl IntoElement for Split {
         if let Some(gap) = self.gap {
             root = root.gap(px(gap));
         }
-        let first_basis = if self.horizontal {
-            DefiniteLength::Fraction(self.ratio)
-        } else {
-            DefiniteLength::Fraction(self.ratio)
-        };
+        let first_basis = DefiniteLength::Fraction(self.ratio);
         let second_basis = DefiniteLength::Fraction(1.0 - self.ratio);
         let mut first = div().flex();
         first.style().flex_basis = Some(first_basis.into());
@@ -304,7 +300,9 @@ impl Box {
         let theme = self.theme.clone();
         let config = self.scoped_config.clone();
         let direction = self.direction;
-        let converted = child_scoped_dir(&theme, &config, direction, || child.into_any_element());
+        let converted = child_scoped_dir(theme.as_ref(), config.as_ref(), direction, || {
+            child.into_any_element()
+        });
         self.children.push(converted);
         self
     }

@@ -51,6 +51,7 @@ pub struct ChipConfig {
 
 impl ChipConfig {
     /// Empty configuration (no fields set).
+    #[must_use]
     pub const fn new() -> ChipConfig {
         ChipConfig {
             size: None,
@@ -410,7 +411,7 @@ fn render_chip_remove(
     focus_handle: Option<FocusHandle>,
     label: &gpui::SharedString,
     accessible_label: Option<gpui::SharedString>,
-    identity: &Option<ElementId>,
+    identity: Option<&ElementId>,
     theme: &Theme,
 ) -> AnyElement {
     let tokens = &theme.tokens;
@@ -453,7 +454,7 @@ fn render_chip_remove(
             handler(event, window, cx);
         });
     let name =
-        accessible_label.unwrap_or_else(|| gpui::SharedString::from(format!("Remove {}", label)));
+        accessible_label.unwrap_or_else(|| gpui::SharedString::from(format!("Remove {label}")));
     let mut info = crate::accessibility::AccessibilityInfo::for_role(
         crate::accessibility::SemanticRole::Button,
     );
@@ -559,7 +560,7 @@ impl IntoElement for Chip {
                 remove_focus_handle,
                 &chip_label,
                 remove_accessible_label,
-                &comp_id,
+                comp_id.as_ref(),
                 &theme,
             ));
         }

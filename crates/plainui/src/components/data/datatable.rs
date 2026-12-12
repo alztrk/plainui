@@ -325,6 +325,7 @@ pub struct DataTableConfig {
 
 impl DataTableConfig {
     /// Empty configuration (no fields set).
+    #[must_use]
     pub const fn new() -> DataTableConfig {
         DataTableConfig {
             row_height: None,

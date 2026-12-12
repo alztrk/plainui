@@ -65,6 +65,7 @@ pub struct Keyframe {
 
 impl Keyframe {
     /// New keyframe at normalized `offset`.
+    #[must_use]
     pub const fn new(offset: f32) -> Keyframe {
         Keyframe {
             offset,
@@ -139,6 +140,7 @@ pub struct AnimSample {
 
 impl AnimSample {
     /// Identity sample (no visual change).
+    #[must_use]
     pub const fn identity() -> AnimSample {
         AnimSample {
             opacity: None,
@@ -271,8 +273,15 @@ pub struct AnimationConfig {
     pub layout_flip: bool,
 }
 
+impl Default for AnimationConfig {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl AnimationConfig {
     /// New animation config (200ms, ease-out, play once).
+    #[must_use]
     pub const fn new() -> AnimationConfig {
         AnimationConfig {
             duration_ms: 200,
@@ -497,7 +506,7 @@ impl AnimationConfig {
             AnimationRepeat::Forever => None,
             AnimationRepeat::Once => Some(Duration::from_millis(self.duration_ms)),
             AnimationRepeat::Count(n) => Some(Duration::from_millis(
-                self.duration_ms.saturating_mul(n as u64),
+                self.duration_ms.saturating_mul(u64::from(n)),
             )),
         }
     }
@@ -510,6 +519,11 @@ impl AnimationConfig {
     /// the element runtime (velocity-aware); this pure function
     /// evaluates a spring from rest.
     #[must_use]
+    /// # Panics
+    ///
+    /// The `checked_sub(delay).unwrap()` is reached only when
+    /// `elapsed >= delay` (earlier elapsed times return above), so it
+    /// does not panic in practice.
     pub fn sample(self, elapsed: Duration) -> Option<AnimSample> {
         let delay = Duration::from_millis(self.delay_ms);
         if elapsed < delay {
@@ -520,7 +534,7 @@ impl AnimationConfig {
                 _ => None,
             };
         }
-        let active = elapsed - delay;
+        let active = elapsed.checked_sub(delay).unwrap();
         if let Some(spring) = self.spring {
             if !self.keyframes.is_empty() {
                 return self.sample_timed(active);
@@ -537,19 +551,19 @@ impl AnimationConfig {
         let duration = Duration::from_millis(self.duration_ms.max(1));
         let cycle_index = (active.as_secs_f64() / duration.as_secs_f64()).floor() as u32;
         let total = self.total_duration();
-        if let Some(total) = total {
-            if active >= total {
-                return match self.fill {
-                    AnimationFillMode::Forwards | AnimationFillMode::Both => {
-                        let last_cycle = match self.repeat {
-                            AnimationRepeat::Count(n) => n.saturating_sub(1),
-                            _ => 0,
-                        };
-                        Some(self.sample_at_progress(1.0, last_cycle))
-                    }
-                    _ => None,
-                };
-            }
+        if let Some(total) = total
+            && active >= total
+        {
+            return match self.fill {
+                AnimationFillMode::Forwards | AnimationFillMode::Both => {
+                    let last_cycle = match self.repeat {
+                        AnimationRepeat::Count(n) => n.saturating_sub(1),
+                        _ => 0,
+                    };
+                    Some(self.sample_at_progress(1.0, last_cycle))
+                }
+                _ => None,
+            };
         }
         let cycle_t = (active.as_secs_f64() / duration.as_secs_f64()).fract() as f32;
         Some(self.sample_at_progress(cycle_t, cycle_index))
@@ -562,14 +576,14 @@ impl AnimationConfig {
             AnimationDirection::Normal => t,
             AnimationDirection::Reverse => 1.0 - t,
             AnimationDirection::Alternate => {
-                if cycle % 2 == 0 {
+                if cycle.is_multiple_of(2) {
                     t
                 } else {
                     1.0 - t
                 }
             }
             AnimationDirection::AlternateReverse => {
-                if cycle % 2 == 0 {
+                if cycle.is_multiple_of(2) {
                     1.0 - t
                 } else {
                     t

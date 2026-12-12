@@ -126,7 +126,7 @@ impl SearchFieldState {
     /// Replace the text (does not fire `on_change`).
     pub fn set_value(&mut self, value: impl Into<String>, cx: &mut Context<Self>) {
         let value = value.into();
-        *self.core.last_value.borrow_mut() = value.clone();
+        (*self.core.last_value.borrow_mut()).clone_from(&value);
         let input = self.input.clone();
         input.update(cx, |state, inner_cx| {
             if state.set_value(value) {
@@ -334,7 +334,7 @@ impl Render for SearchFieldState {
             let clear_core = core.clone();
             row = row.on_key_down(move |event, window, app| {
                 if event.keystroke.key == "escape" {
-                    let _ = weak.update(app, |this, cx| this.clear(cx));
+                    let _ = weak.update(app, SearchFieldState::clear);
                     if let Some(handler) = &*clear_core.on_clear.borrow() {
                         handler(window, app);
                     }

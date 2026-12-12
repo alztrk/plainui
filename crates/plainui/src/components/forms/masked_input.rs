@@ -137,7 +137,7 @@ impl MaskCore {
         }
         let formatted = format_with_mask(&self.pattern, raw);
         if formatted != *self.last_formatted.borrow() {
-            *self.last_formatted.borrow_mut() = formatted.clone();
+            (*self.last_formatted.borrow_mut()).clone_from(&formatted);
             self.applying.set(true);
             input.update(cx, |state, inner_cx| {
                 if state.set_value(formatted.clone()) {
@@ -267,7 +267,7 @@ impl MaskedInputState {
             *input_slot.borrow_mut() = Some(created.clone());
             created
         };
-        (MaskedInputState { core, input }).config((*crate::config::current().masked_input).clone())
+        (MaskedInputState { core, input }).config(*crate::config::current().masked_input)
     }
 
     /// The wrapped text-input entity (escape hatch).
@@ -292,7 +292,7 @@ impl MaskedInputState {
     /// mask; does not fire `on_change`).
     pub fn set_value(&mut self, value: impl Into<String>, cx: &mut Context<Self>) {
         let formatted = format_with_mask(&self.core.pattern, &value.into());
-        *self.core.last_formatted.borrow_mut() = formatted.clone();
+        (*self.core.last_formatted.borrow_mut()).clone_from(&formatted);
         let input = self.input.clone();
         input.update(cx, |state, inner_cx| {
             if state.set_value(formatted) {
@@ -405,7 +405,7 @@ impl MaskedInputState {
         self,
         config: crate::accessibility::AccessibilityConfig,
     ) -> MaskedInputState {
-        self.push_apply(move |state| state.accessibility(config.clone()))
+        self.push_apply(move |state| state.accessibility(config))
     }
 
     /// Accessible name of the inner field.
@@ -528,7 +528,7 @@ impl MaskedInputState {
     /// first render for guaranteed wiring, as on `TextInputState`).
     #[must_use]
     pub fn on_focus(self, handler: impl Fn(&mut Window, &mut App) + 'static) -> MaskedInputState {
-        let handler: Rc<dyn Fn(&mut Window, &mut App) + 'static> = Rc::new(handler);
+        let handler: MaskedMouseHandler = Rc::new(handler);
         self.push_apply(move |state| {
             let handler = handler.clone();
             state.on_focus(move |window, app| handler(window, app))
@@ -538,7 +538,7 @@ impl MaskedInputState {
     /// Blur handler for the inner field (see `on_focus` note).
     #[must_use]
     pub fn on_blur(self, handler: impl Fn(&mut Window, &mut App) + 'static) -> MaskedInputState {
-        let handler: Rc<dyn Fn(&mut Window, &mut App) + 'static> = Rc::new(handler);
+        let handler: MaskedMouseHandler = Rc::new(handler);
         self.push_apply(move |state| {
             let handler = handler.clone();
             state.on_blur(move |window, app| handler(window, app))
@@ -554,7 +554,7 @@ impl MaskedInputState {
         self,
         handler: impl Fn(&str, &mut Window, &mut App) + 'static,
     ) -> MaskedInputState {
-        let handler: Rc<dyn Fn(&str, &mut Window, &mut App) + 'static> = Rc::new(handler);
+        let handler: MaskedHandler = Rc::new(handler);
         self.push_apply(move |state| {
             let handler = handler.clone();
             state.on_submit(move |text, window, app| handler(text, window, app))
@@ -682,7 +682,7 @@ impl MaskedInputState {
         // independent of the builder generation gate below.
         if let Some(raw) = self.core.initial.borrow_mut().take() {
             let formatted = format_with_mask(&self.core.pattern, &raw);
-            *self.core.last_formatted.borrow_mut() = formatted.clone();
+            (*self.core.last_formatted.borrow_mut()).clone_from(&formatted);
             let input = self.input.clone();
             input.update(cx, |state, inner_cx| {
                 if state.set_value(formatted) {

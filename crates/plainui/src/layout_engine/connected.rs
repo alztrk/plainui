@@ -142,10 +142,11 @@ impl ConnectedGeometry {
             (_, GroupPosition::Single) => (r, r, r, r),
             (GroupOrientation::Horizontal, GroupPosition::First) => (r, z, z, r),
             (GroupOrientation::Horizontal, GroupPosition::Last) => (z, r, r, z),
-            (GroupOrientation::Horizontal, GroupPosition::Middle) => (z, z, z, z),
+            (GroupOrientation::Horizontal | GroupOrientation::Vertical, GroupPosition::Middle) => {
+                (z, z, z, z)
+            }
             (GroupOrientation::Vertical, GroupPosition::First) => (r, r, z, z),
             (GroupOrientation::Vertical, GroupPosition::Last) => (z, z, r, r),
-            (GroupOrientation::Vertical, GroupPosition::Middle) => (z, z, z, z),
         };
         Corners {
             top_left: tl,

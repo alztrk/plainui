@@ -99,29 +99,17 @@ pub(super) fn render_button_core(params: CoreParams) -> Stateful<Div> {
     let leading_el = leading_content.map(icon_slot);
     let trailing_el = params.trailing.map(icon_slot);
     match params.structure.icon_position {
-        IconPosition::Leading => {
+        IconPosition::Leading | IconPosition::Above => {
             row = row
-                .children(leading_el.into_iter())
+                .children(leading_el)
                 .child(params.main)
-                .children(trailing_el.into_iter());
+                .children(trailing_el);
         }
-        IconPosition::Trailing => {
+        IconPosition::Trailing | IconPosition::Below => {
             row = row
                 .child(params.main)
-                .children(leading_el.into_iter())
-                .children(trailing_el.into_iter());
-        }
-        IconPosition::Above => {
-            row = row
-                .children(leading_el.into_iter())
-                .child(params.main)
-                .children(trailing_el.into_iter());
-        }
-        IconPosition::Below => {
-            row = row
-                .child(params.main)
-                .children(leading_el.into_iter())
-                .children(trailing_el.into_iter());
+                .children(leading_el)
+                .children(trailing_el);
         }
     }
 
@@ -326,7 +314,7 @@ pub(super) fn render_button_core(params: CoreParams) -> Stateful<Div> {
                     {
                         match event {
                             ClickEvent::Mouse(mouse) if mouse.up.click_count >= 2 => {
-                                double(event, window, cx)
+                                double(event, window, cx);
                             }
                             _ => single(event, window, cx),
                         }
@@ -347,72 +335,72 @@ pub(super) fn render_button_core(params: CoreParams) -> Stateful<Div> {
         }
     }
 
-    if let Some(handle) = &params.focus_handle {
-        if params.on_focus.is_some() || params.on_blur.is_some() || params.peer_id.is_some() {
-            let focus_peer = params.peer_id.clone();
-            let on_focus = match (&params.on_focus, &focus_peer) {
-                (Some(handler), Some(peer)) => {
-                    let handler = handler.clone();
-                    let peer = peer.clone();
-                    Some(std::rc::Rc::new(move |window: &mut Window, cx: &mut App| {
-                        crate::responsive::update_peer_state(window, &peer, |peer| {
-                            peer.focused = true;
-                            peer.focus_visible = true;
-                        });
-                        handler(window, cx);
-                    })
-                        as crate::components::focus_watcher::FocusHandler)
-                }
-                (Some(handler), None) => Some(handler.clone()),
-                (None, Some(peer)) => {
-                    let peer = peer.clone();
-                    Some(std::rc::Rc::new(move |window: &mut Window, _cx: &mut App| {
-                        crate::responsive::update_peer_state(window, &peer, |peer| {
-                            peer.focused = true;
-                            peer.focus_visible = true;
-                        });
-                    })
-                        as crate::components::focus_watcher::FocusHandler)
-                }
-                (None, None) => None,
-            };
-            let blur_peer = params.peer_id.clone();
-            let on_blur = match (&params.on_blur, &blur_peer) {
-                (Some(handler), Some(peer)) => {
-                    let handler = handler.clone();
-                    let peer = peer.clone();
-                    Some(std::rc::Rc::new(move |window: &mut Window, cx: &mut App| {
-                        crate::responsive::update_peer_state(window, &peer, |peer| {
-                            peer.focused = false;
-                            peer.focus_visible = false;
-                        });
-                        handler(window, cx);
-                    })
-                        as crate::components::focus_watcher::FocusHandler)
-                }
-                (Some(handler), None) => Some(handler.clone()),
-                (None, Some(peer)) => {
-                    let peer = peer.clone();
-                    Some(std::rc::Rc::new(move |window: &mut Window, _cx: &mut App| {
-                        crate::responsive::update_peer_state(window, &peer, |peer| {
-                            peer.focused = false;
-                            peer.focus_visible = false;
-                        });
-                    })
-                        as crate::components::focus_watcher::FocusHandler)
-                }
-                (None, None) => None,
-            };
-            let watcher = crate::components::focus_watcher::FocusWatcher::new(
-                element.into_any_element(),
-                handle.clone(),
-                Some((params.id.clone(), "focus").into()),
-                on_focus,
-                on_blur,
-            );
-            let focus_root_id: ElementId = (params.id.clone(), "focus-root").into();
-            element = <Div as gpui::InteractiveElement>::id(div(), focus_root_id).child(watcher);
-        }
+    if let Some(handle) = &params.focus_handle
+        && (params.on_focus.is_some() || params.on_blur.is_some() || params.peer_id.is_some())
+    {
+        let focus_peer = params.peer_id.clone();
+        let on_focus = match (&params.on_focus, &focus_peer) {
+            (Some(handler), Some(peer)) => {
+                let handler = handler.clone();
+                let peer = peer.clone();
+                Some(std::rc::Rc::new(move |window: &mut Window, cx: &mut App| {
+                    crate::responsive::update_peer_state(window, &peer, |peer| {
+                        peer.focused = true;
+                        peer.focus_visible = true;
+                    });
+                    handler(window, cx);
+                })
+                    as crate::components::focus_watcher::FocusHandler)
+            }
+            (Some(handler), None) => Some(handler.clone()),
+            (None, Some(peer)) => {
+                let peer = peer.clone();
+                Some(std::rc::Rc::new(move |window: &mut Window, _cx: &mut App| {
+                    crate::responsive::update_peer_state(window, &peer, |peer| {
+                        peer.focused = true;
+                        peer.focus_visible = true;
+                    });
+                })
+                    as crate::components::focus_watcher::FocusHandler)
+            }
+            (None, None) => None,
+        };
+        let blur_peer = params.peer_id.clone();
+        let on_blur = match (&params.on_blur, &blur_peer) {
+            (Some(handler), Some(peer)) => {
+                let handler = handler.clone();
+                let peer = peer.clone();
+                Some(std::rc::Rc::new(move |window: &mut Window, cx: &mut App| {
+                    crate::responsive::update_peer_state(window, &peer, |peer| {
+                        peer.focused = false;
+                        peer.focus_visible = false;
+                    });
+                    handler(window, cx);
+                })
+                    as crate::components::focus_watcher::FocusHandler)
+            }
+            (Some(handler), None) => Some(handler.clone()),
+            (None, Some(peer)) => {
+                let peer = peer.clone();
+                Some(std::rc::Rc::new(move |window: &mut Window, _cx: &mut App| {
+                    crate::responsive::update_peer_state(window, &peer, |peer| {
+                        peer.focused = false;
+                        peer.focus_visible = false;
+                    });
+                })
+                    as crate::components::focus_watcher::FocusHandler)
+            }
+            (None, None) => None,
+        };
+        let watcher = crate::components::focus_watcher::FocusWatcher::new(
+            element.into_any_element(),
+            handle.clone(),
+            Some((params.id.clone(), "focus").into()),
+            on_focus,
+            on_blur,
+        );
+        let focus_root_id: ElementId = (params.id.clone(), "focus-root").into();
+        element = <Div as gpui::InteractiveElement>::id(div(), focus_root_id).child(watcher);
     }
 
     element

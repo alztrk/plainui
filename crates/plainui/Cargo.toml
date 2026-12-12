@@ -43,7 +43,7 @@ icons-all = [
 [dependencies]
 gpui.workspace = true
 unicode-segmentation = "1"
-toml = { version = "0.8", optional = true }
+toml = { version = "1.2", optional = true }
 serde = { version = "1", features = ["derive"], optional = true }
 
 [dev-dependencies]

@@ -149,13 +149,11 @@ impl ToggleBehavior {
 
     fn next_state(&self) -> TriState {
         match (self.state(), self.config.allow_indeterminate) {
-            (TriState::Unchecked, _) => TriState::Checked,
-            (TriState::Checked, true) => TriState::Indeterminate,
-            (TriState::Checked, false) => TriState::Unchecked,
             // With indeterminate outside the cycle (checkbox
             // semantics), toggling from indeterminate checks.
-            (TriState::Indeterminate, true) => TriState::Unchecked,
-            (TriState::Indeterminate, false) => TriState::Checked,
+            (TriState::Unchecked, _) | (TriState::Indeterminate, false) => TriState::Checked,
+            (TriState::Checked, true) => TriState::Indeterminate,
+            (TriState::Checked, false) | (TriState::Indeterminate, true) => TriState::Unchecked,
         }
     }
 
@@ -185,6 +183,12 @@ impl ToggleBehavior {
     }
 
     /// Handle a semantic action (`Toggle`/`Invoke` cycle).
+    /// # Errors
+    ///
+    /// Returns [`ActionError::Disabled`] while disabled,
+    /// [`ActionError::ReadOnly`] while read-only, or
+    /// [`ActionError::Unsupported`] for actions other than
+    /// `Toggle`/`Invoke`.
     pub fn handle_action(
         &mut self,
         action: crate::semantic_actions::SemanticAction,
@@ -207,21 +211,11 @@ impl ToggleBehavior {
 
 /// Controlled/uncontrolled expandable behaviour (accordion,
 /// collapsible, popover triggers, expandable panels).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub struct ExpandableBehavior {
     pub(super) controlled: Option<bool>,
     pub(super) internal: bool,
     pub(super) disabled: bool,
-}
-
-impl Default for ExpandableBehavior {
-    fn default() -> ExpandableBehavior {
-        ExpandableBehavior {
-            controlled: None,
-            internal: false,
-            disabled: false,
-        }
-    }
 }
 
 impl ExpandableBehavior {
@@ -303,6 +297,10 @@ impl ExpandableBehavior {
     }
 
     /// Handle `Expand`/`Collapse`/`Invoke` semantic actions.
+    /// # Errors
+    ///
+    /// Returns [`ActionError::Disabled`] while disabled, or
+    /// [`ActionError::Unsupported`] for other actions.
     pub fn handle_action(
         &mut self,
         action: crate::semantic_actions::SemanticAction,
@@ -470,8 +468,7 @@ impl RangeBehavior {
     pub fn page_increment(&mut self) -> Option<f32> {
         let delta = self
             .step
-            .map(|step| step * 10.0)
-            .unwrap_or((self.max - self.min) / 10.0);
+            .map_or((self.max - self.min) / 10.0, |step| step * 10.0);
         self.request_set(self.value() + delta)
     }
 
@@ -479,8 +476,7 @@ impl RangeBehavior {
     pub fn page_decrement(&mut self) -> Option<f32> {
         let delta = self
             .step
-            .map(|step| step * 10.0)
-            .unwrap_or((self.max - self.min) / 10.0);
+            .map_or((self.max - self.min) / 10.0, |step| step * 10.0);
         self.request_set(self.value() - delta)
     }
 
@@ -495,6 +491,11 @@ impl RangeBehavior {
     }
 
     /// Handle semantic actions (`SetValue`/`Increment`/`Decrement`).
+    /// # Errors
+    ///
+    /// Returns [`ActionError::Disabled`] while disabled,
+    /// [`ActionError::ReadOnly`] while read-only, or
+    /// [`ActionError::Unsupported`] for other actions.
     pub fn handle_action(
         &mut self,
         action: crate::semantic_actions::SemanticAction,
@@ -596,6 +597,11 @@ impl PressableBehavior {
 
     /// Handle `Invoke` semantic actions (blocked while
     /// disabled/loading).
+    /// # Errors
+    ///
+    /// Returns [`ActionError::Disabled`] while disabled, or
+    /// [`ActionError::Unsupported`] while loading or for actions other
+    /// than `Invoke`.
     pub fn handle_action(
         &mut self,
         action: crate::semantic_actions::SemanticAction,
@@ -726,11 +732,12 @@ impl SelectionBehavior {
     /// (single/required/disabled) for every input path.
     pub fn sync_selected(&mut self, selected: Option<usize>) {
         self.selected.iter_mut().for_each(|on| *on = false);
-        if let Some(index) = selected {
-            if index < self.count && !self.disabled[index] {
-                self.selected[index] = true;
-                self.active = Some(index);
-            }
+        if let Some(index) = selected
+            && index < self.count
+            && !self.disabled[index]
+        {
+            self.selected[index] = true;
+            self.active = Some(index);
         }
     }
 
@@ -874,17 +881,25 @@ impl SelectionBehavior {
         let start = self.active.map_or(0, |ix| ix + 1);
         for step in 0..labels.len().min(self.count) {
             let ix = (start + step) % labels.len().min(self.count).max(1);
-            if ix < labels.len() && !self.disabled.get(ix).copied().unwrap_or(true) {
-                if labels[ix].to_lowercase().starts_with(&needle) {
-                    self.active = Some(ix);
-                    return Some(ix);
-                }
+            if ix < labels.len()
+                && !self.disabled.get(ix).copied().unwrap_or(true)
+                && labels[ix].to_lowercase().starts_with(&needle)
+            {
+                self.active = Some(ix);
+                return Some(ix);
             }
         }
         None
     }
 
     /// Handle `Select` semantic actions for `index`.
+    /// # Errors
+    ///
+    /// Returns [`ActionError::Unsupported`] for actions other than
+    /// `Select`/`AddToSelection`/`RemoveFromSelection`, for
+    /// `AddToSelection` on a single-selection behaviour, or when the
+    /// removal target is out of range, disabled, or would remove the
+    /// last required selection.
     pub fn handle_select(
         &mut self,
         index: usize,
@@ -997,6 +1012,10 @@ impl OverlayTriggerBehavior {
     }
 
     /// Handle `Expand`/`Collapse`/`Dismiss`/`Invoke` actions.
+    /// # Errors
+    ///
+    /// Returns [`ActionError::Disabled`] while disabled, or
+    /// [`ActionError::Unsupported`] for other actions.
     pub fn handle_action(
         &mut self,
         action: crate::semantic_actions::SemanticAction,

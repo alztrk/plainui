@@ -302,7 +302,7 @@ impl IntoElement for Toolbar {
             root = root.flex_wrap();
         }
         let divider = colors.get(SemanticColor::Divider);
-        for entry in self.entries.into_iter() {
+        for entry in self.entries {
             root = match entry {
                 ToolbarEntry::Element(element) => root.child(element),
                 ToolbarEntry::Group(children) => {

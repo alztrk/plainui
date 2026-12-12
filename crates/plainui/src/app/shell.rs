@@ -248,6 +248,10 @@ fn yes_no(value: bool) -> &'static str {
     if value { "available" } else { "unavailable" }
 }
 
+/// Menu-bar item selection handler (direct override; runs instead
+/// of command dispatch).
+pub type MenuItemSelectHandler = Rc<dyn Fn(&mut Window, &mut App) + 'static>;
+
 /// One menu-bar item definition (data; rendering composes the
 /// shared dropdown menus).
 #[derive(Clone)]
@@ -257,7 +261,7 @@ pub struct MenuItemDef {
     /// Command id dispatched on selection, when bound.
     pub command_id: Option<&'static str>,
     /// Direct handler override (runs instead of command dispatch).
-    pub on_select: Option<Rc<dyn Fn(&mut Window, &mut App) + 'static>>,
+    pub on_select: Option<MenuItemSelectHandler>,
     /// Explicit shortcut hint (registry keybinding wins when set).
     pub shortcut: Option<String>,
     /// Disabled state (registry enablement wins when bound).
@@ -270,6 +274,8 @@ pub struct MenuItemDef {
     pub submenu: Option<Box<MenuDef>>,
 }
 
+// Debug summarises handler/submenu presence instead of printing them.
+#[allow(clippy::missing_fields_in_debug)]
 impl std::fmt::Debug for MenuItemDef {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("MenuItemDef")
@@ -439,7 +445,9 @@ impl MenuBar {
                 items.push(MenuItem::separator());
                 continue;
             }
-            let value = def.command_id.map(|id| id.to_string()).unwrap_or_default();
+            let value = def
+                .command_id
+                .map_or_default(std::string::ToString::to_string);
             let mut item = MenuItem::new(value, def.label.clone());
             let enabled = match def.command_id {
                 Some(id) => self.registry.is_enabled(id) && !def.disabled,
@@ -524,26 +532,21 @@ impl IntoElement for MenuBar {
     }
 }
 
-fn find_handler_in(
-    defs: &[MenuItemDef],
-    value: &str,
-) -> Option<Rc<dyn Fn(&mut Window, &mut App) + 'static>> {
+fn find_handler_in(defs: &[MenuItemDef], value: &str) -> Option<MenuItemSelectHandler> {
     for def in defs {
         if def.submenu.is_none() {
             let matches_value = match def.command_id {
                 Some(id) => id == value,
                 None => def.label == value,
             };
-            if matches_value {
-                if let Some(handler) = &def.on_select {
-                    return Some(handler.clone());
-                }
+            if matches_value && let Some(handler) = &def.on_select {
+                return Some(handler.clone());
             }
         }
-        if let Some(submenu) = &def.submenu {
-            if let Some(handler) = find_handler_in(&submenu.items, value) {
-                return Some(handler);
-            }
+        if let Some(submenu) = &def.submenu
+            && let Some(handler) = find_handler_in(&submenu.items, value)
+        {
+            return Some(handler);
         }
     }
     None

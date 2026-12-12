@@ -163,6 +163,7 @@ impl SemanticIcon {
     }
 
     /// Core-set fallback kind, when one exists.
+    #[must_use]
     pub const fn core_kind(self) -> Option<IconKind> {
         Some(match self {
             SemanticIcon::Search => IconKind::Search,
@@ -177,12 +178,11 @@ impl SemanticIcon {
             SemanticIcon::Add => IconKind::Plus,
             SemanticIcon::Remove => IconKind::Minus,
             SemanticIcon::Settings => IconKind::Settings,
-            SemanticIcon::Menu => IconKind::Menu,
+            SemanticIcon::Menu | SemanticIcon::MoreVertical => IconKind::Menu,
             SemanticIcon::Warning | SemanticIcon::Error => IconKind::AlertTriangle,
             SemanticIcon::Info => IconKind::Info,
             SemanticIcon::Loading => IconKind::Clock,
             SemanticIcon::MoreHorizontal => IconKind::MoreHorizontal,
-            SemanticIcon::MoreVertical => IconKind::Menu,
             SemanticIcon::Calendar => IconKind::Calendar,
             SemanticIcon::Eye | SemanticIcon::EyeOff => IconKind::Eye,
             SemanticIcon::Copy => IconKind::Copy,
@@ -213,10 +213,9 @@ impl IconSource {
     #[must_use]
     pub fn supports_stroke(self) -> bool {
         match self {
-            IconSource::Core(_) => true,
+            IconSource::Core(_) | IconSource::Semantic(_) => true,
             IconSource::Pack(icon) => icon.supports_stroke(),
             IconSource::Custom(_) | IconSource::Embedded(_) => false,
-            IconSource::Semantic(_) => true,
         }
     }
 }

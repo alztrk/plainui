@@ -76,6 +76,7 @@ impl crate::accessibility::ComponentAccessibilityConfig for SplitButtonConfig {
 
 impl SplitButtonConfig {
     /// Empty configuration (no fields set).
+    #[must_use]
     pub const fn new() -> SplitButtonConfig {
         SplitButtonConfig {
             disabled: None,
@@ -548,16 +549,16 @@ impl IntoElement for SplitButton {
                 self.on_mouse_leave.clone(),
             );
         }
-        if let Some(handle) = &tooltip_focus_handle {
-            if self.on_focus.is_some() || self.on_blur.is_some() {
-                root = crate::components::focus_watcher::wrap_focus_div(
-                    root.into_any_element(),
-                    Some((main_id.clone(), "focus").into()),
-                    handle.clone(),
-                    self.on_focus.clone(),
-                    self.on_blur.clone(),
-                );
-            }
+        if let Some(handle) = &tooltip_focus_handle
+            && (self.on_focus.is_some() || self.on_blur.is_some())
+        {
+            root = crate::components::focus_watcher::wrap_focus_div(
+                root.into_any_element(),
+                Some((main_id.clone(), "focus").into()),
+                handle.clone(),
+                self.on_focus.clone(),
+                self.on_blur.clone(),
+            );
         }
         let root = match self.tooltip {
             Some(spec) => crate::components::tooltip::wrap_trigger_div(

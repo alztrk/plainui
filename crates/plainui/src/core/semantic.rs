@@ -470,7 +470,15 @@ impl SemanticColors {
     /// `surface-foreground`, …); `-` and `_` are interchangeable.
     #[must_use]
     pub fn role_from_name(name: &str) -> Option<SemanticColor> {
-        use SemanticColor::*;
+        use SemanticColor::{
+            Accent, AccentForeground, Background, Border, Destructive, DestructiveForeground,
+            Disabled, DisabledForeground, Divider, FocusRing, Foreground, Hover, Info,
+            InfoForeground, Input, InputBorder, InputForeground, Link, Muted, MutedForeground,
+            Overlay, Pressed, Primary, PrimaryForeground, Secondary, SecondaryForeground,
+            Selection, SelectionForeground, Shadow, Success, SuccessForeground, Surface,
+            SurfaceElevated, SurfaceElevatedForeground, SurfaceForeground, SurfaceSunken, Warning,
+            WarningForeground,
+        };
         Some(match name.replace('-', "_").as_str() {
             "background" => Background,
             "foreground" => Foreground,

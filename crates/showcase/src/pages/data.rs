@@ -33,6 +33,7 @@ impl Showcase {
                 ),
         )
     }
+    #[allow(clippy::too_many_lines)] // declarative page composition
     pub(crate) fn dragdrop_page(&self, cx: &mut Context<Self>) -> Div {
         let theme = self.theme.clone();
         let target_border = theme.colors.get(SemanticColor::Border);
@@ -159,6 +160,7 @@ impl Showcase {
             )
     }
 
+    #[allow(clippy::too_many_lines)] // declarative page composition
     pub(crate) fn virtualization_page(&self, cx: &mut Context<Self>) -> Div {
         let theme = self.theme.clone();
         let row_foreground = theme.colors.get(SemanticColor::Foreground);
@@ -219,13 +221,13 @@ impl Showcase {
                                     ),
                             )
                             .child(Button::with_id("virt-jump", "Go to row 5000").on_click(
-                                move |_event, _window, _cx| {
+                                move |_event, window, _cx| {
                                     scroll_virtual_list_to(
                                         &scroll_jump,
                                         5_000,
                                         VirtualAlign::Center,
                                     );
-                                    _window.refresh();
+                                    window.refresh();
                                 },
                             )),
                     ),
@@ -423,11 +425,11 @@ impl Showcase {
         let theme = self.theme.clone();
         let days: Vec<String> = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
             .iter()
-            .map(|s| s.to_string())
+            .map(std::string::ToString::to_string)
             .collect();
         let months: Vec<String> = ["Jan", "Feb", "Mar", "Apr", "May", "Jun"]
             .iter()
-            .map(|s| s.to_string())
+            .map(std::string::ToString::to_string)
             .collect();
         div()
             .flex()
@@ -505,6 +507,7 @@ impl Showcase {
             )
     }
 
+    #[allow(clippy::too_many_lines)] // declarative page composition
     pub(crate) fn canvas_page(&self, _cx: &mut Context<Self>) -> Div {
         let theme = self.theme.clone();
         let primary = theme.colors.primary;
@@ -530,6 +533,8 @@ impl Showcase {
                                     );
                                     let mut points = Vec::new();
                                     for step in 0..10 {
+                                        #[allow(clippy::cast_precision_loss)]
+                                        // step is 0..10, exact in f32
                                         let angle = -std::f32::consts::FRAC_PI_2
                                             + (step as f32) * std::f32::consts::PI / 5.0;
                                         let radius = if step % 2 == 0 { 64.0 } else { 28.0 };
@@ -592,6 +597,8 @@ impl Showcase {
                                     painter.arc_stroke(center, 84.0, 180.0, 360.0, 10.0, muted);
                                     painter.arc_stroke(center, 84.0, 180.0, 288.0, 10.0, primary);
                                     for tick in 0..=4 {
+                                        #[allow(clippy::cast_precision_loss)]
+                                        // tick is 0..=4, exact in f32
                                         let angle = (180.0 + tick as f32 * 45.0).to_radians();
                                         let inner = Vec2::new(
                                             center.x + angle.cos() * 68.0,
@@ -611,6 +618,7 @@ impl Showcase {
             )
     }
 
+    #[allow(clippy::too_many_lines)] // declarative page composition
     pub(crate) fn scroll_area_page(&self) -> Div {
         let theme = &self.theme;
         let make_tall = || {

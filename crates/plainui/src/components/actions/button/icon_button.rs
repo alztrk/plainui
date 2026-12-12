@@ -485,7 +485,7 @@ impl IntoElement for IconButton {
         let tooltip_focus_handle = self.focus_handle.clone();
         let mut a11y_info = self.accessibility.clone();
         if a11y_info.name.is_none() {
-            a11y_info.name = self.label.clone();
+            a11y_info.name.clone_from(&self.label);
         }
         a11y_info.disabled = self.disabled;
         let a11y_focus = self.focus_handle.clone();

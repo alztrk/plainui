@@ -341,11 +341,9 @@ impl Render for TagsInputState {
                         }
                         cx.notify();
                     });
-                    if fired {
-                        if let Some(handler) = &*core.on_change.borrow() {
-                            let tags_now = core.tags.borrow().clone();
-                            handler(&tags_now, window, app);
-                        }
+                    if fired && let Some(handler) = &*core.on_change.borrow() {
+                        let tags_now = core.tags.borrow().clone();
+                        handler(&tags_now, window, app);
                     }
                 }
             })

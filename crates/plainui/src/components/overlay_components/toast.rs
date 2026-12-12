@@ -62,11 +62,13 @@ impl ToastVariant {
             ToastVariant::Success => theme.colors.get(SemanticColor::Success),
             ToastVariant::Warning => theme.colors.get(SemanticColor::Warning),
             ToastVariant::Error => theme.colors.get(SemanticColor::Destructive),
-            ToastVariant::Info => theme.colors.get(SemanticColor::Primary),
-            ToastVariant::Loading => theme.colors.get(SemanticColor::Primary),
+            ToastVariant::Info | ToastVariant::Loading => theme.colors.get(SemanticColor::Primary),
         }
     }
 }
+
+/// Toast action/close handler (runs, then the toast closes).
+pub type ToastHandler = Rc<dyn Fn(&mut Window, &mut App)>;
 
 /// Static toast payload (programmatic manager entries and the
 /// `Toast` element share this shape).
@@ -88,9 +90,9 @@ pub struct ToastData {
     /// Action button label.
     pub action_label: Option<String>,
     /// Action handler (runs, then the toast closes).
-    pub on_action: Option<Rc<dyn Fn(&mut Window, &mut App)>>,
+    pub on_action: Option<ToastHandler>,
     /// Close handler (any reason, once).
-    pub on_close: Option<Rc<dyn Fn(&mut Window, &mut App)>>,
+    pub on_close: Option<ToastHandler>,
 }
 
 impl ToastData {
@@ -387,17 +389,13 @@ fn remove_entry(window_id: WindowId, id: u64) {
 fn snapshot(window_id: WindowId, max_visible: usize) -> Vec<(u64, ToastData)> {
     touch_manager(window_id);
     TOAST_MANAGER.with(|manager| {
-        manager
-            .borrow()
-            .get(&window_id)
-            .map(|entries| {
-                entries
-                    .iter()
-                    .take(max_visible.max(1))
-                    .map(|entry| (entry.id, entry.data.clone()))
-                    .collect()
-            })
-            .unwrap_or_default()
+        manager.borrow().get(&window_id).map_or_default(|entries| {
+            entries
+                .iter()
+                .take(max_visible.max(1))
+                .map(|entry| (entry.id, entry.data.clone()))
+                .collect()
+        })
     })
 }
 
@@ -430,10 +428,10 @@ impl ToastHandle {
             return;
         };
         TOAST_MANAGER.with(|manager| {
-            if let Some(entries) = manager.borrow_mut().get_mut(&window_id) {
-                if let Some(entry) = entries.iter_mut().find(|e| e.id == self.id) {
-                    update(&mut entry.data);
-                }
+            if let Some(entries) = manager.borrow_mut().get_mut(&window_id)
+                && let Some(entry) = entries.iter_mut().find(|e| e.id == self.id)
+            {
+                update(&mut entry.data);
             }
         });
         refresh_active(cx);
@@ -465,14 +463,13 @@ pub fn notify(cx: &mut App, data: ToastData) -> ToastHandle {
     let id = TOAST_MANAGER.with(|manager| {
         let mut manager = manager.borrow_mut();
         let entries = manager.entry(window_id).or_default();
-        if let Some(key) = &data.dedup_key {
-            if let Some(existing) = entries
+        if let Some(key) = &data.dedup_key
+            && let Some(existing) = entries
                 .iter_mut()
                 .find(|e| e.data.dedup_key.as_ref() == Some(key))
-            {
-                existing.data = data;
-                return existing.id;
-            }
+        {
+            existing.data = data;
+            return existing.id;
         }
         let id = next_toast_id();
         entries.push(ToastEntry { id, data });
@@ -604,7 +601,7 @@ fn build_toast_layer(
         }
     });
     let exit = motion_cfg
-        .and_then(|config| config.total_duration())
+        .and_then(crate::motion::AnimationConfig::total_duration)
         .unwrap_or(Duration::from_millis(150));
     AnchoredLayer::new(
         div().into_any_element(),
@@ -620,7 +617,7 @@ fn build_toast_layer(
     .trigger_mode(TriggerMode::Programmatic)
     .id_hint(Some(gpui::ElementId::NamedInteger(
         gpui::SharedString::from("toast"),
-        manager_entry.map(|(_, id)| id).unwrap_or(0),
+        manager_entry.map_or(0, |(_, id)| id),
     )))
     .initial_open(true)
     .auto_close(data.duration.or(config.duration))

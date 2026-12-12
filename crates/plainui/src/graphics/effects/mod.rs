@@ -23,7 +23,9 @@
 //! surface data — components that skip motion while disabled
 //! (Button) also skip their configured effect wrapper.
 
-use crate::effects::GradientDirection::*;
+use crate::effects::GradientDirection::{
+    Angle, ToBottom, ToBottomLeft, ToBottomRight, ToLeft, ToRight, ToTop, ToTopLeft, ToTopRight,
+};
 
 mod capabilities;
 mod config;

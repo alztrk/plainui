@@ -156,18 +156,21 @@ pub fn semantic_icon_source(role: SemanticIcon) -> Option<IconSource> {
     {
         return Some(*source);
     }
-    if let Some(pack) = config.icon_pack {
-        if pack.enabled() {
-            if let Some(icon) = pack_semantic_icon(pack, role) {
-                return Some(IconSource::Pack(icon));
-            }
-        }
+    if let Some(pack) = config.icon_pack
+        && pack.enabled()
+        && let Some(icon) = pack_semantic_icon(pack, role)
+    {
+        return Some(IconSource::Pack(icon));
     }
     role.core_kind().map(IconSource::Core)
 }
 
 /// Parse a TOML/programmatic icon reference:
 /// `core:<KindName>` or `<pack>:<icon-name>[:<style>]`.
+/// # Errors
+///
+/// Returns an error string describing the malformation: an unknown
+/// core kind, a malformed reference, or an unknown icon pack.
 pub fn parse_icon_reference(reference: &str) -> Result<IconSource, String> {
     let parts: Vec<&str> = reference.split(':').collect();
     match parts.as_slice() {
@@ -271,44 +274,146 @@ pub(super) fn leak_icon_name(text: &str) -> &'static str {
 
 pub(super) fn pack_semantic_icon(pack: IconPack, role: SemanticIcon) -> Option<PackIcon> {
     let (name, style): (&'static str, &'static str) = match (pack, role) {
-        (IconPack::Lucide, SemanticIcon::Search) => ("search", "regular"),
-        (IconPack::Lucide, SemanticIcon::Close) => ("x", "regular"),
-        (IconPack::Lucide, SemanticIcon::Check | SemanticIcon::Success) => ("check", "regular"),
-        (IconPack::Lucide, SemanticIcon::ChevronDown) => ("chevron-down", "regular"),
-        (IconPack::Lucide, SemanticIcon::ChevronUp) => ("chevron-up", "regular"),
-        (IconPack::Lucide, SemanticIcon::ChevronLeft) => ("chevron-left", "regular"),
-        (IconPack::Lucide, SemanticIcon::ChevronRight) => ("chevron-right", "regular"),
-        (IconPack::Lucide, SemanticIcon::ArrowLeft) => ("arrow-left", "regular"),
-        (IconPack::Lucide, SemanticIcon::ArrowRight) => ("arrow-right", "regular"),
-        (IconPack::Lucide, SemanticIcon::Add) => ("plus", "regular"),
-        (IconPack::Lucide, SemanticIcon::Remove) => ("minus", "regular"),
-        (IconPack::Lucide, SemanticIcon::Settings) => ("settings", "regular"),
-        (IconPack::Lucide, SemanticIcon::Menu) => ("menu", "regular"),
+        (
+            IconPack::Lucide | IconPack::Fluent | IconPack::Iconoir | IconPack::Bootstrap,
+            SemanticIcon::Search,
+        ) => ("search", "regular"),
+        (IconPack::Lucide | IconPack::Phosphor | IconPack::Bootstrap, SemanticIcon::Close) => {
+            ("x", "regular")
+        }
+        (
+            IconPack::Lucide
+            | IconPack::Phosphor
+            | IconPack::Fluent
+            | IconPack::Iconoir
+            | IconPack::Bootstrap
+            | IconPack::Radix,
+            SemanticIcon::Check | SemanticIcon::Success,
+        ) => ("check", "regular"),
+        (
+            IconPack::Lucide | IconPack::Fluent | IconPack::Bootstrap | IconPack::Radix,
+            SemanticIcon::ChevronDown,
+        ) => ("chevron-down", "regular"),
+        (
+            IconPack::Lucide | IconPack::Fluent | IconPack::Bootstrap | IconPack::Radix,
+            SemanticIcon::ChevronUp,
+        ) => ("chevron-up", "regular"),
+        (
+            IconPack::Lucide | IconPack::Fluent | IconPack::Bootstrap | IconPack::Radix,
+            SemanticIcon::ChevronLeft,
+        ) => ("chevron-left", "regular"),
+        (
+            IconPack::Lucide | IconPack::Fluent | IconPack::Bootstrap | IconPack::Radix,
+            SemanticIcon::ChevronRight,
+        ) => ("chevron-right", "regular"),
+        (
+            IconPack::Lucide
+            | IconPack::Phosphor
+            | IconPack::Fluent
+            | IconPack::Iconoir
+            | IconPack::Bootstrap
+            | IconPack::Radix,
+            SemanticIcon::ArrowLeft,
+        ) => ("arrow-left", "regular"),
+        (
+            IconPack::Lucide
+            | IconPack::Phosphor
+            | IconPack::Fluent
+            | IconPack::Iconoir
+            | IconPack::Bootstrap
+            | IconPack::Radix,
+            SemanticIcon::ArrowRight,
+        ) => ("arrow-right", "regular"),
+        (
+            IconPack::Lucide
+            | IconPack::Phosphor
+            | IconPack::Iconoir
+            | IconPack::Bootstrap
+            | IconPack::Radix,
+            SemanticIcon::Add,
+        ) => ("plus", "regular"),
+        (
+            IconPack::Lucide | IconPack::Phosphor | IconPack::Iconoir | IconPack::Radix,
+            SemanticIcon::Remove,
+        ) => ("minus", "regular"),
+        (IconPack::Lucide | IconPack::Fluent | IconPack::Iconoir, SemanticIcon::Settings) => {
+            ("settings", "regular")
+        }
+        (IconPack::Lucide | IconPack::Iconoir, SemanticIcon::Menu) => ("menu", "regular"),
         (IconPack::Lucide, SemanticIcon::Warning) => ("triangle", "regular"),
         (IconPack::Lucide, SemanticIcon::Error) => ("octagon-exclamation-point", "regular"),
-        (IconPack::Lucide, SemanticIcon::Info) => ("info", "regular"),
+        (IconPack::Lucide | IconPack::Phosphor | IconPack::Fluent, SemanticIcon::Info) => {
+            ("info", "regular")
+        }
         (IconPack::Lucide, SemanticIcon::Loading) => ("loader-circle", "regular"),
-        (IconPack::Lucide, SemanticIcon::Expand) => ("chevrons-up-down", "regular"),
+        (IconPack::Lucide | IconPack::Radix, SemanticIcon::Expand)
+        | (IconPack::Radix, SemanticIcon::Collapse) => ("chevrons-up-down", "regular"),
         (IconPack::Lucide, SemanticIcon::Collapse) => ("chevrons-down-up", "regular"),
         (IconPack::Lucide, SemanticIcon::MoreHorizontal) => ("ellipsis", "regular"),
         (IconPack::Lucide, SemanticIcon::MoreVertical) => ("ellipsis-vertical", "regular"),
-        (IconPack::Lucide, SemanticIcon::Calendar) => ("calendar", "regular"),
-        (IconPack::Lucide, SemanticIcon::Eye) => ("eye", "regular"),
-        (IconPack::Lucide, SemanticIcon::EyeOff) => ("eye-off", "regular"),
-        (IconPack::Lucide, SemanticIcon::Copy) => ("copy", "regular"),
+        (
+            IconPack::Lucide
+            | IconPack::Phosphor
+            | IconPack::Fluent
+            | IconPack::Iconoir
+            | IconPack::Bootstrap
+            | IconPack::Radix,
+            SemanticIcon::Calendar,
+        ) => ("calendar", "regular"),
+        (
+            IconPack::Lucide
+            | IconPack::Phosphor
+            | IconPack::Fluent
+            | IconPack::Iconoir
+            | IconPack::Bootstrap,
+            SemanticIcon::Eye,
+        ) => ("eye", "regular"),
+        (IconPack::Lucide | IconPack::Fluent | IconPack::Iconoir, SemanticIcon::EyeOff) => {
+            ("eye-off", "regular")
+        }
+        (
+            IconPack::Lucide
+            | IconPack::Phosphor
+            | IconPack::Fluent
+            | IconPack::Iconoir
+            | IconPack::Bootstrap
+            | IconPack::Radix,
+            SemanticIcon::Copy,
+        ) => ("copy", "regular"),
         (IconPack::Lucide, SemanticIcon::Edit) => ("pencil", "regular"),
-        (IconPack::Lucide, SemanticIcon::Delete) => ("trash", "regular"),
+        (
+            IconPack::Lucide
+            | IconPack::Phosphor
+            | IconPack::Iconoir
+            | IconPack::Bootstrap
+            | IconPack::Radix,
+            SemanticIcon::Delete,
+        ) => ("trash", "regular"),
         (IconPack::Tabler, SemanticIcon::Search) => ("search", "outline"),
         (IconPack::Tabler, SemanticIcon::Close) => ("x", "outline"),
-        (IconPack::Tabler, SemanticIcon::Check | SemanticIcon::Success) => ("check", "outline"),
-        (IconPack::Tabler, SemanticIcon::ChevronDown) => ("chevron-down", "outline"),
-        (IconPack::Tabler, SemanticIcon::ChevronUp) => ("chevron-up", "outline"),
-        (IconPack::Tabler, SemanticIcon::ChevronLeft) => ("chevron-left", "outline"),
-        (IconPack::Tabler, SemanticIcon::ChevronRight) => ("chevron-right", "outline"),
-        (IconPack::Tabler, SemanticIcon::ArrowLeft) => ("arrow-left", "outline"),
-        (IconPack::Tabler, SemanticIcon::ArrowRight) => ("arrow-right", "outline"),
-        (IconPack::Tabler, SemanticIcon::Add) => ("plus", "outline"),
-        (IconPack::Tabler, SemanticIcon::Remove) => ("minus", "outline"),
+        (IconPack::Tabler | IconPack::Heroicons, SemanticIcon::Check | SemanticIcon::Success) => {
+            ("check", "outline")
+        }
+        (IconPack::Tabler | IconPack::Heroicons, SemanticIcon::ChevronDown) => {
+            ("chevron-down", "outline")
+        }
+        (IconPack::Tabler | IconPack::Heroicons, SemanticIcon::ChevronUp) => {
+            ("chevron-up", "outline")
+        }
+        (IconPack::Tabler | IconPack::Heroicons, SemanticIcon::ChevronLeft) => {
+            ("chevron-left", "outline")
+        }
+        (IconPack::Tabler | IconPack::Heroicons, SemanticIcon::ChevronRight) => {
+            ("chevron-right", "outline")
+        }
+        (IconPack::Tabler | IconPack::Heroicons, SemanticIcon::ArrowLeft) => {
+            ("arrow-left", "outline")
+        }
+        (IconPack::Tabler | IconPack::Heroicons, SemanticIcon::ArrowRight) => {
+            ("arrow-right", "outline")
+        }
+        (IconPack::Tabler | IconPack::Heroicons, SemanticIcon::Add) => ("plus", "outline"),
+        (IconPack::Tabler | IconPack::Heroicons, SemanticIcon::Remove) => ("minus", "outline"),
         (IconPack::Tabler, SemanticIcon::Settings) => ("settings", "outline"),
         (IconPack::Tabler, SemanticIcon::Menu) => ("menu-2", "outline"),
         (IconPack::Tabler, SemanticIcon::Warning) => ("alert-triangle", "outline"),
@@ -319,98 +424,75 @@ pub(super) fn pack_semantic_icon(pack: IconPack, role: SemanticIcon) -> Option<P
         (IconPack::Tabler, SemanticIcon::Collapse) => ("chevrons-up", "outline"),
         (IconPack::Tabler, SemanticIcon::MoreHorizontal) => ("dots", "outline"),
         (IconPack::Tabler, SemanticIcon::MoreVertical) => ("dots-vertical", "outline"),
-        (IconPack::Tabler, SemanticIcon::Calendar) => ("calendar", "outline"),
-        (IconPack::Tabler, SemanticIcon::Eye) => ("eye", "outline"),
+        (IconPack::Tabler | IconPack::Heroicons, SemanticIcon::Calendar) => ("calendar", "outline"),
+        (IconPack::Tabler | IconPack::Heroicons, SemanticIcon::Eye) => ("eye", "outline"),
         (IconPack::Tabler, SemanticIcon::EyeOff) => ("eye-off", "outline"),
         (IconPack::Tabler, SemanticIcon::Copy) => ("copy", "outline"),
         (IconPack::Tabler, SemanticIcon::Edit) => ("edit", "outline"),
-        (IconPack::Tabler, SemanticIcon::Delete) => ("trash", "outline"),
-        (IconPack::Phosphor, SemanticIcon::Search) => ("magnifying-glass", "regular"),
-        (IconPack::Phosphor, SemanticIcon::Close) => ("x", "regular"),
-        (IconPack::Phosphor, SemanticIcon::Check | SemanticIcon::Success) => ("check", "regular"),
+        (IconPack::Tabler | IconPack::Heroicons, SemanticIcon::Delete) => ("trash", "outline"),
+        (IconPack::Phosphor | IconPack::Radix, SemanticIcon::Search) => {
+            ("magnifying-glass", "regular")
+        }
         (IconPack::Phosphor, SemanticIcon::ChevronDown) => ("caret-down", "regular"),
         (IconPack::Phosphor, SemanticIcon::ChevronUp) => ("caret-up", "regular"),
         (IconPack::Phosphor, SemanticIcon::ChevronLeft) => ("caret-left", "regular"),
         (IconPack::Phosphor, SemanticIcon::ChevronRight) => ("caret-right", "regular"),
-        (IconPack::Phosphor, SemanticIcon::ArrowLeft) => ("arrow-left", "regular"),
-        (IconPack::Phosphor, SemanticIcon::ArrowRight) => ("arrow-right", "regular"),
-        (IconPack::Phosphor, SemanticIcon::Add) => ("plus", "regular"),
-        (IconPack::Phosphor, SemanticIcon::Remove) => ("minus", "regular"),
-        (IconPack::Phosphor, SemanticIcon::Settings) => ("gear", "regular"),
-        (IconPack::Phosphor, SemanticIcon::Menu) => ("list", "regular"),
-        (IconPack::Phosphor, SemanticIcon::Warning) => ("warning", "regular"),
-        (IconPack::Phosphor, SemanticIcon::Error) => ("warning-circle", "regular"),
-        (IconPack::Phosphor, SemanticIcon::Info) => ("info", "regular"),
+        (IconPack::Phosphor | IconPack::Bootstrap | IconPack::Radix, SemanticIcon::Settings) => {
+            ("gear", "regular")
+        }
+        (IconPack::Phosphor | IconPack::Bootstrap, SemanticIcon::Menu) => ("list", "regular"),
+        (IconPack::Phosphor | IconPack::Fluent, SemanticIcon::Warning) => ("warning", "regular"),
+        (IconPack::Phosphor | IconPack::Iconoir, SemanticIcon::Error) => {
+            ("warning-circle", "regular")
+        }
         (IconPack::Phosphor, SemanticIcon::Loading) => ("spinner", "regular"),
-        (IconPack::Phosphor, SemanticIcon::Expand) => ("caret-up-down", "regular"),
-        (IconPack::Phosphor, SemanticIcon::Collapse) => ("caret-up-down", "regular"),
+        (IconPack::Phosphor, SemanticIcon::Expand | SemanticIcon::Collapse) => {
+            ("caret-up-down", "regular")
+        }
         (IconPack::Phosphor, SemanticIcon::MoreHorizontal) => ("dots-three", "regular"),
         (IconPack::Phosphor, SemanticIcon::MoreVertical) => ("dots-three-vertical", "regular"),
-        (IconPack::Phosphor, SemanticIcon::Calendar) => ("calendar", "regular"),
-        (IconPack::Phosphor, SemanticIcon::Eye) => ("eye", "regular"),
-        (IconPack::Phosphor, SemanticIcon::EyeOff) => ("eye-slash", "regular"),
-        (IconPack::Phosphor, SemanticIcon::Copy) => ("copy", "regular"),
+        (IconPack::Phosphor | IconPack::Bootstrap, SemanticIcon::EyeOff) => {
+            ("eye-slash", "regular")
+        }
         (IconPack::Phosphor, SemanticIcon::Edit) => ("pencil-simple", "regular"),
-        (IconPack::Phosphor, SemanticIcon::Delete) => ("trash", "regular"),
-        (IconPack::Fluent, SemanticIcon::Search) => ("search", "regular"),
         (IconPack::Fluent, SemanticIcon::Close) => ("dismiss", "regular"),
-        (IconPack::Fluent, SemanticIcon::Check | SemanticIcon::Success) => ("check", "regular"),
-        (IconPack::Fluent, SemanticIcon::ChevronDown) => ("chevron-down", "regular"),
-        (IconPack::Fluent, SemanticIcon::ChevronUp) => ("chevron-up", "regular"),
-        (IconPack::Fluent, SemanticIcon::ChevronLeft) => ("chevron-left", "regular"),
-        (IconPack::Fluent, SemanticIcon::ChevronRight) => ("chevron-right", "regular"),
-        (IconPack::Fluent, SemanticIcon::ArrowLeft) => ("arrow-left", "regular"),
-        (IconPack::Fluent, SemanticIcon::ArrowRight) => ("arrow-right", "regular"),
         (IconPack::Fluent, SemanticIcon::Add) => ("add", "regular"),
         (IconPack::Fluent, SemanticIcon::Remove) => ("subtract", "regular"),
-        (IconPack::Fluent, SemanticIcon::Settings) => ("settings", "regular"),
         (IconPack::Fluent, SemanticIcon::Menu) => ("line_horizontal_3", "regular"),
-        (IconPack::Fluent, SemanticIcon::Warning) => ("warning", "regular"),
         (IconPack::Fluent, SemanticIcon::Error) => ("error_circle", "regular"),
-        (IconPack::Fluent, SemanticIcon::Info) => ("info", "regular"),
         (IconPack::Fluent, SemanticIcon::Loading) => ("arrow_sync", "regular"),
-        (IconPack::Fluent, SemanticIcon::Expand) => ("chevron_down_up", "regular"),
-        (IconPack::Fluent, SemanticIcon::Collapse) => ("chevron_down_up", "regular"),
+        (IconPack::Fluent, SemanticIcon::Expand | SemanticIcon::Collapse) => {
+            ("chevron_down_up", "regular")
+        }
         (IconPack::Fluent, SemanticIcon::MoreHorizontal) => ("more_horizontal", "regular"),
         (IconPack::Fluent, SemanticIcon::MoreVertical) => ("more_vertical", "regular"),
-        (IconPack::Fluent, SemanticIcon::Calendar) => ("calendar", "regular"),
-        (IconPack::Fluent, SemanticIcon::Eye) => ("eye", "regular"),
-        (IconPack::Fluent, SemanticIcon::EyeOff) => ("eye-off", "regular"),
-        (IconPack::Fluent, SemanticIcon::Copy) => ("copy", "regular"),
         (IconPack::Fluent, SemanticIcon::Edit) => ("edit", "regular"),
         (IconPack::Fluent, SemanticIcon::Delete) => ("delete", "regular"),
         (IconPack::Heroicons, SemanticIcon::Search) => ("magnifying-glass", "outline"),
         (IconPack::Heroicons, SemanticIcon::Close) => ("x-mark", "outline"),
-        (IconPack::Heroicons, SemanticIcon::Check | SemanticIcon::Success) => ("check", "outline"),
-        (IconPack::Heroicons, SemanticIcon::ChevronDown) => ("chevron-down", "outline"),
-        (IconPack::Heroicons, SemanticIcon::ChevronUp) => ("chevron-up", "outline"),
-        (IconPack::Heroicons, SemanticIcon::ChevronLeft) => ("chevron-left", "outline"),
-        (IconPack::Heroicons, SemanticIcon::ChevronRight) => ("chevron-right", "outline"),
-        (IconPack::Heroicons, SemanticIcon::ArrowLeft) => ("arrow-left", "outline"),
-        (IconPack::Heroicons, SemanticIcon::ArrowRight) => ("arrow-right", "outline"),
-        (IconPack::Heroicons, SemanticIcon::Add) => ("plus", "outline"),
-        (IconPack::Heroicons, SemanticIcon::Remove) => ("minus", "outline"),
         (IconPack::Heroicons, SemanticIcon::Settings) => ("cog-6-tooth", "outline"),
         (IconPack::Heroicons, SemanticIcon::Menu) => ("bars-3", "outline"),
         (IconPack::Heroicons, SemanticIcon::Warning) => ("exclamation-triangle", "outline"),
         (IconPack::Heroicons, SemanticIcon::Error) => ("exclamation-circle", "outline"),
         (IconPack::Heroicons, SemanticIcon::Info) => ("information-circle", "outline"),
         (IconPack::Heroicons, SemanticIcon::Loading) => ("arrow-path", "outline"),
-        (IconPack::Heroicons, SemanticIcon::Expand) => ("chevron-up-down", "outline"),
-        (IconPack::Heroicons, SemanticIcon::Collapse) => ("chevron-up-down", "outline"),
+        (IconPack::Heroicons, SemanticIcon::Expand | SemanticIcon::Collapse) => {
+            ("chevron-up-down", "outline")
+        }
         (IconPack::Heroicons, SemanticIcon::MoreHorizontal) => ("ellipsis-horizontal", "outline"),
         (IconPack::Heroicons, SemanticIcon::MoreVertical) => ("ellipsis-vertical", "outline"),
-        (IconPack::Heroicons, SemanticIcon::Calendar) => ("calendar", "outline"),
-        (IconPack::Heroicons, SemanticIcon::Eye) => ("eye", "outline"),
         (IconPack::Heroicons, SemanticIcon::EyeOff) => ("eye-slash", "outline"),
         (IconPack::Heroicons, SemanticIcon::Copy) => ("document-duplicate", "outline"),
         (IconPack::Heroicons, SemanticIcon::Edit) => ("pencil-square", "outline"),
-        (IconPack::Heroicons, SemanticIcon::Delete) => ("trash", "outline"),
         (IconPack::Material, SemanticIcon::Search) => ("search", "outlined"),
         (IconPack::Material, SemanticIcon::Close) => ("close", "outlined"),
         (IconPack::Material, SemanticIcon::Check | SemanticIcon::Success) => ("check", "outlined"),
-        (IconPack::Material, SemanticIcon::ChevronDown) => ("expand_more", "outlined"),
-        (IconPack::Material, SemanticIcon::ChevronUp) => ("expand_less", "outlined"),
+        (IconPack::Material, SemanticIcon::ChevronDown | SemanticIcon::Expand) => {
+            ("expand_more", "outlined")
+        }
+        (IconPack::Material, SemanticIcon::ChevronUp | SemanticIcon::Collapse) => {
+            ("expand_less", "outlined")
+        }
         (IconPack::Material, SemanticIcon::ChevronLeft) => ("chevron_left", "outlined"),
         (IconPack::Material, SemanticIcon::ChevronRight) => ("chevron_right", "outlined"),
         (IconPack::Material, SemanticIcon::ArrowLeft) => ("arrow_back", "outlined"),
@@ -423,8 +505,6 @@ pub(super) fn pack_semantic_icon(pack: IconPack, role: SemanticIcon) -> Option<P
         (IconPack::Material, SemanticIcon::Error) => ("error", "outlined"),
         (IconPack::Material, SemanticIcon::Info) => ("info", "outlined"),
         (IconPack::Material, SemanticIcon::Loading) => ("progress_activity", "outlined"),
-        (IconPack::Material, SemanticIcon::Expand) => ("expand_more", "outlined"),
-        (IconPack::Material, SemanticIcon::Collapse) => ("expand_less", "outlined"),
         (IconPack::Material, SemanticIcon::MoreHorizontal) => ("more_horiz", "outlined"),
         (IconPack::Material, SemanticIcon::MoreVertical) => ("more_vert", "outlined"),
         (IconPack::Material, SemanticIcon::Calendar) => ("calendar_month", "outlined"),
@@ -433,87 +513,38 @@ pub(super) fn pack_semantic_icon(pack: IconPack, role: SemanticIcon) -> Option<P
         (IconPack::Material, SemanticIcon::Copy) => ("content_copy", "outlined"),
         (IconPack::Material, SemanticIcon::Edit) => ("edit", "outlined"),
         (IconPack::Material, SemanticIcon::Delete) => ("delete", "outlined"),
-        (IconPack::Iconoir, SemanticIcon::Search) => ("search", "regular"),
         (IconPack::Iconoir, SemanticIcon::Close) => ("xmark", "regular"),
-        (IconPack::Iconoir, SemanticIcon::Check | SemanticIcon::Success) => ("check", "regular"),
         (IconPack::Iconoir, SemanticIcon::ChevronDown) => ("nav-arrow-down", "regular"),
         (IconPack::Iconoir, SemanticIcon::ChevronUp) => ("nav-arrow-up", "regular"),
         (IconPack::Iconoir, SemanticIcon::ChevronLeft) => ("nav-arrow-left", "regular"),
         (IconPack::Iconoir, SemanticIcon::ChevronRight) => ("nav-arrow-right", "regular"),
-        (IconPack::Iconoir, SemanticIcon::ArrowLeft) => ("arrow-left", "regular"),
-        (IconPack::Iconoir, SemanticIcon::ArrowRight) => ("arrow-right", "regular"),
-        (IconPack::Iconoir, SemanticIcon::Add) => ("plus", "regular"),
-        (IconPack::Iconoir, SemanticIcon::Remove) => ("minus", "regular"),
-        (IconPack::Iconoir, SemanticIcon::Settings) => ("settings", "regular"),
-        (IconPack::Iconoir, SemanticIcon::Menu) => ("menu", "regular"),
         (IconPack::Iconoir, SemanticIcon::Warning) => ("warning-triangle", "regular"),
-        (IconPack::Iconoir, SemanticIcon::Error) => ("warning-circle", "regular"),
-        (IconPack::Iconoir, SemanticIcon::Info) => ("info-circle", "regular"),
+        (IconPack::Iconoir | IconPack::Bootstrap, SemanticIcon::Info) => ("info-circle", "regular"),
         (IconPack::Iconoir, SemanticIcon::Loading) => ("refresh", "regular"),
-        (IconPack::Iconoir, SemanticIcon::Expand) => ("expand", "regular"),
-        (IconPack::Iconoir, SemanticIcon::Collapse) => ("expand", "regular"),
+        (IconPack::Iconoir, SemanticIcon::Expand | SemanticIcon::Collapse) => ("expand", "regular"),
         (IconPack::Iconoir, SemanticIcon::MoreHorizontal) => ("more-horiz", "regular"),
         (IconPack::Iconoir, SemanticIcon::MoreVertical) => ("more-vert", "regular"),
-        (IconPack::Iconoir, SemanticIcon::Calendar) => ("calendar", "regular"),
-        (IconPack::Iconoir, SemanticIcon::Eye) => ("eye", "regular"),
-        (IconPack::Iconoir, SemanticIcon::EyeOff) => ("eye-off", "regular"),
-        (IconPack::Iconoir, SemanticIcon::Copy) => ("copy", "regular"),
         (IconPack::Iconoir, SemanticIcon::Edit) => ("edit-pencil", "regular"),
-        (IconPack::Iconoir, SemanticIcon::Delete) => ("trash", "regular"),
-        (IconPack::Bootstrap, SemanticIcon::Search) => ("search", "regular"),
-        (IconPack::Bootstrap, SemanticIcon::Close) => ("x", "regular"),
-        (IconPack::Bootstrap, SemanticIcon::Check | SemanticIcon::Success) => ("check", "regular"),
-        (IconPack::Bootstrap, SemanticIcon::ChevronDown) => ("chevron-down", "regular"),
-        (IconPack::Bootstrap, SemanticIcon::ChevronUp) => ("chevron-up", "regular"),
-        (IconPack::Bootstrap, SemanticIcon::ChevronLeft) => ("chevron-left", "regular"),
-        (IconPack::Bootstrap, SemanticIcon::ChevronRight) => ("chevron-right", "regular"),
-        (IconPack::Bootstrap, SemanticIcon::ArrowLeft) => ("arrow-left", "regular"),
-        (IconPack::Bootstrap, SemanticIcon::ArrowRight) => ("arrow-right", "regular"),
-        (IconPack::Bootstrap, SemanticIcon::Add) => ("plus", "regular"),
         (IconPack::Bootstrap, SemanticIcon::Remove) => ("dash", "regular"),
-        (IconPack::Bootstrap, SemanticIcon::Settings) => ("gear", "regular"),
-        (IconPack::Bootstrap, SemanticIcon::Menu) => ("list", "regular"),
-        (IconPack::Bootstrap, SemanticIcon::Warning) => ("exclamation-triangle", "regular"),
+        (IconPack::Bootstrap | IconPack::Radix, SemanticIcon::Warning)
+        | (IconPack::Radix, SemanticIcon::Error) => ("exclamation-triangle", "regular"),
         (IconPack::Bootstrap, SemanticIcon::Error) => ("exclamation-circle", "regular"),
-        (IconPack::Bootstrap, SemanticIcon::Info) => ("info-circle", "regular"),
         (IconPack::Bootstrap, SemanticIcon::Loading) => ("arrow-clockwise", "regular"),
-        (IconPack::Bootstrap, SemanticIcon::Expand) => ("chevron-expand", "regular"),
-        (IconPack::Bootstrap, SemanticIcon::Collapse) => ("chevron-expand", "regular"),
+        (IconPack::Bootstrap, SemanticIcon::Expand | SemanticIcon::Collapse) => {
+            ("chevron-expand", "regular")
+        }
         (IconPack::Bootstrap, SemanticIcon::MoreHorizontal) => ("three-dots", "regular"),
         (IconPack::Bootstrap, SemanticIcon::MoreVertical) => ("three-dots-vertical", "regular"),
-        (IconPack::Bootstrap, SemanticIcon::Calendar) => ("calendar", "regular"),
-        (IconPack::Bootstrap, SemanticIcon::Eye) => ("eye", "regular"),
-        (IconPack::Bootstrap, SemanticIcon::EyeOff) => ("eye-slash", "regular"),
-        (IconPack::Bootstrap, SemanticIcon::Copy) => ("copy", "regular"),
         (IconPack::Bootstrap, SemanticIcon::Edit) => ("pencil-square", "regular"),
-        (IconPack::Bootstrap, SemanticIcon::Delete) => ("trash", "regular"),
-        (IconPack::Radix, SemanticIcon::Search) => ("magnifying-glass", "regular"),
         (IconPack::Radix, SemanticIcon::Close) => ("cross-2", "regular"),
-        (IconPack::Radix, SemanticIcon::Check | SemanticIcon::Success) => ("check", "regular"),
-        (IconPack::Radix, SemanticIcon::ChevronDown) => ("chevron-down", "regular"),
-        (IconPack::Radix, SemanticIcon::ChevronUp) => ("chevron-up", "regular"),
-        (IconPack::Radix, SemanticIcon::ChevronLeft) => ("chevron-left", "regular"),
-        (IconPack::Radix, SemanticIcon::ChevronRight) => ("chevron-right", "regular"),
-        (IconPack::Radix, SemanticIcon::ArrowLeft) => ("arrow-left", "regular"),
-        (IconPack::Radix, SemanticIcon::ArrowRight) => ("arrow-right", "regular"),
-        (IconPack::Radix, SemanticIcon::Add) => ("plus", "regular"),
-        (IconPack::Radix, SemanticIcon::Remove) => ("minus", "regular"),
-        (IconPack::Radix, SemanticIcon::Settings) => ("gear", "regular"),
         (IconPack::Radix, SemanticIcon::Menu) => ("hamburger-menu", "regular"),
-        (IconPack::Radix, SemanticIcon::Warning) => ("exclamation-triangle", "regular"),
-        (IconPack::Radix, SemanticIcon::Error) => ("exclamation-triangle", "regular"),
         (IconPack::Radix, SemanticIcon::Info) => ("info-circled", "regular"),
         (IconPack::Radix, SemanticIcon::Loading) => ("update", "regular"),
-        (IconPack::Radix, SemanticIcon::Expand) => ("chevrons-up-down", "regular"),
-        (IconPack::Radix, SemanticIcon::Collapse) => ("chevrons-up-down", "regular"),
         (IconPack::Radix, SemanticIcon::MoreHorizontal) => ("dots-horizontal", "regular"),
         (IconPack::Radix, SemanticIcon::MoreVertical) => ("dots-vertical", "regular"),
-        (IconPack::Radix, SemanticIcon::Calendar) => ("calendar", "regular"),
         (IconPack::Radix, SemanticIcon::Eye) => ("eye-open", "regular"),
         (IconPack::Radix, SemanticIcon::EyeOff) => ("eye-closed", "regular"),
-        (IconPack::Radix, SemanticIcon::Copy) => ("copy", "regular"),
         (IconPack::Radix, SemanticIcon::Edit) => ("pencil-2", "regular"),
-        (IconPack::Radix, SemanticIcon::Delete) => ("trash", "regular"),
         (IconPack::Core, _) => return None,
     };
     let icon = PackIcon::new(pack, name, style);

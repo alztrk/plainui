@@ -82,6 +82,7 @@ pub struct SwitchConfig {
 
 impl SwitchConfig {
     /// Empty configuration (no fields set).
+    #[must_use]
     pub const fn new() -> SwitchConfig {
         SwitchConfig {
             checked: None,
@@ -642,8 +643,8 @@ impl IntoElement for Switch {
             } else {
                 CursorStyle::PointingHand
             })
-            .children(leading_el.into_iter())
-            .children(label_before_el.into_iter())
+            .children(leading_el)
+            .children(label_before_el)
             .child(
                 div()
                     .w(track_w)
@@ -734,70 +735,70 @@ impl IntoElement for Switch {
                 }
             });
         }
-        if let Some(handle) = &self.focus_handle {
-            if self.on_focus.is_some() || self.on_blur.is_some() || self.peer_id.is_some() {
-                let focus_peer = self.peer_id.clone();
-                let on_focus = match (&self.on_focus, &focus_peer) {
-                    (Some(handler), Some(peer)) => {
-                        let handler = handler.clone();
-                        let peer = peer.clone();
-                        Some(std::rc::Rc::new(move |window: &mut Window, cx: &mut App| {
-                            crate::responsive::update_peer_state(window, &peer, |peer| {
-                                peer.focused = true;
-                                peer.focus_visible = true;
-                            });
-                            handler(window, cx);
-                        })
-                            as crate::components::focus_watcher::FocusHandler)
-                    }
-                    (Some(handler), None) => Some(handler.clone()),
-                    (None, Some(peer)) => {
-                        let peer = peer.clone();
-                        Some(std::rc::Rc::new(move |window: &mut Window, _cx: &mut App| {
-                            crate::responsive::update_peer_state(window, &peer, |peer| {
-                                peer.focused = true;
-                                peer.focus_visible = true;
-                            });
-                        })
-                            as crate::components::focus_watcher::FocusHandler)
-                    }
-                    (None, None) => None,
-                };
-                let focus_peer_blur = self.peer_id.clone();
-                let on_blur = match (&self.on_blur, &focus_peer_blur) {
-                    (Some(handler), Some(peer)) => {
-                        let handler = handler.clone();
-                        let peer = peer.clone();
-                        Some(std::rc::Rc::new(move |window: &mut Window, cx: &mut App| {
-                            crate::responsive::update_peer_state(window, &peer, |peer| {
-                                peer.focused = false;
-                                peer.focus_visible = false;
-                            });
-                            handler(window, cx);
-                        })
-                            as crate::components::focus_watcher::FocusHandler)
-                    }
-                    (Some(handler), None) => Some(handler.clone()),
-                    (None, Some(peer)) => {
-                        let peer = peer.clone();
-                        Some(std::rc::Rc::new(move |window: &mut Window, _cx: &mut App| {
-                            crate::responsive::update_peer_state(window, &peer, |peer| {
-                                peer.focused = false;
-                                peer.focus_visible = false;
-                            });
-                        })
-                            as crate::components::focus_watcher::FocusHandler)
-                    }
-                    (None, None) => None,
-                };
-                element = crate::components::focus_watcher::wrap_focus(
-                    element.into_any_element(),
-                    (self.id.clone(), "focus").into(),
-                    handle.clone(),
-                    on_focus,
-                    on_blur,
-                );
-            }
+        if let Some(handle) = &self.focus_handle
+            && (self.on_focus.is_some() || self.on_blur.is_some() || self.peer_id.is_some())
+        {
+            let focus_peer = self.peer_id.clone();
+            let on_focus = match (&self.on_focus, &focus_peer) {
+                (Some(handler), Some(peer)) => {
+                    let handler = handler.clone();
+                    let peer = peer.clone();
+                    Some(std::rc::Rc::new(move |window: &mut Window, cx: &mut App| {
+                        crate::responsive::update_peer_state(window, &peer, |peer| {
+                            peer.focused = true;
+                            peer.focus_visible = true;
+                        });
+                        handler(window, cx);
+                    })
+                        as crate::components::focus_watcher::FocusHandler)
+                }
+                (Some(handler), None) => Some(handler.clone()),
+                (None, Some(peer)) => {
+                    let peer = peer.clone();
+                    Some(std::rc::Rc::new(move |window: &mut Window, _cx: &mut App| {
+                        crate::responsive::update_peer_state(window, &peer, |peer| {
+                            peer.focused = true;
+                            peer.focus_visible = true;
+                        });
+                    })
+                        as crate::components::focus_watcher::FocusHandler)
+                }
+                (None, None) => None,
+            };
+            let focus_peer_blur = self.peer_id.clone();
+            let on_blur = match (&self.on_blur, &focus_peer_blur) {
+                (Some(handler), Some(peer)) => {
+                    let handler = handler.clone();
+                    let peer = peer.clone();
+                    Some(std::rc::Rc::new(move |window: &mut Window, cx: &mut App| {
+                        crate::responsive::update_peer_state(window, &peer, |peer| {
+                            peer.focused = false;
+                            peer.focus_visible = false;
+                        });
+                        handler(window, cx);
+                    })
+                        as crate::components::focus_watcher::FocusHandler)
+                }
+                (Some(handler), None) => Some(handler.clone()),
+                (None, Some(peer)) => {
+                    let peer = peer.clone();
+                    Some(std::rc::Rc::new(move |window: &mut Window, _cx: &mut App| {
+                        crate::responsive::update_peer_state(window, &peer, |peer| {
+                            peer.focused = false;
+                            peer.focus_visible = false;
+                        });
+                    })
+                        as crate::components::focus_watcher::FocusHandler)
+                }
+                (None, None) => None,
+            };
+            element = crate::components::focus_watcher::wrap_focus(
+                element.into_any_element(),
+                (self.id.clone(), "focus").into(),
+                handle.clone(),
+                on_focus,
+                on_blur,
+            );
         }
         let wrapped = match self.tooltip {
             Some(spec) => crate::components::tooltip::wrap_trigger(

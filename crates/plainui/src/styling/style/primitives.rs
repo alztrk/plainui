@@ -422,11 +422,7 @@ impl StyleUnderline {
     pub(crate) fn to_gpui(self, theme: &Theme, fallback: Hsla) -> gpui::UnderlineStyle {
         gpui::UnderlineStyle {
             thickness: px(self.thickness.max(0.0)),
-            color: Some(
-                self.color
-                    .map(|color| color.resolve(theme))
-                    .unwrap_or(fallback),
-            ),
+            color: Some(self.color.map_or(fallback, |color| color.resolve(theme))),
             wavy: self.kind == StyleLineKind::Wavy,
             line_style: self.kind.to_gpui(),
         }
@@ -469,11 +465,7 @@ impl StyleStrikethrough {
     pub(crate) fn to_gpui(self, theme: &Theme, fallback: Hsla) -> gpui::StrikethroughStyle {
         gpui::StrikethroughStyle {
             thickness: px(self.thickness.max(0.0)),
-            color: Some(
-                self.color
-                    .map(|color| color.resolve(theme))
-                    .unwrap_or(fallback),
-            ),
+            color: Some(self.color.map_or(fallback, |color| color.resolve(theme))),
         }
     }
 }
@@ -533,11 +525,7 @@ impl StyleTextShadow {
 
     pub(crate) fn to_gpui(self, theme: &Theme, fallback: Hsla) -> gpui::TextShadowStyle {
         gpui::TextShadowStyle {
-            color: Some(
-                self.color
-                    .map(|color| color.resolve(theme))
-                    .unwrap_or(fallback),
-            ),
+            color: Some(self.color.map_or(fallback, |color| color.resolve(theme))),
             offset_x: px(self.offset_x),
             offset_y: px(self.offset_y),
             blur_radius: px(self.blur_radius.max(0.0)),
@@ -598,6 +586,7 @@ pub struct TypographyConfig {
 
 impl TypographyConfig {
     /// Empty config (no overrides).
+    #[must_use]
     pub const fn new() -> TypographyConfig {
         TypographyConfig {
             font_family: None,
@@ -887,7 +876,7 @@ pub enum StyleDirection {
 
 thread_local! {
     static DIRECTION_STACK: std::cell::RefCell<Vec<StyleDirection>> =
-        std::cell::RefCell::new(Vec::new());
+        const { std::cell::RefCell::new(Vec::new()) };
 }
 
 /// Run `f` with `direction` as the current logical direction

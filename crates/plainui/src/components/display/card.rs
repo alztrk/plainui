@@ -32,6 +32,7 @@ pub struct CardConfig {
 
 impl CardConfig {
     /// Empty configuration (no fields set).
+    #[must_use]
     pub const fn new() -> CardConfig {
         CardConfig {
             elevated: None,

@@ -169,7 +169,7 @@ impl Element for EffectView {
         &mut self,
         _id: Option<&GlobalElementId>,
         _inspector_id: Option<&InspectorElementId>,
-        _bounds: Bounds<Pixels>,
+        bounds: Bounds<Pixels>,
         _request_layout: &mut EffectLayout,
         window: &mut Window,
         cx: &mut App,
@@ -177,7 +177,7 @@ impl Element for EffectView {
         let (tx, ty) = self.config.offset();
         let (ox, oy) = self.transform.offset();
         let offset = point(px(tx + ox), px(ty + oy));
-        let transform_matrix = self.transform.to_matrix(Some(_bounds.center()));
+        let transform_matrix = self.transform.to_matrix(Some(bounds.center()));
         if !transform_matrix.is_identity() && window.fx_supported() {
             // Transformed hit-testing (matrix includes translation,
             // so no separate element-offset wrap here).
@@ -332,80 +332,77 @@ impl Element for EffectView {
 
         // Backdrop path: sample the already-drawn frame behind us
         // (blurred/filtered) under the sharp foreground child.
-        if fx_supported {
-            if let Some(blur) = self.config.backdrop_blur {
-                let grow = (sanitize(blur).max(0.0) * 3.0).min(256.0);
-                let viewport = window.viewport_size();
-                let grown = Bounds::new(
-                    gpui::point(
-                        (bounds.origin.x - px(grow)).max(px(0.0)),
-                        (bounds.origin.y - px(grow)).max(px(0.0)),
-                    ),
-                    gpui::size(
-                        (bounds.size.width + px(grow * 2.0))
-                            .min(viewport.width - (bounds.origin.x - px(grow)).max(px(0.0))),
-                        (bounds.size.height + px(grow * 2.0))
-                            .min(viewport.height - (bounds.origin.y - px(grow)).max(px(0.0))),
-                    ),
-                );
-                let (inner_kind, inner_color, inner_params) = inner_fields(&self.config, &theme);
-                let (mask_shader, mask_texture) = match &self.config.mask {
-                    Some(mask) if window.custom_shaders_supported() => {
-                        let (cfg, tex) = mask.to_shader(&theme);
-                        (Some(cfg), tex)
-                    }
-                    _ => (None, None),
-                };
-                let user_shader = self
-                    .config
-                    .custom_shader
-                    .filter(|_| window.custom_shaders_supported());
-                let effective_texture = if user_shader.is_some() {
-                    self.config.shader_texture
-                } else {
-                    mask_texture.or(self.config.shader_texture)
-                };
-                if let Some(shader) = user_shader.or(mask_shader) {
-                    window.paint_custom_quad(gpui::CustomQuadInput {
-                        bounds,
-                        corner_radii: radii,
-                        transform: gpui::TransformationMatrix::unit(),
-                        source_bounds: grown,
-                        opacity: 1.0,
-                        fragment_source: std::borrow::Cow::Owned(shader.full_source()),
-                        uniforms: shader.resolved_uniforms(),
-                        texture: effective_texture.and_then(|binding| binding.resolve()),
-                        sampler_packed: effective_texture
-                            .map_or(0, |binding| binding.sampler.packed()),
-                        extra_textures: std::array::from_fn(|slot| {
-                            shader.extra_textures[slot]
-                                .or(self.config.shader_textures_extra[slot])
-                                .and_then(|binding| {
-                                    binding
-                                        .resolve()
-                                        .map(|image| (image, binding.sampler.packed()))
-                                })
-                        }),
-                    });
-                    self.paint_child_with_offset(window, cx);
-                    return;
+        if fx_supported && let Some(blur) = self.config.backdrop_blur {
+            let grow = (sanitize(blur).max(0.0) * 3.0).min(256.0);
+            let viewport = window.viewport_size();
+            let grown = Bounds::new(
+                gpui::point(
+                    (bounds.origin.x - px(grow)).max(px(0.0)),
+                    (bounds.origin.y - px(grow)).max(px(0.0)),
+                ),
+                gpui::size(
+                    (bounds.size.width + px(grow * 2.0))
+                        .min(viewport.width - (bounds.origin.x - px(grow)).max(px(0.0))),
+                    (bounds.size.height + px(grow * 2.0))
+                        .min(viewport.height - (bounds.origin.y - px(grow)).max(px(0.0))),
+                ),
+            );
+            let (inner_kind, inner_color, inner_params) = inner_fields(&self.config, &theme);
+            let (mask_shader, mask_texture) = match &self.config.mask {
+                Some(mask) if window.custom_shaders_supported() => {
+                    let (cfg, tex) = mask.to_shader(&theme);
+                    (Some(cfg), tex)
                 }
-                window.paint_fx_quad(gpui::FxQuadInput {
+                _ => (None, None),
+            };
+            let user_shader = self
+                .config
+                .custom_shader
+                .filter(|_| window.custom_shaders_supported());
+            let effective_texture = if user_shader.is_some() {
+                self.config.shader_texture
+            } else {
+                mask_texture.or(self.config.shader_texture)
+            };
+            if let Some(shader) = user_shader.or(mask_shader) {
+                window.paint_custom_quad(gpui::CustomQuadInput {
                     bounds,
-                    source_bounds: grown,
                     corner_radii: radii,
                     transform: gpui::TransformationMatrix::unit(),
-                    color_matrix: filter_matrix.unwrap_or(gpui::Window::FX_IDENTITY_COLOR_MATRIX),
-                    blur_radius: px(sanitize(blur).max(0.0)),
-                    blur_quality: resolved_blur_quality(&self.config),
-                    inner_kind,
-                    inner_color,
-                    inner_params,
+                    source_bounds: grown,
                     opacity: 1.0,
+                    fragment_source: std::borrow::Cow::Owned(shader.full_source()),
+                    uniforms: shader.resolved_uniforms(),
+                    texture: effective_texture.and_then(|binding| binding.resolve()),
+                    sampler_packed: effective_texture.map_or(0, |binding| binding.sampler.packed()),
+                    extra_textures: std::array::from_fn(|slot| {
+                        shader.extra_textures[slot]
+                            .or(self.config.shader_textures_extra[slot])
+                            .and_then(|binding| {
+                                binding
+                                    .resolve()
+                                    .map(|image| (image, binding.sampler.packed()))
+                            })
+                    }),
                 });
                 self.paint_child_with_offset(window, cx);
                 return;
             }
+            window.paint_fx_quad(gpui::FxQuadInput {
+                bounds,
+                source_bounds: grown,
+                corner_radii: radii,
+                transform: gpui::TransformationMatrix::unit(),
+                color_matrix: filter_matrix.unwrap_or(gpui::Window::FX_IDENTITY_COLOR_MATRIX),
+                blur_radius: px(sanitize(blur).max(0.0)),
+                blur_quality: resolved_blur_quality(&self.config),
+                inner_kind,
+                inner_color,
+                inner_params,
+                opacity: 1.0,
+            });
+            self.paint_child_with_offset(window, cx);
+            return;
         }
 
         // Content path: capture the child, then composite with

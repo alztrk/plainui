@@ -291,8 +291,8 @@ impl PathBounds {
     #[must_use]
     pub fn center(self) -> Vec2 {
         Vec2::new(
-            (self.min.x + self.max.x) * 0.5,
-            (self.min.y + self.max.y) * 0.5,
+            f32::midpoint(self.min.x, self.max.x),
+            f32::midpoint(self.min.y, self.max.y),
         )
     }
 
@@ -783,12 +783,11 @@ fn for_each_flattened_segment<F: FnMut(Vec2, Vec2)>(
     for command in path.commands() {
         match *command {
             PathCmd::MoveTo(point) => {
-                if close_subpaths {
-                    if let (Some(from), Some(to)) = (current, start) {
-                        if from != to {
-                            emit_segment(from, to);
-                        }
-                    }
+                if close_subpaths
+                    && let (Some(from), Some(to)) = (current, start)
+                    && from != to
+                {
+                    emit_segment(from, to);
                 }
                 current = Some(point);
                 start = Some(point);
@@ -867,12 +866,11 @@ fn for_each_flattened_segment<F: FnMut(Vec2, Vec2)>(
             }
         }
     }
-    if close_subpaths {
-        if let (Some(from), Some(to)) = (current, start) {
-            if from != to {
-                emit_segment(from, to);
-            }
-        }
+    if close_subpaths
+        && let (Some(from), Some(to)) = (current, start)
+        && from != to
+    {
+        emit_segment(from, to);
     }
 }
 
@@ -895,7 +893,7 @@ pub struct CanvasPainter<'w> {
     transform_stack: Vec<CanvasTransform>,
 }
 
-impl<'w> CanvasPainter<'w> {
+impl CanvasPainter<'_> {
     /// Canvas bounds (absolute window coordinates).
     #[must_use]
     pub fn bounds(&self) -> Bounds<Pixels> {
@@ -1004,7 +1002,7 @@ impl<'w> CanvasPainter<'w> {
         )
     }
 
-    fn size(&self, width: f32, height: f32) -> gpui::Size<Pixels> {
+    fn size(width: f32, height: f32) -> gpui::Size<Pixels> {
         gpui::size(px(width), px(height))
     }
 
@@ -1019,7 +1017,7 @@ impl<'w> CanvasPainter<'w> {
             return;
         }
         self.window.paint_quad(fill(
-            Bounds::new(self.at(Vec2::new(x, y)), self.size(width, height)),
+            Bounds::new(self.at(Vec2::new(x, y)), Self::size(width, height)),
             color,
         ));
     }
@@ -1047,7 +1045,7 @@ impl<'w> CanvasPainter<'w> {
         }
         self.window.paint_quad(
             fill(
-                Bounds::new(self.at(Vec2::new(x, y)), self.size(width, height)),
+                Bounds::new(self.at(Vec2::new(x, y)), Self::size(width, height)),
                 color,
             )
             .corner_radii(px(radius.max(0.0))),

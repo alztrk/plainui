@@ -30,7 +30,7 @@ pub(crate) fn sweep_tooltips(generation: u64) {
     });
 }
 
-pub(super) fn shared_for(id: &Option<ElementId>) -> Rc<RefCell<TooltipShared>> {
+pub(super) fn shared_for(id: Option<&ElementId>) -> Rc<RefCell<TooltipShared>> {
     match id {
         Some(id) => SHARED_REGISTRY.with(|registry| {
             let mut registry = registry.borrow_mut();

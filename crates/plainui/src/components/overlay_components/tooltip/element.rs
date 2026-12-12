@@ -26,30 +26,30 @@ impl IntoElement for Tooltip {
         let mut config = self.config;
         {
             let defaults = crate::config::current().tooltip;
-            if config.mode == OverlayMode::Auto {
-                if let Some(placement) = defaults.placement {
-                    config.mode = OverlayMode::Preferred(placement);
-                }
+            if config.mode == OverlayMode::Auto
+                && let Some(placement) = defaults.placement
+            {
+                config.mode = OverlayMode::Preferred(placement);
             }
-            if f32::from(config.gap) == crate::overlay::DEFAULT_OVERLAY_GAP {
-                if let Some(gap) = defaults.gap {
-                    config.gap = px(gap);
-                }
+            if f32::from(config.gap) == crate::overlay::DEFAULT_OVERLAY_GAP
+                && let Some(gap) = defaults.gap
+            {
+                config.gap = px(gap);
             }
-            if f32::from(config.padding) == crate::overlay::DEFAULT_OVERLAY_PADDING {
-                if let Some(padding) = defaults.padding {
-                    config.padding = px(padding);
-                }
+            if f32::from(config.padding) == crate::overlay::DEFAULT_OVERLAY_PADDING
+                && let Some(padding) = defaults.padding
+            {
+                config.padding = px(padding);
             }
-            if config.hover_delay.is_zero() {
-                if let Some(ms) = defaults.hover_delay_ms {
-                    config.hover_delay = Duration::from_millis(ms);
-                }
+            if config.hover_delay.is_zero()
+                && let Some(ms) = defaults.hover_delay_ms
+            {
+                config.hover_delay = Duration::from_millis(ms);
             }
-            if config.hide_delay.is_zero() {
-                if let Some(ms) = defaults.hide_delay_ms {
-                    config.hide_delay = Duration::from_millis(ms);
-                }
+            if config.hide_delay.is_zero()
+                && let Some(ms) = defaults.hide_delay_ms
+            {
+                config.hide_delay = Duration::from_millis(ms);
             }
             if config.auto_flip && defaults.auto_flip == Some(false) {
                 config.auto_flip = false;
@@ -58,7 +58,7 @@ impl IntoElement for Tooltip {
                 config.auto_shift = false;
             }
         }
-        let shared = shared_for(&self.id);
+        let shared = shared_for(self.id.as_ref());
 
         // Accessibility (see module docs): text bubbles get a
         // `SemanticRole::Tooltip` node named with the tooltip text.

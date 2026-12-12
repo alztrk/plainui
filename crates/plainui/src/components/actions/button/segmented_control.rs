@@ -78,6 +78,7 @@ pub struct SegmentedControlConfig {
 
 impl SegmentedControlConfig {
     /// Empty configuration (no fields set).
+    #[must_use]
     pub const fn new() -> SegmentedControlConfig {
         SegmentedControlConfig {
             disabled: None,
@@ -486,7 +487,7 @@ impl IntoElement for SegmentedControl {
                 });
             }
             let mut segment_info = AccessibilityInfo::for_role(SemanticRole::Tab);
-            segment_info.name = Some(label.clone().into());
+            segment_info.name = Some(label.clone());
             segment_info.selected = Some(is_selected);
             segment_info.disabled = self.disabled;
             let segment_handler: crate::semantic_actions::SemanticActionHandler = {

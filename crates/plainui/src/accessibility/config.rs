@@ -421,6 +421,7 @@ pub trait ComponentAccessibilityConfig: Sized {
     fn accessibility_field(&mut self) -> &mut AccessibilityConfig;
 
     /// Set accessibility defaults (merged over any previous).
+    #[must_use]
     fn accessibility(mut self, config: AccessibilityConfig) -> Self {
         let field = self.accessibility_field();
         *field = field.merged(config);

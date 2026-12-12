@@ -46,34 +46,33 @@ fn demo_label(theme: &Theme, text: &str) -> Div {
 }
 
 impl Showcase {
+    #[allow(clippy::too_many_lines)] // declarative page composition
     pub(crate) fn accessibility_page(&mut self, cx: &mut Context<Self>) -> Div {
         let theme = &self.theme;
         let window_id = cx.active_window().map(|handle| handle.window_id());
-        let tree_rows: Vec<String> = window_id
-            .map(|id| {
-                accessibility_tree(id)
-                    .iter()
-                    .take(24)
-                    .map(|node| {
-                        let name = node.info.name.as_ref().map_or("", |name| &**name);
-                        format!(
-                            "{} — {}{}  (bounds {:.0},{:.0} {:.0}x{:.0})",
-                            node.info.role.name(),
-                            name,
-                            if node.info.disabled {
-                                " [disabled]"
-                            } else {
-                                ""
-                            },
-                            f32::from(node.bounds.origin.x),
-                            f32::from(node.bounds.origin.y),
-                            f32::from(node.bounds.size.width),
-                            f32::from(node.bounds.size.height),
-                        )
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        let tree_rows: Vec<String> = window_id.map_or_default(|id| {
+            accessibility_tree(id)
+                .iter()
+                .take(24)
+                .map(|node| {
+                    let name = node.info.name.as_ref().map_or("", |name| &**name);
+                    format!(
+                        "{} — {}{}  (bounds {:.0},{:.0} {:.0}x{:.0})",
+                        node.info.role.name(),
+                        name,
+                        if node.info.disabled {
+                            " [disabled]"
+                        } else {
+                            ""
+                        },
+                        f32::from(node.bounds.origin.x),
+                        f32::from(node.bounds.origin.y),
+                        f32::from(node.bounds.size.width),
+                        f32::from(node.bounds.size.height),
+                    )
+                })
+                .collect()
+        });
         let hc = system_high_contrast();
         let fg = theme.colors.get(SemanticColor::Foreground);
         let bg = theme.colors.get(SemanticColor::Background);
@@ -236,7 +235,7 @@ impl Showcase {
                                         .name
                                         .as_ref()
                                         .is_some_and(|name| {
-                                            name.to_string() == "Programmatic invoke target"
+                                            name == "Programmatic invoke target"
                                         })
                                 });
                                 match found {
@@ -295,6 +294,7 @@ impl Showcase {
             ))
     }
 
+    #[allow(clippy::too_many_lines)] // declarative page composition
     pub(crate) fn overlays_page(&mut self, cx: &mut Context<Self>) -> Div {
         let theme = &self.theme;
         let weak_dialog = Self::weak(cx);
@@ -663,6 +663,7 @@ impl Showcase {
             )
     }
 
+    #[allow(clippy::too_many_lines)] // declarative page composition
     pub(crate) fn tooltip_page(&self) -> Div {
         let theme = &self.theme;
         div()

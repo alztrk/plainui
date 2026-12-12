@@ -142,7 +142,7 @@ impl Showcase {
                             .on_drop({
                                 let weak_file_drop = weak_file.clone();
                                 move |paths, _window, app| {
-                                    let _ = weak_file_drop.update(app, |this, cx| {
+                                    let () = weak_file_drop.update(app, |this, cx| {
                                         this.set_paths(paths.to_vec(), cx);
                                     });
                                 }

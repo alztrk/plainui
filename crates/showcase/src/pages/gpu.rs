@@ -9,6 +9,7 @@ use plainui::styling::TokenStyleExt;
 use plainui::tokens::{LineHeight, Radius, ShadowLevel, TextSize, Weight};
 
 impl Showcase {
+    #[allow(clippy::too_many_lines)] // declarative page composition
     pub(crate) fn native_rendering_page(&self, cx: &mut Context<Self>) -> Div {
         let theme = &self.theme;
         let caps = RendererCapabilities::current();
@@ -444,6 +445,7 @@ impl Showcase {
             ))
     }
 
+    #[allow(clippy::too_many_lines)] // declarative page composition
     pub(crate) fn gpu_playground_page(&self) -> Div {
         let theme = &self.theme;
         let caps = plainui::rendering::RendererCapabilities::current();

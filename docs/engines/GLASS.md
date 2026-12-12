@@ -84,30 +84,14 @@ Mica/Acrylic), which PlainUI does not manage.
 
 ## TOML
 
-```toml
-[glass.brand]
-kind = "liquid"            # liquid|frosted|clear|acrylic|smoked|prismatic|custom
-tint = "surface"           # hex or semantic role
-blur_radius = 6.0
-saturation = 1.3
-contrast = 1.05
-opacity = 0.92
-radius = 14.0
-border_color = "#FFFFFF"
-border_width = 1.0
-refraction_px = 10.0
-thickness_px = 16.0
-chromatic_px = 1.2
-noise = 0.004
-fresnel = 0.7
-specular = 0.6
-sheen = 0.2
-edge_width_px = 6.0
-specular_dir_x = -0.6
-specular_dir_y = -0.8
-quality = "high"           # low|medium|high (5/13/21 taps)
-reduced_transparency = false
-```
+The glass TOML schema lives in
+[`CONFIGURATION.md`](../app-platform/CONFIGURATION.md), in its
+"Motion & effects schema" section, which lists the fields for
+`[glass.<name>]` tables. Engine-specific values not repeated
+there: `kind` is
+`liquid|frosted|clear|acrylic|smoked|prismatic|custom`; `tint`
+accepts a hex colour or a semantic role name; and `quality` is
+`low|medium|high` (5/13/21 taps respectively).
 
 ## Animation, nesting, editors
 

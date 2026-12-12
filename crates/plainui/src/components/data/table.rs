@@ -180,6 +180,7 @@ pub struct TableConfig {
 
 impl TableConfig {
     /// Empty configuration (no fields set).
+    #[must_use]
     pub const fn new() -> TableConfig {
         TableConfig {
             row_height: None,
@@ -848,35 +849,33 @@ impl IntoElement for Table {
             let ring = colors.focus_ring;
             column = column.focus(move |style| style.border_color(ring));
         }
-        if self.focus_handle.is_some() {
-            if on_select.is_some() || handle.is_some() {
-                let handler = on_select.clone();
-                let key_handle = handle.clone();
-                column = column.on_key_down(move |event: &KeyDownEvent, window, cx| {
-                    let next = match event.keystroke.key.as_str() {
-                        "down" => Some(selected.unwrap_or(0).saturating_add(1)),
-                        "up" => Some(selected.unwrap_or(0).saturating_sub(1)),
-                        "pagedown" => Some(selected.unwrap_or(0).saturating_add(10)),
-                        "pageup" => Some(selected.unwrap_or(0).saturating_sub(10)),
-                        "home" => Some(0),
-                        "end" => Some(row_count.saturating_sub(1)),
-                        _ => None,
-                    };
-                    if let Some(next) = next {
-                        if row_count > 0 {
-                            let next = next.min(row_count - 1);
-                            // Write through the handle first,
-                            // then fire the callback when set.
-                            if let Some(handle) = &key_handle {
-                                handle.set_selected(Some(next));
-                            }
-                            if let Some(handler) = &handler {
-                                handler(next, window, cx);
-                            }
-                        }
+        if self.focus_handle.is_some() && (on_select.is_some() || handle.is_some()) {
+            let handler = on_select.clone();
+            let key_handle = handle.clone();
+            column = column.on_key_down(move |event: &KeyDownEvent, window, cx| {
+                let next = match event.keystroke.key.as_str() {
+                    "down" => Some(selected.unwrap_or(0).saturating_add(1)),
+                    "up" => Some(selected.unwrap_or(0).saturating_sub(1)),
+                    "pagedown" => Some(selected.unwrap_or(0).saturating_add(10)),
+                    "pageup" => Some(selected.unwrap_or(0).saturating_sub(10)),
+                    "home" => Some(0),
+                    "end" => Some(row_count.saturating_sub(1)),
+                    _ => None,
+                };
+                if let Some(next) = next
+                    && row_count > 0
+                {
+                    let next = next.min(row_count - 1);
+                    // Write through the handle first,
+                    // then fire the callback when set.
+                    if let Some(handle) = &key_handle {
+                        handle.set_selected(Some(next));
                     }
-                });
-            }
+                    if let Some(handler) = &handler {
+                        handler(next, window, cx);
+                    }
+                }
+            });
         }
         let element = self
             .styles

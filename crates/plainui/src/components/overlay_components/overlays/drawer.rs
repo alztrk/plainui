@@ -255,10 +255,10 @@ impl Drawer {
         drawer.config = drawer
             .config
             .merged((*crate::config::current().drawer).clone());
-        if let Some(preset) = crate::config::current().drawer_preset_name() {
-            if let Some(config) = crate::config::current().drawer_named(preset) {
-                drawer.config = drawer.config.merged(config);
-            }
+        if let Some(preset) = crate::config::current().drawer_preset_name()
+            && let Some(config) = crate::config::current().drawer_named(preset)
+        {
+            drawer.config = drawer.config.merged(config);
         }
         drawer
     }
@@ -522,16 +522,20 @@ impl IntoElement for Drawer {
             ..DialogConfig::new()
         };
         let exit = motion_cfg
-            .and_then(|config| config.total_duration())
+            .and_then(crate::motion::AnimationConfig::total_duration)
             .unwrap_or(Duration::from_millis(150));
         let mut dismiss_cfg = self.config.dismiss;
         crate::config::current()
             .overlay_defaults
             .apply(&mut OverlayConfig::new(), &mut dismiss_cfg);
-        let (controlled_open, open_change) =
-            effective_controlled(&self.handle, self.open, &self.on_open_change);
+        let (controlled_open, open_change) = effective_controlled(
+            self.handle.as_ref(),
+            self.open,
+            self.on_open_change.as_ref(),
+        );
         let mut accessibility = self.accessibility.clone();
-        accessibility.expanded = effective_open(&self.handle, self.open).or(accessibility.expanded);
+        accessibility.expanded =
+            effective_open(self.handle.as_ref(), self.open).or(accessibility.expanded);
         let layer = AnchoredLayer::new(
             div().into_any_element(),
             builder,
@@ -556,7 +560,11 @@ impl IntoElement for Drawer {
             layer.into_any_element(),
             accessibility,
             self.trigger_focus.clone(),
-            effective_semantic_handler(&self.handle, &self.on_open_change, self.open),
+            effective_semantic_handler(
+                self.handle.as_ref(),
+                self.on_open_change.as_ref(),
+                self.open,
+            ),
         )
     }
 }

@@ -49,7 +49,11 @@ impl ScrollDriverState {
     }
 
     fn snap_point(&self, handle: &ScrollHandle, offset: Point<Pixels>) -> Point<Pixels> {
-        let Some(snap) = self.behavior.snap.filter(|snap| snap.is_enabled()) else {
+        let Some(snap) = self
+            .behavior
+            .snap
+            .filter(super::core::ScrollSnapConfig::is_enabled)
+        else {
             return offset;
         };
         let max_offset = handle.max_offset();
@@ -132,7 +136,11 @@ impl ScrollDriverState {
             self.last_offset = Some(current);
             self.last_change = std::time::Instant::now();
         }
-        let Some(snap) = self.behavior.snap.filter(|snap| snap.is_enabled()) else {
+        let Some(snap) = self
+            .behavior
+            .snap
+            .filter(super::core::ScrollSnapConfig::is_enabled)
+        else {
             return;
         };
         let _ = snap;
@@ -154,8 +162,15 @@ impl ScrollDriverState {
 
 pub(super) const SCROLL_DRIVER_CAP: usize = 64;
 
+/// Bounded per-window scroll-driver registry (states by key, FIFO
+/// eviction order).
+pub(crate) type ScrollDriverStates = (
+    HashMap<String, Rc<RefCell<ScrollDriverState>>>,
+    VecDeque<String>,
+);
+
 thread_local! {
-    static SCROLL_DRIVER_STATES: RefCell<(HashMap<String, Rc<RefCell<ScrollDriverState>>>, VecDeque<String>)> =
+    static SCROLL_DRIVER_STATES: RefCell<ScrollDriverStates> =
         RefCell::new((HashMap::new(), VecDeque::new()));
 }
 
@@ -322,11 +337,13 @@ impl GpuiElement for ScrollDriver {
         cx: &mut App,
     ) -> (LayoutId, ()) {
         let child_layout = self.child.request_layout(window, cx);
-        let mut style = Style::default();
-        style.display = gpui::Display::Flex;
-        style.flex_direction = gpui::FlexDirection::Column;
-        style.flex_grow = 1.0;
-        style.flex_shrink = 1.0;
+        let mut style = Style {
+            display: gpui::Display::Flex,
+            flex_direction: gpui::FlexDirection::Column,
+            flex_grow: 1.0,
+            flex_shrink: 1.0,
+            ..Style::default()
+        };
         style.size.width = relative(1.0).into();
         style.size.height = relative(1.0).into();
         style.min_size.width = px(0.0).into();
@@ -341,7 +358,7 @@ impl GpuiElement for ScrollDriver {
         bounds: Bounds<Pixels>,
         _request_layout: &mut (),
         window: &mut Window,
-        _cx: &mut App,
+        cx: &mut App,
     ) {
         let key = scroll_driver_key(window, &self.id);
         let state = scroll_driver_state(&key, self.behavior, self.orientation);
@@ -359,7 +376,7 @@ impl GpuiElement for ScrollDriver {
             let path: Vec<ElementId> = global_id.iter().cloned().collect();
             publish_scroll_state(window, &path, bounds, &handle);
         }
-        self.child.prepaint(window, _cx);
+        self.child.prepaint(window, cx);
     }
 
     fn paint(

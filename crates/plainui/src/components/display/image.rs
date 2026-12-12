@@ -59,6 +59,7 @@ pub struct ImageConfig {
 
 impl ImageConfig {
     /// Empty configuration (no fields set).
+    #[must_use]
     pub const fn new() -> ImageConfig {
         ImageConfig {
             fit: None,

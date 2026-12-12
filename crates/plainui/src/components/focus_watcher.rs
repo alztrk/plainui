@@ -113,10 +113,11 @@ impl Element for FocusWatcher {
                 if let Some(handler) = on_focus {
                     window.defer(cx, move |window, cx| handler(window, cx));
                 }
-            } else if !focused_now && previous {
-                if let Some(handler) = on_blur {
-                    window.defer(cx, move |window, cx| handler(window, cx));
-                }
+            } else if !focused_now
+                && previous
+                && let Some(handler) = on_blur
+            {
+                window.defer(cx, move |window, cx| handler(window, cx));
             }
         }
         self.child.prepaint(window, cx);
@@ -230,10 +231,11 @@ impl Element for HoverWatcher {
                 if let Some(handler) = on_enter {
                     window.defer(cx, move |window, cx| handler(window, cx));
                 }
-            } else if !hovered_now && previous {
-                if let Some(handler) = on_leave {
-                    window.defer(cx, move |window, cx| handler(window, cx));
-                }
+            } else if !hovered_now
+                && previous
+                && let Some(handler) = on_leave
+            {
+                window.defer(cx, move |window, cx| handler(window, cx));
             }
         }
         self.child.prepaint(window, cx);

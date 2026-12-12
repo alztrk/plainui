@@ -94,6 +94,11 @@ impl GridTrackSize {
     /// `min-content`, `max-content`, `fit-content(80px)`,
     /// `minmax(120px, 1fr)`). Percentages become fractions
     /// (100% = 1.0).
+    /// # Errors
+    ///
+    /// Returns an error string if `raw` is empty or unknown, or a
+    /// numeric length/percentage/fr value is invalid, non-finite, or
+    /// negative (including inside `fit-content`/`minmax` arguments).
     pub fn from_css(raw: &str) -> Result<GridTrackSize, String> {
         let text = raw.trim();
         let lower = text.to_lowercase();
@@ -206,6 +211,12 @@ impl GridTemplatePart {
     /// Parse one CSS-like template component: a single track
     /// (`1fr`, `minmax(120px, 1fr)`) or a repeat
     /// (`repeat(3, 1fr)`, `repeat(auto-fit, minmax(180px, 1fr))`).
+    /// # Errors
+    ///
+    /// Returns an error string if the repeat form is malformed, the
+    /// repeat count is invalid, a repeat has no tracks, or any
+    /// contained track fails to parse (see
+    /// [`GridTrackSize::from_css`]).
     pub fn from_css(raw: &str) -> Result<GridTemplatePart, String> {
         let text = raw.trim();
         let lower = text.to_lowercase();
@@ -324,6 +335,11 @@ pub(super) fn is_valid_grid_area_name(name: &str) -> bool {
 /// Validate named grid areas: at least one row, uniform non-zero
 /// column counts, valid names (`.` is an empty cell), and every
 /// name occupying a complete rectangle.
+/// # Errors
+///
+/// Returns an error string if there are no rows, a row is empty,
+/// row lengths differ, a cell name is invalid, or a name does not
+/// form a complete rectangle.
 pub fn validate_grid_areas(rows: &[Vec<String>]) -> Result<(), String> {
     if rows.is_empty() {
         return Err("grid areas must contain at least one row".to_string());
@@ -650,15 +666,17 @@ impl GridConfig {
             style.grid_rows = Some(repeat_template(rows));
         }
         if self.areas_valid() && !self.areas.is_empty() {
-            if self.rows.is_none() && self.row_template.is_empty() {
-                if let Ok(rows) = u16::try_from(self.areas.len()) {
-                    style.grid_rows = Some(repeat_template(rows.max(1)));
-                }
+            if self.rows.is_none()
+                && self.row_template.is_empty()
+                && let Ok(rows) = u16::try_from(self.areas.len())
+            {
+                style.grid_rows = Some(repeat_template(rows.max(1)));
             }
-            if self.cols.is_none() && self.column_template.is_empty() {
-                if let Ok(columns) = u16::try_from(self.areas.first().map_or(0, Vec::len)) {
-                    style.grid_cols = Some(repeat_template(columns.max(1)));
-                }
+            if self.cols.is_none()
+                && self.column_template.is_empty()
+                && let Ok(columns) = u16::try_from(self.areas.first().map_or(0, Vec::len))
+            {
+                style.grid_cols = Some(repeat_template(columns.max(1)));
             }
         }
         if !self.column_template.is_empty() {
@@ -869,7 +887,7 @@ impl Grid {
     #[must_use]
     pub fn config(mut self, config: GridConfig) -> Grid {
         self.config = self.config.merge(config);
-        *self.areas.borrow_mut() = self.config.areas.clone();
+        (*self.areas.borrow_mut()).clone_from(&self.config.areas);
         self
     }
 
@@ -877,7 +895,7 @@ impl Grid {
     #[must_use]
     pub fn areas(mut self, rows: &[&str]) -> Grid {
         self.config = self.config.areas_from_rows(rows);
-        *self.areas.borrow_mut() = self.config.areas.clone();
+        (*self.areas.borrow_mut()).clone_from(&self.config.areas);
         self
     }
 
@@ -885,7 +903,7 @@ impl Grid {
     #[must_use]
     pub fn areas_from_tokens(mut self, rows: impl IntoIterator<Item = Vec<String>>) -> Grid {
         self.config = self.config.areas(rows);
-        *self.areas.borrow_mut() = self.config.areas.clone();
+        (*self.areas.borrow_mut()).clone_from(&self.config.areas);
         self
     }
 
@@ -988,7 +1006,9 @@ impl Grid {
         let theme = self.theme.clone();
         let config = self.scoped_config.clone();
         let direction = self.direction;
-        let converted = child_scoped_dir(&theme, &config, direction, || child.into_any_element());
+        let converted = child_scoped_dir(theme.as_ref(), config.as_ref(), direction, || {
+            child.into_any_element()
+        });
         let mut wrapper = div();
         wrapper.style().grid_location = Some(gpui::GridLocation {
             row: gpui::GridPlacement::Line(row.max(1) as i16)
@@ -1010,7 +1030,9 @@ impl Grid {
         let theme = self.theme.clone();
         let config = self.scoped_config.clone();
         let direction = self.direction;
-        let converted = child_scoped_dir(&theme, &config, direction, || child.into_any_element());
+        let converted = child_scoped_dir(theme.as_ref(), config.as_ref(), direction, || {
+            child.into_any_element()
+        });
         self.children.push(
             GridAreaChild {
                 name: name.into(),
@@ -1035,7 +1057,9 @@ impl Grid {
         let theme = self.theme.clone();
         let config = self.scoped_config.clone();
         let direction = self.direction;
-        let converted = child_scoped_dir(&theme, &config, direction, || child.into_any_element());
+        let converted = child_scoped_dir(theme.as_ref(), config.as_ref(), direction, || {
+            child.into_any_element()
+        });
         self.children.push(converted);
         self
     }
@@ -1046,7 +1070,7 @@ impl Grid {
         let theme = self.theme.clone();
         let config = self.scoped_config.clone();
         let direction = self.direction;
-        let converted = child_scoped_dir(&theme, &config, direction, || {
+        let converted = child_scoped_dir(theme.as_ref(), config.as_ref(), direction, || {
             div().z_index(z_index).child(child).into_any_element()
         });
         self.children.push(converted);
@@ -1129,8 +1153,10 @@ impl Element for GridAreaChild {
         cx: &mut App,
     ) -> (LayoutId, ()) {
         let child_layout = self.child.request_layout(window, cx);
-        let mut style = GpuiStyle::default();
-        style.display = Display::Flex;
+        let mut style = GpuiStyle {
+            display: Display::Flex,
+            ..GpuiStyle::default()
+        };
         if let Some(bounds) = grid_area_bounds(&self.areas.borrow(), &self.name) {
             style.grid_location = Some(gpui::GridLocation {
                 row: gpui::GridPlacement::Line(i16::try_from(bounds.row).unwrap_or(i16::MAX))
@@ -1196,7 +1222,7 @@ impl crate::gpui::Element for GridElement {
     ) -> (LayoutId, Vec<LayoutId>) {
         let own_path: Vec<ElementId> = id.map_or_else(Vec::new, |gid| gid.to_vec());
         let config = self.grid.effective_config(window, &own_path);
-        *self.grid.areas.borrow_mut() = config.areas.clone();
+        (*self.grid.areas.borrow_mut()).clone_from(&config.areas);
         let theme = resolve_theme(self.grid.theme.clone());
         let child_layouts: Vec<LayoutId> = self
             .grid

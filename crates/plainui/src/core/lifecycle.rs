@@ -28,7 +28,7 @@ thread_local! {
 #[must_use]
 pub(crate) fn path_key(path: &[ElementId]) -> String {
     path.iter()
-        .map(|id| id.to_string())
+        .map(std::string::ToString::to_string)
         .collect::<Vec<_>>()
         .join("/")
 }
@@ -38,7 +38,7 @@ pub(crate) fn path_key(path: &[ElementId]) -> String {
 /// registries only compare relative age).
 #[must_use]
 pub(crate) fn current_generation() -> u64 {
-    FRAME_GENERATION.with(|cell| cell.get())
+    FRAME_GENERATION.with(std::cell::Cell::get)
 }
 
 /// Register the recurring frame sweep for `window`'s frames

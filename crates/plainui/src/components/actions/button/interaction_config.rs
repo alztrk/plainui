@@ -37,6 +37,12 @@ pub struct InteractionConfig {
     pub on_key_up: Option<KeyUpHandler>,
 }
 
+impl Default for InteractionConfig {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl InteractionConfig {
     /// Empty interaction bundle.
     #[must_use]

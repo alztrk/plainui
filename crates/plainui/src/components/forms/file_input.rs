@@ -25,6 +25,9 @@ use crate::tokens::{LineHeight, Radius, TextSize, Weight};
 /// File selection handler receiving the selected paths.
 pub type FileInputSelectHandler = Rc<dyn Fn(&[PathBuf], &mut Window, &mut App) + 'static>;
 
+/// Dropzone Browse-button handler.
+pub(crate) type DropzoneBrowseHandler = Rc<dyn Fn(&mut Window, &mut App) + 'static>;
+
 /// File input entity (owns the selected-path list).
 pub struct FileInputState {
     paths: RefCell<Vec<PathBuf>>,
@@ -215,7 +218,7 @@ impl FileInputState {
                         } else {
                             paths.iter().take(1).cloned().collect()
                         };
-                        *this.paths.borrow_mut() = selected.clone();
+                        (*this.paths.borrow_mut()).clone_from(&selected);
                         cx.notify();
                         (selected, this.on_select.borrow().clone())
                     });
@@ -363,7 +366,7 @@ impl gpui::Render for FileInputState {
                 .theme(theme.clone())
                 .disabled(disabled)
                 .on_click(move |_event, _window, app| {
-                    let _ = clear_weak.update(app, |this, cx| this.clear(cx));
+                    let _ = clear_weak.update(app, FileInputState::clear);
                 }),
             );
         }
@@ -404,7 +407,7 @@ pub struct Dropzone {
     description: Option<String>,
     disabled: bool,
     on_drop: Option<FileInputSelectHandler>,
-    on_browse: Option<Rc<dyn Fn(&mut Window, &mut App) + 'static>>,
+    on_browse: Option<DropzoneBrowseHandler>,
     accept: Vec<String>,
     id: gpui::ElementId,
 }
@@ -536,27 +539,27 @@ impl IntoElement for Dropzone {
                     }),
             );
         }
-        if let Some(handler) = &self.on_drop {
-            if !self.disabled {
-                let handler = handler.clone();
-                let accept = self.accept.clone();
-                zone = zone.on_drop(move |paths: &ExternalPaths, window, app| {
-                    let mut list: Vec<PathBuf> = paths.paths().to_vec();
-                    if !accept.is_empty() {
-                        list.retain(|path| {
-                            path.is_dir()
-                                || path.extension().is_some_and(|ext| {
-                                    accept
-                                        .iter()
-                                        .any(|a| a == &ext.to_string_lossy().to_ascii_lowercase())
-                                })
-                        });
-                    }
-                    if !list.is_empty() {
-                        handler(&list, window, app);
-                    }
-                });
-            }
+        if let Some(handler) = &self.on_drop
+            && !self.disabled
+        {
+            let handler = handler.clone();
+            let accept = self.accept.clone();
+            zone = zone.on_drop(move |paths: &ExternalPaths, window, app| {
+                let mut list: Vec<PathBuf> = paths.paths().to_vec();
+                if !accept.is_empty() {
+                    list.retain(|path| {
+                        path.is_dir()
+                            || path.extension().is_some_and(|ext| {
+                                accept
+                                    .iter()
+                                    .any(|a| a == &ext.to_string_lossy().to_ascii_lowercase())
+                            })
+                    });
+                }
+                if !list.is_empty() {
+                    handler(&list, window, app);
+                }
+            });
         }
         let _ = px(1.0);
         zone.into_any_element()

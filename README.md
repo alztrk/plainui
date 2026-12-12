@@ -11,7 +11,7 @@ dependency on any other UI component library.**
 
 ## Status
 
-**PlainUI 1.0 is API-stabilized.** The design system, components, layout and
+**PlainUI is API-stabilized (current release 1.1.0).** The design system, components, layout and
 responsive engines, motion/effects/glass engines, accessibility (Windows UI
 Automation), overlays, DataGrid/charts/rich-text/canvas, seven built-in design
 systems and the recipes gallery all ship in the single `plainui` crate.
@@ -34,6 +34,7 @@ git clone https://github.com/alztrk/plainui.git
 cd plainui
 cargo run -p plainui-showcase            # component gallery showcase
 cargo run --example hello_world -p plainui
+cargo run --example form_demo -p plainui  # minimal form (input + checkbox + button)
 ```
 
 `plainui-showcase` is a non-published binary that uses the library exactly

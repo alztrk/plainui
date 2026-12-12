@@ -28,6 +28,7 @@ pub struct EmptyStateConfig {
 
 impl EmptyStateConfig {
     /// Empty configuration (no fields set).
+    #[must_use]
     pub const fn new() -> EmptyStateConfig {
         EmptyStateConfig {
             icon_color: None,
@@ -349,7 +350,7 @@ impl IntoElement for EmptyState {
         let comp_id = self.identity.clone();
         let mut a11y_info = self.accessibility.clone();
         if a11y_info.name.is_none() {
-            a11y_info.name = self.title.clone();
+            a11y_info.name.clone_from(&self.title);
         }
         let motion_cfg = self.motion;
         let effect_cfg = self.effect;

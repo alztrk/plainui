@@ -556,7 +556,7 @@ impl IntoElement for Sidebar {
                 enabled_flags.push(!disabled_all && !item.disabled);
             }
         }
-        for section in self.sections.into_iter() {
+        for section in self.sections {
             if !collapsed && let Some(header) = &section.header {
                 root = root.child(
                     div()
@@ -568,7 +568,7 @@ impl IntoElement for Sidebar {
                         .child(header.clone()),
                 );
             }
-            for mut item in section.items.into_iter() {
+            for mut item in section.items {
                 let index = flat_index;
                 flat_index += 1;
                 let is_active = active == Some(index);
@@ -617,7 +617,7 @@ impl IntoElement for Sidebar {
                 let mut info = crate::accessibility::AccessibilityInfo::for_role(
                     crate::accessibility::SemanticRole::MenuItem,
                 );
-                info.name = Some(item.label.clone().into());
+                info.name = Some(item.label.clone());
                 info.selected = Some(is_active);
                 info.disabled = item_disabled;
                 let semantic_handler: crate::semantic_actions::SemanticActionHandler = {
@@ -682,9 +682,8 @@ impl IntoElement for Sidebar {
                         if count == 0 {
                             return None;
                         }
-                        let mut index = match from {
-                            Some(index) => index,
-                            None => return key_flags.iter().position(|enabled| *enabled),
+                        let Some(mut index) = from else {
+                            return key_flags.iter().position(|enabled| *enabled);
                         };
                         for _ in 0..count {
                             index = if forward {

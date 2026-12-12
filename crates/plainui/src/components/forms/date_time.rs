@@ -913,9 +913,9 @@ fn date_enabled(
     date: PlainDate,
     min: Option<PlainDate>,
     max: Option<PlainDate>,
-    pred: &Option<DisabledDatePredicate>,
+    pred: Option<&DisabledDatePredicate>,
 ) -> bool {
-    date.is_between(min, max) && !pred.as_ref().is_some_and(|p| p(date))
+    date.is_between(min, max) && !pred.is_some_and(|p| p(date))
 }
 
 /// Clamp `candidate` into bounds, then step by `dir_days` (bounded)
@@ -926,7 +926,7 @@ fn find_enabled(
     dir_days: i64,
     min: Option<PlainDate>,
     max: Option<PlainDate>,
-    pred: &Option<DisabledDatePredicate>,
+    pred: Option<&DisabledDatePredicate>,
 ) -> PlainDate {
     let mut date = candidate.clamp_to(min, max);
     for _ in 0..372 {
@@ -991,10 +991,16 @@ fn render_calendar(core: CalCore) -> Stateful<Div> {
                 -1,
                 min_date,
                 max_date,
-                &disabled_pred,
+                disabled_pred.as_ref(),
             ),
             month.add_months(1),
-            find_enabled(focused.add_months(1), 1, min_date, max_date, &disabled_pred),
+            find_enabled(
+                focused.add_months(1),
+                1,
+                min_date,
+                max_date,
+                disabled_pred.as_ref(),
+            ),
         ),
         CalendarView::Month => (
             month.add_years(-1),
@@ -1003,10 +1009,16 @@ fn render_calendar(core: CalCore) -> Stateful<Div> {
                 -1,
                 min_date,
                 max_date,
-                &disabled_pred,
+                disabled_pred.as_ref(),
             ),
             month.add_years(1),
-            find_enabled(focused.add_years(1), 1, min_date, max_date, &disabled_pred),
+            find_enabled(
+                focused.add_years(1),
+                1,
+                min_date,
+                max_date,
+                disabled_pred.as_ref(),
+            ),
         ),
         CalendarView::Year => (
             month.add_years(-10),
@@ -1015,10 +1027,16 @@ fn render_calendar(core: CalCore) -> Stateful<Div> {
                 -1,
                 min_date,
                 max_date,
-                &disabled_pred,
+                disabled_pred.as_ref(),
             ),
             month.add_years(10),
-            find_enabled(focused.add_years(10), 1, min_date, max_date, &disabled_pred),
+            find_enabled(
+                focused.add_years(10),
+                1,
+                min_date,
+                max_date,
+                disabled_pred.as_ref(),
+            ),
         ),
     };
     let prev_disabled = disabled
@@ -1138,7 +1156,7 @@ fn render_calendar(core: CalCore) -> Stateful<Div> {
 
     let lead = (month.weekday().index() + 7 - first_weekday.index()) % 7;
     let dim = month.days_in_month();
-    let total_slots = ((lead + dim + 6) / 7) * 7;
+    let total_slots = (lead + dim).div_ceil(7) * 7;
     let mut grid = div().flex().flex_col();
     let mut day_row = div().flex().flex_row();
     for slot in 0..total_slots {
@@ -1157,7 +1175,8 @@ fn render_calendar(core: CalCore) -> Stateful<Div> {
             };
             let is_today = date == today;
             let is_focused = date == focused && !disabled;
-            let cell_disabled = disabled || !date_enabled(date, min_date, max_date, &disabled_pred);
+            let cell_disabled =
+                disabled || !date_enabled(date, min_date, max_date, disabled_pred.as_ref());
 
             let (bg, fg, border) = if cell_disabled {
                 (
@@ -1244,11 +1263,9 @@ fn render_calendar(core: CalCore) -> Stateful<Div> {
                 let hover_bg = colors.get(SemanticColor::Muted);
                 cell_el = cell_el.hover(move |style| style.bg(hover_bg));
             }
-            if !cell_disabled {
-                if let Some(handler) = &on_commit {
-                    let handler = handler.clone();
-                    cell_el = cell_el.on_click(move |_event, window, cx| handler(date, window, cx));
-                }
+            if !cell_disabled && let Some(handler) = &on_commit {
+                let handler = handler.clone();
+                cell_el = cell_el.on_click(move |_event, window, cx| handler(date, window, cx));
             }
 
             let mut info = AccessibilityInfo::for_role(SemanticRole::GridCell);
@@ -1403,7 +1420,7 @@ fn render_calendar(core: CalCore) -> Stateful<Div> {
                             1,
                             min_date,
                             max_date,
-                            &disabled_pred,
+                            disabled_pred.as_ref(),
                         );
                         cell_el = cell_el.on_click(move |_event, window, cx| {
                             if let Some(h) = &month_handler {
@@ -1546,7 +1563,7 @@ fn render_calendar(core: CalCore) -> Stateful<Div> {
                             1,
                             min_date,
                             max_date,
-                            &disabled_pred,
+                            disabled_pred.as_ref(),
                         );
                         cell_el = cell_el.on_click(move |_event, window, cx| {
                             if let Some(h) = &month_handler {
@@ -1609,59 +1626,59 @@ fn render_calendar(core: CalCore) -> Stateful<Div> {
                         -1,
                         min_date,
                         max_date,
-                        &pred_key,
+                        pred_key.as_ref(),
                     )),
                     "right" => Some(find_enabled(
                         focused.add_days(1),
                         1,
                         min_date,
                         max_date,
-                        &pred_key,
+                        pred_key.as_ref(),
                     )),
                     "up" => Some(find_enabled(
                         focused.add_days(-7),
                         -7,
                         min_date,
                         max_date,
-                        &pred_key,
+                        pred_key.as_ref(),
                     )),
                     "down" => Some(find_enabled(
                         focused.add_days(7),
                         7,
                         min_date,
                         max_date,
-                        &pred_key,
+                        pred_key.as_ref(),
                     )),
                     "pageup" => Some(find_enabled(
                         focused.add_months(-1),
                         -1,
                         min_date,
                         max_date,
-                        &pred_key,
+                        pred_key.as_ref(),
                     )),
                     "pagedown" => Some(find_enabled(
                         focused.add_months(1),
                         1,
                         min_date,
                         max_date,
-                        &pred_key,
+                        pred_key.as_ref(),
                     )),
                     "home" => Some(find_enabled(
                         focused.first_of_month(),
                         -1,
                         min_date,
                         max_date,
-                        &pred_key,
+                        pred_key.as_ref(),
                     )),
                     "end" => Some(find_enabled(
                         focused.last_of_month(),
                         1,
                         min_date,
                         max_date,
-                        &pred_key,
+                        pred_key.as_ref(),
                     )),
                     "enter" | "space" => {
-                        if date_enabled(focused, min_date, max_date, &pred_key)
+                        if date_enabled(focused, min_date, max_date, pred_key.as_ref())
                             && let Some(handler) = &commit_key
                         {
                             handler(focused, window, cx);
@@ -1812,6 +1829,7 @@ pub struct CalendarConfig {
 
 impl CalendarConfig {
     /// Empty configuration (no fields set).
+    #[must_use]
     pub const fn new() -> CalendarConfig {
         CalendarConfig {
             disabled: None,
@@ -2330,10 +2348,8 @@ fn picker_trigger(
                             handler(true, window, cx);
                         }
                     }
-                    "escape" => {
-                        if open {
-                            handler(false, window, cx);
-                        }
+                    "escape" if open => {
+                        handler(false, window, cx);
                     }
                     _ => {}
                 }
@@ -2463,6 +2479,7 @@ pub struct DatePickerConfig {
 
 impl DatePickerConfig {
     /// Empty configuration (no fields set).
+    #[must_use]
     pub const fn new() -> DatePickerConfig {
         DatePickerConfig {
             placeholder: None,
@@ -3051,6 +3068,7 @@ pub struct TimePickerConfig {
 
 impl TimePickerConfig {
     /// Empty configuration (no fields set).
+    #[must_use]
     pub const fn new() -> TimePickerConfig {
         TimePickerConfig {
             placeholder: None,
@@ -3648,6 +3666,7 @@ pub struct DateRangePickerConfig {
 
 impl DateRangePickerConfig {
     /// Empty configuration (no fields set).
+    #[must_use]
     pub const fn new() -> DateRangePickerConfig {
         DateRangePickerConfig {
             placeholder: None,
@@ -4166,28 +4185,22 @@ impl IntoElement for DateRangePicker {
                         if let Some(handle) = &handle_c {
                             let mut state = handle.0.borrow_mut();
                             match state.pending_start {
-                                None => state.pending_start = Some(date),
                                 Some(start) if date >= start => {
                                     state.value = Some((start, date));
                                     state.pending_start = None;
                                     completed = Some((start, date));
                                 }
-                                Some(_) => state.pending_start = Some(date),
+                                None | Some(_) => state.pending_start = Some(date),
                             }
                         } else {
                             match pending_snap {
-                                None => {
-                                    if let Some(h) = &user_on_pending {
-                                        h(Some(date), window, cx);
-                                    }
-                                }
                                 Some(start) if date >= start => {
                                     completed = Some((start, date));
                                     if let Some(h) = &user_on_pending {
                                         h(None, window, cx);
                                     }
                                 }
-                                Some(_) => {
+                                None | Some(_) => {
                                     if let Some(h) = &user_on_pending {
                                         h(Some(date), window, cx);
                                     }

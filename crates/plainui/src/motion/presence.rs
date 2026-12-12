@@ -20,8 +20,9 @@ pub fn staggered_animation(stagger: StaggerConfig, index: usize, count: usize) -
         .delay(stagger.animation.delay_ms.saturating_add(extra))
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
 pub(super) enum PresencePhase {
+    #[default]
     Hidden,
     Entering,
     Shown,
@@ -36,12 +37,6 @@ pub(super) struct PresenceRuntime {
     pub(super) elapsed: Duration,
     pub(super) last_tick: Option<Instant>,
     pub(super) last_sample: AnimSample,
-}
-
-impl Default for PresencePhase {
-    fn default() -> PresencePhase {
-        PresencePhase::Hidden
-    }
 }
 
 /// Enter/exit presence host: while `visible` flips false, the

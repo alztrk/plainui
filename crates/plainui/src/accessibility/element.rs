@@ -8,6 +8,10 @@ use gpui::{
 use super::config::*;
 use super::tree::*;
 
+/// Per-paint refresh of live accessibility state fields.
+pub(crate) type AccessibleDynamicHandler =
+    std::rc::Rc<dyn Fn(&mut AccessibilityInfo, &mut Window, &mut App)>;
+
 /// Transparent wrapper element: registers its accessibility node
 /// during prepaint (with transformed bounds), paints the child,
 /// then paints a focus-visible indicator when the tracked handle
@@ -18,7 +22,7 @@ pub struct AccessibleElement {
     pub(super) focus_handle: Option<FocusHandle>,
     /// Optional per-paint refresh of live state fields (checked,
     /// value, selected, ...) from entity-backed component state.
-    pub(super) dynamic: Option<std::rc::Rc<dyn Fn(&mut AccessibilityInfo, &mut Window, &mut App)>>,
+    pub(super) dynamic: Option<AccessibleDynamicHandler>,
     /// Optional semantic-action handler (mouse/keyboard/UIA/
     /// programmatic shared activation contract).
     pub(super) semantic_action: Option<crate::semantic_actions::SemanticActionHandler>,
@@ -151,10 +155,10 @@ impl Element for AccessibleElement {
                 focused,
                 self.focus_handle.is_some(),
             );
-            if let Some(handle) = &self.focus_handle {
-                if handle.is_focused(window) {
-                    crate::focus::track(window, handle);
-                }
+            if let Some(handle) = &self.focus_handle
+                && handle.is_focused(window)
+            {
+                crate::focus::track(window, handle);
             }
         }
         self.child.prepaint(window, cx);

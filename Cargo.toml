@@ -5,10 +5,10 @@ members = ["crates/plainui", "crates/showcase"]
 # vendor/gpui/README-PLAINUI.md): consumed as path dependencies, not workspace
 # members. Renderer/layout/typography/UIA patches land as separate commits on
 # top of the pristine upstream snapshots.
-exclude = ["vendor/gpui", "vendor/gpui_renderer_d3d11", "vendor/gpui_platform_windows"]
+exclude = ["vendor/gpui", "vendor/gpui_renderer_d3d11", "vendor/gpui_platform_windows", "vendor/gpui_platform_apple"]
 
 [workspace.package]
-version = "1.0.0"
+version = "1.1.0"
 edition = "2024"
 # GPUI 0.3.0 migration (2026-12-12): gpui 0.3.0 is edition 2024 with no MSRV
 # guarantee and tracks latest stable; the Phase 0 rustc 1.95.0 baseline is
@@ -66,6 +66,9 @@ gpui_platform_windows = { path = "vendor/gpui_platform_windows", version = "=0.3
 gpui = { path = "vendor/gpui" }
 gpui_renderer_d3d11 = { path = "vendor/gpui_renderer_d3d11" }
 gpui_platform_windows = { path = "vendor/gpui_platform_windows" }
+# Vendored so its PrimitiveBatch match learns the PlainUI fx variants
+# (skipped on Metal); see vendor/gpui_platform_apple/README-PLAINUI.md.
+gpui_platform_apple = { path = "vendor/gpui_platform_apple" }
 
 [workspace.lints.rust]
 unsafe_code = "deny"
@@ -88,6 +91,12 @@ module_name_repetitions = "allow"
 # Prose words like "PlainUI"/"WebView" in doc comments are not code
 # identifiers; backticking product names everywhere hurts readability.
 doc_markdown = "allow"
+# Layout/geometry code converts counts and indices to f32 throughout
+# (GPUI-style); values above f32's exact range (2^24) are not meaningful
+# pixel/count values here, and per-site allows would be hundreds of
+# lines of noise. Truncation/sign-loss lints stay enabled as the real
+# bug signals.
+cast_precision_loss = "allow"
 # Committed icon indexes emit plain byte offsets; module-level allows do
 # not cross include!() spans, so this lint is allowed workspace-wide
 # instead of 39k index warnings.

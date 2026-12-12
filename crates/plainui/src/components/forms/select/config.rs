@@ -34,6 +34,7 @@ pub struct SelectConfig {
 
 impl SelectConfig {
     /// Empty configuration (no fields set).
+    #[must_use]
     pub const fn new() -> SelectConfig {
         SelectConfig {
             placeholder: None,

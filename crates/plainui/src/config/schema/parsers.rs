@@ -580,20 +580,6 @@ pub(super) fn style_conditions_from(
     values: &mut HashMap<String, TomlValue>,
     preset_name: &str,
 ) -> Result<Vec<(crate::responsive::ScopeCondition, Style)>> {
-    use crate::responsive::ScopeCondition;
-    let prefix = format!("styles.{preset_name}.conditions.");
-    let mut labels: Vec<String> = Vec::new();
-    for key in values.keys() {
-        if let Some(rest) = key.strip_prefix(&prefix) {
-            let label = rest.split('.').next().unwrap_or(rest).to_string();
-            if !labels.contains(&label) {
-                labels.push(label);
-            }
-        }
-    }
-    labels.sort();
-    let mut resolved: HashMap<String, (ScopeCondition, Style)> = HashMap::new();
-    let mut visiting: Vec<String> = Vec::new();
     fn resolve(
         values: &mut HashMap<String, TomlValue>,
         prefix: &str,
@@ -735,6 +721,20 @@ pub(super) fn style_conditions_from(
         resolved.insert(label.to_string(), (condition.clone(), style));
         Ok(condition)
     }
+    use crate::responsive::ScopeCondition;
+    let prefix = format!("styles.{preset_name}.conditions.");
+    let mut labels: Vec<String> = Vec::new();
+    for key in values.keys() {
+        if let Some(rest) = key.strip_prefix(&prefix) {
+            let label = rest.split('.').next().unwrap_or(rest).to_string();
+            if !labels.contains(&label) {
+                labels.push(label);
+            }
+        }
+    }
+    labels.sort();
+    let mut resolved: HashMap<String, (ScopeCondition, Style)> = HashMap::new();
+    let mut visiting: Vec<String> = Vec::new();
     let mut out = Vec::new();
     for label in &labels {
         resolve(

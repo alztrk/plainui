@@ -179,10 +179,10 @@ impl CustomEditor {
     fn act_cut(
         &mut self,
         _a: &plainui::components::text_input::Cut,
-        _w: &mut Window,
+        w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.act_copy(&plainui::components::text_input::Copy, _w, cx);
+        self.act_copy(&plainui::components::text_input::Copy, w, cx);
         let range = self.engine.selected_range();
         self.replace(range, "", cx);
     }
@@ -453,11 +453,13 @@ impl plainui::gpui::Element for CustomEditorElement {
         );
         let mut lines = Vec::with_capacity(shaped.len());
         for (index, (range, line)) in shaped.into_iter().enumerate() {
+            #[allow(clippy::cast_precision_loss)] // line indexes below 2^24 are exact in f32
+            let top = bounds.top() + line_h * index as f32;
             lines.push(plainui::components::text_input::PaintLine {
                 range,
                 line,
                 bounds: Bounds::new(
-                    plainui::gpui::point(bounds.left(), bounds.top() + line_h * index as f32),
+                    plainui::gpui::point(bounds.left(), top),
                     plainui::gpui::size(bounds.size.width, line_h),
                 ),
                 // LTR code editor: no start-alignment shift.

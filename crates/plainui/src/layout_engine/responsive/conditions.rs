@@ -36,6 +36,7 @@ pub struct ResponsiveCondition {
 
 impl ResponsiveCondition {
     /// Empty condition (matches everything).
+    #[must_use]
     pub const fn new() -> ResponsiveCondition {
         ResponsiveCondition {
             min_width: None,
@@ -177,6 +178,7 @@ pub struct ContainerCondition {
 
 impl ContainerCondition {
     /// Empty condition (matches any measured container).
+    #[must_use]
     pub const fn new() -> ContainerCondition {
         ContainerCondition {
             min_width: None,

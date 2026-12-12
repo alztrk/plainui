@@ -25,17 +25,16 @@ pub(super) fn resolve_position_inset(
     Some(match value {
         StyleLength::Px(p) => f32::from(p),
         StyleLength::Rems(r) => f32::from(r * window.rem_size()),
-        StyleLength::Percent(f) => f * base_width,
+        StyleLength::Percent(f)
+        | StyleLength::ContainerWidth(f)
+        | StyleLength::ContainerInline(f) => f * base_width,
         StyleLength::ViewportWidth(f) => f * vw,
         StyleLength::ViewportHeight(f) => f * vh,
         StyleLength::ViewportMin(f) => f * vw.min(vh),
         StyleLength::ViewportMax(f) => f * vw.max(vh),
-        StyleLength::ContainerWidth(f) => f * base_width,
-        StyleLength::ContainerHeight(f) => f * base_height,
+        StyleLength::ContainerHeight(f) | StyleLength::ContainerBlock(f) => f * base_height,
         StyleLength::ContainerMin(f) => f * base_width.min(base_height),
         StyleLength::ContainerMax(f) => f * base_width.max(base_height),
-        StyleLength::ContainerInline(f) => f * base_width,
-        StyleLength::ContainerBlock(f) => f * base_height,
         StyleLength::Auto
         | StyleLength::MinContent
         | StyleLength::MaxContent
@@ -56,17 +55,16 @@ pub(super) fn resolve_position_inset_y(
     Some(match value {
         StyleLength::Px(p) => f32::from(p),
         StyleLength::Rems(r) => f32::from(r * window.rem_size()),
-        StyleLength::Percent(f) => f * base_height,
+        StyleLength::Percent(f)
+        | StyleLength::ContainerHeight(f)
+        | StyleLength::ContainerBlock(f) => f * base_height,
         StyleLength::ViewportWidth(f) => f * vw,
         StyleLength::ViewportHeight(f) => f * vh,
         StyleLength::ViewportMin(f) => f * vw.min(vh),
         StyleLength::ViewportMax(f) => f * vw.max(vh),
-        StyleLength::ContainerWidth(f) => f * base_width,
-        StyleLength::ContainerHeight(f) => f * base_height,
+        StyleLength::ContainerWidth(f) | StyleLength::ContainerInline(f) => f * base_width,
         StyleLength::ContainerMin(f) => f * base_width.min(base_height),
         StyleLength::ContainerMax(f) => f * base_width.max(base_height),
-        StyleLength::ContainerInline(f) => f * base_width,
-        StyleLength::ContainerBlock(f) => f * base_height,
         StyleLength::Auto
         | StyleLength::MinContent
         | StyleLength::MaxContent
@@ -84,12 +82,16 @@ pub(crate) fn nearest_scroll_bounds(
     nearest_scroll_state(window, own_path).map(|(bounds, _, _)| bounds)
 }
 
+/// Nearest-scroll candidate: (path length, bounds, offset, max
+/// offset); the longest matching path prefix wins.
+pub(crate) type NearestScrollCandidate = (usize, Bounds<Pixels>, gpui::Point<Pixels>, Size<Pixels>);
+
 /// Nearest scroll state (bounds, offset, max offset) for a path.
 pub(super) fn nearest_scroll_state(
     window: &Window,
     own_path: &[ElementId],
 ) -> Option<(Bounds<Pixels>, gpui::Point<Pixels>, Size<Pixels>)> {
-    let mut best: Option<(usize, Bounds<Pixels>, gpui::Point<Pixels>, Size<Pixels>)> = None;
+    let mut best: Option<NearestScrollCandidate> = None;
     if let Some(publish) = crate::components::scrollbar::lookup_scroll_for_path(window, own_path) {
         best = Some((
             publish.path.len(),
@@ -197,7 +199,9 @@ impl Fixed {
     #[must_use]
     pub fn child(mut self, child: impl IntoElement) -> Fixed {
         let theme = self.theme.clone();
-        self.child = Some(child_scoped(&theme, &None, || child.into_any_element()));
+        self.child = Some(child_scoped(theme.as_ref(), None, || {
+            child.into_any_element()
+        }));
         self
     }
 
@@ -459,7 +463,9 @@ impl Sticky {
     #[must_use]
     pub fn child(mut self, child: impl IntoElement) -> Sticky {
         let theme = self.theme.clone();
-        self.child = Some(child_scoped(&theme, &None, || child.into_any_element()));
+        self.child = Some(child_scoped(theme.as_ref(), None, || {
+            child.into_any_element()
+        }));
         self
     }
 
@@ -768,7 +774,9 @@ impl ScrollLinked {
     #[must_use]
     pub fn child(mut self, child: impl IntoElement) -> ScrollLinked {
         let theme = self.theme.clone();
-        self.child = Some(child_scoped(&theme, &None, || child.into_any_element()));
+        self.child = Some(child_scoped(theme.as_ref(), None, || {
+            child.into_any_element()
+        }));
         self
     }
 
@@ -858,11 +866,10 @@ impl Element for ScrollLinked {
         let theme = resolve_theme(self.theme.clone());
         let own_path: Vec<ElementId> = id.map_or_else(Vec::new, |gid| gid.to_vec());
         let amount = nearest_scroll_state(window, &own_path)
-            .map(|(_, offset, _)| match self.axis {
+            .map_or(0.0, |(_, offset, _)| match self.axis {
                 ScrollLinkedAxis::Vertical => -f32::from(offset.y),
                 ScrollLinkedAxis::Horizontal => -f32::from(offset.x),
             })
-            .unwrap_or(0.0)
             .max(0.0);
         let reduced = crate::config::current().motion.preference.effective()
             != crate::motion::MotionPreference::Full;

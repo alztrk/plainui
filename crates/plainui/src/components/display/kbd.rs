@@ -32,6 +32,7 @@ pub struct KbdConfig {
 
 impl KbdConfig {
     /// Empty configuration (no fields set).
+    #[must_use]
     pub const fn new() -> KbdConfig {
         KbdConfig {
             separator: None,

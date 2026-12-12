@@ -100,6 +100,7 @@ pub struct TabsConfig {
 
 impl TabsConfig {
     /// Empty configuration (no fields set).
+    #[must_use]
     pub const fn new() -> TabsConfig {
         TabsConfig {
             variant: None,
@@ -725,7 +726,7 @@ impl IntoElement for Tabs {
             let mut tab_info = crate::accessibility::AccessibilityInfo::for_role(
                 crate::accessibility::SemanticRole::Tab,
             );
-            tab_info.name = Some(label.clone().into());
+            tab_info.name = Some(label.clone());
             tab_info.selected = Some(is_selected);
             tab_info.disabled = self.disabled;
             let tab_handler: crate::semantic_actions::SemanticActionHandler = {

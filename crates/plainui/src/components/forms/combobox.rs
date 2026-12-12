@@ -614,7 +614,6 @@ impl<V> Combobox<V> {
     /// Labelled option group (sticky header row in the popup).
     /// Headers track the filtered list, so a group whose options
     /// are all filtered out shows no header.
-
     pub fn group(mut self, label: impl Into<gpui::SharedString>, values: Vec<V>) -> Combobox<V> {
         self.groups
             .push(crate::components::forms::select::SelectGroup::new(
@@ -797,10 +796,10 @@ where
         let mut a11y_info = self.accessibility.clone();
         a11y_info.expanded = Some(self.open);
         a11y_info.disabled = self.disabled;
-        if let Some(value) = &self.value {
-            if let Some((_v, label)) = self.options.iter().find(|(v, _l)| v == value) {
-                a11y_info.value_text = Some(label.clone().into());
-            }
+        if let Some(value) = &self.value
+            && let Some((_v, label)) = self.options.iter().find(|(v, _l)| v == value)
+        {
+            a11y_info.value_text = Some(label.clone());
         }
         let theme = resolve_theme(self.theme.clone());
         let tokens = &theme.tokens;
@@ -847,10 +846,8 @@ where
                 let query = input_key.read(cx).value().to_string();
                 let filtered = filtered_indices(&options_snapshot, &disabled_snapshot, &query);
                 let request_open = |window: &mut Window, cx: &mut App| {
-                    if !open {
-                        if let Some(handler) = &on_open_key {
-                            handler(true, window, cx);
-                        }
+                    if !open && let Some(handler) = &on_open_key {
+                        handler(true, window, cx);
                     }
                 };
                 match event.keystroke.key.as_str() {
@@ -941,9 +938,9 @@ where
         trigger_row = match &self.trigger_renderer {
             Some(renderer) => trigger_row.child(renderer(&input, open, disabled)),
             None => trigger_row
-                .children(leading_el.into_iter())
+                .children(leading_el)
                 .child(div().flex_1().child(input.clone()))
-                .children(trailing_el.into_iter())
+                .children(trailing_el)
                 .child(
                     div()
                         .id((self.id.clone(), "toggle"))
@@ -1051,27 +1048,26 @@ where
                     if let Some(group_pos) = groups_rows
                         .iter()
                         .position(|group| group.values.contains(value))
+                        && !shown_groups.contains(&group_pos)
                     {
-                        if !shown_groups.contains(&group_pos) {
-                            shown_groups.push(group_pos);
-                            panel = panel.child(
-                                div()
-                                    .sticky()
-                                    .top_0()
-                                    .bg(colors.get(SemanticColor::SurfaceElevated))
-                                    .px(tokens.spacing(2.0))
-                                    .pt(tokens.spacing(2.5))
-                                    .pb(tokens.spacing(1.0))
-                                    .typography_token(
-                                        tokens,
-                                        TextSize::Sm,
-                                        Weight::SemiBold,
-                                        LineHeight::Snug,
-                                    )
-                                    .text_theme(theme, SemanticColor::MutedForeground)
-                                    .child(groups_rows[group_pos].label.clone()),
-                            );
-                        }
+                        shown_groups.push(group_pos);
+                        panel = panel.child(
+                            div()
+                                .sticky()
+                                .top_0()
+                                .bg(colors.get(SemanticColor::SurfaceElevated))
+                                .px(tokens.spacing(2.0))
+                                .pt(tokens.spacing(2.5))
+                                .pb(tokens.spacing(1.0))
+                                .typography_token(
+                                    tokens,
+                                    TextSize::Sm,
+                                    Weight::SemiBold,
+                                    LineHeight::Snug,
+                                )
+                                .text_theme(theme, SemanticColor::MutedForeground)
+                                .child(groups_rows[group_pos].label.clone()),
+                        );
                     }
                     let is_selected = Some(value) == value_now.as_ref();
                     let is_highlighted = filtered_pos == effective;
@@ -1120,7 +1116,7 @@ where
                         row = row
                             .on_click(move |_event, window, cx| {
                                 write_back(&pick_input, &label_text, cx);
-                                *pick_mirror.borrow_mut() = label_text.clone();
+                                (*pick_mirror.borrow_mut()).clone_from(&label_text);
                                 if let Some(handler) = &handler {
                                     handler(option_value.clone(), window, cx);
                                 }
@@ -1135,7 +1131,7 @@ where
                             .hover(|style| style.bg(colors.get(SemanticColor::Muted)));
                     }
                     let mut option_info = AccessibilityInfo::for_role(SemanticRole::Option);
-                    option_info.name = Some(label.clone().into());
+                    option_info.name = Some(label.clone());
                     option_info.selected = Some(is_selected);
                     let option_handler: crate::semantic_actions::SemanticActionHandler = {
                         let handler = on_change_row.clone();
@@ -1153,7 +1149,7 @@ where
                                 }
                             }
                             write_back(&pick_input, &label_text, cx);
-                            *pick_mirror.borrow_mut() = label_text.clone();
+                            (*pick_mirror.borrow_mut()).clone_from(&label_text);
                             let Some(handler) = &handler else {
                                 return Err(crate::semantic_actions::ActionError::Unsupported);
                             };

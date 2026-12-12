@@ -63,6 +63,10 @@ use std::time::{Duration, Instant};
 /// Carousel page-change handler receiving the new page index.
 pub type CarouselHandler = Rc<dyn Fn(usize, &mut Window, &mut App) + 'static>;
 
+/// Internal prev/next/dot navigation handler (no index argument;
+/// the target page is captured by the closure).
+pub(crate) type CarouselNavHandler = Rc<dyn Fn(&mut Window, &mut App) + 'static>;
+
 /// Shared uncontrolled state for [`Carousel::uncontrolled`]
 /// (mirrors `SliderHandle`).
 #[derive(Clone, Debug)]
@@ -126,6 +130,7 @@ pub struct CarouselConfig {
 
 impl CarouselConfig {
     /// Empty configuration (no fields set).
+    #[must_use]
     pub const fn new() -> CarouselConfig {
         CarouselConfig {
             loop_wrap: None,
@@ -314,8 +319,8 @@ fn step_index(current: usize, len: usize, forward: bool, loop_wrap: bool) -> Opt
 /// Apply a chosen page: update the uncontrolled handle, then notify.
 fn go_to(
     target: usize,
-    handle: &Option<CarouselHandle>,
-    handler: &Option<CarouselHandler>,
+    handle: Option<&CarouselHandle>,
+    handler: Option<&CarouselHandler>,
     window: &mut Window,
     cx: &mut App,
 ) {
@@ -337,8 +342,8 @@ const SWIPE_THRESHOLD: f32 = 0.15;
 #[allow(clippy::too_many_arguments)]
 fn finish_swipe(
     runtime: &Rc<RefCell<CarouselRuntime>>,
-    handle: &Option<CarouselHandle>,
-    handler: &Option<CarouselHandler>,
+    handle: Option<&CarouselHandle>,
+    handler: Option<&CarouselHandler>,
     interval: Option<Duration>,
     len: usize,
     loop_wrap: bool,
@@ -527,7 +532,7 @@ impl CarouselAutoplayDriver {
                 }
             };
             if let Some(target) = target {
-                go_to(target, &handle, &on_change, window, cx);
+                go_to(target, handle.as_ref(), on_change.as_ref(), window, cx);
             }
             crate::motion::request_frame_coalesced(window);
         });
@@ -789,10 +794,10 @@ impl Carousel {
     /// Disable the page transition (pages swap instantly).
     #[must_use]
     pub fn slide_animation_enabled(mut self, value: bool) -> Carousel {
-        if !value {
-            self.slide_animation = None;
-        } else {
+        if value {
             self.slide_animation = Some(crate::motion::AnimationConfig::fade());
+        } else {
+            self.slide_animation = None;
         }
         self
     }
@@ -1019,10 +1024,10 @@ impl IntoElement for Carousel {
         // Live swipe offset: shift the page horizontally (the page
         // area clips overflow); zero outside a drag, so idle layout
         // is exactly the pre-swipe structure.
-        let page_el: AnyElement = if drag_delta_x != 0.0 {
-            div().ml(px(drag_delta_x)).child(page_el).into_any_element()
-        } else {
+        let page_el: AnyElement = if drag_delta_x == 0.0 {
             page_el
+        } else {
+            div().ml(px(drag_delta_x)).child(page_el).into_any_element()
         };
 
         let swipe_active = self.swipe_enabled && !disabled && len > 1;
@@ -1097,8 +1102,8 @@ impl IntoElement for Carousel {
                     move |event: &MouseUpEvent, window, cx| {
                         finish_swipe(
                             &up_runtime,
-                            &up_handle,
-                            &up_handler,
+                            up_handle.as_ref(),
+                            up_handler.as_ref(),
                             interval,
                             len,
                             loop_wrap,
@@ -1118,8 +1123,8 @@ impl IntoElement for Carousel {
                     move |event: &MouseUpEvent, window, cx| {
                         finish_swipe(
                             &up_runtime,
-                            &up_handle,
-                            &up_handler,
+                            up_handle.as_ref(),
+                            up_handler.as_ref(),
                             interval,
                             len,
                             loop_wrap,
@@ -1173,17 +1178,15 @@ impl IntoElement for Carousel {
         let nav = |target: Option<usize>,
                    handle: &Option<CarouselHandle>,
                    handler: &Option<CarouselHandler>|
-         -> Rc<dyn Fn(&mut Window, &mut App) + 'static> {
+         -> CarouselNavHandler {
             let handle = handle.clone();
             let handler = handler.clone();
             let runtime = runtime.clone();
             let interval = self.autoplay;
             Rc::new(move |window, cx| {
-                if !disabled {
-                    if let Some(target) = target {
-                        go_to(target, &handle, &handler, window, cx);
-                        reset_autoplay_deadline(&runtime, interval);
-                    }
+                if !disabled && let Some(target) = target {
+                    go_to(target, handle.as_ref(), handler.as_ref(), window, cx);
+                    reset_autoplay_deadline(&runtime, interval);
                 }
             })
         };
@@ -1274,7 +1277,13 @@ impl IntoElement for Carousel {
                         _ => None,
                     };
                     if let Some(target) = target {
-                        go_to(target, &key_handle, &key_handler, window, cx);
+                        go_to(
+                            target,
+                            key_handle.as_ref(),
+                            key_handler.as_ref(),
+                            window,
+                            cx,
+                        );
                         reset_autoplay_deadline(&key_runtime, key_interval);
                     }
                 });
@@ -1311,7 +1320,7 @@ impl IntoElement for Carousel {
                 let Some(target) = target else {
                     return Err(ActionError::Unsupported);
                 };
-                go_to(target, &shared, &handler, window, cx);
+                go_to(target, shared.as_ref(), handler.as_ref(), window, cx);
                 reset_autoplay_deadline(&semantic_runtime, semantic_interval);
                 Ok(())
             })

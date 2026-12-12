@@ -24,6 +24,9 @@ use gpui::{
 };
 use std::rc::Rc;
 
+/// Link-click / code-copy action handler.
+pub(crate) type RichTextActionHandler = Rc<dyn Fn(&mut Window, &mut App) + 'static>;
+
 /// Per-span highlight style (theme-resolved at render).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct SpanStyle {
@@ -213,14 +216,16 @@ fn base_text_style(
     let tokens = &theme.tokens.typography;
     let size_px = theme.tokens.font_size(size);
     let line_px = theme.tokens.line_height(line_height, size);
-    let mut style = TextStyle::default();
-    style.color = color;
+    let mut style = TextStyle {
+        color,
+        font_size: gpui::AbsoluteLength::Pixels(size_px),
+        line_height: gpui::DefiniteLength::Absolute(gpui::AbsoluteLength::Pixels(line_px)),
+        font_weight: font_weight(weight),
+        ..TextStyle::default()
+    };
     if let Some(family) = &tokens.font_family {
         style.font_family = family.clone();
     }
-    style.font_size = gpui::AbsoluteLength::Pixels(size_px);
-    style.line_height = gpui::DefiniteLength::Absolute(gpui::AbsoluteLength::Pixels(line_px));
-    style.font_weight = font_weight(weight);
     style
 }
 
@@ -390,10 +395,10 @@ impl IntoElement for RichText {
 
     fn into_element(mut self) -> AnyElement {
         let theme = resolve_theme(self.theme.clone());
-        let base_color = self
-            .color
-            .map(|color| color.resolve(&theme))
-            .unwrap_or_else(|| theme.colors.get(SemanticColor::Foreground));
+        let base_color = self.color.map_or_else(
+            || theme.colors.get(SemanticColor::Foreground),
+            |color| color.resolve(&theme),
+        );
         let base = base_text_style(&theme, self.size, self.weight, self.line_height, base_color);
         let mut full = String::new();
         let mut highlights: Vec<(std::ops::Range<usize>, gpui::HighlightStyle)> = Vec::new();
@@ -457,7 +462,7 @@ pub fn measure_text(window: &mut Window, text: &str, style: &TextStyle) -> gpui:
 pub struct TextLink {
     id: ElementId,
     label: String,
-    on_click: Option<Rc<dyn Fn(&mut Window, &mut App) + 'static>>,
+    on_click: Option<RichTextActionHandler>,
     focus_handle: Option<gpui::FocusHandle>,
     theme: Option<Theme>,
 }
@@ -676,13 +681,13 @@ fn code_highlights(
         let rest = &code[i..];
         if rest.starts_with("//") || (hash_comments && b == b'#') {
             let end = rest.find('\n').map_or(code.len(), |p| i + p);
-            highlights.push((i..end, comment_hl.clone()));
+            highlights.push((i..end, comment_hl));
             i = end;
             continue;
         }
-        if rest.starts_with("/*") {
-            let end = rest[2..].find("*/").map_or(code.len(), |p| i + 2 + p + 2);
-            highlights.push((i..end, comment_hl.clone()));
+        if let Some(stripped) = rest.strip_prefix("/*") {
+            let end = stripped.find("*/").map_or(code.len(), |p| i + 2 + p + 2);
+            highlights.push((i..end, comment_hl));
             i = end;
             continue;
         }
@@ -700,7 +705,7 @@ fn code_highlights(
                     _ => j += 1,
                 }
             }
-            highlights.push((i..j.min(code.len()), string_hl.clone()));
+            highlights.push((i..j.min(code.len()), string_hl));
             i = j;
             continue;
         }
@@ -711,7 +716,7 @@ fn code_highlights(
             {
                 j += 1;
             }
-            highlights.push((i..j, number_hl.clone()));
+            highlights.push((i..j, number_hl));
             i = j;
             continue;
         }
@@ -721,7 +726,7 @@ fn code_highlights(
                 j += 1;
             }
             if KEYWORDS.contains(&&code[i..j]) {
-                highlights.push((i..j, keyword_hl.clone()));
+                highlights.push((i..j, keyword_hl));
             }
             i = j;
             continue;
@@ -740,7 +745,7 @@ pub struct CodeBlock {
     show_line_numbers: bool,
     show_copy: bool,
     font_family: SharedString,
-    on_copy: Option<Rc<dyn Fn(&mut Window, &mut App) + 'static>>,
+    on_copy: Option<RichTextActionHandler>,
     theme: Option<Theme>,
     styles: StyleProps,
 }

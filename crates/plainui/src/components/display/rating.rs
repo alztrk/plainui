@@ -123,6 +123,7 @@ pub struct RatingConfig {
 
 impl RatingConfig {
     /// Empty configuration (no fields set).
+    #[must_use]
     pub const fn new() -> RatingConfig {
         RatingConfig {
             max: None,
@@ -263,11 +264,11 @@ impl std::fmt::Debug for Rating {
     }
 }
 
-/// Normalize a semantic write payload to the numeric action the
-/// shared `RangeBehavior` consumes: `SetText` (UIA Value pattern)
-/// is parsed as one finite number, non-finite `SetValue` payloads
-/// are rejected. Finite out-of-range values pass through and are
-/// clamped/snapped by the behaviour and `commit`.
+// Normalize a semantic write payload to the numeric action the
+// shared `RangeBehavior` consumes: `SetText` (UIA Value pattern)
+// is parsed as one finite number, non-finite `SetValue` payloads
+// are rejected. Finite out-of-range values pass through and are
+// clamped/snapped by the behaviour and `commit`.
 
 /// Snap `value` to `0.0..=max` at `precision` steps.
 fn snapped(value: f32, max: usize, precision: RatingPrecision) -> f32 {
@@ -282,8 +283,8 @@ fn commit(
     next: f32,
     max: usize,
     precision: RatingPrecision,
-    handle: &Option<RatingHandle>,
-    handler: &Option<RatingHandler>,
+    handle: Option<&RatingHandle>,
+    handler: Option<&RatingHandler>,
     window: &mut Window,
     cx: &mut App,
 ) {
@@ -788,8 +789,8 @@ impl IntoElement for Rating {
                                 value,
                                 max,
                                 precision,
-                                &pointer_handle,
-                                &pointer_handler,
+                                pointer_handle.as_ref(),
+                                pointer_handler.as_ref(),
                                 window,
                                 cx,
                             );
@@ -810,8 +811,8 @@ impl IntoElement for Rating {
                                 value,
                                 max,
                                 precision,
-                                &pointer_handle,
-                                &pointer_handler,
+                                pointer_handle.as_ref(),
+                                pointer_handler.as_ref(),
                                 window,
                                 cx,
                             );
@@ -868,7 +869,15 @@ impl IntoElement for Rating {
                         _ => None,
                     };
                     if let Some(next) = next {
-                        commit(next, max, precision, &shared, &handler, window, cx);
+                        commit(
+                            next,
+                            max,
+                            precision,
+                            shared.as_ref(),
+                            handler.as_ref(),
+                            window,
+                            cx,
+                        );
                     }
                 });
             }
@@ -894,7 +903,15 @@ impl IntoElement for Rating {
                 let action = crate::components::forms::slider::as_numeric_action(action)?;
                 let mut behavior = behavior;
                 let next = behavior.handle_action(action)?;
-                commit(next, max, precision, &shared, &handler, window, cx);
+                commit(
+                    next,
+                    max,
+                    precision,
+                    shared.as_ref(),
+                    handler.as_ref(),
+                    window,
+                    cx,
+                );
                 Ok(())
             })
         };

@@ -123,9 +123,9 @@ const TOOLTIP_REGISTRY_CAP: usize = 512;
 
 thread_local! {
     static SHARED_ORDER: RefCell<std::collections::VecDeque<ElementId>> =
-        RefCell::new(std::collections::VecDeque::new());
+        const { RefCell::new(std::collections::VecDeque::new()) };
     static HOVER_ORDER: RefCell<std::collections::VecDeque<ElementId>> =
-        RefCell::new(std::collections::VecDeque::new());
+        const { RefCell::new(std::collections::VecDeque::new()) };
     static HOVER_GEN: RefCell<HashMap<ElementId, u64>> = RefCell::new(HashMap::new());
 }
 

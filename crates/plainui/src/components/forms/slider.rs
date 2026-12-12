@@ -87,6 +87,7 @@ pub struct SliderConfig {
 
 impl SliderConfig {
     /// Empty configuration (no fields set).
+    #[must_use]
     pub const fn new() -> SliderConfig {
         SliderConfig {
             orientation: None,
@@ -1106,7 +1107,7 @@ impl IntoElement for Slider {
                                 value_at
                                     .sink
                                     .borrow()
-                                    .map_or(false, |bounds| match orientation {
+                                    .is_some_and(|bounds| match orientation {
                                         Orientation::Horizontal => {
                                             if bounds.size.width <= px(0.0) {
                                                 return false;
@@ -1173,15 +1174,15 @@ impl IntoElement for Slider {
                     let slider_handle = slider_handle.clone();
                     let value_at = value_at_up.clone();
                     move |event: &gpui::MouseUpEvent, window, cx| {
-                        if crate::pointer_capture::release(window, &capture_owner) {
-                            if let Some(end_handler) = &end_handler {
-                                let value = match &slider_handle {
-                                    Some(handle) => Some(handle.get()),
-                                    None => value_at.compute(event.position),
-                                };
-                                if let Some(value) = value {
-                                    end_handler(value, window, cx);
-                                }
+                        if crate::pointer_capture::release(window, &capture_owner)
+                            && let Some(end_handler) = &end_handler
+                        {
+                            let value = match &slider_handle {
+                                Some(handle) => Some(handle.get()),
+                                None => value_at.compute(event.position),
+                            };
+                            if let Some(value) = value {
+                                end_handler(value, window, cx);
                             }
                         }
                     }
@@ -1192,15 +1193,15 @@ impl IntoElement for Slider {
                     let slider_handle = slider_handle.clone();
                     let value_at = value_at_up.clone();
                     move |event: &gpui::MouseUpEvent, window, cx| {
-                        if crate::pointer_capture::release(window, &capture_owner) {
-                            if let Some(end_handler) = &end_handler {
-                                let value = match &slider_handle {
-                                    Some(handle) => Some(handle.get()),
-                                    None => value_at.compute(event.position),
-                                };
-                                if let Some(value) = value {
-                                    end_handler(value, window, cx);
-                                }
+                        if crate::pointer_capture::release(window, &capture_owner)
+                            && let Some(end_handler) = &end_handler
+                        {
+                            let value = match &slider_handle {
+                                Some(handle) => Some(handle.get()),
+                                None => value_at.compute(event.position),
+                            };
+                            if let Some(value) = value {
+                                end_handler(value, window, cx);
                             }
                         }
                     }
@@ -1225,16 +1226,16 @@ impl IntoElement for Slider {
                 }
             });
         }
-        if let Some(handle) = &self.focus_handle {
-            if self.on_focus.is_some() || self.on_blur.is_some() {
-                element = crate::components::focus_watcher::wrap_focus(
-                    element.into_any_element(),
-                    (self.id.clone(), "focus").into(),
-                    handle.clone(),
-                    self.on_focus.clone(),
-                    self.on_blur.clone(),
-                );
-            }
+        if let Some(handle) = &self.focus_handle
+            && (self.on_focus.is_some() || self.on_blur.is_some())
+        {
+            element = crate::components::focus_watcher::wrap_focus(
+                element.into_any_element(),
+                (self.id.clone(), "focus").into(),
+                handle.clone(),
+                self.on_focus.clone(),
+                self.on_blur.clone(),
+            );
         }
         let wrapped = match self.tooltip {
             Some(spec) => crate::components::tooltip::wrap_trigger(

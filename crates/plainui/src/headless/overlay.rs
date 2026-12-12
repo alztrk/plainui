@@ -449,6 +449,7 @@ impl OverlayFrame {
     }
 
     /// A hidden, zero-size frame (nothing may be painted).
+    #[must_use]
     pub const fn hidden() -> OverlayFrame {
         OverlayFrame {
             origin: point(px(0.0), px(0.0)),
@@ -565,19 +566,8 @@ fn candidates(config: &OverlayConfig) -> [(OverlaySide, OverlayAlignment); 4] {
 fn candidate_count(config: &OverlayConfig) -> usize {
     match config.mode {
         OverlayMode::Fixed(_) => 1,
-        OverlayMode::Preferred(_) | OverlayMode::Custom(_) => {
-            if config.auto_flip {
-                4
-            } else {
-                1
-            }
-        }
-        OverlayMode::Auto => {
-            if config.auto_flip {
-                4
-            } else {
-                1
-            }
+        OverlayMode::Preferred(_) | OverlayMode::Custom(_) | OverlayMode::Auto => {
+            if config.auto_flip { 4 } else { 1 }
         }
     }
 }
@@ -766,20 +756,20 @@ impl OverlayDefaults {
     /// Apply to a component's overlay/dismiss configs (explicit
     /// non-default values win).
     pub fn apply(&self, config: &mut OverlayConfig, dismiss: &mut DismissConfig) {
-        if let Some(padding) = self.padding {
-            if f32::from(config.padding) == DEFAULT_OVERLAY_PADDING {
-                config.padding = px(padding);
-            }
+        if let Some(padding) = self.padding
+            && f32::from(config.padding) == DEFAULT_OVERLAY_PADDING
+        {
+            config.padding = px(padding);
         }
-        if let Some(gap) = self.gap {
-            if f32::from(config.gap) == DEFAULT_OVERLAY_GAP {
-                config.gap = px(gap);
-            }
+        if let Some(gap) = self.gap
+            && f32::from(config.gap) == DEFAULT_OVERLAY_GAP
+        {
+            config.gap = px(gap);
         }
-        if let Some(placement) = self.placement {
-            if config.mode == OverlayMode::Auto {
-                config.mode = OverlayMode::Preferred(placement);
-            }
+        if let Some(placement) = self.placement
+            && config.mode == OverlayMode::Auto
+        {
+            config.mode = OverlayMode::Preferred(placement);
         }
         if let Some(flip) = self.auto_flip {
             config.auto_flip = flip;
@@ -787,10 +777,10 @@ impl OverlayDefaults {
         if let Some(shift) = self.auto_shift {
             config.auto_shift = shift;
         }
-        if let Some(escape) = self.dismiss_on_escape {
-            if dismiss.on_escape {
-                dismiss.on_escape = escape;
-            }
+        if let Some(escape) = self.dismiss_on_escape
+            && dismiss.on_escape
+        {
+            dismiss.on_escape = escape;
         }
     }
 }
@@ -1025,10 +1015,10 @@ pub(crate) fn stack_touch(window_id: WindowId, path: &[ElementId]) {
     let generation = crate::lifecycle::current_generation();
     let key = stack_key(path);
     OVERLAY_STACK.with(|stack| {
-        if let Some(entries) = stack.borrow_mut().get_mut(&window_id) {
-            if let Some(entry) = entries.iter_mut().find(|e| e.key == key) {
-                entry.generation = generation;
-            }
+        if let Some(entries) = stack.borrow_mut().get_mut(&window_id)
+            && let Some(entry) = entries.iter_mut().find(|e| e.key == key)
+        {
+            entry.generation = generation;
         }
     });
 }
@@ -1040,10 +1030,10 @@ pub(crate) fn stack_touch(window_id: WindowId, path: &[ElementId]) {
 /// keyed overlays owned elsewhere keep their entries.
 pub(crate) fn stack_pop_key(window_id: WindowId, key: &ElementId) {
     OVERLAY_STACK.with(|stack| {
-        if let Some(entries) = stack.borrow_mut().get_mut(&window_id) {
-            if let Some(pos) = entries.iter().rposition(|e| e.key.last() == Some(key)) {
-                entries.remove(pos);
-            }
+        if let Some(entries) = stack.borrow_mut().get_mut(&window_id)
+            && let Some(pos) = entries.iter().rposition(|e| e.key.last() == Some(key))
+        {
+            entries.remove(pos);
         }
     });
 }
@@ -1090,10 +1080,10 @@ pub(crate) fn ensure_window_close_cleanup(window: &gpui::Window, cx: &gpui::App)
 pub(crate) fn stack_pop(window_id: WindowId, path: &[ElementId]) {
     let key = stack_key(path);
     OVERLAY_STACK.with(|stack| {
-        if let Some(entries) = stack.borrow_mut().get_mut(&window_id) {
-            if let Some(pos) = entries.iter().position(|e| e.key == key) {
-                entries.truncate(pos);
-            }
+        if let Some(entries) = stack.borrow_mut().get_mut(&window_id)
+            && let Some(pos) = entries.iter().position(|e| e.key == key)
+        {
+            entries.truncate(pos);
         }
     });
 }

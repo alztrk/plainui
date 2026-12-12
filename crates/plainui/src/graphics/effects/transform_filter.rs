@@ -26,8 +26,15 @@ pub struct ShadowConfig {
     pub spread: f32,
 }
 
+impl Default for ShadowConfig {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl ShadowConfig {
     /// Empty explicit shadow (0 blur = hard shadow).
+    #[must_use]
     pub const fn new() -> ShadowConfig {
         ShadowConfig {
             level: None,
@@ -145,6 +152,7 @@ impl Default for TransformConfig {
 
 impl TransformConfig {
     /// New identity transform.
+    #[must_use]
     pub const fn new() -> TransformConfig {
         TransformConfig {
             translate_x: 0.0,
@@ -321,6 +329,7 @@ pub(super) const MAT4_IDENTITY: Mat4 = [
 
 impl ColorFilterConfig {
     /// New identity filter.
+    #[must_use]
     pub const fn new() -> ColorFilterConfig {
         ColorFilterConfig {
             brightness: 1.0,

@@ -8,7 +8,7 @@
 //! to run a single page); exit code is non-zero on any failure.
 
 use plainui::gpui::{
-    AppContext, Keystroke, Modifiers, MouseButton, TestAppContext, VisualTestContext, point, px,
+    Keystroke, Modifiers, MouseButton, TestAppContext, VisualTestContext, point, px,
 };
 
 use crate::app::{Page, Showcase};
@@ -26,6 +26,7 @@ fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
 
 /// Observable showcase state used by the targeted probes.
 #[derive(Clone)]
+#[allow(clippy::struct_excessive_bools)] // independent probe state flags
 struct Snapshot {
     clicks: u32,
     agree: bool,
@@ -93,6 +94,7 @@ fn run_probe(
     // surface get a finer scan with more scroll steps.
     let fine = matches!(page, Page::Overlays | Page::Input);
     let step = if fine { 18.0_f32 } else { 36.0 };
+    #[allow(clippy::cast_precision_loss)] // scroll offsets are 0..=2400 by 300, exact in f32
     let scroll_steps: Vec<f32> = if fine {
         (0..=2400).step_by(300).map(|v| v as f32).collect()
     } else {
@@ -234,9 +236,7 @@ fn exercise_page(
     cx.run_until_parked();
 
     // Keyboard sweep: tab through, activate, navigate, escape.
-    let Some(handle) = cx.windows().into_iter().next() else {
-        return None;
-    };
+    let handle = cx.windows().into_iter().next()?;
     for key in [
         "tab", "tab", "tab", "enter", "space", "down", "right", "up", "left", "home", "end",
         "pagedown", "pageup", "escape",
@@ -317,7 +317,7 @@ pub fn run() -> i32 {
 
     let mut failures: Vec<String> = Vec::new();
     for page in &pages {
-        let label = format!("{:?}", page);
+        let label = format!("{page:?}");
         let result = catch_unwind(AssertUnwindSafe(|| exercise_page(&showcase, cx, *page)));
         match result {
             Ok(Some(false)) => {
@@ -341,13 +341,13 @@ pub fn run() -> i32 {
         failures.len(),
         pages.len()
     );
-    if !failures.is_empty() {
+    if failures.is_empty() {
+        0
+    } else {
         println!("--- failure details ---");
         for failure in &failures {
             println!("{failure}");
         }
         1
-    } else {
-        0
     }
 }

@@ -59,6 +59,7 @@ impl crate::accessibility::ComponentAccessibilityConfig for ButtonConfig {
 
 impl ButtonConfig {
     /// Empty configuration (no fields set).
+    #[must_use]
     pub const fn new() -> ButtonConfig {
         ButtonConfig {
             variant: None,

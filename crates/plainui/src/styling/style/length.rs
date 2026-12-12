@@ -50,6 +50,9 @@ pub enum StyleLength {
     FitContent(DefiniteLength),
 }
 
+/// One `"<n><unit>"` parse variant: suffix + constructor.
+pub(crate) type StyleLengthUnitVariant<'a> = (&'a str, fn(f32) -> StyleLength);
+
 impl StyleLength {
     /// Resolve to GPUI definite length (`Auto` resolves to `None`).
     #[must_use]
@@ -112,13 +115,13 @@ impl StyleLength {
             .and_then(|rest| rest.strip_suffix(')'))
         {
             return StyleLength::parse(inner.trim())
-                .and_then(|limit| limit.resolve())
+                .and_then(StyleLength::resolve)
                 .map(StyleLength::FitContent);
         }
         if value.eq_ignore_ascii_case("fit-content") {
             return Some(StyleLength::FitContent(DefiniteLength::Fraction(1.0)));
         }
-        let unit_variants: [(&str, fn(f32) -> StyleLength); 10] = [
+        let unit_variants: [StyleLengthUnitVariant<'static>; 10] = [
             ("cqmin", StyleLength::ContainerMin),
             ("cqmax", StyleLength::ContainerMax),
             ("cqi", StyleLength::ContainerInline),

@@ -42,6 +42,7 @@ pub struct IconConfig {
 
 impl IconConfig {
     /// Empty config.
+    #[must_use]
     pub const fn new() -> IconConfig {
         IconConfig {
             size: None,
@@ -355,10 +356,9 @@ impl IconPack {
             | IconPack::Fluent
             | IconPack::Iconoir
             | IconPack::Bootstrap
-            | IconPack::Radix => "regular",
-            IconPack::Tabler => "outline",
-            IconPack::Phosphor => "regular",
-            IconPack::Heroicons => "outline",
+            | IconPack::Radix
+            | IconPack::Phosphor => "regular",
+            IconPack::Tabler | IconPack::Heroicons => "outline",
             IconPack::Material => "outlined",
         }
     }
@@ -495,6 +495,7 @@ impl PackIcon {
     }
 
     /// Asset path served by [`PlainUiAssets`].
+    #[must_use]
     pub fn asset_path(&self) -> String {
         format!(
             "icons/pack/{}/{}/{}.svg",

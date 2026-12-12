@@ -58,10 +58,10 @@ fn toggled<V: PartialEq + Clone>(
     if let Some(position) = members.iter().position(|member| member == value) {
         members.remove(position);
     } else {
-        if let Some(max) = max_selections {
-            if members.len() >= max {
-                return current.to_vec();
-            }
+        if let Some(max) = max_selections
+            && members.len() >= max
+        {
+            return current.to_vec();
         }
         members.push(value.clone());
     }
@@ -727,8 +727,10 @@ where
                     .options
                     .iter()
                     .find(|(option, _label)| option == value)
-                    .map(|(_option, label)| label.clone())
-                    .unwrap_or_else(|| gpui::SharedString::from(""));
+                    .map_or_else(
+                        || gpui::SharedString::from(""),
+                        |(_option, label)| label.clone(),
+                    );
                 let mut chip = div()
                     .flex()
                     .flex_row()
@@ -793,9 +795,9 @@ where
             } else {
                 CursorStyle::PointingHand
             })
-            .children(leading_el.into_iter())
+            .children(leading_el)
             .child(chip_row)
-            .children(trailing_el.into_iter())
+            .children(trailing_el)
             .child(
                 div()
                     .typography_token(tokens, TextSize::Sm, Weight::Normal, LineHeight::Snug)
@@ -811,84 +813,82 @@ where
             );
 
         let hi_idx = self.highlighted.unwrap_or(0);
-        if !disabled {
-            if let Some(handle) = &self.focus_handle {
-                trigger = trigger.track_focus(handle).tab_stop(true);
-                let ring = colors.focus_ring;
-                trigger = trigger.focus(move |style| style.border_color(ring));
-                let options_snapshot = self.options.clone();
-                let disabled_snapshot = self.disabled_values.clone();
-                let values_key = values_now.clone();
-                let key_disabled = disabled;
-                let on_highlight_key = self.on_highlight_change.clone();
-                let on_change_key = self.on_change.clone();
-                let on_open_key = self.on_open_change.clone();
-                trigger = trigger.on_key_down(move |event: &KeyDownEvent, window, cx| {
-                    if key_disabled {
-                        return;
+        if !disabled && let Some(handle) = &self.focus_handle {
+            trigger = trigger.track_focus(handle).tab_stop(true);
+            let ring = colors.focus_ring;
+            trigger = trigger.focus(move |style| style.border_color(ring));
+            let options_snapshot = self.options.clone();
+            let disabled_snapshot = self.disabled_values.clone();
+            let values_key = values_now.clone();
+            let key_disabled = disabled;
+            let on_highlight_key = self.on_highlight_change.clone();
+            let on_change_key = self.on_change.clone();
+            let on_open_key = self.on_open_change.clone();
+            trigger = trigger.on_key_down(move |event: &KeyDownEvent, window, cx| {
+                if key_disabled {
+                    return;
+                }
+                let enabled: Vec<usize> = (0..options_snapshot.len())
+                    .filter(|&i| !disabled_snapshot.contains(&options_snapshot[i].0))
+                    .collect();
+                let highlight = |next: usize, window: &mut Window, cx: &mut App| {
+                    if let Some(handler) = &on_highlight_key {
+                        handler(next, window, cx);
                     }
-                    let enabled: Vec<usize> = (0..options_snapshot.len())
-                        .filter(|&i| !disabled_snapshot.contains(&options_snapshot[i].0))
-                        .collect();
-                    let highlight = |next: usize, window: &mut Window, cx: &mut App| {
-                        if let Some(handler) = &on_highlight_key {
-                            handler(next, window, cx);
+                    if let Some(handler) = &on_open_key {
+                        handler(true, window, cx);
+                    }
+                };
+                match event.keystroke.key.as_str() {
+                    "down" | "up" => {
+                        if enabled.is_empty() {
+                            return;
                         }
-                        if let Some(handler) = &on_open_key {
+                        let current = if enabled.contains(&hi_idx) {
+                            enabled.iter().position(|&i| i == hi_idx).unwrap_or(0)
+                        } else {
+                            0
+                        };
+                        let next_pos = if event.keystroke.key.as_str() == "down" {
+                            (current + 1) % enabled.len()
+                        } else {
+                            (current + enabled.len() - 1) % enabled.len()
+                        };
+                        highlight(enabled[next_pos], window, cx);
+                    }
+                    "enter" | "space" => {
+                        if open {
+                            let current = if enabled.contains(&hi_idx) {
+                                hi_idx
+                            } else if let Some(&first) = enabled.first() {
+                                first
+                            } else {
+                                return;
+                            };
+                            if let Some(handler) = &on_change_key {
+                                handler(
+                                    toggled(
+                                        &options_snapshot,
+                                        &values_key,
+                                        &options_snapshot[current].0,
+                                        max_selections,
+                                    ),
+                                    window,
+                                    cx,
+                                );
+                            }
+                        } else if let Some(handler) = &on_open_key {
                             handler(true, window, cx);
                         }
-                    };
-                    match event.keystroke.key.as_str() {
-                        "down" | "up" => {
-                            if enabled.is_empty() {
-                                return;
-                            }
-                            let current = if enabled.contains(&hi_idx) {
-                                enabled.iter().position(|&i| i == hi_idx).unwrap_or(0)
-                            } else {
-                                0
-                            };
-                            let next_pos = if event.keystroke.key.as_str() == "down" {
-                                (current + 1) % enabled.len()
-                            } else {
-                                (current + enabled.len() - 1) % enabled.len()
-                            };
-                            highlight(enabled[next_pos], window, cx);
-                        }
-                        "enter" | "space" => {
-                            if open {
-                                let current = if enabled.contains(&hi_idx) {
-                                    hi_idx
-                                } else if let Some(&first) = enabled.first() {
-                                    first
-                                } else {
-                                    return;
-                                };
-                                if let Some(handler) = &on_change_key {
-                                    handler(
-                                        toggled(
-                                            &options_snapshot,
-                                            &values_key,
-                                            &options_snapshot[current].0,
-                                            max_selections,
-                                        ),
-                                        window,
-                                        cx,
-                                    );
-                                }
-                            } else if let Some(handler) = &on_open_key {
-                                handler(true, window, cx);
-                            }
-                        }
-                        "escape" => {
-                            if let Some(handler) = &on_open_key {
-                                handler(false, window, cx);
-                            }
-                        }
-                        _ => {}
                     }
-                });
-            }
+                    "escape" => {
+                        if let Some(handler) = &on_open_key {
+                            handler(false, window, cx);
+                        }
+                    }
+                    _ => {}
+                }
+            });
         }
 
         let trigger = self.styles.apply_all(trigger, &theme, disabled);
@@ -989,30 +989,28 @@ where
                     if is_highlighted {
                         row = row.bg(colors.get(SemanticColor::Muted));
                     }
-                    if !is_disabled {
-                        if let Some(handler) = &on_change_row {
-                            let option_value = value.clone();
-                            let handler = handler.clone();
-                            let current = values_now.clone();
-                            let options_snapshot: Vec<(V, gpui::SharedString)> = options.clone();
-                            row = row
-                                .on_click(move |_event, window, cx| {
-                                    handler(
-                                        toggled(
-                                            &options_snapshot,
-                                            &current,
-                                            &option_value,
-                                            max_selections,
-                                        ),
-                                        window,
-                                        cx,
-                                    );
-                                })
-                                .hover(|style| style.bg(colors.get(SemanticColor::Muted)));
-                        }
+                    if !is_disabled && let Some(handler) = &on_change_row {
+                        let option_value = value.clone();
+                        let handler = handler.clone();
+                        let current = values_now.clone();
+                        let options_snapshot: Vec<(V, gpui::SharedString)> = options.clone();
+                        row = row
+                            .on_click(move |_event, window, cx| {
+                                handler(
+                                    toggled(
+                                        &options_snapshot,
+                                        &current,
+                                        &option_value,
+                                        max_selections,
+                                    ),
+                                    window,
+                                    cx,
+                                );
+                            })
+                            .hover(|style| style.bg(colors.get(SemanticColor::Muted)));
                     }
                     let mut option_info = AccessibilityInfo::for_role(SemanticRole::Option);
-                    option_info.name = Some(label.clone().into());
+                    option_info.name = Some(label.clone());
                     option_info.selected = Some(is_selected);
                     option_info.disabled = is_disabled;
                     let option_handler: crate::semantic_actions::SemanticActionHandler = {

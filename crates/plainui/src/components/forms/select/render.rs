@@ -78,7 +78,7 @@ where
             .find(|value| Some(&value.0) == self.value.as_ref())
             .map_or_else(|| self.placeholder.clone(), |(_value, label)| label.clone());
         if self.value.is_some() {
-            a11y_info.value_text = Some(selected_label.clone().into());
+            a11y_info.value_text = Some(selected_label.clone());
         }
         let custom_trigger = self
             .trigger_renderer
@@ -167,10 +167,10 @@ where
                         .flex_row()
                         .items_center()
                         .gap(tokens.spacing(2.0))
-                        .children(leading_el.into_iter())
+                        .children(leading_el)
                         .child(div().child(selected_label)),
                 )
-                .children(trailing_el.into_iter())
+                .children(trailing_el)
                 .child(
                     div()
                         .typography_token(tokens, TextSize::Sm, Weight::Normal, LineHeight::Snug)
@@ -186,90 +186,108 @@ where
                 ),
         };
 
-        if !self.disabled {
-            if let Some(handle) = &self.focus_handle {
-                trigger = trigger.track_focus(handle).tab_stop(true);
-                let ring = colors.focus_ring;
-                trigger = trigger.focus(move |style| style.border_color(ring));
-                // Keyboard navigation on the focused trigger.
-                let options_snapshot: Vec<V> = self
-                    .options
-                    .iter()
-                    .map(|(value, _)| value.clone())
+        if !self.disabled
+            && let Some(handle) = &self.focus_handle
+        {
+            trigger = trigger.track_focus(handle).tab_stop(true);
+            let ring = colors.focus_ring;
+            trigger = trigger.focus(move |style| style.border_color(ring));
+            // Keyboard navigation on the focused trigger.
+            let options_snapshot: Vec<V> = self
+                .options
+                .iter()
+                .map(|(value, _)| value.clone())
+                .collect();
+            let labels_snapshot: Vec<String> = self
+                .options
+                .iter()
+                .map(|(_value, label)| label.to_lowercase())
+                .collect();
+            let disabled_snapshot: Vec<V> = self.disabled_values.clone();
+            let highlight_key = hi_idx;
+            let key_disabled = self.disabled;
+            let key_typeahead = self.typeahead_enabled;
+            let key_peer = self.peer_id.clone();
+            let selection_key = selection.clone();
+            let on_highlight_key = self.on_highlight_change.clone();
+            let on_change_key = self.on_change.clone();
+            let on_open_key = self.on_open_change.clone();
+            trigger = trigger.on_key_down(move |event: &KeyDownEvent, window, cx| {
+                let count = options_snapshot.len();
+                if count == 0 {
+                    return;
+                }
+                let enabled: Vec<usize> = (0..count)
+                    .filter(|&i| !disabled_snapshot.contains(&options_snapshot[i]))
                     .collect();
-                let labels_snapshot: Vec<String> = self
-                    .options
-                    .iter()
-                    .map(|(_value, label)| label.to_lowercase())
-                    .collect();
-                let disabled_snapshot: Vec<V> = self.disabled_values.clone();
-                let highlight_key = hi_idx;
-                let key_disabled = self.disabled;
-                let key_typeahead = self.typeahead_enabled;
-                let key_peer = self.peer_id.clone();
-                let selection_key = selection.clone();
-                let on_highlight_key = self.on_highlight_change.clone();
-                let on_change_key = self.on_change.clone();
-                let on_open_key = self.on_open_change.clone();
-                trigger = trigger.on_key_down(move |event: &KeyDownEvent, window, cx| {
-                    let count = options_snapshot.len();
-                    if count == 0 {
-                        return;
+                if enabled.is_empty() {
+                    return;
+                }
+                let current = if enabled.contains(&highlight_key) {
+                    highlight_key
+                } else {
+                    enabled[0]
+                };
+                let mut selection = selection_key.clone();
+                selection.set_active(current);
+                let label_refs: Vec<&str> = labels_snapshot.iter().map(String::as_str).collect();
+                let trigger_behavior = crate::interaction::OverlayTriggerBehavior::controlled(open)
+                    .disabled(key_disabled);
+                let highlight = |next: usize, window: &mut Window, cx: &mut App| {
+                    if let Some(handler) = &on_highlight_key {
+                        handler(next, window, cx);
                     }
-                    let enabled: Vec<usize> = (0..count)
-                        .filter(|&i| !disabled_snapshot.contains(&options_snapshot[i]))
-                        .collect();
-                    if enabled.is_empty() {
-                        return;
+                    if let Some(handler) = &on_open_key {
+                        handler(true, window, cx);
                     }
-                    let current = if enabled.contains(&highlight_key) {
-                        highlight_key
-                    } else {
-                        enabled[0]
-                    };
-                    let mut selection = selection_key.clone();
-                    selection.set_active(current);
-                    let label_refs: Vec<&str> =
-                        labels_snapshot.iter().map(String::as_str).collect();
-                    let trigger_behavior =
-                        crate::interaction::OverlayTriggerBehavior::controlled(open)
-                            .disabled(key_disabled);
-                    let highlight = |next: usize, window: &mut Window, cx: &mut App| {
-                        if let Some(handler) = &on_highlight_key {
-                            handler(next, window, cx);
+                    if let Some(peer) = &key_peer {
+                        crate::responsive::update_peer_state(window, peer, |peer| {
+                            peer.open = true;
+                            peer.disabled = key_disabled;
+                        });
+                    }
+                };
+                match event.keystroke.key.as_str() {
+                    "down" => {
+                        if let Some(next) = selection.move_next() {
+                            highlight(next, window, cx);
                         }
-                        if let Some(handler) = &on_open_key {
-                            handler(true, window, cx);
+                    }
+                    "up" => {
+                        if let Some(next) = selection.move_previous() {
+                            highlight(next, window, cx);
                         }
+                    }
+                    "home" => {
+                        if let Some(next) = selection.move_first() {
+                            highlight(next, window, cx);
+                        }
+                    }
+                    "end" => {
+                        if let Some(next) = selection.move_last() {
+                            highlight(next, window, cx);
+                        }
+                    }
+                    "enter" if open => {
+                        let _ = selection.select(current);
                         if let Some(peer) = &key_peer {
                             crate::responsive::update_peer_state(window, peer, |peer| {
-                                peer.open = true;
-                                peer.disabled = key_disabled;
+                                peer.selected = true;
+                                peer.open = false;
                             });
                         }
-                    };
-                    match event.keystroke.key.as_str() {
-                        "down" => {
-                            if let Some(next) = selection.move_next() {
-                                highlight(next, window, cx);
+                        if let Some(handler) = &on_change_key {
+                            handler(options_snapshot[current].clone(), window, cx);
+                        }
+                        if let Some(handler) = &on_open_key {
+                            let mut behavior = trigger_behavior;
+                            if let Some(next) = behavior.close() {
+                                handler(next, window, cx);
                             }
                         }
-                        "up" => {
-                            if let Some(next) = selection.move_previous() {
-                                highlight(next, window, cx);
-                            }
-                        }
-                        "home" => {
-                            if let Some(next) = selection.move_first() {
-                                highlight(next, window, cx);
-                            }
-                        }
-                        "end" => {
-                            if let Some(next) = selection.move_last() {
-                                highlight(next, window, cx);
-                            }
-                        }
-                        "enter" if open => {
+                    }
+                    "space" => {
+                        if open {
                             let _ = selection.select(current);
                             if let Some(peer) = &key_peer {
                                 crate::responsive::update_peer_state(window, peer, |peer| {
@@ -286,49 +304,29 @@ where
                                     handler(next, window, cx);
                                 }
                             }
-                        }
-                        "space" => {
-                            if open {
-                                let _ = selection.select(current);
-                                if let Some(peer) = &key_peer {
-                                    crate::responsive::update_peer_state(window, peer, |peer| {
-                                        peer.selected = true;
-                                        peer.open = false;
-                                    });
-                                }
-                                if let Some(handler) = &on_change_key {
-                                    handler(options_snapshot[current].clone(), window, cx);
-                                }
-                                if let Some(handler) = &on_open_key {
-                                    let mut behavior = trigger_behavior;
-                                    if let Some(next) = behavior.close() {
-                                        handler(next, window, cx);
-                                    }
-                                }
-                            } else if let Some(handler) = &on_open_key {
-                                let mut behavior = trigger_behavior;
-                                if let Some(next) = behavior.open() {
-                                    handler(next, window, cx);
-                                }
+                        } else if let Some(handler) = &on_open_key {
+                            let mut behavior = trigger_behavior;
+                            if let Some(next) = behavior.open() {
+                                handler(next, window, cx);
                             }
                         }
-                        "escape" => {
-                            if let Some(handler) = &on_open_key {
-                                let mut behavior = trigger_behavior;
-                                if let Some(next) = behavior.close() {
-                                    handler(next, window, cx);
-                                }
-                            }
-                        }
-                        key if key_typeahead && key.chars().count() == 1 => {
-                            if let Some(idx) = selection.typeahead(&label_refs, &key.to_string()) {
-                                highlight(idx, window, cx);
-                            }
-                        }
-                        _ => {}
                     }
-                });
-            }
+                    "escape" => {
+                        if let Some(handler) = &on_open_key {
+                            let mut behavior = trigger_behavior;
+                            if let Some(next) = behavior.close() {
+                                handler(next, window, cx);
+                            }
+                        }
+                    }
+                    key if key_typeahead && key.chars().count() == 1 => {
+                        if let Some(idx) = selection.typeahead(&label_refs, key) {
+                            highlight(idx, window, cx);
+                        }
+                    }
+                    _ => {}
+                }
+            });
         }
 
         let trigger = self.styles.apply_all(trigger, &theme, self.disabled);
@@ -467,7 +465,7 @@ where
                     let mut option_info = crate::accessibility::AccessibilityInfo::for_role(
                         crate::accessibility::SemanticRole::Option,
                     );
-                    option_info.name = Some(label.clone().into());
+                    option_info.name = Some(label.clone());
                     option_info.selected = Some(is_selected);
                     option_info.disabled = is_disabled;
                     let option_handler: crate::semantic_actions::SemanticActionHandler = {
@@ -555,17 +553,17 @@ where
             )
             .into_any_element();
         }
-        if let Some(handle) = &self.focus_handle {
-            if self.on_focus.is_some() || self.on_blur.is_some() {
-                root = crate::components::focus_watcher::wrap_focus_div(
-                    root.into_any_element(),
-                    Some((self.id.clone(), "focus").into()),
-                    handle.clone(),
-                    self.on_focus.clone(),
-                    self.on_blur.clone(),
-                )
-                .into_any_element();
-            }
+        if let Some(handle) = &self.focus_handle
+            && (self.on_focus.is_some() || self.on_blur.is_some())
+        {
+            root = crate::components::focus_watcher::wrap_focus_div(
+                root.into_any_element(),
+                Some((self.id.clone(), "focus").into()),
+                handle.clone(),
+                self.on_focus.clone(),
+                self.on_blur.clone(),
+            )
+            .into_any_element();
         }
         let wrapped = match self.tooltip {
             Some(spec) => crate::components::tooltip::wrap_trigger_div(

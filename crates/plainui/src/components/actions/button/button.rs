@@ -336,15 +336,15 @@ impl Button {
         if let Some(radius) = config.button.radius {
             self.radius_override = Some(radius);
         }
-        if let Some(name) = &config.button.motion {
-            if let Some(animation) = config.animation_named(name) {
-                self.motion = Some((animation, AnimationTrigger::Mount));
-            }
+        if let Some(name) = &config.button.motion
+            && let Some(animation) = config.animation_named(name)
+        {
+            self.motion = Some((animation, AnimationTrigger::Mount));
         }
-        if let Some(name) = &config.button.effect {
-            if let Some(effect) = config.effect_named(name) {
-                self.effect = Some(effect);
-            }
+        if let Some(name) = &config.button.effect
+            && let Some(effect) = config.effect_named(name)
+        {
+            self.effect = Some(effect);
         }
         self
     }
@@ -808,7 +808,7 @@ impl IntoElement for Button {
         let fx_theme = resolve_theme(self.theme.clone());
         let mut a11y_info = self.accessibility.clone();
         if a11y_info.name.is_none() {
-            a11y_info.name = self.label.clone();
+            a11y_info.name.clone_from(&self.label);
         }
         a11y_info.disabled = self.disabled;
         let a11y_focus = self.focus_handle.clone();
@@ -901,21 +901,21 @@ impl IntoElement for Button {
             .theme(fx_theme)
             .into_any_element();
         }
-        if let Some((config, trigger)) = motion_cfg {
-            if !is_disabled {
-                let mut view = AnimatedView::new(
-                    crate::motion::derived_element_id(&button_id, "motion"),
-                    element,
-                    config,
-                    trigger,
-                );
-                if trigger == AnimationTrigger::Focus {
-                    if let Some(handle) = motion_focus {
-                        view = view.focus_handle(handle);
-                    }
-                }
-                element = view.into_any_element();
+        if let Some((config, trigger)) = motion_cfg
+            && !is_disabled
+        {
+            let mut view = AnimatedView::new(
+                crate::motion::derived_element_id(&button_id, "motion"),
+                element,
+                config,
+                trigger,
+            );
+            if trigger == AnimationTrigger::Focus
+                && let Some(handle) = motion_focus
+            {
+                view = view.focus_handle(handle);
             }
+            element = view.into_any_element();
         }
         crate::accessibility::wrap_accessible_with_actions(
             element,

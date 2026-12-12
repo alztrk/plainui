@@ -37,6 +37,7 @@ pub struct ProgressBarConfig {
 
 impl ProgressBarConfig {
     /// Empty configuration (no fields set).
+    #[must_use]
     pub const fn new() -> ProgressBarConfig {
         ProgressBarConfig {
             indeterminate: None,

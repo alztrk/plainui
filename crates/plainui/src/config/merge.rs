@@ -432,6 +432,7 @@ where
 /// Field-wise merge contract for component config structs.
 pub trait ComponentConfigMerge: Sized {
     /// Merge `other` over `self` (set fields in `other` win).
+    #[must_use]
     fn merged(self, other: Self) -> Self;
 }
 

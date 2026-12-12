@@ -14,10 +14,14 @@
 //! lifetime (no leaked forwarding closures).
 //!
 //! ```rust
+//! # use plainui::prelude::*;
+//! # fn demo(cx: &mut plainui::gpui::App) {
 //! let count = Signal::new(0);
 //! let doubled = count.derive(|n| *n * 2);
 //! let _sub = count.subscribe(|n, _cx| { /* react */ });
 //! count.set(21, cx); // doubled is now 42, subscribers fired once
+//! # let _ = doubled;
+//! # }
 //! ```
 
 use gpui::{App, WeakEntity};
@@ -66,9 +70,13 @@ where
     }
 }
 
+/// Batched signal notifications queued until the outermost
+/// [`batch`] exits.
+pub(crate) type BatchPending = Vec<Box<dyn FnOnce(&mut App)>>;
+
 thread_local! {
     static BATCH_DEPTH: Cell<usize> = const { Cell::new(0) };
-    static BATCH_PENDING: RefCell<Vec<Box<dyn FnOnce(&mut App)>>> = const { RefCell::new(Vec::new()) };
+    static BATCH_PENDING: RefCell<BatchPending> = const { RefCell::new(Vec::new()) };
     static BATCH_KEYS: RefCell<HashSet<usize>> = RefCell::new(HashSet::new());
 }
 
@@ -88,7 +96,7 @@ pub fn batch(cx: &mut App, f: impl FnOnce(&mut App)) {
         next == 0
     });
     if flush {
-        let pending: Vec<Box<dyn FnOnce(&mut App)>> = BATCH_PENDING.with(|pending| {
+        let pending: BatchPending = BATCH_PENDING.with(|pending| {
             BATCH_KEYS.with(|keys| keys.borrow_mut().clear());
             pending.borrow_mut().drain(..).collect()
         });
@@ -176,7 +184,7 @@ where
     }
 
     fn notify(&self, cx: &mut App) {
-        let depth = BATCH_DEPTH.with(|depth| depth.get());
+        let depth = BATCH_DEPTH.with(std::cell::Cell::get);
         if depth == 0 {
             self.notify_now(cx);
             return;
@@ -231,6 +239,7 @@ where
     /// Bind a view: `cx.notify()` on the entity whenever this
     /// signal changes. The returned subscription lives as long
     /// as the caller keeps it (typically a view field).
+    #[must_use]
     pub fn bind_view<V>(&self, entity: WeakEntity<V>) -> Subscription
     where
         V: 'static,
@@ -281,10 +290,15 @@ where
     }
 }
 
+/// Typed setter handler: writes a new value into a signal (the
+/// shape most component change handlers take).
+pub type SignalSetterHandler<T> = Rc<dyn Fn(T, &mut gpui::Window, &mut App) + 'static>;
+
 /// Typed setter helper (see [`Signal::set`]): returns a
 /// `Fn(T, &mut Window, &mut App)` writing into `signal` — the
 /// shape most component change handlers take.
-pub fn setter_for<T>(signal: Signal<T>) -> Rc<dyn Fn(T, &mut gpui::Window, &mut App) + 'static>
+#[must_use]
+pub fn setter_for<T>(signal: Signal<T>) -> SignalSetterHandler<T>
 where
     T: Clone + 'static,
 {

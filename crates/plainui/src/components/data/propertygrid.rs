@@ -171,6 +171,7 @@ pub struct PropertyGridConfig {
 
 impl PropertyGridConfig {
     /// Empty configuration (no fields set).
+    #[must_use]
     pub const fn new() -> PropertyGridConfig {
         PropertyGridConfig {
             label_width: None,
@@ -576,7 +577,7 @@ impl IntoElement for PropertyGrid {
                         match self
                             .text_editors
                             .get(row_ix)
-                            .and_then(|editor| editor.clone())
+                            .and_then(std::clone::Clone::clone)
                         {
                             Some(editor) => div()
                                 .flex_1()

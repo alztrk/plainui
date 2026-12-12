@@ -86,6 +86,7 @@ impl OverlayOpenHandle {
     }
 
     /// Toggle; returns the new state.
+    #[must_use]
     pub fn toggle(&self) -> bool {
         let next = !self.0.get();
         self.0.set(next);
@@ -99,14 +100,14 @@ impl OverlayOpenHandle {
 /// user's handler; without one this is the `::new` behaviour
 /// unchanged.
 pub(super) fn effective_controlled(
-    handle: &Option<OverlayOpenHandle>,
+    handle: Option<&OverlayOpenHandle>,
     open: Option<bool>,
-    handler: &Option<OpenChangeHandler>,
+    handler: Option<&OpenChangeHandler>,
 ) -> (Option<bool>, Option<OpenChangeHandler>) {
     match handle {
         Some(handle) => {
             let handle = handle.clone();
-            let user = handler.clone();
+            let user = handler.cloned();
             (
                 Some(handle.get()),
                 Some(Rc::new(move |next, reason, window, cx| {
@@ -117,7 +118,7 @@ pub(super) fn effective_controlled(
                 })),
             )
         }
-        None => (open, handler.clone()),
+        None => (open, handler.cloned()),
     }
 }
 
@@ -125,10 +126,10 @@ pub(super) fn effective_controlled(
 /// then the `open` prop) — `None` for layer-owned uncontrolled
 /// state, which is not knowable here.
 pub(super) fn effective_open(
-    handle: &Option<OverlayOpenHandle>,
+    handle: Option<&OverlayOpenHandle>,
     open: Option<bool>,
 ) -> Option<bool> {
-    handle.as_ref().map_or(open, |handle| Some(handle.get()))
+    handle.map_or(open, |handle| Some(handle.get()))
 }
 
 /// Semantic-action handler for overlay roots: with a handle,
@@ -136,14 +137,14 @@ pub(super) fn effective_open(
 /// user's handler) even when no `on_open_change` is set;
 /// without one this is [`overlay_semantic_handler`] unchanged.
 pub(super) fn effective_semantic_handler(
-    handle: &Option<OverlayOpenHandle>,
-    on_open_change: &Option<OpenChangeHandler>,
+    handle: Option<&OverlayOpenHandle>,
+    on_open_change: Option<&OpenChangeHandler>,
     open: Option<bool>,
 ) -> crate::semantic_actions::SemanticActionHandler {
     match handle {
         Some(handle) => {
             let handle = handle.clone();
-            let user = on_open_change.clone();
+            let user = on_open_change.cloned();
             Rc::new(move |action, _bounds, window, cx| {
                 let mut behavior = crate::interaction::ExpandableBehavior::controlled(handle.get());
                 let next = behavior.handle_action(action)?;
@@ -154,7 +155,7 @@ pub(super) fn effective_semantic_handler(
                 Ok(())
             })
         }
-        None => overlay_semantic_handler(on_open_change.clone(), open),
+        None => overlay_semantic_handler(on_open_change.cloned(), open),
     }
 }
 

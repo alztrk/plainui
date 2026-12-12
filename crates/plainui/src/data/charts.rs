@@ -73,7 +73,7 @@ impl LinearScale {
     pub fn map(&self, value: f64) -> f32 {
         let span = self.domain_max - self.domain_min;
         if !span.is_finite() || span <= 0.0 {
-            return (self.range_min + self.range_max) * 0.5;
+            return f32::midpoint(self.range_min, self.range_max);
         }
         let t = ((value - self.domain_min) / span).clamp(0.0, 1.0) as f32;
         self.range_min + (self.range_max - self.range_min) * t
@@ -551,8 +551,8 @@ impl Chart {
             if finite.is_empty() {
                 parts.push(format!("{}: no data", series.name));
             } else {
-                let min = finite.iter().cloned().fold(f64::INFINITY, f64::min);
-                let max = finite.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+                let min = finite.iter().copied().fold(f64::INFINITY, f64::min);
+                let max = finite.iter().copied().fold(f64::NEG_INFINITY, f64::max);
                 parts.push(format!(
                     "{}: {} points, min {}, max {}",
                     series.name,
@@ -580,8 +580,15 @@ struct ChartHoverState {
 
 const CHART_HOVER_STATE_CAP: usize = 64;
 
+/// Bounded chart-hover registry (states by key, FIFO eviction
+/// order).
+type ChartHoverStates = (
+    HashMap<String, Rc<RefCell<ChartHoverState>>>,
+    VecDeque<String>,
+);
+
 thread_local! {
-    static CHART_HOVER_STATES: RefCell<(HashMap<String, Rc<RefCell<ChartHoverState>>>, VecDeque<String>)> =
+    static CHART_HOVER_STATES: RefCell<ChartHoverStates> =
         RefCell::new((HashMap::new(), VecDeque::new()));
 }
 
@@ -612,7 +619,7 @@ fn chart_hover_state(id: &ElementId) -> Rc<RefCell<ChartHoverState>> {
 fn set_hover(
     state: &Rc<RefCell<ChartHoverState>>,
     next: Option<ChartHover>,
-    handler: &Option<ChartHoverHandler>,
+    handler: Option<&ChartHoverHandler>,
     window: &mut Window,
     cx: &mut App,
 ) {
@@ -621,7 +628,7 @@ fn set_hover(
         if state.hover == next {
             false
         } else {
-            state.hover = next.clone();
+            state.hover.clone_from(&next);
             true
         }
     };
@@ -1008,10 +1015,10 @@ impl IntoElement for Chart {
         };
         let category_count = self.category_count();
         let mut a11y_info = self.accessibility.clone();
-        if a11y_info.name.is_none() {
-            if let Some(title) = &self.title {
-                a11y_info.name = Some(title.clone().into());
-            }
+        if a11y_info.name.is_none()
+            && let Some(title) = &self.title
+        {
+            a11y_info.name = Some(title.clone().into());
         }
         a11y_info.description = Some(self.summary().into());
         if self.series.is_empty() || category_count == 0 {
@@ -1164,7 +1171,7 @@ impl IntoElement for Chart {
             column = column.child(x_row);
         }
         if self.show_legend && self.series.len() > 1
-            || self.kind.is_pie_like() && self.series.len() >= 1 && self.show_legend
+            || self.kind.is_pie_like() && !self.series.is_empty() && self.show_legend
         {
             let mut legend = div()
                 .flex()
@@ -1216,13 +1223,13 @@ impl IntoElement for Chart {
                         &y_scale_for(y_scale_domain, b),
                     )
                 });
-                set_hover(&mouse_state, next, &mouse_handler, window, cx);
+                set_hover(&mouse_state, next, mouse_handler.as_ref(), window, cx);
             });
             let leave_state = state.clone();
             let leave_handler = handler.clone();
             column = column.on_hover(move |hovered: &bool, window, cx| {
                 if !*hovered {
-                    set_hover(&leave_state, None, &leave_handler, window, cx);
+                    set_hover(&leave_state, None, leave_handler.as_ref(), window, cx);
                 }
             });
             if let Some(handle) = &self.focus_handle {
@@ -1253,7 +1260,7 @@ impl IntoElement for Chart {
                     set_hover(
                         &key_state,
                         Some(points[index].clone()),
-                        &key_handler,
+                        key_handler.as_ref(),
                         window,
                         cx,
                     );

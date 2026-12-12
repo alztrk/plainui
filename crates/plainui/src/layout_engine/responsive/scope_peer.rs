@@ -101,10 +101,8 @@ impl ScopeCondition {
                 b.collect_peer_ids(out);
             }
             ScopeCondition::Not(inner) => inner.collect_peer_ids(out),
-            ScopeCondition::Peer { id, .. } => {
-                if !out.contains(id) {
-                    out.push(id);
-                }
+            ScopeCondition::Peer { id, .. } if !out.contains(id) => {
+                out.push(id);
             }
             _ => {}
         }
@@ -236,11 +234,16 @@ impl PeerSnapshot {
 
 pub(super) const PEER_REGISTRY_CAP: usize = 256;
 
+/// Bounded peer registry (snapshots by key with generation,
+/// FIFO eviction order).
+pub(crate) type PeerRegistry = (
+    HashMap<String, (PeerSnapshot, u64)>,
+    std::collections::VecDeque<String>,
+);
+
 thread_local! {
-    static PEER_REGISTRY: RefCell<(
-        HashMap<String, (PeerSnapshot, u64)>,
-        std::collections::VecDeque<String>,
-    )> = RefCell::new((HashMap::new(), std::collections::VecDeque::new()));
+    static PEER_REGISTRY: RefCell<PeerRegistry> =
+        RefCell::new((HashMap::new(), std::collections::VecDeque::new()));
 }
 
 /// Lifecycle sweep: drop peer entries neither published nor
@@ -270,8 +273,7 @@ pub fn publish_peer_state(window: &Window, id: &str, snapshot: PeerSnapshot) {
         let changed = registry
             .0
             .get(&key)
-            .map(|(existing, _)| *existing != snapshot)
-            .unwrap_or(true);
+            .is_none_or(|(existing, _)| *existing != snapshot);
         registry.0.insert(key, (snapshot, generation));
         if is_new {
             registry.1.push_back({
@@ -404,6 +406,11 @@ pub struct ScopeSnapshot {
 impl ScopeCondition {
     /// Whether this condition matches `snapshot`.
     #[must_use]
+    /// # Panics
+    ///
+    /// The `LastChild` arm unwraps `index`/`sibling_count` only after
+    /// checking both are `Some`, so it does not panic for snapshots
+    /// produced by the scope system.
     pub fn matches(&self, snapshot: &ScopeSnapshot) -> bool {
         match self {
             ScopeCondition::Always => true,

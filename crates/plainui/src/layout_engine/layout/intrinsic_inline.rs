@@ -115,7 +115,7 @@ pub(super) fn intrinsic_available(
         Some(StyleLength::MinContent) => gpui::AvailableSpace::MinContent,
         Some(StyleLength::FitContent(limit)) => match limit {
             DefiniteLength::Absolute(abs) => {
-                gpui::AvailableSpace::Definite(abs.to_pixels(rem_size).into())
+                gpui::AvailableSpace::Definite(abs.to_pixels(rem_size))
             }
             _ => gpui::AvailableSpace::MaxContent,
         },
@@ -451,13 +451,13 @@ impl Element for Inline {
             move |known_dimensions, available, window, _cx| {
                 let to_axis = |space: gpui::AvailableSpace| match space {
                     gpui::AvailableSpace::Definite(px) => f32::from(px),
-                    gpui::AvailableSpace::MinContent => f32::INFINITY,
-                    gpui::AvailableSpace::MaxContent => f32::INFINITY,
+                    gpui::AvailableSpace::MinContent | gpui::AvailableSpace::MaxContent => {
+                        f32::INFINITY
+                    }
                 };
                 let avail_width = known_dimensions
                     .width
-                    .map(f32::from)
-                    .unwrap_or_else(|| to_axis(available.width));
+                    .map_or_else(|| to_axis(available.width), f32::from);
                 let min_content_width = matches!(available.width, gpui::AvailableSpace::MinContent);
                 let mut items = items.borrow_mut();
                 let mut pieces: Vec<InlinePiece> = Vec::new();
@@ -480,8 +480,7 @@ impl Element for Inline {
                             }
                             let color = style
                                 .foreground
-                                .map(|c| c.resolve(&theme))
-                                .unwrap_or_else(|| window.text_style().color);
+                                .map_or_else(|| window.text_style().color, |c| c.resolve(&theme));
                             let mut tokens: Vec<(bool, String)> = Vec::new();
                             inline_tokenize(&mut tokens, text);
                             for (_is_space, token) in tokens {

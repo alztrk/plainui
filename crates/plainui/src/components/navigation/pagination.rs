@@ -656,7 +656,7 @@ impl IntoElement for Pagination {
 
         let handler = self.on_change.clone();
         let handle = self.handle.clone();
-        let apply: Rc<dyn Fn(usize, &mut Window, &mut App)> = {
+        let apply: PageChangeHandler = {
             let handler = handler.clone();
             let handle = handle.clone();
             let selection = selection.clone();
@@ -817,7 +817,10 @@ impl IntoElement for Pagination {
                 // Physical Left/Right follow the visual row
                 // (reversed under RTL): Right is logical
                 // previous, Left is logical next. Up/Down and
-                // Home/End stay logical.
+                // Home/End stay logical. The guarded Left/Right
+                // arms cannot be merged with the unguarded ones
+                // without changing which keys they match.
+                #[allow(clippy::match_same_arms)]
                 let next = match event.keystroke.key.as_str() {
                     "right" if !key_rtl => key_selection.move_next(),
                     "right" => key_selection.move_previous(),

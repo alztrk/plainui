@@ -136,9 +136,16 @@ pub struct Transition {
     pub overrides: [Option<PropertyTransition>; 4],
 }
 
+impl Default for Transition {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Transition {
     /// Empty transition (200ms ease-out defaults are *not* implied;
     /// duration starts at 200ms to match `MotionConfig` default).
+    #[must_use]
     pub const fn new() -> Transition {
         Transition {
             duration_ms: 200,
@@ -264,8 +271,15 @@ pub struct SpringConfig {
     pub rest_speed: f32,
 }
 
+impl Default for SpringConfig {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl SpringConfig {
     /// Custom spring.
+    #[must_use]
     pub const fn new() -> SpringConfig {
         SpringConfig::SMOOTH
     }

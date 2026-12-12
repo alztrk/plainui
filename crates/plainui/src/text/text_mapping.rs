@@ -299,10 +299,10 @@ impl TextIndexMap {
             let len = match transform {
                 crate::style::TextTransform::None => ch.len_utf8(),
                 crate::style::TextTransform::Uppercase => {
-                    ch.to_uppercase().map(|c| c.len_utf8()).sum()
+                    ch.to_uppercase().map(char::len_utf8).sum()
                 }
                 crate::style::TextTransform::Lowercase => {
-                    ch.to_lowercase().map(|c| c.len_utf8()).sum()
+                    ch.to_lowercase().map(char::len_utf8).sum()
                 }
                 crate::style::TextTransform::Capitalize => {
                     if ch.is_whitespace() {
@@ -310,7 +310,7 @@ impl TextIndexMap {
                         ch.len_utf8()
                     } else if word_start {
                         word_start = false;
-                        ch.to_uppercase().map(|c| c.len_utf8()).sum()
+                        ch.to_uppercase().map(char::len_utf8).sum()
                     } else {
                         ch.len_utf8()
                     }

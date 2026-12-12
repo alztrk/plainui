@@ -90,21 +90,18 @@ impl Element for OverlayBubble {
             }
             _ => None,
         };
-        match frame {
-            Some(frame) => {
-                let offset = point(
-                    (frame.origin.x - bounds.origin.x).round(),
-                    (frame.origin.y - bounds.origin.y).round(),
-                );
-                window.with_element_offset(offset, |window| {
-                    self.content.prepaint(window, cx);
-                });
-                OverlayBubblePrepaint { frame: Some(frame) }
-            }
-            None => {
+        if let Some(frame) = frame {
+            let offset = point(
+                (frame.origin.x - bounds.origin.x).round(),
+                (frame.origin.y - bounds.origin.y).round(),
+            );
+            window.with_element_offset(offset, |window| {
                 self.content.prepaint(window, cx);
-                OverlayBubblePrepaint { frame: None }
-            }
+            });
+            OverlayBubblePrepaint { frame: Some(frame) }
+        } else {
+            self.content.prepaint(window, cx);
+            OverlayBubblePrepaint { frame: None }
         }
     }
 

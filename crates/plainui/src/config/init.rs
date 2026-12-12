@@ -19,12 +19,21 @@ impl PlainUI {
     /// exists; for that preference call
     /// `set_global_theme(Theme::system(window))` from your root view
     /// (or use light/dark here).
+    /// # Errors
+    ///
+    /// Returns a [`ConfigError`] if the discovered config file cannot be
+    /// read or parsed (including a missing `PLAINUI_CONFIG` file or a
+    /// disabled `toml-config` feature).
     pub fn init(cx: &mut gpui::App) -> Result<(), ConfigError> {
         let _ = cx;
         PlainUI::builder().init()
     }
 
     /// Initialize from an explicit config file path (must exist).
+    /// # Errors
+    ///
+    /// Returns a [`ConfigError`] if the file at `path` cannot be read or
+    /// parsed, or the `toml-config` feature is disabled.
     pub fn init_with_config(
         path: impl AsRef<std::path::Path>,
         cx: &mut gpui::App,
@@ -48,6 +57,11 @@ impl PlainUI {
     /// Re-run discovery and atomically swap the live config.
     /// The new config is fully parsed and validated first; on error
     /// the current config stays in effect.
+    /// # Errors
+    ///
+    /// Returns a [`ConfigError`] if discovery, reading, or parsing fails
+    /// (including a missing `PLAINUI_CONFIG` file); the current config
+    /// stays in effect.
     pub fn reload(cx: &mut gpui::App) -> Result<(), ConfigError> {
         let _ = cx;
         let config = discover_config()?;
@@ -56,6 +70,10 @@ impl PlainUI {
     }
 
     /// Reload from an explicit path (atomically, see [`PlainUI::reload`]).
+    /// # Errors
+    ///
+    /// Returns a [`ConfigError`] if the file at `path` cannot be read or
+    /// parsed; the current config stays in effect.
     pub fn reload_with_config(
         path: impl AsRef<std::path::Path>,
         cx: &mut gpui::App,
@@ -131,6 +149,11 @@ impl PlainUIBuilder {
     }
 
     /// Initialize the library.
+    /// # Errors
+    ///
+    /// Returns a [`ConfigError`] if the selected config (explicit path or
+    /// discovered file) cannot be read or parsed, or the `toml-config`
+    /// feature is disabled.
     pub fn init(self) -> Result<(), ConfigError> {
         // Boxed end-to-end: PlainUIConfig is large; moving it by
         // value through init/merge/apply on the stack overflowed
@@ -143,7 +166,7 @@ impl PlainUIBuilder {
             PlainUIConfig::default()
         });
         if let Some(overrides) = self.overrides {
-            config = Box::new((*config).merge_overrides(*overrides));
+            *config = (*config).merge_overrides(*overrides);
         }
         apply_config(*config);
         Ok(())
@@ -175,12 +198,12 @@ pub(super) fn discover_config() -> Result<PlainUIConfig, ConfigError> {
     if cwd_path.exists() {
         return load_config_file(&cwd_path);
     }
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            let exe_path = dir.join("plainui.toml");
-            if exe_path.exists() {
-                return load_config_file(&exe_path);
-            }
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(dir) = exe.parent()
+    {
+        let exe_path = dir.join("plainui.toml");
+        if exe_path.exists() {
+            return load_config_file(&exe_path);
         }
     }
     Ok(PlainUIConfig::default())
@@ -193,10 +216,15 @@ pub(super) fn discover_config() -> Result<PlainUIConfig, ConfigError> {
 
 /// Parse a config from TOML text (schema v1). Used at init/reload
 /// only — never during rendering.
-pub fn from_toml_str(_input: &str) -> Result<PlainUIConfig, ConfigError> {
+/// # Errors
+///
+/// Returns [`ConfigError::FeatureDisabled`] when the `toml-config`
+/// feature is disabled, or a parse/validation [`ConfigError`] if
+/// `input` is not a valid schema-v1 config.
+pub fn from_toml_str(input: &str) -> Result<PlainUIConfig, ConfigError> {
     #[cfg(feature = "toml-config")]
     {
-        crate::config_schema::from_toml_str(_input)
+        crate::config_schema::from_toml_str(input)
     }
     #[cfg(not(feature = "toml-config"))]
     {

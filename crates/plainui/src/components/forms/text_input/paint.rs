@@ -164,7 +164,7 @@ impl gpui::Element for TextPaintElement {
                                 color: Some(text_colour),
                                 thickness: px(1.0),
                                 wavy: false,
-                                line_style: Default::default(),
+                                line_style: gpui::DecorationLineStyle::default(),
                             }),
                             ..base.clone()
                         });
@@ -258,9 +258,9 @@ impl gpui::Element for TextPaintElement {
         let paint_text_snapshot = display_text.clone();
         if let Some((line_ix, target_x, line_bounds)) = cursor_target {
             let (shown_x, animating) = self.input.update(cx, |state, _cx| {
+                const ANIM_MS: f32 = 120.0;
                 let now = std::time::Instant::now();
                 state.last_paint_text = Some(paint_text_snapshot);
-                const ANIM_MS: f32 = 120.0;
                 let ease_out_cubic = |t: f32| 1.0 - (1.0 - t).powi(3);
                 let shown = if text_changed {
                     state.caret_smooth = Some((line_ix, target_x, target_x, now));
@@ -336,7 +336,7 @@ impl gpui::Element for TextPaintElement {
             );
         }
         // Paint selection, then text, then caret.
-        let selections: Vec<PaintQuad> = prepaint.selection_quads.drain(..).collect();
+        let selections: Vec<PaintQuad> = std::mem::take(&mut prepaint.selection_quads);
         for quad in &selections {
             window.paint_quad(quad.clone());
         }

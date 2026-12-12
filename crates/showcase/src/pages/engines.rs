@@ -155,7 +155,7 @@ impl Showcase {
                             .top(px(8.0))
                             .right(px(8.0))
                             .px(px(6.0))
-                            .rounded(px(999.0))
+                            .rounded_token(&theme.tokens, Radius::Full)
                             .bg(theme.colors.get(SemanticColor::Primary))
                             .text_theme(theme, SemanticColor::PrimaryForeground)
                             .child("+1"),
@@ -280,7 +280,7 @@ impl Showcase {
                     .child(
                         Fixed::wrapped(
                             PlainBox::new()
-                                .style(Style::new().bg_semantic(SemanticColor::Primary).text_semantic(SemanticColor::PrimaryForeground).rounded(999.0).px(12.0).py(6.0))
+                                .style(Style::new().bg_semantic(SemanticColor::Primary).text_semantic(SemanticColor::PrimaryForeground).rounded(f32::from(theme.tokens.radius(Radius::Full))).px(12.0).py(6.0))
                                 .child(div().child("fixed")),
                         )
                         .right(24.0)
@@ -611,7 +611,7 @@ impl Showcase {
                         .style(
                             Style::new()
                                 .bg_semantic(SemanticColor::Muted)
-                                .rounded(12.0)
+                                .rounded(f32::from(theme.tokens.radius(Radius::Xl)))
                                 .p(16.0)
                                 .w(420.0),
                         )
@@ -669,7 +669,7 @@ impl Showcase {
                         .style(
                             Style::new()
                                 .bg_semantic(SemanticColor::Muted)
-                                .rounded(12.0)
+                                .rounded(f32::from(theme.tokens.radius(Radius::Xl)))
                                 .p(16.0)
                                 .w(420.0),
                         )
@@ -726,7 +726,7 @@ impl Showcase {
                                 .id("custom-toggle")
                                 .w(px(56.0))
                                 .h(px(28.0))
-                                .rounded(px(999.0))
+                                .rounded_token(&theme.tokens, Radius::Full)
                                 .bg(if self.custom_toggle.state() == TriState::Checked {
                                     theme.colors.get(SemanticColor::Primary)
                                 } else {
@@ -753,7 +753,7 @@ impl Showcase {
                                         } else {
                                             px(3.0)
                                         })
-                                        .rounded(px(999.0))
+                                        .rounded_token(&theme.tokens, Radius::Full)
                                         .bg(theme.colors.get(SemanticColor::Background)),
                                 ),
                         )
@@ -920,7 +920,7 @@ impl Showcase {
                                 .id("preset-toggle")
                                 .w(px(56.0))
                                 .h(px(28.0))
-                                .rounded(px(999.0))
+                                .rounded_token(&theme.tokens, Radius::Full)
                                 .bg(
                                     if self.preset_toggle.state() == TriState::Checked {
                                         theme.colors.get(SemanticColor::Primary)
@@ -951,7 +951,7 @@ impl Showcase {
                                                 px(3.0)
                                             },
                                         )
-                                        .rounded(px(999.0))
+                                        .rounded_token(&theme.tokens, Radius::Full)
                                         .bg(theme.colors.get(SemanticColor::Background)),
                                 ),
                         )
@@ -1005,7 +1005,7 @@ impl Showcase {
                                         .id("alt-toggle")
                                         .w(px(56.0))
                                         .h(px(28.0))
-                                        .rounded(px(999.0))
+                                        .rounded_token(&theme.tokens, Radius::Full)
                                         .bg(if self.custom_toggle.state() == TriState::Checked {
                                             theme.colors.get(SemanticColor::Primary)
                                         } else {
@@ -1036,7 +1036,7 @@ impl Showcase {
                                                         px(3.0)
                                                     },
                                                 )
-                                                .rounded(px(999.0))
+                                                .rounded_token(&theme.tokens, Radius::Full)
                                                 .bg(theme.colors.get(SemanticColor::Background)),
                                         ),
                                 )
@@ -1608,7 +1608,7 @@ impl Showcase {
                     .flex_row()
                     .flex_wrap()
                     .items_center()
-                    .gap(px(8.0))
+                    .gap(theme.tokens.spacing(2.0))
                     .child(Button::new("Primary action"))
                     .child(Button::new("Secondary").variant(ButtonVariant::Secondary))
                     .child(Badge::new("Badge"))
@@ -1732,7 +1732,7 @@ impl Showcase {
                 .flex_row()
                 .flex_wrap()
                 .items_center()
-                .gap(px(8.0))
+                .gap(theme.tokens.spacing(2.0))
                 .child(Button::new("Theme preview primary"))
                 .child(Badge::new("Badge"))
                 .child(

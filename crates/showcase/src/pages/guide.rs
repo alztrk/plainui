@@ -1,6 +1,6 @@
 //! Showcase guide pages (grouped by category; see `pages/mod.rs`).
 
-use super::helpers::{note, snippet};
+use super::helpers::{note, readout, snippet};
 use crate::app::Showcase;
 use plainui::gpui::{
     Context, Div, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement,
@@ -263,7 +263,8 @@ impl Showcase {
             .gap(theme.tokens.spacing(6.0))
             .child(self.section(
                 "Flex row / column",
-                Flex::new()
+                self.preview(
+                    Flex::new()
                     .row()
                     .gap(12.0)
                     .items_center()
@@ -271,10 +272,12 @@ impl Showcase {
                     .child(Button::new("Save"))
                     .child(Spacer::new())
                     .child(Badge::new("spacer ↑ pushes right")),
+                ),
             ))
             .child(self.section(
                 "Flex via LayoutConfig preset",
-                Flex::new()
+                self.preview(
+                    Flex::new()
                     .config(
                         LayoutConfig::new()
                             .column()
@@ -284,10 +287,12 @@ impl Showcase {
                     )
                     .child(Badge::new("Column"))
                     .child(Badge::new("Centered")),
+                ),
             ))
             .child(self.section(
                 "Grid (counts)",
-                Grid::new()
+                self.preview(
+                    Grid::new()
                     .cols(3)
                     .gap(8.0)
                     .children(
@@ -296,6 +301,7 @@ impl Showcase {
                             .map(|label| Button::new(label).variant(ButtonVariant::Secondary).into_any_element())
                             .collect::<Vec<_>>(),
                     ),
+                ),
             ))
             .child(self.section(
                 "Advanced Grid (track templates via vendored GPUI patch)",
@@ -375,7 +381,7 @@ impl Showcase {
                     .flex()
                     .flex_col()
                     .gap(theme.tokens.spacing(3.0))
-                    .child(note(theme, "Children built inside the Dark container resolve against the dark theme; siblings outside stay light:"))
+                    .child(note(theme, "Children built inside the Dark container resolve against the dark theme; siblings outside follow the active theme:"))
                     .child(
                         Container::new()
                             .theme(Theme::dark())
@@ -394,8 +400,8 @@ impl Showcase {
                             .flex()
                             .flex_row()
                             .gap(theme.tokens.spacing(2.0))
-                            .child(Button::new("Light sibling"))
-                            .child(Badge::new("light outside")),
+                            .child(Button::new("Active-theme sibling"))
+                            .child(Badge::new("active outside")),
                     ),
             ))
     }
@@ -670,7 +676,7 @@ impl Showcase {
                                             }),
                                     ),
                             )
-                            .child(note(theme, &format!("size {:.0}px", self.icon_size)))
+                            .child(readout(theme, &format!("size {:.0}px", self.icon_size)))
                             .child(
                                 div()
                                     .w(px(120.0))
@@ -687,7 +693,7 @@ impl Showcase {
                                             }),
                                     ),
                             )
-                            .child(note(theme, &stroke_note))
+                            .child(readout(theme, &stroke_note))
                             .children(
                                 color_roles
                                     .iter()

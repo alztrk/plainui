@@ -650,7 +650,7 @@ impl Showcase {
             self.section(
                 "Dockable panel",
                 self.preview(
-                    div().w(px(360.0)).child(
+                    div().w_full().max_w(px(360.0)).child(
                         DockablePanel::new("dockable-page")
                             .title("Inspector")
                             .theme(theme.clone())

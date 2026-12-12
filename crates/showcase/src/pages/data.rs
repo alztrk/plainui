@@ -367,7 +367,7 @@ impl Showcase {
             ))
             .child(self.section(
                 "Property grid",
-                self.preview(div().w(px(360.0)).child(PropertyGrid::new(
+                self.preview(div().w_full().max_w(px(360.0)).child(PropertyGrid::new(
                     "props-demo",
                     vec![
                         PropertyRow::new("Name", PropertyValue::text("Ada")),
@@ -452,7 +452,7 @@ impl Showcase {
                 self.section(
                     "Bars",
                     self.preview(
-                        div().w(px(520.0)).child(
+                        div().w_full().max_w(px(520.0)).child(
                             Chart::new("chart-bars", ChartKind::Bars)
                                 .theme(theme.clone())
                                 .title("Grouped bars")
@@ -473,7 +473,7 @@ impl Showcase {
                 self.section(
                     "Lines",
                     self.preview(
-                        div().w(px(520.0)).child(
+                        div().w_full().max_w(px(520.0)).child(
                             Chart::new("chart-lines", ChartKind::Lines)
                                 .theme(theme.clone())
                                 .title("Line series")
@@ -488,7 +488,7 @@ impl Showcase {
                 self.section(
                     "Area",
                     self.preview(
-                        div().w(px(520.0)).child(
+                        div().w_full().max_w(px(520.0)).child(
                             Chart::new("chart-area", ChartKind::Area)
                                 .theme(theme.clone())
                                 .title("Area series")
@@ -502,7 +502,7 @@ impl Showcase {
                 self.section(
                     "Pie",
                     self.preview(
-                        div().w(px(360.0)).child(
+                        div().w_full().max_w(px(360.0)).child(
                             Chart::new("chart-pie", ChartKind::Pie)
                                 .theme(theme.clone())
                                 .title("Traffic share")
@@ -534,7 +534,7 @@ impl Showcase {
                 self.section(
                     "Polygon and ring",
                     self.preview(
-                        div().w(px(420.0)).child(
+                        div().w_full().max_w(px(420.0)).child(
                             CanvasView::new()
                                 .theme(theme.clone())
                                 .height(180.0)
@@ -567,7 +567,7 @@ impl Showcase {
                 self.section(
                     "Bezier wave",
                     self.preview(
-                        div().w(px(520.0)).child(
+                        div().w_full().max_w(px(520.0)).child(
                             CanvasView::new()
                                 .theme(theme.clone())
                                 .height(160.0)
@@ -597,7 +597,7 @@ impl Showcase {
                 self.section(
                     "Arc gauge",
                     self.preview(
-                        div().w(px(420.0)).child(
+                        div().w_full().max_w(px(420.0)).child(
                             CanvasView::new()
                                 .theme(theme.clone())
                                 .height(170.0)
@@ -673,7 +673,7 @@ impl Showcase {
                 self.section(
                     "Automatic",
                     self.preview(
-                        div().w(px(360.0)).h(px(180.0)).child(
+                        div().w_full().max_w(px(360.0)).h(px(180.0)).child(
                             ScrollArea::new("showcase-scroll-classic")
                                 .theme(theme.clone())
                                 .max_width(px(360.0))
@@ -687,7 +687,7 @@ impl Showcase {
                 self.section(
                     "Overlay scrollbar",
                     self.preview(
-                        div().w(px(360.0)).h(px(180.0)).child(
+                        div().w_full().max_w(px(360.0)).h(px(180.0)).child(
                             ScrollArea::new("showcase-scroll-overlay")
                                 .theme(theme.clone())
                                 .max_width(px(360.0))
@@ -759,7 +759,7 @@ impl Showcase {
                             .flex_col()
                             .gap(theme.tokens.spacing(4.0))
                             .child(
-                                div().w(px(360.0)).h(px(140.0)).child(
+                                div().w_full().max_w(px(360.0)).h(px(140.0)).child(
                                     ScrollArea::new("showcase-scroll-horizontal")
                                         .theme(theme.clone())
                                         .horizontal()
@@ -769,7 +769,7 @@ impl Showcase {
                                 ),
                             )
                             .child(
-                                div().w(px(360.0)).h(px(160.0)).child(
+                                div().w_full().max_w(px(360.0)).h(px(160.0)).child(
                                     ScrollArea::new("showcase-scroll-both")
                                         .theme(theme.clone())
                                         .both()

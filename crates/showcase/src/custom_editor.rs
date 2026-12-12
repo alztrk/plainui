@@ -439,8 +439,9 @@ impl plainui::gpui::Element for CustomEditorElement {
         let editor = self.editor.clone();
         let content = editor.read(cx).engine.content().to_string();
         let font = window.text_style().font();
-        let color = window.text_style().color;
-        let tokens = &current_theme().tokens;
+        let theme = current_theme();
+        let color = theme.colors.get(SemanticColor::Foreground);
+        let tokens = &theme.tokens;
         let font_size = tokens.font_size(TextSize::Base);
         let line_h = tokens.line_height(LineHeight::Normal, TextSize::Base);
         let shaped = plainui::components::text_input::wrap_lines(

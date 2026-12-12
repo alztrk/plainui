@@ -254,12 +254,15 @@ impl Showcase {
             .flex_col()
             .gap(theme.tokens.spacing(6.0))
             .child(
-                self.preview(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .gap(theme.tokens.spacing(2.0))
-                        .children(chips),
+                self.section(
+                    "Semantic colour pairs",
+                    self.preview(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .gap(theme.tokens.spacing(2.0))
+                            .children(chips),
+                    ),
                 ),
             )
             .child(
@@ -419,7 +422,7 @@ impl Showcase {
                             .w(value)
                             .h(theme.tokens.spacing(4.0))
                             .rounded_token(&theme.tokens, Radius::Xs)
-                            .bg(theme.colors.primary),
+                            .bg(theme.colors.get(SemanticColor::Primary)),
                     ),
             );
         }
@@ -458,7 +461,7 @@ impl Showcase {
                                 _ => 64.0,
                             }))
                             .rounded_token(&theme.tokens, radius)
-                            .bg(theme.colors.accent),
+                            .bg(theme.colors.get(SemanticColor::Accent)),
                     )
                     .child(
                         div()
@@ -799,87 +802,93 @@ impl Showcase {
         let weak_fourth = Self::weak(cx);
         self.section(
             "Current token values",
-            div()
-                .flex()
-                .flex_col()
-                .gap(theme.tokens.spacing(5.0))
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .gap(theme.tokens.spacing(2.0))
-                        .child(
-                            Button::with_id("density-compact", "Compact")
-                                .theme(theme.clone())
-                                .size(plainui::components::ButtonSize::Sm)
-                                .variant(if matches!(tokens.density, Density::Compact) {
-                                    plainui::components::ButtonVariant::Solid
-                                } else {
-                                    plainui::components::ButtonVariant::Soft
-                                })
-                                .on_click(move |_e, _w, app| {
-                                    let _ = weak_first.update(app, |this, cx| {
-                                        let next =
-                                            this.theme.clone().with_density(Density::Compact);
-                                        this.apply_theme(&next, cx);
-                                    });
-                                }),
-                        )
-                        .child(
-                            Button::with_id("density-comfortable", "Comfortable")
-                                .theme(theme.clone())
-                                .size(plainui::components::ButtonSize::Sm)
-                                .variant(if matches!(tokens.density, Density::Comfortable) {
-                                    plainui::components::ButtonVariant::Solid
-                                } else {
-                                    plainui::components::ButtonVariant::Soft
-                                })
-                                .on_click(move |_e, _w, app| {
-                                    let _ = weak_second.update(app, |this, cx| {
-                                        let next =
-                                            this.theme.clone().with_density(Density::Comfortable);
-                                        this.apply_theme(&next, cx);
-                                    });
-                                }),
-                        )
-                        .child(
-                            Button::with_id("spacing-dec", "Spacing −")
-                                .theme(theme.clone())
-                                .size(plainui::components::ButtonSize::Sm)
-                                .variant(plainui::components::ButtonVariant::Soft)
-                                .on_click(move |_e, _w, app| {
-                                    let _ = weak_third.update(app, |this, cx| {
-                                        this.theme.tokens.spacing_unit =
-                                            (this.theme.tokens.spacing_unit - 0.5).clamp(2.0, 10.0);
-                                        this.clicks += 1;
-                                        this.last_event = "Spacing unit decreased".to_string();
-                                        cx.notify();
-                                    });
-                                }),
-                        )
-                        .child(
-                            Button::with_id("spacing-inc", "Spacing +")
-                                .theme(theme.clone())
-                                .size(plainui::components::ButtonSize::Sm)
-                                .variant(plainui::components::ButtonVariant::Soft)
-                                .on_click(move |_e, _w, app| {
-                                    let _ = weak_fourth.update(app, |this, cx| {
-                                        this.theme.tokens.spacing_unit =
-                                            (this.theme.tokens.spacing_unit + 0.5).clamp(2.0, 10.0);
-                                        this.clicks += 1;
-                                        this.last_event = "Spacing unit increased".to_string();
-                                        cx.notify();
-                                    });
-                                }),
-                        ),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(theme.tokens.spacing(2.0))
-                        .children(rows),
-                ),
+            self.preview(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme.tokens.spacing(5.0))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .gap(theme.tokens.spacing(2.0))
+                            .child(
+                                Button::with_id("density-compact", "Compact")
+                                    .theme(theme.clone())
+                                    .size(plainui::components::ButtonSize::Sm)
+                                    .variant(if matches!(tokens.density, Density::Compact) {
+                                        plainui::components::ButtonVariant::Solid
+                                    } else {
+                                        plainui::components::ButtonVariant::Soft
+                                    })
+                                    .on_click(move |_e, _w, app| {
+                                        let _ = weak_first.update(app, |this, cx| {
+                                            let next =
+                                                this.theme.clone().with_density(Density::Compact);
+                                            this.apply_theme(&next, cx);
+                                        });
+                                    }),
+                            )
+                            .child(
+                                Button::with_id("density-comfortable", "Comfortable")
+                                    .theme(theme.clone())
+                                    .size(plainui::components::ButtonSize::Sm)
+                                    .variant(if matches!(tokens.density, Density::Comfortable) {
+                                        plainui::components::ButtonVariant::Solid
+                                    } else {
+                                        plainui::components::ButtonVariant::Soft
+                                    })
+                                    .on_click(move |_e, _w, app| {
+                                        let _ = weak_second.update(app, |this, cx| {
+                                            let next = this
+                                                .theme
+                                                .clone()
+                                                .with_density(Density::Comfortable);
+                                            this.apply_theme(&next, cx);
+                                        });
+                                    }),
+                            )
+                            .child(
+                                Button::with_id("spacing-dec", "Spacing −")
+                                    .theme(theme.clone())
+                                    .size(plainui::components::ButtonSize::Sm)
+                                    .variant(plainui::components::ButtonVariant::Soft)
+                                    .on_click(move |_e, _w, app| {
+                                        let _ = weak_third.update(app, |this, cx| {
+                                            this.theme.tokens.spacing_unit =
+                                                (this.theme.tokens.spacing_unit - 0.5)
+                                                    .clamp(2.0, 10.0);
+                                            this.clicks += 1;
+                                            this.last_event = "Spacing unit decreased".to_string();
+                                            cx.notify();
+                                        });
+                                    }),
+                            )
+                            .child(
+                                Button::with_id("spacing-inc", "Spacing +")
+                                    .theme(theme.clone())
+                                    .size(plainui::components::ButtonSize::Sm)
+                                    .variant(plainui::components::ButtonVariant::Soft)
+                                    .on_click(move |_e, _w, app| {
+                                        let _ = weak_fourth.update(app, |this, cx| {
+                                            this.theme.tokens.spacing_unit =
+                                                (this.theme.tokens.spacing_unit + 0.5)
+                                                    .clamp(2.0, 10.0);
+                                            this.clicks += 1;
+                                            this.last_event = "Spacing unit increased".to_string();
+                                            cx.notify();
+                                        });
+                                    }),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(theme.tokens.spacing(2.0))
+                            .children(rows),
+                    ),
+            ),
         )
     }
 }

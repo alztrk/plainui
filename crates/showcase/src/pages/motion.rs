@@ -151,7 +151,7 @@ impl Showcase {
                     )
                     .child(note(
                         theme,
-                        "Springs are analytic (mass/stiffness/damping solved per regime, velocity-aware trajectories) — GPUI 0.2.2 has no with_spring, so PlainUI computes them. Scale/rotation targets are computed but not rendered (no public transform API).",
+                        "Springs are analytic (mass/stiffness/damping solved per regime, velocity-aware trajectories) — PlainUI computes them itself. Scale/rotation render through the fx capture composite on supported windows (see “Scale & rotation” below).",
                     )),
             ))
             .child(self.section(
@@ -304,7 +304,7 @@ impl Showcase {
                     )
                     .child(note(
                         theme,
-                        "With Reduced, hover state changes are instant (no scrub). Disabled removes animation entirely. GPUI 0.2.2 exposes no OS reduced-motion query, so System follows PLAINUI_REDUCED_MOTION / config.",
+                        "With Reduced, hover state changes are instant (no scrub). Disabled removes animation entirely. System follows PLAINUI_REDUCED_MOTION / config (no OS reduced-motion query is taken).",
                     )),
             ))
             .child(self.section(
@@ -344,7 +344,7 @@ impl Showcase {
                     )
                     .child(note(
                         theme,
-                        "Scale/rotation now render for real via the vendored GPUI fx capture composite (Windows/Linux); on unsupported renderers the values compute but do not paint. Text and children transform together; hit areas stay at layout bounds.",
+                        "Scale/rotation now render for real via the vendored GPUI fx capture composite (Windows DirectX — the only vendored fx renderer in this tree); on unsupported renderers (Blade, Metal) the values compute but do not paint. Text and children transform together; hit areas stay at layout bounds.",
                     )),
             ))
             .child(self.section(
@@ -430,7 +430,7 @@ impl Showcase {
                     if supported {
                         "supported — rendered"
                     } else {
-                        "not in GPUI 0.2.2 public API — skipped, never faked"
+                        "not in the window-less baseline — rendered on fx-supported windows (DirectX), skipped elsewhere, never faked"
                     },
                 ))
         };
@@ -541,14 +541,14 @@ impl Showcase {
                     ),
             ))
             .child(self.section(
-                "Glass (composition, no backdrop blur)",
+                "Glass (legacy composition, no backdrop blur)",
                 div()
                     .flex()
                     .flex_col()
                     .gap(theme.tokens.spacing(3.0))
                     .child(snippet(
                         theme,
-                        "EffectConfig::glass()\n// translucent surface + border + soft shadow.\n// GPUI 0.2.2 has no backdrop blur — the gradient behind\n// is NOT blurred (documented in EFFECTS.md).",
+                        "EffectConfig::glass()\n// translucent surface + border + soft shadow.\n// This legacy composition does NOT blur the backdrop —\n// real backdrop blur lives on the GPU page (fx glass).",
                     ))
                     .child(apply_effect(
                         div()
@@ -558,7 +558,7 @@ impl Showcase {
                             .child(apply_effect(
                                 div()
                                     .p(theme.tokens.spacing(4.0))
-                                    .child("Glass panel over a gradient. Translucent, bordered, softly shadowed — but the gradient behind stays sharp: there is no backdrop blur in GPUI 0.2.2."),
+                                    .child("Glass panel over a gradient. Translucent, bordered, softly shadowed — but the gradient behind stays sharp: this legacy composition has no backdrop blur (real fx backdrop blur is on the GPU page)."),
                                 &EffectConfig::glass(),
                                 theme,
                             )),
@@ -593,14 +593,14 @@ impl Showcase {
                     ),
             ))
             .child(self.section(
-                "Transform (translate real; scale/rotate gated)",
+                "Transform (translate real; scale/rotate via fx)",
                 div()
                     .flex()
                     .flex_col()
                     .gap(theme.tokens.spacing(3.0))
                     .child(snippet(
                         theme,
-                        "element.transform(\"shifted\", TransformConfig::new()\n    .translate(10.0, 0.0)   // rendered (paint offset)\n    .scale(1.25)            // computed only — not rendered\n    .rotate(12.0))          // computed only — not rendered",
+                        "element.transform(\"shifted\", TransformConfig::new()\n    .translate(10.0, 0.0)   // rendered (paint offset)\n    .scale(1.25)            // rendered on fx-supported windows (DirectX)\n    .rotate(12.0))          // rendered on fx-supported windows (DirectX)",
                     ))
                     .child(
                         Button::new("Shifted +10px")
@@ -615,11 +615,11 @@ impl Showcase {
                     )
                     .child(note(
                         theme,
-                        "Only the +10px translation renders. Scale/rotation are stored and reported (AnimationHandle progress) but GPUI 0.2.2 exposes no public transform — see the capability table below.",
+                        "The +10px translation always renders; scale/rotation render through the fx capture composite on supported windows (DirectX) and are capability-gated elsewhere — see the capability table below.",
                     )),
             ))
             .child(self.section(
-                "Capabilities (pinned GPUI 0.2.2 public API)",
+                "Capabilities (window-less baseline; fx parts need a supported window)",
                 div()
                     .flex()
                     .flex_col()
@@ -671,8 +671,8 @@ impl Showcase {
         };
         let chip = |id: &'static str, label: &'static str, material: GlassMaterial| {
             div()
-                .px(px(14.0))
-                .py(px(10.0))
+                .px(theme.tokens.spacing(3.5))
+                .py(theme.tokens.spacing(2.5))
                 .text_theme(theme, SemanticColor::Foreground)
                 .child(label.to_string())
                 .glass(id, material, theme)
@@ -694,7 +694,7 @@ impl Showcase {
                     .flex_col()
                     .gap(theme.tokens.spacing(2.0))
                     .child(note(theme, &format!("full glass optics (custom shader): {} | backdrop blur composition: {} | tint-only composition: {}", caps.custom_optics, caps.backdrop_blur, caps.tint_only)))
-                    .child(note(theme, "On DirectX the built-in glass fragment refracts/blurs the live backdrop per pixel. On Blade the fx backdrop blur composition renders (no optics terms); on Metal only the translucent tint composition renders. Nothing is faked.")),
+                    .child(note(theme, "On DirectX the built-in glass fragment refracts/blurs the live backdrop per pixel. On Blade and Metal fx reports unavailable: only the translucent tint composition renders. Nothing is faked.")),
             ))
             .child(self.section(
                 "Materials over a live gradient backdrop",
@@ -736,8 +736,8 @@ impl Showcase {
                     .child(note(theme, "resolve(theme, true) / GlassMaterial::reduced_transparency(true): opaque tint + border + radius + shadow only."))
                     .child(
                         div()
-                            .px(px(14.0))
-                            .py(px(10.0))
+                            .px(theme.tokens.spacing(3.5))
+                            .py(theme.tokens.spacing(2.5))
                             .child("Frosted, reduced".to_string())
                             .glass_resolved(
                                 "glass-reduced",

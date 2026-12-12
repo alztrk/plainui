@@ -561,7 +561,8 @@ impl Showcase {
                     "Default",
                     self.preview(
                         div()
-                            .w(px(360.0))
+                            .w_full()
+                            .max_w(px(360.0))
                             .child(col(&theme).child(self.name_input.clone())),
                     ),
                 ),
@@ -571,20 +572,21 @@ impl Showcase {
                     "Slots (leading/trailing views)",
                     self.preview(
                         div()
-                            .w(px(360.0))
+                            .w_full()
+                            .max_w(px(360.0))
                             .child(col(&theme).child(self.slot_input.clone())),
                     ),
                 ),
             )
             .child(self.section(
                 "Password",
-                self.preview(div().w(px(360.0)).child(password_area)),
+                self.preview(div().w_full().max_w(px(360.0)).child(password_area)),
             ))
             .child(
                 self.section(
                     "Read-only and disabled",
                     self.preview(
-                        div().w(px(360.0)).child(
+                        div().w_full().max_w(px(360.0)).child(
                             col(&theme)
                                 .child(self.readonly_input.clone())
                                 .child(self.disabled_input.clone()),
@@ -596,7 +598,7 @@ impl Showcase {
                 self.section(
                     "RTL and bidi",
                     self.preview(
-                        div().w(px(360.0)).child(
+                        div().w_full().max_w(px(360.0)).child(
                             col(&theme)
                                 .child(self.rtl_input.clone())
                                 .child(self.rtl_mixed_input.clone()),
@@ -608,7 +610,7 @@ impl Showcase {
                 self.section(
                     "Input group (prefix/suffix)",
                     self.preview(
-                        div().w(px(360.0)).child(
+                        div().w_full().max_w(px(360.0)).child(
                             InputGroup::new()
                                 .prefix(Label::new("$"))
                                 .child(self.input_group_input.clone())
@@ -684,7 +686,8 @@ impl Showcase {
                     "Auto-growing (2–6 rows, 120 char limit)",
                     self.preview(
                         div()
-                            .w(px(420.0))
+                            .w_full()
+                            .max_w(px(420.0))
                             .child(col(theme).child(self.autogrow_input.clone())),
                     ),
                 ),
@@ -717,7 +720,8 @@ impl Showcase {
                     "Selectable text",
                     self.preview(
                         div()
-                            .w(px(420.0))
+                            .w_full()
+                            .max_w(px(420.0))
                             .child(col(theme).child(self.selectable_para.clone())),
                     ),
                 ),

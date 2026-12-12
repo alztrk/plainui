@@ -105,7 +105,7 @@ impl Showcase {
                     )
                     .child(note(
                         theme,
-                        "On fx-supported renderers (Windows DirectX, Blade) stops are evaluated procedurally in the fragment shader (OKLCH interpolation, shortest-path hue, no texture upload); elsewhere a bounded LRU rasterizer cache feeds GPUI's sprite atlas. Corner-radius clipping applies either way.",
+                        "On fx-supported renderers (Windows DirectX — the only vendored fx renderer in this tree) stops are evaluated procedurally in the fragment shader (OKLCH interpolation, shortest-path hue, no texture upload); elsewhere a bounded LRU rasterizer cache feeds GPUI's sprite atlas. Corner-radius clipping applies either way.",
                     )),
             ))
             .child(self.section(
@@ -142,7 +142,7 @@ impl Showcase {
                         plain_box(theme, "Transition me").into_any_element(),
                         EffectConfig::elevation(ShadowLevel::Sm).radius(8.0),
                         EffectConfig::new()
-                            .rounded(16.0)
+                            .rounded(f32::from(theme.tokens.radius(Radius::TwoXl)))
                             .advanced_gradient(AdvancedGradientConfig::radial(
                                 (0.5, 0.5), 0.75, azure, violet,
                             ))
@@ -198,7 +198,7 @@ impl Showcase {
                     )
                     .child(note(
                         theme,
-                        "Real in-window backdrop blur (vendored GPUI fx capture): the already-drawn backdrop region is sampled, gaussian-blurred on GPU, tinted, and composited under the sharp child. Watch the panel while the gradient slides behind it. Unsupported renderers (macOS Metal) fall back to the translucent composition only.",
+                        "Real in-window backdrop blur (vendored GPUI fx capture): the already-drawn backdrop region is sampled, gaussian-blurred on GPU, tinted, and composited under the sharp child. Watch the panel while the gradient slides behind it. Unsupported renderers (Blade, macOS Metal) fall back to the translucent composition only.",
                     )),
             ))
             .child(self.section(
@@ -368,7 +368,7 @@ impl Showcase {
                     )
                     .child(note(
                         theme,
-                        "Blur quality is a real algorithm choice: Low = 5-tap cross, Medium = 13-tap gaussian cross, High = separable two-pass gaussian (ping-pong textures; Auto picks by radius). Inner shadow/glow are SDF falloffs composited over the captured content in the fx shader. All render through the same ordered capture/composite path; unsupported renderers (Metal) skip them honestly.",
+                        "Blur quality is a real algorithm choice: Low = 5-tap cross, Medium = 13-tap gaussian cross, High = separable two-pass gaussian (ping-pong textures; Auto picks by radius). Inner shadow/glow are SDF falloffs composited over the captured content in the fx shader. All render through the same ordered capture/composite path; unsupported renderers (Blade, Metal) skip them honestly.",
                     )),
             ))
             .child(self.section(
@@ -410,7 +410,7 @@ impl Showcase {
                                     .child("CardConfig carries the same motion/effect fields; TOML resolves [components.card] motion/effect preset names the same way.")
                                     .config(
                                         CardConfig::new().effect(
-                                            EffectConfig::new().rounded(12.0).inner_shadow(
+                                            EffectConfig::new().rounded(f32::from(theme.tokens.radius(Radius::Xl))).inner_shadow(
                                                 InnerShadowConfig::new(violet).blur(12.0).offset(0.0, 3.0),
                                             ),
                                         ),
@@ -440,7 +440,7 @@ impl Showcase {
                     .child(capability_row("subtree colour filters", caps.subtree_color_filter))
                     .child(note(
                         theme,
-                        "RendererCapabilities::current() is the machine-readable matrix (see RENDERING_CAPABILITIES.md). Subtree transforms, blur, filters and procedural gradients render for real via the vendored fx capture/composite path on DirectX/Blade; Metal reports them unavailable and PlainUI skips instead of faking.",
+                        "RendererCapabilities::current() is the machine-readable matrix (see RENDERING_CAPABILITIES.md). Subtree transforms, blur, filters and procedural gradients render for real via the vendored fx capture/composite path on Windows DirectX (the only vendored fx renderer in this tree); Blade and Metal report them unavailable and PlainUI skips instead of faking.",
                     )),
             ))
     }

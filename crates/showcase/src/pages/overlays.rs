@@ -854,7 +854,8 @@ impl Showcase {
                             .flex()
                             .flex_row()
                             .justify_between()
-                            .w(px(420.0))
+                            .w_full()
+                            .max_w(px(420.0))
                             .child(
                                 Button::new("Top-left corner")
                                     .variant(ButtonVariant::Secondary)

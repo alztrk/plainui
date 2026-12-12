@@ -22,7 +22,7 @@ impl Showcase {
                 self.section(
                     "Rich text (styled spans in one paragraph)",
                     self.preview(
-                        div().w(px(520.0)).child(
+                        div().w_full().max_w(px(520.0)).child(
                             RichText::new()
                                 .theme(theme.clone())
                                 .span("Plain text with ")
@@ -49,7 +49,7 @@ impl Showcase {
                 self.section(
                     "Rich text, RTL (explicit base direction, right-anchored start alignment)",
                     self.preview(
-                        div().w(px(520.0)).child(
+                        div().w_full().max_w(px(520.0)).child(
                             RichText::new()
                                 .theme(theme.clone())
                                 .direction(ParagraphDirection::Rtl)
@@ -486,7 +486,7 @@ impl Showcase {
                     })),
             );
         }
-        self.section("Animation speed", controls)
+        self.section("Animation speed", self.preview(controls))
     }
 
     pub(crate) fn spinner_page(&self, cx: &Context<Self>) -> Div {

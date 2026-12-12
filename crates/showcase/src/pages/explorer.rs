@@ -456,7 +456,7 @@ impl Showcase {
     pub(crate) fn property_grid_page(&self, _cx: &mut Context<Self>) -> Div {
         self.explorer_shell(self.section(
             "Property grid",
-            self.preview(div().w(px(360.0)).child(PropertyGrid::new(
+            self.preview(div().w_full().max_w(px(360.0)).child(PropertyGrid::new(
                 "props-page",
                 vec![
                     PropertyRow::new("Name", PropertyValue::text("Ada")),
@@ -958,7 +958,7 @@ impl Showcase {
                 "Range slider (10–90 distance)",
                 self.preview(
                     col(&theme).child(
-                        div().w(px(360.0)).child(
+                        div().w_full().max_w(px(360.0)).child(
                             RangeSlider::uncontrolled(
                                 "range-page",
                                 0.0,

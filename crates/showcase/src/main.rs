@@ -71,6 +71,7 @@ fn main() {
     gpui_platform::application()
         .with_assets(plainui::icons::PlainUiAssets::new())
         .run(|cx: &mut App| {
+            cx.set_app_identity("com.alztrk.plainui", "PlainUI Showcase");
             // Demo presets for the Motion/Effects pages (merged
             // over plainui.toml discovery; same names as the
             // example [animations.*]/[effects.*] tables).
@@ -113,7 +114,9 @@ fn main() {
                     // header; macOS draws traffic lights at this
                     // position; Linux keeps native decorations.
                     titlebar: Some(TitlebarOptions {
-                        title: None,
+                        // Not drawn (transparent titlebar) but used as
+                        // the taskbar/Alt-Tab window name.
+                        title: Some("PlainUI Showcase".into()),
                         appears_transparent: true,
                         traffic_light_position: Some(point(px(18.0), px(26.0))),
                     }),

@@ -133,8 +133,8 @@ pub use display::carousel::{Carousel, CarouselConfig, CarouselHandle, CarouselHa
 pub use display::chip::{Chip, ChipConfig, ChipRemoveHandler, ChipSize};
 pub use display::circular_progress::CircularProgress;
 pub use display::color_controls::{
-    ColorChangeHandler, ColorInput, ColorPalette, ColorPicker, ColorPickerHandle, ColorSwatch,
-    format_hex_color, normalize_color, parse_hex_color,
+    ColorChangeHandler, ColorInput, ColorPalette, ColorPicker, ColorPickerDropdownState,
+    ColorPickerHandle, ColorSwatch, format_hex_color, normalize_color, parse_hex_color,
 };
 pub use display::empty_state::{EmptyState, EmptyStateConfig};
 pub use display::image::{Image, ImageConfig, ImageFit};

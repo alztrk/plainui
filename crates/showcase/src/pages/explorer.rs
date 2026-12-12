@@ -657,14 +657,27 @@ impl Showcase {
     pub(crate) fn color_picker_page(&self, _cx: &mut Context<Self>) -> Div {
         let theme = self.theme.clone();
         self.explorer_shell(
-            self.section(
-                "HSLA picker",
-                self.preview(
-                    ColorPicker::uncontrolled("color-picker-page", self.color_handle.clone())
-                        .show_alpha(true)
-                        .theme(theme),
-                ),
-            ),
+            div()
+                .flex()
+                .flex_col()
+                .gap(theme.tokens.spacing(6.0))
+                .child(
+                    self.section(
+                        "HSLA picker",
+                        self.preview(
+                            ColorPicker::uncontrolled(
+                                "color-picker-page",
+                                self.color_handle.clone(),
+                            )
+                            .show_alpha(true)
+                            .theme(theme.clone()),
+                        ),
+                    ),
+                )
+                .child(self.section(
+                    "Dropdown picker (HEX/RGB/HSLA entry)",
+                    self.preview(self.color_dropdown.clone()),
+                )),
         )
     }
 

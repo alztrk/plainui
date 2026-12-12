@@ -801,6 +801,7 @@ pub struct Showcase {
     pub(crate) pin_handle: PinInputHandle,
     pub(crate) pin_focus: FocusHandle,
     pub(crate) color_handle: ColorPickerHandle,
+    pub(crate) color_dropdown: Entity<ColorPickerDropdownState>,
     pub(crate) color_input: Entity<TextInputState>,
     pub(crate) field_input: Entity<TextInputState>,
     pub(crate) loading_demo: bool,
@@ -1334,6 +1335,17 @@ impl Showcase {
                 s: 0.65,
                 l: 0.55,
                 a: 1.0,
+            }),
+            color_dropdown: cx.new(|cx| {
+                ColorPickerDropdownState::new(
+                    cx,
+                    Hsla {
+                        h: 0.58,
+                        s: 0.65,
+                        l: 0.55,
+                        a: 1.0,
+                    },
+                )
             }),
             color_input,
             field_input,

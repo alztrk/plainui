@@ -15,12 +15,13 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, App, Bounds, ClickEvent, Entity, Hsla, InteractiveElement, IntoElement,
-    MouseButton, ParentElement, Pixels, Point, Rgba, StatefulInteractiveElement, Styled, Window,
-    canvas, div, point, px, size,
+    AnyElement, App, AppContext, Bounds, ClickEvent, Context, Div, Entity, Focusable, Hsla,
+    InteractiveElement, IntoElement, MouseButton, ParentElement, Pixels, Point, Render, Rgba,
+    Stateful, StatefulInteractiveElement, Styled, Window, canvas, div, point, px, size,
 };
 
 use crate::components::forms::text_input::TextInputState;
+use crate::icons::{Icon, IconKind};
 use crate::semantic::SemanticColor;
 use crate::styling::TokenStyleExt;
 use crate::theme::{Theme, resolve_theme};
@@ -1031,6 +1032,476 @@ impl IntoElement for ColorPicker {
 
         let _ = commit;
         rows.into_any_element()
+    }
+}
+
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // channels are 0..=1 scaled by 255, like format_hex_color
+fn byte_channel(value: f32) -> u32 {
+    (value.clamp(0.0, 1.0) * 255.0).round() as u32
+}
+
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // fractions are 0..=1 scaled by 100
+fn percent_value(value: f32) -> u32 {
+    (value.clamp(0.0, 1.0) * 100.0).round() as u32
+}
+
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // hue is normalized 0..1, scaled to degrees
+fn hue_degrees(hue: f32) -> u32 {
+    ((hue.rem_euclid(1.0) * 360.0).round() as u32) % 360
+}
+
+/// Dropdown color picker: a swatch trigger (current color + hex)
+/// opening a popover with the full [`ColorPicker`] plus manual
+/// HEX / RGB / HSLA entry fields. Entity-backed so the selected
+/// color is readable (and settable) from outside at any time via
+/// [`ColorPickerDropdownState::color`] / `set_color`, or kept in
+/// sync through an optional shared [`ColorPickerHandle`].
+pub struct ColorPickerDropdownState {
+    color: Hsla,
+    handle: Option<ColorPickerHandle>,
+    theme: Option<Theme>,
+    show_alpha: bool,
+    on_change: Option<ColorChangeHandler>,
+    hex_input: Entity<TextInputState>,
+    rgb_inputs: [Entity<TextInputState>; 3],
+    hsl_inputs: [Entity<TextInputState>; 4],
+}
+
+impl ColorPickerDropdownState {
+    /// New dropdown holding `color` internally.
+    #[must_use]
+    pub fn new(cx: &mut Context<Self>, color: Hsla) -> Self {
+        Self::build(cx, color, None)
+    }
+
+    /// New dropdown backed by a shared handle (the handle is the
+    /// source of truth; external `handle.set` is reflected here).
+    #[must_use]
+    pub fn uncontrolled(cx: &mut Context<Self>, handle: ColorPickerHandle) -> Self {
+        let color = handle.get();
+        Self::build(cx, color, Some(handle))
+    }
+
+    fn build(cx: &mut Context<Self>, color: Hsla, handle: Option<ColorPickerHandle>) -> Self {
+        let color = normalize_color(color);
+        let weak = cx.weak_entity();
+        let rgba: Rgba = color.into();
+        let channel = |v: f32| byte_channel(v).to_string();
+        let hex_input = {
+            let weak = weak.clone();
+            cx.new(|cx| {
+                TextInputState::new(cx)
+                    .placeholder("#RRGGBB")
+                    .initial_value(format_hex_color(color))
+                    .on_submit(move |value, window, app| {
+                        let parsed = parse_hex_color(value);
+                        let _ = weak.update(app, |this, cx| {
+                            if let Some(parsed) = parsed {
+                                this.commit_user_edit(parsed, window, cx);
+                            } else {
+                                let entity = this.hex_input.clone();
+                                Self::revert_field(
+                                    &entity,
+                                    format_hex_color(this.color),
+                                    window,
+                                    cx,
+                                );
+                            }
+                        });
+                    })
+            })
+        };
+        let mut make_rgb = |index: usize, value: f32| {
+            let weak = weak.clone();
+            cx.new(move |cx| {
+                TextInputState::new(cx)
+                    .placeholder(["R", "G", "B"][index])
+                    .initial_value(channel(value))
+                    .on_submit(move |_, window, app| {
+                        let _ = weak.update(app, |this, cx| this.commit_rgb(window, cx));
+                    })
+            })
+        };
+        let rgb_inputs = [
+            make_rgb(0, rgba.r),
+            make_rgb(1, rgba.g),
+            make_rgb(2, rgba.b),
+        ];
+        let hsl_values = [
+            format!("{}", hue_degrees(color.h)),
+            format!("{}%", percent_value(color.s)),
+            format!("{}%", percent_value(color.l)),
+            format!("{}%", percent_value(color.a)),
+        ];
+        let mut make_hsl = |index: usize, value: String| {
+            let weak = weak.clone();
+            cx.new(move |cx| {
+                TextInputState::new(cx)
+                    .placeholder(["0-360", "0%", "0%", "0%"][index])
+                    .initial_value(value)
+                    .on_submit(move |_, window, app| {
+                        let _ = weak.update(app, |this, cx| this.commit_hsl(window, cx));
+                    })
+            })
+        };
+        let hsl_inputs = [
+            make_hsl(0, hsl_values[0].clone()),
+            make_hsl(1, hsl_values[1].clone()),
+            make_hsl(2, hsl_values[2].clone()),
+            make_hsl(3, hsl_values[3].clone()),
+        ];
+        Self {
+            color,
+            handle,
+            theme: None,
+            show_alpha: true,
+            on_change: None,
+            hex_input,
+            rgb_inputs,
+            hsl_inputs,
+        }
+    }
+
+    /// Show the alpha slider/field (default `true` for the dropdown).
+    #[must_use]
+    pub fn show_alpha(mut self, show: bool) -> Self {
+        self.show_alpha = show;
+        self
+    }
+
+    /// Change handler fired on user edits (picker drags/sliders and
+    /// manual field commits), not on programmatic `set_color`.
+    #[must_use]
+    pub fn on_change(mut self, handler: impl Fn(Hsla, &mut Window, &mut App) + 'static) -> Self {
+        self.on_change = Some(Rc::new(handler));
+        self
+    }
+
+    /// Theme.
+    #[must_use]
+    pub fn theme(mut self, theme: Theme) -> Self {
+        self.theme = Some(theme);
+        self
+    }
+
+    /// Currently selected color (handle-backed when a handle is set,
+    /// so external handle writes are reflected immediately).
+    #[must_use]
+    pub fn color(&self) -> Hsla {
+        self.handle
+            .as_ref()
+            .map_or(self.color, ColorPickerHandle::get)
+    }
+
+    /// Replace the selected color programmatically (updates the
+    /// handle when backed by one; does not fire `on_change`, like
+    /// `TextInputState::set_value`).
+    pub fn set_color(&mut self, color: Hsla, cx: &mut Context<Self>) {
+        self.color = normalize_color(color);
+        if let Some(handle) = &self.handle {
+            handle.set(self.color);
+        }
+        cx.notify();
+    }
+
+    fn commit_user_edit(&mut self, color: Hsla, window: &mut Window, cx: &mut Context<Self>) {
+        self.color = normalize_color(color);
+        if let Some(handle) = &self.handle {
+            handle.set(self.color);
+        }
+        if let Some(handler) = &self.on_change {
+            handler(self.color, window, cx);
+        }
+        cx.notify();
+    }
+
+    fn revert_field(
+        entity: &Entity<TextInputState>,
+        text: String,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        entity.update(cx, |state, inner_cx| {
+            if state.set_value(text) {
+                inner_cx.notify();
+            }
+        });
+    }
+
+    fn commit_rgb(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let mut channels = [0.0_f32; 3];
+        for (index, entity) in self.rgb_inputs.iter().enumerate() {
+            let text = entity.read(cx).value().trim();
+            let Ok(value) = text.parse::<f32>() else {
+                let entity = entity.clone();
+                // Revert the offending field to the live color's channel.
+                let rgba: Rgba = self.color.into();
+                let live = [rgba.r, rgba.g, rgba.b][index];
+                Self::revert_field(&entity, format!("{}", byte_channel(live)), window, cx);
+                return;
+            };
+            channels[index] = value.clamp(0.0, 255.0) / 255.0;
+        }
+        let color = Hsla::from(Rgba {
+            r: channels[0],
+            g: channels[1],
+            b: channels[2],
+            a: self.color.a,
+        });
+        self.commit_user_edit(color, window, cx);
+    }
+
+    fn commit_hsl(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let texts: Vec<String> = self
+            .hsl_inputs
+            .iter()
+            .map(|entity| entity.read(cx).value().trim().to_string())
+            .collect();
+        let parse = |text: &str| text.trim_end_matches('%').trim().parse::<f32>().ok();
+        let Some(hue) = parse(&texts[0]) else {
+            self.revert_hsl(0, window, cx);
+            return;
+        };
+        let Some(saturation) = parse(&texts[1]) else {
+            self.revert_hsl(1, window, cx);
+            return;
+        };
+        let Some(lightness) = parse(&texts[2]) else {
+            self.revert_hsl(2, window, cx);
+            return;
+        };
+        let alpha = if self.show_alpha {
+            let Some(alpha) = parse(&texts[3]) else {
+                self.revert_hsl(3, window, cx);
+                return;
+            };
+            alpha / 100.0
+        } else {
+            self.color.a
+        };
+        let color = Hsla {
+            h: hue / 360.0,
+            s: saturation / 100.0,
+            l: lightness / 100.0,
+            a: alpha,
+        };
+        self.commit_user_edit(color, window, cx);
+    }
+
+    fn revert_hsl(&self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let text = match index {
+            0 => format!("{}", hue_degrees(self.color.h)),
+            1 => format!("{}%", percent_value(self.color.s)),
+            2 => format!("{}%", percent_value(self.color.l)),
+            _ => format!("{}%", percent_value(self.color.a)),
+        };
+        let entity = self.hsl_inputs[index].clone();
+        Self::revert_field(&entity, text, window, cx);
+    }
+
+    fn sync_inputs(&self, window: &Window, cx: &mut Context<Self>) {
+        let rgba: Rgba = self.color.into();
+        let fields: [(Entity<TextInputState>, String); 8] = [
+            (self.hex_input.clone(), format_hex_color(self.color)),
+            (
+                self.rgb_inputs[0].clone(),
+                format!("{}", byte_channel(rgba.r)),
+            ),
+            (
+                self.rgb_inputs[1].clone(),
+                format!("{}", byte_channel(rgba.g)),
+            ),
+            (
+                self.rgb_inputs[2].clone(),
+                format!("{}", byte_channel(rgba.b)),
+            ),
+            (
+                self.hsl_inputs[0].clone(),
+                format!("{}", hue_degrees(self.color.h)),
+            ),
+            (
+                self.hsl_inputs[1].clone(),
+                format!("{}%", percent_value(self.color.s)),
+            ),
+            (
+                self.hsl_inputs[2].clone(),
+                format!("{}%", percent_value(self.color.l)),
+            ),
+            (
+                self.hsl_inputs[3].clone(),
+                format!("{}%", percent_value(self.color.a)),
+            ),
+        ];
+        for (entity, text) in fields {
+            let focused = entity.read(cx).focus_handle(cx).is_focused(window);
+            if !focused && entity.read(cx).value() != text {
+                entity.update(cx, |state, inner_cx| {
+                    if state.set_value(text) {
+                        inner_cx.notify();
+                    }
+                });
+            }
+        }
+    }
+}
+
+impl ColorPickerDropdownState {
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // cell counts from positive bounds
+    fn dropdown_trigger(&self, theme: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
+        let tokens = &theme.tokens;
+        let current = self.color;
+        let checker_a = theme.colors.get(SemanticColor::SurfaceSunken);
+        let checker_b = theme.colors.get(SemanticColor::Surface);
+        div()
+            .id(("color-picker-dropdown-trigger", cx.entity_id()))
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(tokens.spacing(2.5))
+            .w(tokens.spacing(56.0))
+            .px(tokens.spacing(2.5))
+            .py(tokens.spacing(2.0))
+            .rounded_token(tokens, Radius::Md)
+            .border_1()
+            .border_theme(theme, SemanticColor::Border)
+            .bg(theme.colors.get(SemanticColor::Surface))
+            .cursor_pointer()
+            .child(
+                div()
+                    .relative()
+                    .flex_none()
+                    .w(tokens.spacing(6.0))
+                    .h(tokens.spacing(6.0))
+                    .rounded_token(tokens, Radius::Sm)
+                    .border_1()
+                    .border_theme(theme, SemanticColor::Border)
+                    .overflow_hidden()
+                    .child(
+                        canvas(
+                            |_bounds: Bounds<Pixels>, _window: &mut Window, _cx: &mut App| {},
+                            move |bounds, _state, window, _cx| {
+                                let step = 6.0_f32;
+                                let cols_c = (f32::from(bounds.size.width) / step).ceil() as u32;
+                                let rows_c = (f32::from(bounds.size.height) / step).ceil() as u32;
+                                for iy in 0..rows_c {
+                                    for ix in 0..cols_c {
+                                        let color = if (ix + iy) % 2 == 0 {
+                                            checker_a
+                                        } else {
+                                            checker_b
+                                        };
+                                        window.paint_quad(gpui::fill(
+                                            Bounds::new(
+                                                point(
+                                                    bounds.left() + px(step * ix as f32),
+                                                    bounds.top() + px(step * iy as f32),
+                                                ),
+                                                size(px(step + 1.0), px(step + 1.0)),
+                                            ),
+                                            color,
+                                        ));
+                                    }
+                                }
+                                window.paint_quad(gpui::fill(bounds, current));
+                            },
+                        )
+                        .absolute()
+                        .inset_0(),
+                    ),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_left()
+                    .truncate()
+                    .typography_token(tokens, TextSize::Sm, Weight::Medium, LineHeight::Snug)
+                    .text_theme(theme, SemanticColor::Foreground)
+                    .child(format_hex_color(current)),
+            )
+            .child(
+                Icon::new(IconKind::ChevronDown)
+                    .size(f32::from(tokens.icon_size(crate::tokens::IconSize::Sm)))
+                    .semantic_color(SemanticColor::MutedForeground),
+            )
+    }
+
+    fn manual_fields(&self, theme: &Theme) -> Div {
+        let tokens = &theme.tokens;
+        let field_label = |text: &'static str| {
+            div()
+                .flex_none()
+                .w(tokens.spacing(10.0))
+                .typography_token(tokens, TextSize::Sm, Weight::Medium, LineHeight::Snug)
+                .text_theme(theme, SemanticColor::MutedForeground)
+                .child(text)
+        };
+        let manual = div()
+            .flex()
+            .flex_col()
+            .gap(tokens.spacing(2.0))
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(tokens.spacing(2.0))
+                    .child(field_label("Hex"))
+                    .child(div().flex_1().min_w_0().child(self.hex_input.clone())),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(tokens.spacing(2.0))
+                    .child(field_label("RGB"))
+                    .child(div().flex_1().min_w_0().child(self.rgb_inputs[0].clone()))
+                    .child(div().flex_1().min_w_0().child(self.rgb_inputs[1].clone()))
+                    .child(div().flex_1().min_w_0().child(self.rgb_inputs[2].clone())),
+            );
+        let mut hsl_row = div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(tokens.spacing(2.0))
+            .child(field_label(if self.show_alpha { "HSLA" } else { "HSL" }))
+            .child(div().flex_1().min_w_0().child(self.hsl_inputs[0].clone()))
+            .child(div().flex_1().min_w_0().child(self.hsl_inputs[1].clone()))
+            .child(div().flex_1().min_w_0().child(self.hsl_inputs[2].clone()));
+        if self.show_alpha {
+            hsl_row = hsl_row.child(div().flex_1().min_w_0().child(self.hsl_inputs[3].clone()));
+        }
+        manual.child(hsl_row)
+    }
+}
+
+impl Render for ColorPickerDropdownState {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(handle) = &self.handle {
+            self.color = handle.get();
+        }
+        self.sync_inputs(window, cx);
+        let theme = resolve_theme(self.theme.clone());
+        let tokens = &theme.tokens;
+        let current = self.color;
+        let weak = cx.entity().downgrade();
+        let picker = ColorPicker::new(("color-picker-dropdown-picker", cx.entity_id()), current)
+            .theme(theme.clone())
+            .show_alpha(self.show_alpha)
+            .on_change(move |next, window, app| {
+                let _ = weak.update(app, |this, cx| this.commit_user_edit(next, window, cx));
+            });
+        let content = div()
+            .flex()
+            .flex_col()
+            .gap(tokens.spacing(3.0))
+            .w(tokens.spacing(80.0))
+            .child(picker)
+            .child(self.manual_fields(&theme));
+        crate::components::overlay_components::Popover::new()
+            .trigger(self.dropdown_trigger(&theme, cx))
+            .content(content)
     }
 }
 

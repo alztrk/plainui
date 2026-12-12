@@ -635,14 +635,89 @@ pub(crate) fn page_aliases(page: Page) -> &'static [&'static str] {
 
 #[allow(clippy::too_many_lines)] // theme assembly in one pass
 pub(crate) fn showcase_theme(mode: ThemeMode) -> Theme {
-    // The showcase demonstrates the library's built-in themes as-is:
-    // warm Mist surfaces (no hand-picked slate hex overrides), so
-    // what you see here is what library consumers get by default.
-    let mut theme = Theme::from_mode(mode);
-    theme.name = match mode {
-        ThemeMode::Light => "PlainUI Light".to_string(),
-        ThemeMode::Dark => "PlainUI Mist".to_string(),
+    use SemanticColor::{
+        Background, Border, Disabled, DisabledForeground, Divider, Foreground, Input, InputBorder,
+        InputForeground, Muted, MutedForeground, Secondary, SecondaryForeground, Surface,
+        SurfaceElevated, SurfaceElevatedForeground, SurfaceForeground, SurfaceSunken,
     };
+    // Library built-in themes with the neutral surface/text/border
+    // roles remapped onto the warm STONE palette family (chromatic
+    // roles — primary, accent, status, selection — stay library
+    // defaults). Stone hexes mirror `colors_palette_data::STONE`;
+    // text pairs compute to AA+ in both modes and borders reach
+    // ~3:1 against their surfaces.
+    let mut theme = Theme::from_mode(mode);
+    let (name, neutral, border_hex): (&str, &[(SemanticColor, u32)], u32) = match mode {
+        ThemeMode::Light => (
+            "PlainUI Light",
+            &[
+                (Background, 0xf1ece8),
+                (Foreground, 0x332c26),
+                (Surface, 0xffffff),
+                (SurfaceForeground, 0x332c26),
+                (SurfaceElevated, 0xf9f6f4),
+                (SurfaceElevatedForeground, 0x201b17),
+                (SurfaceSunken, 0xe3dbd4),
+                (Secondary, 0xe3dbd4),
+                (SecondaryForeground, 0x332c26),
+                (Muted, 0xe3dbd4),
+                (MutedForeground, 0x63574d),
+                (Border, 0x998b7f),
+                (Input, 0xffffff),
+                (InputForeground, 0x332c26),
+                (InputBorder, 0x7e7065),
+                (Disabled, 0xe3dbd4),
+                (DisabledForeground, 0x998b7f),
+            ],
+            0x998b7f,
+        ),
+        ThemeMode::Dark => (
+            "PlainUI Stone",
+            &[
+                (Background, 0x201b17),
+                (Foreground, 0xf9f6f4),
+                (Surface, 0x332c26),
+                (SurfaceForeground, 0xf9f6f4),
+                (SurfaceElevated, 0x4a4038),
+                (SurfaceElevatedForeground, 0xf9f6f4),
+                (Secondary, 0x4a4038),
+                (SecondaryForeground, 0xf1ece8),
+                (Muted, 0x4a4038),
+                (MutedForeground, 0xcec3bb),
+                (Border, 0x998b7f),
+                (Input, 0x201b17),
+                (InputForeground, 0xf9f6f4),
+                (InputBorder, 0xb4a79c),
+                (Disabled, 0x4a4038),
+                (DisabledForeground, 0x998b7f),
+            ],
+            0x998b7f,
+        ),
+    };
+    theme.name = name.to_string();
+    for (role, hex) in neutral {
+        theme
+            .colors
+            .set(*role, plainui::gpui::Hsla::from(plainui::gpui::rgb(*hex)));
+    }
+    theme.colors.set(
+        Divider,
+        plainui::gpui::Hsla {
+            a: 0.6,
+            ..plainui::gpui::Hsla::from(plainui::gpui::rgb(border_hex))
+        },
+    );
+    if mode == ThemeMode::Dark {
+        // Sunken one notch below Background (both STONE 950-based).
+        let base = plainui::gpui::Hsla::from(plainui::gpui::rgb(0x201b17));
+        theme.colors.set(
+            SurfaceSunken,
+            plainui::gpui::Hsla {
+                l: base.l * 0.7,
+                ..base
+            },
+        );
+    }
     theme
 }
 

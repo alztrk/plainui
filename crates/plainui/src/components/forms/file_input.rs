@@ -31,6 +31,7 @@ pub struct FileInputState {
     multiple: Cell<bool>,
     directories: Cell<bool>,
     prompt: RefCell<Option<String>>,
+    accept: RefCell<Vec<String>>,
     disabled: Cell<bool>,
     theme: RefCell<Option<Theme>>,
     on_select: RefCell<Option<FileInputSelectHandler>>,
@@ -55,6 +56,7 @@ impl FileInputState {
             multiple: Cell::new(false),
             directories: Cell::new(false),
             prompt: RefCell::new(None),
+            accept: RefCell::new(Vec::new()),
             disabled: Cell::new(false),
             theme: RefCell::new(None),
             on_select: RefCell::new(None),
@@ -107,6 +109,7 @@ impl FileInputState {
             self.multiple.get(),
             self.directories.get(),
             self.prompt.borrow().clone(),
+            self.accept.borrow().clone(),
             app,
         );
     }
@@ -134,7 +137,37 @@ impl FileInputState {
         prompt: Option<String>,
         app: &mut App,
     ) {
-        Self::browse_async(weak, window_handle, multiple, directories, prompt, app);
+        Self::browse_via_filtered(
+            weak,
+            window_handle,
+            multiple,
+            directories,
+            prompt,
+            Vec::new(),
+            app,
+        );
+    }
+
+    /// [`Self::browse_via`] with an extension allow-list (see
+    /// [`Self::accept_extensions`]).
+    pub fn browse_via_filtered(
+        weak: gpui::WeakEntity<FileInputState>,
+        window_handle: gpui::AnyWindowHandle,
+        multiple: bool,
+        directories: bool,
+        prompt: Option<String>,
+        accept: Vec<String>,
+        app: &mut App,
+    ) {
+        Self::browse_async(
+            weak,
+            window_handle,
+            multiple,
+            directories,
+            prompt,
+            accept,
+            app,
+        );
     }
 
     fn browse_async(
@@ -143,6 +176,7 @@ impl FileInputState {
         multiple: bool,
         directories: bool,
         prompt: Option<String>,
+        accept: Vec<String>,
         app: &mut App,
     ) {
         let receiver = app.prompt_for_paths(gpui::PathPromptOptions {
@@ -153,6 +187,24 @@ impl FileInputState {
         });
         app.spawn(async move |acx| {
             if let Ok(Ok(Some(paths))) = receiver.await {
+                let paths: Vec<PathBuf> = if accept.is_empty() {
+                    paths
+                } else {
+                    paths
+                        .into_iter()
+                        .filter(|path| {
+                            path.is_dir()
+                                || path.extension().is_some_and(|ext| {
+                                    accept
+                                        .iter()
+                                        .any(|a| a == &ext.to_string_lossy().to_ascii_lowercase())
+                                })
+                        })
+                        .collect()
+                };
+                if paths.is_empty() {
+                    return;
+                }
                 let _ = acx.update_window(window_handle, |_view, window, app| {
                     // Entity update and the handler call cannot nest
                     // (both need `app` mutably), so apply inside the
@@ -189,6 +241,23 @@ impl FileInputState {
     #[must_use]
     pub fn directories(self, directories: bool) -> FileInputState {
         self.directories.set(directories);
+        self
+    }
+
+    /// Restrict the selection to these extensions (e.g.
+    /// `vec!["png".into(), "jpg".into()]`; leading dots are
+    /// stripped, matching is case-insensitive). The platform
+    /// dialog itself still lists all files (GPUI exposes no
+    /// dialog filter), so non-matching picks are filtered out
+    /// afterwards and never applied (directories always pass
+    /// when directory selection is enabled).
+    #[must_use]
+    pub fn accept_extensions(self, extensions: Vec<String>) -> FileInputState {
+        *self.accept.borrow_mut() = extensions
+            .into_iter()
+            .map(|e| e.trim_start_matches('.').to_ascii_lowercase())
+            .filter(|e| !e.is_empty())
+            .collect();
         self
     }
 
@@ -263,15 +332,17 @@ impl gpui::Render for FileInputState {
                         this.multiple.get(),
                         this.directories.get(),
                         this.prompt.borrow().clone(),
+                        this.accept.borrow().clone(),
                     )
                 });
-                if let Ok((multiple, directories, prompt)) = config {
+                if let Ok((multiple, directories, prompt, accept)) = config {
                     FileInputState::browse_async(
                         browse_weak.clone(),
                         window.window_handle(),
                         multiple,
                         directories,
                         prompt,
+                        accept,
                         app,
                     );
                 }
@@ -334,6 +405,7 @@ pub struct Dropzone {
     disabled: bool,
     on_drop: Option<FileInputSelectHandler>,
     on_browse: Option<Rc<dyn Fn(&mut Window, &mut App) + 'static>>,
+    accept: Vec<String>,
     id: gpui::ElementId,
 }
 
@@ -348,6 +420,7 @@ impl Dropzone {
             disabled: false,
             on_drop: None,
             on_browse: None,
+            accept: Vec::new(),
             id: id.into(),
         }
     }
@@ -381,6 +454,19 @@ impl Dropzone {
     #[must_use]
     pub fn on_browse(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Dropzone {
         self.on_browse = Some(Rc::new(handler));
+        self
+    }
+
+    /// Restrict dropped paths to these extensions (see
+    /// `FileInputState::accept_extensions`); a drop with no
+    /// matching files does not fire `on_drop`.
+    #[must_use]
+    pub fn accept_extensions(mut self, extensions: Vec<String>) -> Dropzone {
+        self.accept = extensions
+            .into_iter()
+            .map(|e| e.trim_start_matches('.').to_ascii_lowercase())
+            .filter(|e| !e.is_empty())
+            .collect();
         self
     }
 
@@ -453,8 +539,19 @@ impl IntoElement for Dropzone {
         if let Some(handler) = &self.on_drop {
             if !self.disabled {
                 let handler = handler.clone();
+                let accept = self.accept.clone();
                 zone = zone.on_drop(move |paths: &ExternalPaths, window, app| {
-                    let list: Vec<PathBuf> = paths.paths().to_vec();
+                    let mut list: Vec<PathBuf> = paths.paths().to_vec();
+                    if !accept.is_empty() {
+                        list.retain(|path| {
+                            path.is_dir()
+                                || path.extension().is_some_and(|ext| {
+                                    accept
+                                        .iter()
+                                        .any(|a| a == &ext.to_string_lossy().to_ascii_lowercase())
+                                })
+                        });
+                    }
                     if !list.is_empty() {
                         handler(&list, window, app);
                     }

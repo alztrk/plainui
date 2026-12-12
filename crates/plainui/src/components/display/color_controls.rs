@@ -406,6 +406,7 @@ pub struct ColorPicker {
     value: Hsla,
     handle: Option<ColorPickerHandle>,
     show_alpha: bool,
+    initial: Hsla,
     on_change: Option<ColorChangeHandler>,
 }
 
@@ -424,6 +425,7 @@ impl ColorPicker {
         ColorPicker {
             id: id.into(),
             theme: None,
+            initial: normalize_color(value),
             value: normalize_color(value),
             handle: None,
             show_alpha: false,
@@ -437,6 +439,7 @@ impl ColorPicker {
         ColorPicker {
             id: id.into(),
             theme: None,
+            initial: handle.get(),
             value: handle.get(),
             handle: Some(handle),
             show_alpha: false,
@@ -550,6 +553,41 @@ impl IntoElement for ColorPicker {
                             }),
                     ),
             );
+        // Copy / reset actions appended to the header row.
+        let header = {
+            let handle_copy = self.handle.clone();
+            let handler_copy = self.on_change.clone();
+            let initial = self.initial;
+            let current_for_copy = current;
+            header
+                .child(div().flex_1())
+                .child(
+                    crate::components::actions::button::Button::with_id(
+                        (base_id.clone(), "copy"),
+                        "Copy",
+                    )
+                    .size(crate::components::actions::button::ButtonSize::Sm)
+                    .variant(crate::components::actions::button::ButtonVariant::Ghost)
+                    .theme(theme.clone())
+                    .on_click(move |_event, _window, app| {
+                        app.write_to_clipboard(gpui::ClipboardItem::new_string(format_hex_color(
+                            current_for_copy,
+                        )));
+                    }),
+                )
+                .child(
+                    crate::components::actions::button::Button::with_id(
+                        (base_id.clone(), "reset"),
+                        "Reset",
+                    )
+                    .size(crate::components::actions::button::ButtonSize::Sm)
+                    .variant(crate::components::actions::button::ButtonVariant::Ghost)
+                    .theme(theme.clone())
+                    .on_click(move |_event, window, app| {
+                        commit_color(initial, &handle_copy, &handler_copy, window, app);
+                    }),
+                )
+        };
         rows = rows.child(header);
 
         // Saturation/value field: canvas grid at the current hue
@@ -560,11 +598,38 @@ impl IntoElement for ColorPicker {
             let alpha = current.a;
             let bounds_sink: Rc<RefCell<Option<Bounds<Pixels>>>> = Rc::new(RefCell::new(None));
             let paint_sink = bounds_sink.clone();
+            let checker_a = theme.colors.get(SemanticColor::SurfaceSunken);
+            let checker_b = theme.colors.get(SemanticColor::Surface);
             let field = canvas(
                 move |bounds: Bounds<Pixels>, _window, _cx| {
                     *paint_sink.borrow_mut() = Some(bounds);
                 },
                 move |bounds: Bounds<Pixels>, _state, window: &mut Window, _cx| {
+                    if alpha < 0.999 {
+                        // Transparency checkerboard under the field.
+                        let step = 10.0_f32;
+                        let cols_c = (f32::from(bounds.size.width) / step).ceil() as u32;
+                        let rows_c = (f32::from(bounds.size.height) / step).ceil() as u32;
+                        for iy in 0..rows_c {
+                            for ix in 0..cols_c {
+                                let color = if (ix + iy) % 2 == 0 {
+                                    checker_a
+                                } else {
+                                    checker_b
+                                };
+                                window.paint_quad(gpui::fill(
+                                    Bounds::new(
+                                        point(
+                                            bounds.left() + px(step * ix as f32),
+                                            bounds.top() + px(step * iy as f32),
+                                        ),
+                                        size(px(step + 1.0), px(step + 1.0)),
+                                    ),
+                                    color,
+                                ));
+                            }
+                        }
+                    }
                     let cols = 28_u32;
                     let rows_n = 14_u32;
                     let cell_w = bounds.size.width / cols as f32;

@@ -158,13 +158,21 @@ Field::new("Email").required(true)
   cancellation keeps the previous selection. No file contents
   are read or uploaded. `Dropzone` accepts `ExternalPaths`
   drops and offers an accessible Browse button.
+  `.accept_extensions(vec!["png".into()])` restricts the
+  applied selection (dialog listing is unfiltered — GPUI
+  exposes no dialog filter — so non-matching picks/drops are
+  discarded, directories always pass).
 - `TreeSelectState` composes `TreeView` in an anchored popup
   with optional search filtering (ancestors of matches kept),
   single/multi selection, and a clear button outside the layer
   trigger.
 - `TransferListState` moves labelled items between two columns
   (click to mark, arrow buttons move marked/all, per-column
-  search, `.disabled_items(..)`).
+  search, `.disabled_items(..)`). Rows are tab stops: Up/Down
+  move focus between enabled rows, Enter/Space toggles marking.
+- `TextInputState::show_clear_button(true)` adds a trailing ×
+  that appears while the field has content and clears it
+  (firing `on_change("")`).
 
 ## Colour, circular progress, loading overlay
 
@@ -187,6 +195,10 @@ LoadingOverlay::new("busy", content).loading(true).description("Loading…");
 - `CircularProgress` is a canvas ring: determinate arc,
   optional centre label/percent, or an indeterminate pulsing
   arc; range semantics are exposed to accessibility.
+- The picker header carries Copy (hex to clipboard) and Reset
+  (back to the construction colour) actions; the saturation/
+  value field paints a checkerboard under semi-transparent
+  colours.
 - `LoadingOverlay` covers only its child region (themed scrim
   + spinner) and blocks pointer input there while loading.
 

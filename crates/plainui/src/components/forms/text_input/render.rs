@@ -190,7 +190,9 @@ impl Render for TextInputState {
             .flex_1()
             .min_w(px(0.0))
             .child(TextPaintElement { input: cx.entity() });
-        let element = if self.leading.is_some() || self.trailing.is_some() {
+        let clear_active =
+            self.show_clear && !self.engine.content.is_empty() && !self.disabled && !self.readonly;
+        let element = if self.leading.is_some() || self.trailing.is_some() || clear_active {
             let mut row = element.flex_row().items_center().gap(tokens.spacing(2.0));
             if let Some(leading) = self.leading.clone() {
                 row = row.child(div().flex().items_center().justify_center().child(leading));
@@ -198,6 +200,33 @@ impl Render for TextInputState {
             row = row.child(text_element);
             if let Some(trailing) = self.trailing.clone() {
                 row = row.child(div().flex().items_center().justify_center().child(trailing));
+            }
+            if clear_active {
+                let weak_clear = cx.weak_entity();
+                row = row.child(
+                    div().flex().items_center().justify_center().child(
+                        crate::components::actions::button::IconButton::new(
+                            gpui::ElementId::NamedChild(
+                                std::sync::Arc::new(gpui::ElementId::View(cx.entity_id())),
+                                gpui::SharedString::from("clear"),
+                            ),
+                            crate::icons::Icon::new(crate::icons::IconKind::X),
+                        )
+                        .theme(theme.clone())
+                        .accessible_label("Clear text")
+                        .on_click(move |_event, window, app| {
+                            let handler = weak_clear.update(app, |this, cx| {
+                                let handler = this.on_change.clone();
+                                let _ = this.set_value("");
+                                cx.notify();
+                                handler
+                            });
+                            if let Ok(Some(handler)) = handler {
+                                handler("", window, app);
+                            }
+                        }),
+                    ),
+                );
             }
             row
         } else {
@@ -211,7 +240,7 @@ impl Render for TextInputState {
             let count = self.character_count();
             let remaining = self.characters_remaining();
             let label = match (self.char_limit, remaining) {
-                (Some(limit), Some(left)) if self.counter_remaining_mode => {
+                (Some(_limit), Some(left)) if self.counter_remaining_mode => {
                     format!("{left} remaining")
                 }
                 (Some(limit), _) => format!("{count} / {limit}"),

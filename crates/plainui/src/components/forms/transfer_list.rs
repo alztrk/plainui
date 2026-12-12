@@ -7,7 +7,7 @@
 //! marked or moved.
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use gpui::{
@@ -38,6 +38,7 @@ pub struct TransferListState {
     theme: RefCell<Option<Theme>>,
     on_change: RefCell<Option<TransferChangeHandler>>,
     weak_self: RefCell<Option<gpui::WeakEntity<TransferListState>>>,
+    row_focus: Rc<RefCell<HashMap<String, gpui::FocusHandle>>>,
 }
 
 impl std::fmt::Debug for TransferListState {
@@ -86,6 +87,7 @@ impl TransferListState {
             theme: RefCell::new(None),
             on_change: RefCell::new(None),
             weak_self: RefCell::new(None),
+            row_focus: Rc::new(RefCell::new(HashMap::new())),
         };
         *weak_slot.borrow_mut() = Some(cx.weak_entity());
         *state.weak_self.borrow_mut() = Some(cx.weak_entity());
@@ -268,10 +270,24 @@ impl Render for TransferListState {
                         .child("Nothing here"),
                 );
             }
+            let disabled_snapshot = self.disabled_items.borrow().clone();
             for item in &visible {
                 let is_marked = marked.contains(item);
                 let weak_row = weak.clone();
                 let item_row = item.clone();
+                let row_disabled = self.disabled.get() || disabled_snapshot.contains(item);
+                let prefix = if from_selected { "sel" } else { "avail" };
+                let row_handle = self
+                    .row_focus
+                    .borrow_mut()
+                    .entry(format!("{prefix}:{item}"))
+                    .or_insert_with(|| cx.focus_handle())
+                    .clone();
+                let visible_key = visible.clone();
+                let handles_key = self.row_focus.clone();
+                let disabled_key = disabled_snapshot.clone();
+                let weak_key = weak_row.clone();
+                let item_key = item_row.clone();
                 let mut row = div()
                     .id(gpui::ElementId::NamedChild(
                         std::sync::Arc::new(gpui::ElementId::View(cx.entity_id())),
@@ -280,6 +296,8 @@ impl Render for TransferListState {
                             if from_selected { "sel" } else { "avail" }
                         )),
                     ))
+                    .track_focus(&row_handle)
+                    .tab_stop(!row_disabled)
                     .px(tokens.spacing(2.5))
                     .py(tokens.spacing(1.5))
                     .cursor(gpui::CursorStyle::PointingHand)
@@ -306,7 +324,58 @@ impl Render for TransferListState {
                             }
                             cx.notify();
                         });
-                    });
+                    })
+                    .on_key_down(
+                        move |event, window, app| match event.keystroke.key.as_str() {
+                            "enter" | "space" => {
+                                let _ = weak_key.update(app, |this, cx| {
+                                    if this.disabled.get()
+                                        || this.disabled_items.borrow().contains(&item_key)
+                                    {
+                                        return;
+                                    }
+                                    let marked = if from_selected {
+                                        &this.marked_selected
+                                    } else {
+                                        &this.marked_available
+                                    };
+                                    let mut set = marked.borrow_mut();
+                                    if set.contains(&item_key) {
+                                        set.remove(&item_key);
+                                    } else {
+                                        set.insert(item_key.clone());
+                                    }
+                                    cx.notify();
+                                });
+                            }
+                            "down" | "up" => {
+                                let down = event.keystroke.key.as_str() == "down";
+                                let enabled: Vec<&String> = visible_key
+                                    .iter()
+                                    .filter(|i| !disabled_key.contains(*i))
+                                    .collect();
+                                let Some(pos) = enabled.iter().position(|i| **i == item_key) else {
+                                    return;
+                                };
+                                let next_pos = if down {
+                                    Some(pos + 1)
+                                } else {
+                                    pos.checked_sub(1)
+                                };
+                                if let Some(&next_item) = next_pos.and_then(|p| enabled.get(p)) {
+                                    let key = format!(
+                                        "{}:{}",
+                                        if from_selected { "sel" } else { "avail" },
+                                        next_item
+                                    );
+                                    if let Some(handle) = handles_key.borrow().get(&key).cloned() {
+                                        handle.focus(window, app);
+                                    }
+                                }
+                            }
+                            _ => {}
+                        },
+                    );
                 if is_marked {
                     row = row.bg(theme.colors.get(SemanticColor::Selection));
                 }

@@ -52,6 +52,7 @@ pub struct TextInputState {
     pub(super) show_counter: bool,
     pub(super) counter_remaining_mode: bool,
     pub(super) counter_warning_threshold: Option<usize>,
+    pub(super) show_clear: bool,
     pub(super) resize_limits: Option<(usize, usize)>,
     pub(super) resize_width: Option<ResizeWidth>,
     pub(super) resize_origin: Option<ResizeOrigin>,
@@ -126,6 +127,7 @@ impl TextInputState {
             show_counter: false,
             counter_remaining_mode: false,
             counter_warning_threshold: None,
+            show_clear: false,
             resize_limits: None,
             resize_width: None,
             resize_origin: None,
@@ -234,6 +236,15 @@ impl TextInputState {
     #[must_use]
     pub fn character_limit(mut self, limit: usize) -> Self {
         self.char_limit = (limit > 0).then_some(limit);
+        self
+    }
+
+    /// Show a clear (×) button at the trailing edge while the
+    /// field has content (hidden when disabled/read-only).
+    /// Clicking clears the text and fires `on_change("")`.
+    #[must_use]
+    pub fn show_clear_button(mut self, show: bool) -> Self {
+        self.show_clear = show;
         self
     }
 

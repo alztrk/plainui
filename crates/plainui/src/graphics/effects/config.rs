@@ -47,8 +47,9 @@ pub struct EffectConfig {
     /// If both inner shadow and glow are set, shadow wins on
     /// every current renderer: the fx uniform carries a single
     /// inner colour/params slot (`inner_kind` 1 = shadow,
-    /// 2 = glow) shared by the DirectX HLSL and Blade/WGSL fx
-    /// shaders, so applying both would need a second uniform
+    /// 2 = glow) shared by the DirectX HLSL fx shader (the only
+    /// vendored fx shader in this tree; no Blade/WGSL fx shader
+    /// is vendored), so applying both would need a second uniform
     /// slot plus scene/window plumbing — not yet implemented
     /// (the glow is not silently substituted; shadow wins).
     pub inner_glow: Option<InnerShadowConfig>,

@@ -11,7 +11,7 @@ workspaces anyway).
 
 GPUI 0.3.0 split the old monolithic crate into a platform-agnostic
 core (`gpui`, vendored here) plus sibling crates for the concrete
-platform and renderer. Two of those siblings are vendored alongside
+platform and renderer. Three of those siblings are vendored alongside
 this core and carry their own PlainUI patches (grep `PlainUI patch`
 in each):
 
@@ -21,6 +21,11 @@ in each):
 - `vendor/gpui_platform_windows` — the Windows platform
   (window, events, IME, DirectWrite, Windows UI Automation
   provider in `src/uia.rs`).
+- `vendor/gpui_platform_apple` — the macOS/Metal platform; its
+  one PlainUI patch adds skip arms for the core's
+  `FxQuads`/`GradientQuads`/`CustomQuads` batches so fx renders
+  as capability-reported unavailable on Metal (see
+  [`../gpui_platform_apple/README-PLAINUI.md`](../gpui_platform_apple/README-PLAINUI.md)).
 
 The remaining siblings (`gpui_platform` selector, `gpui_macros`,
 `scheduler`, `shared_string`, …) stay on crates.io; the root
@@ -36,8 +41,12 @@ Patch policy:
   plain `git log -p vendor/gpui`.
 - Patches are minimal and additive where possible: new public
   `Window` APIs in a `plainui_fx` namespace style, new scene
-  primitive kinds, blade-renderer composite passes. Existing
-  behavior is unchanged when no fx primitives are used.
+  primitive kinds, DirectX fx composite passes. Existing
+  behavior is unchanged when no fx primitives are used. There
+  is currently no vendored Blade renderer: fx capture/composite
+  exists only in the DirectX renderer above, so fx on Linux is
+  capability-reported unavailable (fx batches skipped) until a
+  Blade renderer is vendored and patched.
 - Upstream license: Apache-2.0 (`LICENSE-APACHE`, authors: the
   Zed team). PlainUI's own MIT license does not relicense GPUI.
 - Re-sync procedure: replace contents with a newer crates.io
@@ -48,15 +57,33 @@ Patch policy:
   are not vendored); everything else is byte-identical upstream
   except the documented patch commits.
 
-Patch inventory (each its own `gpui-patch:` commit; grep
-`PlainUI patch` in `src/` for the markers). Items marked
-*(renderer)* live in the vendored `gpui_renderer_d3d11` sibling and
-*(windows)* in `gpui_platform_windows`; the rest are in this core:
+Patch inventory (mostly each its own `gpui-patch:` commit; grep
+`PlainUI patch` in `src/` for the markers. Some patch groups span
+multiple commits, including `rustfmt` follow-up commits and two
+`feat:`-prefixed patch commits — `feat(shader):` multi-texture
+bindings (vendor `CustomQuad` ABI) and `feat(uia):` snapshot
+text/selection/scroll/grid fields). Items marked
+*(renderer)* live in the vendored `gpui_renderer_d3d11` sibling,
+*(windows)* in `gpui_platform_windows`, and *(apple)* in
+`gpui_platform_apple`; the rest are in this core:
 
 - Grid template styles (`Style::grid_template_*`).
-- fx capture/composite (DirectX + Blade), ordered compositing,
-  transformed hit-testing, procedural `GradientQuad`, blur
-  quality modes, inner shadow/glow.
+- fx capture/composite (DirectX only — Windows; no Blade
+  renderer is vendored in this tree, so fx on Linux is
+  capability-reported unavailable until one is vendored/patched),
+  ordered compositing, transformed hit-testing, procedural
+  `GradientQuad`, blur quality modes, inner shadow/glow.
+- SemanticAction / PointerCapture platform inputs:
+  `PlatformInput::SemanticAction`/`PointerCaptureLost` and
+  `SemanticActionRequest`/`SemanticActionKind` in
+  `interactive.rs` (routing), per-window handler registries
+  (`SemanticActionHandler`/`PointerCaptureLostHandler`,
+  `Window::set_semantic_action_handler` /
+  `set_pointer_capture_lost_handler`) and capture APIs
+  (`Window::request_pointer_capture` / `release_pointer_capture`)
+  in `window.rs`, `PlatformWindow::request_pointer_capture` /
+  `release_pointer_capture` traits in `platform.rs`; UIA
+  dispatch routes through semantic actions (no synthetic clicks).
 - Structural generated element ids for id-less elements.
 - Input-modality tracking (`Window::shows_focus_visible`),
   `FocusHandle::focus_id`, `GlobalElementId: Clone`.
@@ -99,7 +126,26 @@ Patch inventory (each its own `gpui-patch:` commit; grep
   facts captured at device creation.
 - *(renderer)* CSS blend modes: `FxCapture.blend_mode` + `FxQuad.pad2`;
   backdrop region copied to the blur texture as `t_blend`,
-  W3C formulas in `fx_quad_fragment` (DirectX only).
+  W3C formulas in `fx_quad_fragment` (DirectX only; no vendored
+  Blade renderer carries them in this tree).
+- *(renderer)* Depth-indexed fx capture targets: `capture_depth`
+  replaces the capturing flag with two window-sized capture/blur
+  level pairs (deeper nesting aliases the deepest level), blur
+  passes region-clamped to the tapped region instead of the whole
+  window, and SRV hazard unbinds (PS/VS sprite SRV slot 0 unbound
+  before rendering into a capture texture and after custom-quad
+  draws).
+- Custom-shader source registry bound at 64 entries (`scene.rs`;
+  re-registered per paint, so the registry cannot grow unbounded).
+- UIA Grid descendant lookup: `GetItem`/`RowCount`/`ContainingGrid`
+  resolved over nested rows (`platform/windows/uia.rs`).
+- macOS `FontRun` literals for the spacing fields
+  (`platform/mac/text_system.rs`; not compiled on Windows).
+- *(apple)* fx/gradient/custom batch skip arms in
+  `metal_renderer.rs`'s draw loop — `FxQuads`/`GradientQuads`/
+  `CustomQuads` are skipped because fx rendering is
+  capability-reported unavailable on Metal (see
+  [`../gpui_platform_apple/README-PLAINUI.md`](../gpui_platform_apple/README-PLAINUI.md)).
 - Negative z-index paint phase: `Style::paint_split` +
   `Interactivity::paint_split` (callback runs pre-background
   and for content); `Div::paint` paints negative-z children

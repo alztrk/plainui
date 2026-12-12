@@ -22,8 +22,11 @@
 //!   output is premultiplied-alpha colour (the fx pipeline's
 //!   blend state is premultiplied).
 //!
-//! Unsupported on Blade/Metal (capability-gated; effects fall
-//! back to the built-in fx path). User shader code is not a
+//! Unsupported outside DirectX/Windows in this tree — Metal
+//! and Blade report custom shaders unavailable (no Blade
+//! renderer is vendored; capability-gated, and effects fall
+//! back to the built-in fx path only where fx is supported).
+//! User shader code is not a
 //! sandbox: it runs with GPU resource access bounded only by the
 //! fixed bindings above.
 

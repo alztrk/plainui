@@ -9,9 +9,11 @@
 //! saturation/contrast grading, tint mixing, procedural grain,
 //! Fresnel-style edge light, a specular sheen, and thickness
 //! edge occlusion. This is deliberately not a blur+opacity
-//! preset: where custom shaders are unsupported (Blade/Metal)
-//! the material degrades to the fx backdrop-blur composition
-//! (Blade) or the translucent tint composition (Metal), and
+//! preset: where custom shaders are unsupported (everywhere
+//! except DirectX/Windows in this tree) the material degrades
+//! to the fx backdrop-blur composition where fx is supported,
+//! or the translucent tint composition where it is not (Metal,
+//! and Blade/Linux where no Blade renderer is vendored), and
 //! [`glass_capabilities`] reports which optical terms actually
 //! render on a given window. Reduced transparency resolves to
 //! an opaque tinted surface with no backdrop sampling.
@@ -809,9 +811,11 @@ pub struct GlassCapabilities {
     /// Full optics (blur + refraction + dispersion + fresnel)
     /// via the built-in custom shader (DirectX).
     pub custom_optics: bool,
-    /// Backdrop blur composition via the fx path (DirectX/Blade).
+    /// Backdrop blur composition via the fx path (DirectX on
+    /// Windows only in this tree; unavailable on Metal/Blade).
     pub backdrop_blur: bool,
-    /// Only the translucent tint composition renders (Metal).
+    /// Only the translucent tint composition renders (Metal,
+    /// and any platform reporting fx unavailable).
     pub tint_only: bool,
 }
 

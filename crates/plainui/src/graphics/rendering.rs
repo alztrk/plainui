@@ -16,14 +16,15 @@
 //!   pipeline and GPU-scaled by the sprite atlas (advanced
 //!   gradients: multi-stop linear, radial, elliptical, conic —
 //!   real pixels in a texture, not per-frame rectangle strips).
-//! - **Vendored-patch fx path** (DirectX + Blade renderers):
+//! - **Vendored-patch fx path** (DirectX renderer, Windows):
 //!   `Window::fx_begin_capture`/`fx_end_capture` capture a
 //!   sub-scene offscreen; `paint_fx_quad` captures a frame region
 //!   (backdrop). Both composite through one fx shader pipeline
 //!   (transform, gaussian blur, colour matrix) — real subtree
 //!   transforms, content/backdrop blur, and colour filters on
-//!   supported renderers; skipped (capability-reported) on
-//!   Metal/test. See `ARCHITECTURE.md` §Native Rendering Engine.
+//!   DirectX/Windows in this tree; skipped (capability-reported)
+//!   on Metal and on Blade/Linux, where no Blade renderer is
+//!   vendored. See `ARCHITECTURE.md` §Native Rendering Engine.
 //!
 //! Resource policy: caches are thread-local and hard-bounded
 //! (LRU eviction). Immutable configs (effects/gradients) are
@@ -130,13 +131,16 @@ pub struct RendererCapabilities {
 
 impl RendererCapabilities {
     /// Capabilities by target platform (window-less estimate):
-    /// fx capture/composite is implemented in the vendored GPUI
-    /// DirectX (Windows) and Blade (Linux/macOS-blade) renderers.
+    /// fx capture/composite, custom shaders and blend modes are
+    /// DirectX/Windows in this tree. Metal and Blade report them
+    /// unavailable (fx batches skipped): no Blade renderer is
+    /// vendored here, so Linux/macOS-blade fx support is not
+    /// claimed until one is vendored and patched.
     #[must_use]
     pub const fn current() -> RendererCapabilities {
-        #[cfg(any(windows, target_os = "linux", target_os = "freebsd"))]
+        #[cfg(windows)]
         let fx = true;
-        #[cfg(not(any(windows, target_os = "linux", target_os = "freebsd")))]
+        #[cfg(not(windows))]
         let fx = false;
         #[cfg(windows)]
         let custom_shader = true;

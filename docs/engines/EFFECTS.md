@@ -22,10 +22,10 @@ The full matrix is in `RENDERING_CAPABILITIES.md`.
 | Solid background / border / radius | Yes | theme-resolved `StyleColor`s |
 | Opacity | Yes | clamped 0..1 at resolve |
 | Paint translation | Yes | element offset at prepaint |
-| Scale / rotation / skew | Yes (fx capture) | vendored-GPUI capture composite on DirectX/Blade; computed-only fallback elsewhere. Affine math (`Transform2D`) also powers inverse hit-testing data |
-| Blur / backdrop blur | Yes (fx capture) | subtree/backdrop captured offscreen and gaussian-blurred in the composite shader (Windows/Linux); quality modes: Low 5-tap, Medium 13-tap, High separable two-pass (Auto picks by radius; `rendering.blur_quality` sets the default); skipped on Metal |
-| Colour filters | Yes (fx capture) | 4x4 colour matrix in the composite shader (deterministic order, see `ColorFilterConfig`); skipped on Metal |
-| Inner shadow / inner glow | Yes (fx capture) | SDF falloff inside the element bounds composited over captured content (`InnerShadowConfig`: colour/blur/offset/intensity); shadow wins when both are set; skipped on Metal |
+| Scale / rotation / skew | Yes (fx capture) | vendored-GPUI capture composite on DirectX (Windows only in this tree); computed-only fallback elsewhere (Metal, and Blade/Linux where no Blade renderer is vendored). Affine math (`Transform2D`) also powers inverse hit-testing data |
+| Blur / backdrop blur | Yes (fx capture) | subtree/backdrop captured offscreen and gaussian-blurred in the composite shader (DirectX/Windows only in this tree); quality modes: Low 5-tap, Medium 13-tap, High separable two-pass (Auto picks by radius; `rendering.blur_quality` sets the default); skipped on Metal/Blade-unavailable platforms |
+| Colour filters | Yes (fx capture) | 4x4 colour matrix in the composite shader (deterministic order, see `ColorFilterConfig`); skipped on Metal/Blade-unavailable platforms |
+| Inner shadow / inner glow | Yes (fx capture) | SDF falloff inside the element bounds composited over captured content (`InnerShadowConfig`: colour/blur/offset/intensity); shadow wins when both are set; skipped on Metal/Blade-unavailable platforms |
 | Custom fragment shader | Yes (DirectX) | user HLSL compiled at runtime, cached by source hash (`ShaderConfig` + `EffectConfig::custom_shader`); skipped on Blade/Metal — see `SHADERS.md` |
 
 ## Quick API
@@ -96,7 +96,9 @@ other spaces/policies (see the routing note below).
 
 Rendering has two real paths:
 
-- **Procedural GPU** (DirectX/Blade): stops are resolved to
+- **Procedural GPU** (DirectX on Windows only in this tree; no
+  Blade renderer is vendored, so other platforms use the texture
+  fallback): stops are resolved to
   OKLCH on the CPU and evaluated in the fragment shader from
   per-instance data (`Window::paint_gradient_quad`) — no
   texture upload, exact at any size, corner-radius SDF clipping.
@@ -168,7 +170,7 @@ remain capability-gated at render.
   glass with backdrop blur, use `GlassConfig` (next bullet).
 - **`GlassConfig`** — structured frosted glass: backdrop blur +
   saturation feed the fx backdrop path (real GPU blur on
-  DirectX/Blade), tint/opacity/radius/border/highlight/shadow
+  DirectX/Windows only in this tree), tint/opacity/radius/border/highlight/shadow
   render everywhere. `GlassConfig::new().backdrop_blur(20.0)
   .to_effect()` is the same config on both paths; only the
   backdrop sampling differs by platform capability.
@@ -194,8 +196,10 @@ element.transform("shifted", TransformConfig::new()
 
 `TransformConfig` translation and opacity render everywhere.
 Scale/rotation/skew render through the vendored fx
-capture/composite path on DirectX/Blade; on unsupported
-renderers (Metal/test) they are computed and reported
+capture/composite path on DirectX (Windows only in this tree);
+on unsupported renderers (Metal/test, and Blade/Linux where no
+Blade renderer is vendored — capability reported unavailable,
+fx batches skipped) they are computed and reported
 (`AnimationHandle::progress()`, `EffectCapabilities::current()`)
 but produce no pixels — query
 `EffectCapabilities::supports_transform(..)` before relying on
@@ -211,7 +215,7 @@ supported would be a fake API, so PlainUI does not do that.
 ```rust
 let caps = EffectCapabilities::current();
 caps.linear_gradient && caps.multiple_shadows; // true on GPUI 0.3.0
-caps.scale || caps.blur || caps.color_filter;  // true where fx is supported (DirectX/Blade); false on Metal/test
+caps.scale || caps.blur || caps.color_filter;  // true where fx is supported (DirectX/Windows in this tree); false on Metal/test/other platforms
 caps.supports_transform(my_transform);
 caps.supports_filter(my_filter);
 ```

@@ -6,10 +6,12 @@
 //! **real everywhere** — linear gradients (two-stop `Background`),
 //! advanced gradient textures, box shadows, opacity, paint
 //! translation, borders/radii. **Real where `Window::fx_supported()`**
-//! (DirectX/Blade): subtree scale/rotation/skew, content blur,
-//! backdrop blur, colour filters — all via capture-and-composite
-//! through the fx shader. **Skipped + reported** elsewhere
-//! (Metal/test): those parts degrade to the translucent/identity
+//! (DirectX on Windows in this tree): subtree
+//! scale/rotation/skew, content blur, backdrop blur, colour
+//! filters — all via capture-and-composite through the fx
+//! shader. **Skipped + reported** elsewhere (Metal/test, and
+//! Blade/Linux where no Blade renderer is vendored): those
+//! parts degrade to the translucent/identity
 //! composition, never a fake look-alike. "Glass" is frosted where
 //! supported and a documented translucent composition where not;
 //! "glow" is layered same-colour shadows. See

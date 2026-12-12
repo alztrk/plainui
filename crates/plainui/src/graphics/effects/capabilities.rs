@@ -75,7 +75,8 @@ impl EffectCapabilities {
     /// Window-aware capabilities: scale/rotation transforms,
     /// procedural radial gradients, blur, backdrop blur and
     /// colour filters follow the window renderer's fx support
-    /// (vendored GPUI DirectX/Blade capture composite, the same
+    /// (vendored GPUI DirectX capture composite on Windows —
+    /// the only vendored fx renderer in this tree — the same
     /// gating `RendererCapabilities::current_for` applies to
     /// `subtree_transform`). On fx-supported windows `EffectView`
     /// composites scale/rotate (and skew) through the capture

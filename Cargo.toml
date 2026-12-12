@@ -60,8 +60,10 @@ gpui_platform_windows = { path = "vendor/gpui_platform_windows", version = "=0.3
 # showed a second registry gpui + platform_windows + renderer), and
 # `gpui_platform::application()` would return the registry gpui's
 # `Application` while PlainUI uses the vendored one. `[patch.crates-io]`
-# redirects every registry edge of the three vendored crates onto the path
-# copies, collapsing the graph to a single gpui (verified with `cargo tree`).
+# redirects every registry edge of the four vendored crates (the gpui core,
+# gpui_renderer_d3d11, gpui_platform_windows and gpui_platform_apple) onto
+# the path copies, collapsing the graph to a single gpui (verified with
+# `cargo tree`).
 [patch.crates-io]
 gpui = { path = "vendor/gpui" }
 gpui_renderer_d3d11 = { path = "vendor/gpui_renderer_d3d11" }

@@ -16,7 +16,9 @@ responsive engines, motion/effects/glass engines, accessibility (Windows UI
 Automation), overlays, DataGrid/charts/rich-text/canvas, seven built-in design
 systems and the recipes gallery all ship in the single `plainui` crate.
 Remaining limits are platform-bound: Linux/macOS bridges are metadata-only
-until verified hosts exist, and Blade capture parity is foundation-only.
+until verified hosts exist, and fx capture/composite is DirectX (Windows)
+only in this tree — no Blade renderer is vendored, so Linux reports fx
+capability unavailable (fx batches skipped) until one is vendored/patched.
 
 The crate is **not yet published to crates.io** (owner gate) — consume it
 from this repository for now. Runtime behaviour is verified manually by the
@@ -84,8 +86,9 @@ public signatures; this guarantees one GPUI version in your dependency graph.
   [`GLASS.md`](docs/engines/GLASS.md)) — multi-stop/radial/conic gradients,
   layered shadows, borders/radii, real GPU blur/backdrop-blur/filters/
   subtree transforms/inner shadows via the vendored GPUI fx capture patch
-  (DirectX/Blade), and optical glass materials — all capability-reported
-  honestly per platform.
+  (DirectX on Windows only in this tree; other platforms report fx
+  unavailable and skip/degrade), and optical glass materials — all
+  capability-reported honestly per platform.
 - **Accessibility** ([`ACCESSIBILITY.md`](docs/components/ACCESSIBILITY.md))
   — typed semantic tree with inspector API, focus scopes/trapping,
   focus-visible indicators, high-contrast/reduced-motion queries; on

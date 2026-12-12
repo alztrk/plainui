@@ -67,10 +67,12 @@ non-finite/negative/out-of-range values; resolving sanitizes
 - **DirectX** (`custom_optics`): the full optical fragment
   runs on the backdrop custom-quad path (see `GPU_ARCHITECTURE.md`
   pipeline notes in ``).
-- **Blade** (`backdrop_blur` only): the fx backdrop-blur
-  composition renders (real blur + tint/border/shadow); the
-  optics terms (refraction/dispersion/Fresnel) do not — custom
-  shaders are unsupported there, never faked.
+- **Blade/Linux** (`tint_only`): no Blade renderer is vendored
+  in this tree, so fx backdrop blur, custom shaders and the
+  optics terms (refraction/dispersion/Fresnel) are
+  capability-reported unavailable (fx batches skipped) and
+  glass degrades to the translucent tint composition — never
+  faked.
 - **Metal** (`tint_only`): the translucent tint composition
   renders over the sharp backdrop.
 

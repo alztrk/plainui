@@ -22,12 +22,15 @@ use crate::tokens::{LineHeight, TextSize, Weight};
 /// Commit handler receiving the new committed text.
 pub type EditableCommitHandler = Rc<dyn Fn(&str, &mut Window, &mut App) + 'static>;
 
+/// Commit validator: `Ok(())` valid, `Err(message)` blocks commit.
+pub(crate) type EditableValidateHandler = Rc<dyn Fn(&str) -> Result<(), String> + 'static>;
+
 struct EditableCore {
     value: RefCell<String>,
     editing: Cell<bool>,
     read_only: Cell<bool>,
     commit_on_blur: Cell<bool>,
-    validate: RefCell<Option<Rc<dyn Fn(&str) -> Result<(), String> + 'static>>>,
+    validate: RefCell<Option<EditableValidateHandler>>,
     error: RefCell<Option<String>>,
     theme: RefCell<Option<Theme>>,
     on_commit: RefCell<Option<EditableCommitHandler>>,

@@ -11,6 +11,10 @@ use crate::theme::Theme;
 use gpui::{AnyElement, AnyView, Entity, IntoElement, Render};
 use std::rc::Rc;
 
+/// Component-state factory: builds a slot element from the
+/// owning component's state snapshot plus the theme.
+pub type SlotStateFactory = Rc<dyn Fn(&SlotContext, &Theme) -> AnyElement>;
+
 /// A named/unnamed content slot (leading, trailing, header,
 /// content, actions, …). Resolve with [`Slot::resolve`] under the
 /// owner's theme scope. `Element` slots are one-shot (consumed by
@@ -33,7 +37,7 @@ pub enum Slot {
     /// Component-state factory: builds content from the owning
     /// component's state snapshot (see [`SlotContext`]) plus the
     /// theme. Only invoked when the owner resolves the slot.
-    StateFactory(Rc<dyn Fn(&SlotContext, &Theme) -> AnyElement>),
+    StateFactory(SlotStateFactory),
 }
 
 /// Component state snapshot passed to state-factory slots.

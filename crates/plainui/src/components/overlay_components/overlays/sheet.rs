@@ -38,7 +38,7 @@ use crate::styling::TokenStyleExt;
 use crate::theme::{Theme, resolve_theme};
 use crate::tokens::Radius;
 use gpui::{
-    AnyElement, App, ElementId, FocusHandle, IntoElement, ParentElement, Styled, Window, div, px,
+    AnyElement, App, ElementId, FocusHandle, IntoElement, ParentElement, Styled, Window, div,
 };
 use std::rc::Rc;
 
@@ -442,8 +442,8 @@ impl IntoElement for Sheet {
         // (Drawer has no top-chrome slot; see module docs).
         let body: Option<AnyElement> = if self.config.show_drag_handle {
             let pill = div()
-                .w(px(48.0))
-                .h(px(5.0))
+                .w(tokens.spacing(12.0))
+                .h(tokens.spacing(1.0))
                 .rounded_token(tokens, Radius::Full)
                 .bg(theme.colors.get(SemanticColor::MutedForeground));
             let mut col = div()

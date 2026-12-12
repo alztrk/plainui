@@ -8,6 +8,7 @@ use super::overlay_layer::{
 };
 use crate::accessibility::{AccessibilityConfig, AccessibilityInfo, SemanticRole};
 use crate::effects::EffectConfig;
+use crate::icons::{Icon, IconKind};
 use crate::interaction::{InteractionExt, InteractionHandlers};
 use crate::motion::{AnimationConfig, AnimationTrigger};
 use crate::overlay::{DismissConfig, DismissReason, OverlayConfig, OverlayKind, OverlayPlacement};
@@ -15,10 +16,10 @@ use crate::semantic::SemanticColor;
 use crate::slots::Slot;
 use crate::styling::TokenStyleExt;
 use crate::theme::{Theme, resolve_theme};
-use crate::tokens::{LineHeight, Radius, ShadowLevel, TextSize, Weight};
+use crate::tokens::{IconSize, LineHeight, Radius, ShadowLevel, TextSize, Weight};
 use gpui::{
-    App, ElementId, FocusHandle, InteractiveElement, IntoElement, ParentElement, Styled, Window,
-    div, px,
+    AnyElement, App, ElementId, FocusHandle, InteractiveElement, IntoElement, ParentElement,
+    StatefulInteractiveElement, Styled, Window, div, px,
 };
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -297,7 +298,7 @@ impl MenuConfig {
         MenuConfig {
             overlay: OverlayConfig::new()
                 .preferred(OverlayPlacement::BottomStart)
-                .gap_px(4.0),
+                .gap_px(8.0),
             dismiss: DismissConfig::new(),
             motion: None,
             effect: None,
@@ -669,21 +670,9 @@ where
         let theme = &ctx.theme;
         let highlight = effective_index(&entries, ctx.menu_index);
         let actions = ctx.actions.clone();
-        let mut col = div()
-            .flex()
-            .flex_col()
-            .w(if parent_actions.is_some() {
-                px(224.0)
-            } else {
-                ctx.trigger_width.unwrap_or(px(224.0))
-            })
-            .p(theme.tokens.spacing(1.0))
-            .rounded_token(&theme.tokens, Radius::Lg)
-            .border_1()
-            .border_color(theme.colors.get(SemanticColor::Border))
-            .bg(theme.colors.get(SemanticColor::SurfaceElevated))
-            .text_color(theme.colors.get(SemanticColor::SurfaceElevatedForeground))
-            .shadow_theme(theme, ShadowLevel::Lg);
+        // Rows accumulate into the scrollable list; the chrome
+        // surface wraps it below (max height + scroll).
+        let mut col = div().flex().flex_col().w_full();
         let mut items = items.borrow_mut();
         for (index, mut item) in items.drain(..).enumerate() {
             match item.kind {
@@ -712,14 +701,41 @@ where
                 }
                 MenuItemKind::Item => {
                     let is_highlighted = index == highlight && !item.disabled;
-                    let glyph: gpui::SharedString = if item.checked == Some(true) {
-                        "✓".into()
+                    let is_expanded = item.submenu.is_some() && ctx.submenu_index == Some(index);
+                    // Check/radio marks as components in the mark
+                    // column (no Circle icon kind exists, so the
+                    // radio mark is a token-sized drawn circle).
+                    let mark_size = theme.tokens.icon_size(IconSize::Sm);
+                    let mark: AnyElement = if item.checked == Some(true) {
+                        Icon::new(IconKind::Check)
+                            .size_px(mark_size)
+                            .into_any_element()
                     } else if item.radio == Some(true) {
-                        "●".into()
+                        div()
+                            .size(mark_size)
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(
+                                div()
+                                    .size(mark_size / 2.0)
+                                    .rounded_token(&theme.tokens, Radius::Full)
+                                    .bg(theme.colors.get(if item.destructive {
+                                        SemanticColor::Destructive
+                                    } else {
+                                        SemanticColor::SurfaceElevatedForeground
+                                    })),
+                            )
+                            .into_any_element()
                     } else if item.radio == Some(false) {
-                        "○".into()
+                        div()
+                            .size(mark_size)
+                            .rounded_token(&theme.tokens, Radius::Full)
+                            .border_1()
+                            .border_color(theme.colors.get(SemanticColor::MutedForeground))
+                            .into_any_element()
                     } else {
-                        "".into()
+                        div().into_any_element()
                     };
                     let mut row = div()
                         .w_full()
@@ -737,7 +753,7 @@ where
                             LineHeight::Snug,
                         )
                         .text_color(if item.disabled {
-                            theme.colors.get(SemanticColor::MutedForeground)
+                            theme.colors.get(SemanticColor::DisabledForeground)
                         } else if item.destructive {
                             theme.colors.get(SemanticColor::Destructive)
                         } else {
@@ -751,12 +767,21 @@ where
                     if is_highlighted {
                         row = row.bg(theme.colors.get(SemanticColor::Muted));
                     }
+                    if is_expanded {
+                        row = row.bg(theme.colors.get(SemanticColor::Selection));
+                    }
                     let mut left = div()
                         .flex()
                         .flex_row()
                         .items_center()
                         .gap(theme.tokens.spacing(2.0))
-                        .child(div().w(theme.tokens.spacing(5.0)).child(glyph));
+                        .child(
+                            div()
+                                .w(theme.tokens.spacing(5.0))
+                                .flex()
+                                .justify_center()
+                                .child(mark),
+                        );
                     if !item.icon.is_empty() {
                         left = left.child(item.icon.resolve(theme));
                     }
@@ -795,7 +820,10 @@ where
                     }
                     let has_submenu = item.submenu.is_some();
                     if has_submenu {
-                        row = row.child(div().child("›"));
+                        row = row.child(
+                            Icon::new(IconKind::ChevronRight)
+                                .size_px(theme.tokens.icon_size(IconSize::Sm)),
+                        );
                     }
                     // Interactions.
                     if item.disabled {
@@ -989,12 +1017,40 @@ where
             // next frame (into_element runs per frame), so drained
             // items are simply dropped here.
         }
-        let mut surface = col;
+        // Chrome surface around the scrollable list: capped at
+        // the viewport height (minus margins) so long menus
+        // scroll instead of clipping at the frame edge. The
+        // scroll handle is the layer runtime's persistent one.
+        let menu_max_h =
+            (ctx.viewport.height - theme.tokens.spacing(8.0)).max(theme.tokens.spacing(24.0));
+        let scroll_key = ctx.scroll_handle.clone();
+        let mut surface = div()
+            .flex()
+            .flex_col()
+            .w(if parent_actions.is_some() {
+                theme.tokens.spacing(56.0)
+            } else {
+                ctx.trigger_width.unwrap_or(theme.tokens.spacing(56.0))
+            })
+            .p(theme.tokens.spacing(1.0))
+            .rounded_token(&theme.tokens, Radius::Lg)
+            .border_1()
+            .border_color(theme.colors.get(SemanticColor::Border))
+            .bg(theme.colors.get(SemanticColor::SurfaceElevated))
+            .text_color(theme.colors.get(SemanticColor::SurfaceElevatedForeground))
+            .shadow_theme(theme, ShadowLevel::Lg)
+            .child(
+                col.id("menu-items")
+                    .max_h(menu_max_h)
+                    .overflow_y_scroll()
+                    .track_scroll(&ctx.scroll_handle),
+            );
         if let Some(handle) = &ctx.focus_handle {
             let entries_key = entries.clone();
             let actions_key = actions.clone();
             let select_key = on_select.clone();
             let typeahead_flag = typeahead_enabled;
+            let scroll_nav = scroll_key.clone();
             surface =
                 surface
                     .track_focus(handle)
@@ -1012,6 +1068,7 @@ where
                                 let next = enabled[(pos + 1) % enabled.len()];
                                 actions_key.set_menu_index(window, next);
                                 actions_key.set_submenu(window, None);
+                                scroll_nav.scroll_to_item(next);
                                 true
                             }
                             "up" | "left" => {
@@ -1019,15 +1076,18 @@ where
                                 let next = enabled[(pos + enabled.len() - 1) % enabled.len()];
                                 actions_key.set_menu_index(window, next);
                                 actions_key.set_submenu(window, None);
+                                scroll_nav.scroll_to_item(next);
                                 true
                             }
                             "home" => {
                                 actions_key.set_menu_index(window, enabled[0]);
+                                scroll_nav.scroll_to_item(enabled[0]);
                                 true
                             }
                             "end" => {
                                 if let Some(last) = enabled.last() {
                                     actions_key.set_menu_index(window, *last);
+                                    scroll_nav.scroll_to_item(*last);
                                 }
                                 true
                             }
@@ -1035,12 +1095,14 @@ where
                                 let pos = enabled.iter().position(|&i| i == current).unwrap_or(0);
                                 let next = enabled[pos.saturating_sub(10)];
                                 actions_key.set_menu_index(window, next);
+                                scroll_nav.scroll_to_item(next);
                                 true
                             }
                             "pagedown" => {
                                 let pos = enabled.iter().position(|&i| i == current).unwrap_or(0);
                                 let next = enabled[(pos + 10).min(enabled.len() - 1)];
                                 actions_key.set_menu_index(window, next);
+                                scroll_nav.scroll_to_item(next);
                                 true
                             }
                             "enter" | "space" => {
@@ -1069,6 +1131,7 @@ where
                                     if let Some(idx) = actions_key.typeahead(window, ch, &labels) {
                                         actions_key.set_menu_index(window, idx);
                                         actions_key.set_submenu(window, None);
+                                        scroll_nav.scroll_to_item(idx);
                                         true
                                     } else {
                                         false

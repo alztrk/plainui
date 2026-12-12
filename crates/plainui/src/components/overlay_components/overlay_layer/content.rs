@@ -7,9 +7,21 @@ use gpui::{
     Position, Size, Style, Window, point, px, size,
 };
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use super::api::*;
+
+// Per-frame recorded toast heights for cumulative corner
+// stacking: keyed by (window, corner, layer generation),
+// filled in stack order during prepaint (a host prepaints its
+// toast layers sequentially, index 0 first), so a later toast
+// offsets by the sum of its predecessors' heights.
+thread_local! {
+    static TOAST_HEIGHTS: RefCell<
+        HashMap<(gpui::WindowId, ToastPosition, u64), Vec<f32>>,
+    > = RefCell::new(HashMap::new());
+}
 
 /// Deferred content element: computes the frame for its mode and
 /// paints content clipped to it (with optional modal backdrop).
@@ -23,6 +35,16 @@ pub(super) struct OverlayContent {
     pub(super) drag_offset: f32,
     pub(super) resize_size: Option<f32>,
     pub(super) direction: crate::text_engine::ParagraphDirection,
+    /// Exit-fade multiplier (same value the panel fades with);
+    /// the backdrop tint/blur follow it so the scrim fades
+    /// together with the panel instead of popping.
+    pub(super) opacity: f32,
+    /// Paint-mask margin reserving room for the surface shadow
+    /// (paint-only; hit-testing uses element hitboxes, and the
+    /// recorded content bounds stay the unexpanded frame).
+    pub(super) shadow_margin: Pixels,
+    /// Corner-stack gap between toasts (spacing token).
+    pub(super) toast_gap: Pixels,
 }
 
 pub(super) struct OverlayContentState {
@@ -40,6 +62,8 @@ impl OverlayContent {
         anchor: Bounds<Pixels>,
         content_size: Size<Pixels>,
         viewport: Bounds<Pixels>,
+        window_id: gpui::WindowId,
+        generation: u64,
     ) -> OverlayFrame {
         // Single placement computation site for anchored layers:
         // mirror Top/Bottom Start/End under a resolved RTL
@@ -129,14 +153,38 @@ impl OverlayContent {
             }
             LayerMode::ToastCorner(position, index) => {
                 let pad = f32::from(self.config.padding);
-                let gap = 8.0f32;
+                let gap = f32::from(self.toast_gap);
                 let width = content_size
                     .width
                     .min((viewport.size.width - px(pad * 2.0)).max(px(0.0)));
                 let height = content_size
                     .height
                     .min((viewport.size.height - px(pad * 2.0)).max(px(0.0)));
-                let stack_offset = px((f32::from(height) + gap) * index as f32);
+                // Cumulative stacking: offset by the recorded
+                // heights of preceding siblings in this corner
+                // (plus one gap each). Falls back to the own-
+                // height estimate when predecessors have not
+                // recorded yet this frame (e.g. reordered paint).
+                let stack_offset = TOAST_HEIGHTS.with(|heights| {
+                    let mut heights = heights.borrow_mut();
+                    if index == 0 {
+                        heights.retain(|(id, pos, _), _| *id != window_id || *pos != position);
+                        heights.insert((window_id, position, generation), vec![f32::from(height)]);
+                        return px(0.0);
+                    }
+                    let key = (window_id, position, generation);
+                    let preceding: Option<f32> = heights
+                        .get(&key)
+                        .filter(|hs| hs.len() >= index)
+                        .map(|hs| hs[..index].iter().sum::<f32>() + gap * index as f32);
+                    let recorded = heights.entry(key).or_default();
+                    if recorded.len() == index {
+                        recorded.push(f32::from(height));
+                    } else if recorded.len() > index {
+                        recorded[index] = f32::from(height);
+                    }
+                    preceding.map_or(px((f32::from(height) + gap) * index as f32), px)
+                });
                 // Toast Start/End are logical: under RTL the
                 // inline-start corner is the physical right.
                 let at_start = position.is_start() ^ resolved.is_rtl();
@@ -226,7 +274,13 @@ impl Element for OverlayContent {
             (true, Some(anchor)) => {
                 let content_size = window.layout_bounds(request_layout.content_layout).size;
                 let viewport = Bounds::new(point(px(0.0), px(0.0)), window.viewport_size());
-                let frame = self.compute_frame(anchor, content_size, viewport);
+                let frame = self.compute_frame(
+                    anchor,
+                    content_size,
+                    viewport,
+                    window.window_handle().window_id(),
+                    crate::lifecycle::current_generation(),
+                );
                 frame.visible.then_some(frame)
             }
             _ => None,
@@ -280,14 +334,34 @@ impl Element for OverlayContent {
                     inner_kind: 0,
                     inner_color: [0.0; 4],
                     inner_params: [0.0; 4],
-                    opacity: 1.0,
+                    opacity: self.opacity.clamp(0.0, 1.0),
                 });
             }
-            window.paint_quad(gpui::fill(viewport, backdrop.tint));
+            let mut tint = backdrop.tint;
+            tint.a *= self.opacity.clamp(0.0, 1.0);
+            window.paint_quad(gpui::fill(viewport, tint));
         }
+        // Expand the paint mask by the shadow reservation so
+        // the surface shadow (blur+offset reaching past the
+        // frame) is not cut at the frame edge. The mask is
+        // paint-only, content position is unchanged, and the
+        // recorded content bounds (hit/hover logic) keep using
+        // the unexpanded frame.
+        let margin = self.shadow_margin;
+        let frame_bounds = frame.bounds();
+        let mask_bounds = Bounds::new(
+            point(
+                frame_bounds.origin.x - margin,
+                frame_bounds.origin.y - margin,
+            ),
+            size(
+                frame_bounds.size.width + margin * 2.0,
+                frame_bounds.size.height + margin * 2.0,
+            ),
+        );
         window.with_content_mask(
             Some(ContentMask {
-                bounds: frame.bounds(),
+                bounds: mask_bounds,
             }),
             |window| {
                 self.content.paint(window, cx);

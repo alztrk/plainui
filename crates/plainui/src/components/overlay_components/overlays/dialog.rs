@@ -70,7 +70,10 @@ impl DialogConfig {
             motion: None,
             exit_animation: None,
             effect: None,
-            max_width: None,
+            // Sane default cap (560px); the center frame still
+            // clamps to the viewport, and small-content dialogs
+            // are unaffected.
+            max_width: Some(560.0),
             max_height: None,
             direction: crate::text_engine::ParagraphDirection::Auto,
         }
@@ -434,10 +437,18 @@ impl Default for Dialog {
     }
 }
 
-pub(super) fn backdrop_spec(config: &DialogConfig) -> Option<BackdropSpec> {
+/// Backdrop for a modal config. The tint is theme-driven:
+/// the `Overlay` semantic role at its own alpha is the
+/// default (the historic `0.55` default alpha selects it);
+/// an explicitly different `backdrop_alpha` overrides the
+/// strength on the role colour.
+pub(super) fn backdrop_spec(theme: &Theme, config: &DialogConfig) -> Option<BackdropSpec> {
     if config.modal || config.backdrop_blur.is_some() {
-        let mut tint = gpui::black();
-        tint.a = config.backdrop_alpha.clamp(0.0, 1.0);
+        const DEFAULT_ALPHA: f32 = 0.55;
+        let mut tint = theme.colors.get(SemanticColor::Overlay);
+        if (config.backdrop_alpha - DEFAULT_ALPHA).abs() > f32::EPSILON {
+            tint.a = config.backdrop_alpha.clamp(0.0, 1.0);
+        }
         Some(BackdropSpec {
             blur_radius: config.backdrop_blur,
             tint,
@@ -471,7 +482,7 @@ impl IntoElement for Dialog {
         let max_h = self.config.max_height;
         let builder: OverlayContentBuilder = Rc::new(move |ctx: &LayerContext| {
             let theme = &ctx.theme;
-            let mut col = surface(theme, Radius::Xl)
+            let mut col = surface_with_shadow(theme, Radius::Xl, crate::tokens::ShadowLevel::Xl)
                 .gap(theme.tokens.spacing(4.0))
                 .p(theme.tokens.spacing(6.0));
             if let Some(w) = max_w {
@@ -550,7 +561,11 @@ impl IntoElement for Dialog {
             // Track the layer container focus so key dispatch
             // (Escape/tab) reaches this layer while open.
             if let Some(handle) = &ctx.focus_handle {
-                col = col.track_focus(handle).tab_stop(true);
+                let ring = theme.colors.get(SemanticColor::FocusRing);
+                col = col
+                    .track_focus(handle)
+                    .tab_stop(true)
+                    .focus_visible(move |style| style.border_color(ring));
             }
             wrap_content(
                 col.into_any_element(),
@@ -586,7 +601,7 @@ impl IntoElement for Dialog {
             self.kind,
             crate::components::overlay_layer::LayerMode::Center,
         )
-        .backdrop(backdrop_spec(&self.config))
+        .backdrop(backdrop_spec(&theme, &self.config))
         .controlled(controlled_open, open_change)
         .direction(self.config.direction)
         .trigger_focus(self.trigger_focus.clone())

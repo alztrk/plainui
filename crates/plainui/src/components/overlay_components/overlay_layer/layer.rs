@@ -46,6 +46,8 @@ pub struct AnchoredLayer {
     pub(super) deferred: Option<AnyElement>,
     pub(super) drag: Option<DragSpec>,
     pub(super) direction: crate::text_engine::ParagraphDirection,
+    pub(super) priority_override: Option<usize>,
+    pub(super) shadow_margin: Option<f32>,
 }
 
 impl AnchoredLayer {
@@ -87,7 +89,24 @@ impl AnchoredLayer {
             deferred: None,
             drag: None,
             direction: crate::text_engine::ParagraphDirection::Auto,
+            priority_override: None,
+            shadow_margin: None,
         }
+    }
+
+    /// Deferred-paint priority override (above the kind map;
+    /// e.g. the command palette ranks above dialogs).
+    pub(crate) fn priority_override(mut self, priority: usize) -> AnchoredLayer {
+        self.priority_override = Some(priority);
+        self
+    }
+
+    /// Paint-mask margin (logical px) reserved around the
+    /// content frame so surface shadows are not clipped at the
+    /// frame edge. Defaults derive from the kind's shadow level.
+    pub(crate) fn shadow_margin_px(mut self, margin: f32) -> AnchoredLayer {
+        self.shadow_margin = Some(margin);
+        self
     }
 
     /// Edge-panel drag-to-dismiss / resize spec (drawers only;
@@ -198,13 +217,34 @@ impl AnchoredLayer {
     }
 
     fn priority(&self) -> usize {
+        if let Some(priority) = self.priority_override {
+            return priority;
+        }
         match self.kind {
-            OverlayKind::Tooltip => 2,
+            // Tooltips must paint above the surface hosting
+            // their trigger (dialog/menu/popover), so they are
+            // topmost.
+            OverlayKind::Tooltip => 9,
             OverlayKind::Anchored | OverlayKind::HoverCard => 3,
             OverlayKind::Menu => 4,
             OverlayKind::Drawer => 5,
             OverlayKind::ModalDialog | OverlayKind::AlertDialog => 6,
             OverlayKind::Notification => 7,
+        }
+    }
+
+    /// Shadow reservation around the frame (blur + offset +
+    /// spread of the kind's shadow level, rounded up): menus/
+    /// popovers Lg, dialogs/drawers Xl, toasts TwoXl.
+    fn shadow_margin(&self) -> f32 {
+        if let Some(margin) = self.shadow_margin {
+            return margin;
+        }
+        match self.kind {
+            OverlayKind::Tooltip => 20.0,
+            OverlayKind::Anchored | OverlayKind::HoverCard | OverlayKind::Menu => 40.0,
+            OverlayKind::Drawer | OverlayKind::ModalDialog | OverlayKind::AlertDialog => 64.0,
+            OverlayKind::Notification => 104.0,
         }
     }
 }
@@ -247,7 +287,15 @@ impl Element for AnchoredLayer {
                 },
             );
         }
-        let (rt_open, menu_index, submenu_index, closing_opacity, drag_offset_now, resize_now) = {
+        let (
+            rt_open,
+            menu_index,
+            submenu_index,
+            closing_opacity,
+            drag_offset_now,
+            resize_now,
+            scroll_handle_now,
+        ) = {
             let state = self.runtime.borrow();
             self.shared = state.shared.clone();
             if self.kind == OverlayKind::Menu {
@@ -276,6 +324,7 @@ impl Element for AnchoredLayer {
                 opacity,
                 state.drag_offset,
                 state.resize_size,
+                state.scroll_handle.clone(),
             )
         };
         let effective_open = self.controlled_open.unwrap_or(rt_open);
@@ -320,7 +369,10 @@ impl Element for AnchoredLayer {
                 focus_handle: self.menu_focus.clone(),
                 drag_offset: drag_offset_now,
                 resize_size: resize_now,
+                viewport: window.viewport_size(),
+                scroll_handle: scroll_handle_now,
             };
+            let toast_gap = ctx.theme.tokens.spacing(2.0);
             let content = (self.builder)(&ctx);
             let mut deferred = gpui::deferred(OverlayContent {
                 content,
@@ -332,6 +384,9 @@ impl Element for AnchoredLayer {
                 drag_offset: drag_offset_now,
                 resize_size: resize_now,
                 direction: self.direction,
+                opacity: closing_opacity,
+                shadow_margin: px(self.shadow_margin()),
+                toast_gap,
             })
             .with_priority(self.priority())
             .into_any_element();
@@ -862,6 +917,9 @@ impl Element for AnchoredLayer {
             let actions = actions.clone();
             let hitbox = hitbox.clone();
             let trigger_focus = self.trigger_focus.clone();
+            let anchor_offset = crate::theme::resolve_theme(self.theme.clone())
+                .tokens
+                .spacing(2.0);
             window.on_key_event(move |event: &gpui::KeyDownEvent, phase, window, cx| {
                 if phase != gpui::DispatchPhase::Bubble {
                     return;
@@ -878,7 +936,11 @@ impl Element for AnchoredLayer {
                     return;
                 }
                 let origin = hitbox.bounds.origin;
-                actions.set_anchor_point(window, cx, point(origin.x + px(8.0), origin.y + px(8.0)));
+                actions.set_anchor_point(
+                    window,
+                    cx,
+                    point(origin.x + anchor_offset, origin.y + anchor_offset),
+                );
                 cx.stop_propagation();
             });
         }

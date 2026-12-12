@@ -13,7 +13,8 @@
 //! root rather than an owned listbox container.
 
 use crate::components::overlay_layer::{
-    AnchoredLayer, LayerContext, OpenChangeHandler, OverlayContentBuilder, TriggerMode,
+    AnchoredLayer, BackdropSpec, LayerContext, OpenChangeHandler, OverlayContentBuilder,
+    TriggerMode,
 };
 use crate::overlay::{DismissReason, OverlayKind};
 use crate::semantic::SemanticColor;
@@ -567,10 +568,24 @@ impl IntoElement for CommandPalette {
                 .filter(|item| palette_matches(&query_text, item))
                 .collect();
             let sel = selected.get().min(filtered.len().saturating_sub(1));
+            // Width: token cap (520px at the default spacing
+            // unit), shrunk to the viewport so small windows
+            // never clip the right edge.
+            let palette_w = tokens
+                .spacing(130.0)
+                .min((ctx.viewport.width - tokens.spacing(8.0)).max(px(0.0)));
+            // Scrollable results by default (layer runtime
+            // handle); the opt-in `scrollable_results` handle
+            // wins when provided.
+            let default_results_h = (ctx.viewport.height * 0.6).max(tokens.spacing(24.0));
+            let effective_results = results
+                .clone()
+                .or_else(|| Some((ctx.scroll_handle.clone(), default_results_h)));
             let mut col = div()
                 .flex()
                 .flex_col()
-                .w(px(520.0))
+                .w(palette_w)
+                .max_w(tokens.spacing(130.0))
                 .gap(tokens.spacing(2.0))
                 .p(tokens.spacing(3.0))
                 .rounded_token(tokens, Radius::Lg)
@@ -578,11 +593,11 @@ impl IntoElement for CommandPalette {
                 .border_color(theme.colors.get(SemanticColor::Border))
                 .bg(theme.colors.get(SemanticColor::SurfaceElevated))
                 .text_color(theme.colors.get(SemanticColor::SurfaceElevatedForeground))
-                .shadow_theme(theme, crate::tokens::ShadowLevel::Lg);
+                .shadow_theme(theme, crate::tokens::ShadowLevel::Xl);
             // Search row (single-line engine: insert/backspace/arrows).
             let input_query = query.clone();
             let input_selected = selected.clone();
-            let input_results = results.clone();
+            let input_results = effective_results.clone();
             let input_items = items.clone();
             let input_on_select = on_select.clone();
             let input_actions = ctx.actions.clone();
@@ -595,19 +610,49 @@ impl IntoElement for CommandPalette {
                 .py(tokens.spacing(2.0))
                 .rounded_token(tokens, Radius::Md)
                 .border_1()
-                .border_color(theme.colors.get(SemanticColor::Border))
-                .bg(theme.colors.get(SemanticColor::Surface));
+                // Modal-open palette is always focused: the
+                // input row carries the focus-ring border and
+                // the matching surface foreground.
+                .border_color(theme.colors.get(SemanticColor::FocusRing))
+                .bg(theme.colors.get(SemanticColor::Surface))
+                .text_color(theme.colors.get(SemanticColor::SurfaceForeground));
             if let Some(handle) = &focus_handle {
                 input_row = input_row.track_focus(handle).tab_stop(true);
             }
+            // Query text with a visible caret at the engine
+            // cursor (selection start): before-text, a 1.5px
+            // caret bar, after-text. Shaping stays with the
+            // normal text path; only the split point is engine
+            // state.
+            let caret_at = query.borrow().selected_range().start.min(query_text.len());
+            let caret_at = (0..=caret_at)
+                .rev()
+                .find(|&i| query_text.is_char_boundary(i))
+                .unwrap_or(0);
+            let (before, after) = query_text.split_at(caret_at);
+            let caret = div()
+                .w(px(1.5))
+                .h(tokens.spacing(5.0))
+                .bg(theme.colors.get(SemanticColor::SurfaceForeground));
             let display = if query_text.is_empty() {
                 let muted = theme.colors.get(SemanticColor::MutedForeground);
                 div()
-                    .text_color(muted)
-                    .child(placeholder.clone())
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(tokens.spacing(1.0))
+                    .child(caret)
+                    .child(div().text_color(muted).child(placeholder.clone()))
                     .into_any_element()
             } else {
-                div().child(query_text.clone()).into_any_element()
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .child(before.to_string())
+                    .child(caret)
+                    .child(after.to_string())
+                    .into_any_element()
             };
             input_row =
                 input_row
@@ -759,7 +804,7 @@ impl IntoElement for CommandPalette {
                     row_semantic,
                 ));
             }
-            col = if let Some((handle, height)) = &results {
+            col = if let Some((handle, height)) = &effective_results {
                 col.child(
                     list.id("palette-results")
                         .max_h(*height)
@@ -817,9 +862,26 @@ impl IntoElement for CommandPalette {
             TriggerMode::Click
         })
         .trigger_focus(self.focus_handle.clone())
+        .focus_handles(
+            self.focus_handle
+                .clone()
+                .map_or_else(Vec::new, |handle| vec![handle]),
+        )
         .id_hint(self.identity.clone())
         .theme(self.theme.clone())
         .stack_name("command-palette")
+        // Modal like Dialog: theme scrim (fades with the
+        // panel), focus trap, and deferred priority above
+        // dialogs so a palette opened over a dialog paints
+        // (and reads) on top.
+        .backdrop(Some(BackdropSpec {
+            blur_radius: None,
+            tint: theme.colors.get(SemanticColor::Overlay),
+        }))
+        .modal(true)
+        .trap(crate::focus::FocusTrapConfig::new())
+        .priority_override(8)
+        .shadow_margin_px(64.0)
         .exit_duration(std::time::Duration::from_millis(120));
         let motion_cfg = self.motion;
         let effect_cfg = self.effect;

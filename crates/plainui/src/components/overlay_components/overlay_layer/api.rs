@@ -228,6 +228,12 @@ pub struct LayerContext {
     /// Edge-panel resize thickness override (logical px), when a
     /// resize drag is active or has settled on a new size.
     pub resize_size: Option<f32>,
+    /// Viewport size this frame (for viewport-relative caps such
+    /// as menu/palette max heights and widths).
+    pub viewport: gpui::Size<Pixels>,
+    /// Persistent per-layer scroll handle (menus, palette
+    /// results): the offset survives surface rebuilds.
+    pub scroll_handle: gpui::ScrollHandle,
 }
 
 /// Actions bound to one layer instance (gid-captured; usable from

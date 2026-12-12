@@ -7,12 +7,13 @@ use crate::components::overlay_layer::{
 use crate::effects::EffectConfig;
 use crate::motion::AnimationConfig;
 use crate::overlay::{DismissConfig, DismissReason, OverlayConfig, OverlayKind};
+use crate::semantic::SemanticColor;
 use crate::slots::Slot;
 use crate::theme::Theme;
 use crate::tokens::Radius;
 use gpui::{
-    App, ElementId, FocusHandle, InteractiveElement, IntoElement, ParentElement, Styled, Window,
-    div, px,
+    AbsoluteLength, App, ElementId, FocusHandle, InteractiveElement, IntoElement, ParentElement,
+    Styled, Window, div, px,
 };
 use std::rc::Rc;
 use std::time::Duration;
@@ -457,9 +458,39 @@ impl IntoElement for Drawer {
         let effect_cfg = self.config.effect.as_deref().copied();
         let builder: OverlayContentBuilder = Rc::new(move |ctx: &LayerContext| {
             let theme = &ctx.theme;
-            let mut col = surface(theme, Radius::None)
+            let mut col = surface_with_shadow(theme, Radius::None, crate::tokens::ShadowLevel::Xl)
                 .gap(theme.tokens.spacing(3.0))
                 .p(theme.tokens.spacing(4.0));
+            // Edge chrome: radius only on the free (trailing)
+            // corners, border only on non-attached edges (the
+            // attached edge sits on the viewport edge).
+            {
+                let md = AbsoluteLength::Pixels(theme.tokens.radius(Radius::Md));
+                let zero = AbsoluteLength::Pixels(px(0.0));
+                let style = col.style();
+                match side {
+                    EdgeSide::Bottom => {
+                        style.corner_radii.top_left = Some(md);
+                        style.corner_radii.top_right = Some(md);
+                        style.border_widths.bottom = Some(zero);
+                    }
+                    EdgeSide::Top => {
+                        style.corner_radii.bottom_left = Some(md);
+                        style.corner_radii.bottom_right = Some(md);
+                        style.border_widths.top = Some(zero);
+                    }
+                    EdgeSide::Left => {
+                        style.corner_radii.top_right = Some(md);
+                        style.corner_radii.bottom_right = Some(md);
+                        style.border_widths.left = Some(zero);
+                    }
+                    EdgeSide::Right => {
+                        style.corner_radii.top_left = Some(md);
+                        style.corner_radii.bottom_left = Some(md);
+                        style.border_widths.right = Some(zero);
+                    }
+                }
+            }
             match side {
                 EdgeSide::Left | EdgeSide::Right => {
                     // Fill the edge frame's height (viewport height),
@@ -507,7 +538,11 @@ impl IntoElement for Drawer {
                 col = col.child(footer);
             }
             if let Some(handle) = &ctx.focus_handle {
-                col = col.track_focus(handle).tab_stop(true);
+                let ring = theme.colors.get(SemanticColor::FocusRing);
+                col = col
+                    .track_focus(handle)
+                    .tab_stop(true)
+                    .focus_visible(move |style| style.border_color(ring));
             }
             wrap_content(
                 col.into_any_element(),
@@ -517,11 +552,15 @@ impl IntoElement for Drawer {
                 ctx.opacity,
             )
         });
+        // Non-modal drawers/sheets get no scrim (only modal or
+        // an explicit blur request paints one).
         let dialog_cfg = DialogConfig {
+            modal: self.config.modal,
             backdrop_blur: self.config.backdrop_blur,
             backdrop_alpha: self.config.backdrop_alpha,
             ..DialogConfig::new()
         };
+        let backdrop_theme = crate::theme::resolve_theme(self.theme.clone());
         let exit = motion_cfg
             .and_then(crate::motion::AnimationConfig::total_duration)
             .unwrap_or(Duration::from_millis(150));
@@ -545,7 +584,7 @@ impl IntoElement for Drawer {
             OverlayKind::Drawer,
             crate::components::overlay_layer::LayerMode::Edge(side),
         )
-        .backdrop(backdrop_spec(&dialog_cfg))
+        .backdrop(backdrop_spec(&backdrop_theme, &dialog_cfg))
         .controlled(controlled_open, open_change)
         .direction(self.config.direction)
         .trigger_focus(self.trigger_focus.clone())

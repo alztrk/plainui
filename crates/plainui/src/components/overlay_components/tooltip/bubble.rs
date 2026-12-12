@@ -2,8 +2,8 @@
 
 use crate::overlay::{OverlayConfig, OverlayFrame, compute_overlay};
 use gpui::{
-    AnyElement, App, Bounds, ContentMask, Display, Element, ElementId, GlobalElementId,
-    InspectorElementId, LayoutId, Pixels, Position, Style, Window, point, px,
+    AnyElement, App, Bounds, ContentMask, Display, Element, ElementId, GlobalElementId, Hsla,
+    InspectorElementId, LayoutId, PathBuilder, Pixels, Position, Style, Window, point, px,
 };
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -20,6 +20,8 @@ pub(super) struct OverlayBubble {
     pub(super) config: OverlayConfig,
     pub(super) direction: crate::text_engine::ParagraphDirection,
     pub(super) shared: Rc<RefCell<TooltipShared>>,
+    /// Bubble background colour for the placement arrow.
+    pub(super) arrow_color: Hsla,
 }
 
 pub(super) struct OverlayBubbleState {
@@ -116,18 +118,89 @@ impl Element for OverlayBubble {
         cx: &mut App,
     ) {
         if let Some(frame) = prepaint.frame {
-            // Clip to the engine-computed frame: the size budget is
-            // applied in this same frame (no one-frame-late layout
-            // constraint, no overflow past the viewport, and the
-            // engine already guarantees no trigger overlap).
+            // Arrow on the trigger-facing edge, centred on the
+            // bubble edge (painted under the bubble so the base
+            // half is covered by the bubble background).
+            paint_arrow(window, frame, self.arrow_color);
+            // Clip to the engine-computed frame expanded by the
+            // Md shadow reservation so the soft shadow edge is
+            // not cut at the frame edge (paint-only mask; the
+            // frame size budget is unchanged).
+            let frame_bounds = frame.bounds();
+            let margin = px(20.0);
+            let mask_bounds = Bounds::new(
+                point(
+                    frame_bounds.origin.x - margin,
+                    frame_bounds.origin.y - margin,
+                ),
+                gpui::size(
+                    frame_bounds.size.width + margin * 2.0,
+                    frame_bounds.size.height + margin * 2.0,
+                ),
+            );
             window.with_content_mask(
                 Some(ContentMask {
-                    bounds: frame.bounds(),
+                    bounds: mask_bounds,
                 }),
                 |window| {
                     self.content.paint(window, cx);
                 },
             );
         }
+    }
+}
+
+/// Small triangle on the placement-facing edge of the bubble
+/// (centred on that edge), pointing toward the trigger.
+fn paint_arrow(window: &mut Window, frame: OverlayFrame, color: Hsla) {
+    use crate::overlay::OverlayPlacement;
+    let bounds = frame.bounds();
+    let half_base = px(5.0);
+    let reach = px(6.0);
+    let (tip, base_a, base_b) = match frame.placement {
+        // Bubble below the trigger: arrow on its top edge.
+        OverlayPlacement::Bottom | OverlayPlacement::BottomStart | OverlayPlacement::BottomEnd => {
+            let cx = bounds.origin.x + bounds.size.width / 2.0;
+            (
+                point(cx, bounds.origin.y - reach),
+                point(cx - half_base, bounds.origin.y + px(1.0)),
+                point(cx + half_base, bounds.origin.y + px(1.0)),
+            )
+        }
+        // Bubble above the trigger: arrow on its bottom edge.
+        OverlayPlacement::Top | OverlayPlacement::TopStart | OverlayPlacement::TopEnd => {
+            let cx = bounds.origin.x + bounds.size.width / 2.0;
+            (
+                point(cx, bounds.bottom() + reach),
+                point(cx - half_base, bounds.bottom() - px(1.0)),
+                point(cx + half_base, bounds.bottom() - px(1.0)),
+            )
+        }
+        // Bubble left of the trigger: arrow on its right edge.
+        OverlayPlacement::Left | OverlayPlacement::LeftStart | OverlayPlacement::LeftEnd => {
+            let cy = bounds.origin.y + bounds.size.height / 2.0;
+            (
+                point(bounds.right() + reach, cy),
+                point(bounds.right() - px(1.0), cy - half_base),
+                point(bounds.right() - px(1.0), cy + half_base),
+            )
+        }
+        // Bubble right of the trigger: arrow on its left edge.
+        OverlayPlacement::Right | OverlayPlacement::RightStart | OverlayPlacement::RightEnd => {
+            let cy = bounds.origin.y + bounds.size.height / 2.0;
+            (
+                point(bounds.origin.x - reach, cy),
+                point(bounds.origin.x + px(1.0), cy - half_base),
+                point(bounds.origin.x + px(1.0), cy + half_base),
+            )
+        }
+    };
+    let mut builder = PathBuilder::fill();
+    builder.move_to(base_a);
+    builder.line_to(tip);
+    builder.line_to(base_b);
+    builder.close();
+    if let Ok(path) = builder.build() {
+        window.paint_path(path, color);
     }
 }

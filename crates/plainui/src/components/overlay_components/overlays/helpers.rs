@@ -256,7 +256,15 @@ impl PopoverConfig {
     }
 }
 
+/// Shared floating-surface chrome. Shadow level follows the
+/// token hierarchy: menus/popovers `Lg`, dialogs/drawers/
+/// sheets/palette `Xl` (toasts pass `TwoXl` at their own
+/// surface).
 pub(super) fn surface(theme: &Theme, radius: Radius) -> Div {
+    surface_with_shadow(theme, radius, ShadowLevel::Lg)
+}
+
+pub(super) fn surface_with_shadow(theme: &Theme, radius: Radius, level: ShadowLevel) -> Div {
     div()
         .flex()
         .flex_col()
@@ -265,7 +273,7 @@ pub(super) fn surface(theme: &Theme, radius: Radius) -> Div {
         .border_color(theme.colors.get(SemanticColor::Border))
         .bg(theme.colors.get(SemanticColor::SurfaceElevated))
         .text_color(theme.colors.get(SemanticColor::SurfaceElevatedForeground))
-        .shadow_theme(theme, ShadowLevel::Lg)
+        .shadow_theme(theme, level)
 }
 
 #[allow(clippy::large_types_passed_by_value)] // effect is forwarded by value to wrap_config_motion_effect

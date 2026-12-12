@@ -41,6 +41,11 @@ pub(super) struct OverlayRuntime {
     pub(super) resize_start: Option<Point<Pixels>>,
     pub(super) resize_base: f32,
     pub(super) resize_size: Option<f32>,
+    /// Persistent scroll handle for scrollable surface content
+    /// (menus, palette results). Owned by the per-element
+    /// runtime so the offset survives rebuilds without keyed
+    /// window state or a caller-supplied handle.
+    pub(super) scroll_handle: gpui::ScrollHandle,
 }
 
 pub(super) struct AdvanceOutcome {

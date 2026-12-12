@@ -19,7 +19,7 @@ use crate::tokens::{LineHeight, Radius, ShadowLevel, TextSize, Weight};
 use gpui::{
     AnyElement, App, Bounds, Display, Element, ElementId, GlobalElementId, Hsla,
     InspectorElementId, IntoElement, LayoutId, ParentElement, Pixels, Position, Style, Styled,
-    Window, WindowId, div, px,
+    Window, WindowId, div,
 };
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -63,6 +63,20 @@ impl ToastVariant {
             ToastVariant::Warning => theme.colors.get(SemanticColor::Warning),
             ToastVariant::Error => theme.colors.get(SemanticColor::Destructive),
             ToastVariant::Info | ToastVariant::Loading => theme.colors.get(SemanticColor::Primary),
+        }
+    }
+
+    /// Foreground paired with the badge background above
+    /// (matching `*Foreground` roles per variant).
+    fn foreground(self, theme: &Theme) -> Hsla {
+        match self {
+            ToastVariant::Default => theme.colors.get(SemanticColor::Background),
+            ToastVariant::Success => theme.colors.get(SemanticColor::SuccessForeground),
+            ToastVariant::Warning => theme.colors.get(SemanticColor::WarningForeground),
+            ToastVariant::Error => theme.colors.get(SemanticColor::DestructiveForeground),
+            ToastVariant::Info | ToastVariant::Loading => {
+                theme.colors.get(SemanticColor::PrimaryForeground)
+            }
         }
     }
 }
@@ -501,15 +515,15 @@ fn build_toast_layer(
             .flex_row()
             .items_start()
             .gap(theme.tokens.spacing(3.0))
-            .min_w(px(240.0))
-            .max_w(px(420.0))
+            .min_w(theme.tokens.spacing(60.0))
+            .max_w(theme.tokens.spacing(105.0))
             .p(theme.tokens.spacing(3.0))
             .rounded_token(&theme.tokens, Radius::Lg)
             .border_1()
             .border_color(theme.colors.get(SemanticColor::Border))
             .bg(theme.colors.get(SemanticColor::SurfaceElevated))
             .text_color(theme.colors.get(SemanticColor::SurfaceElevatedForeground))
-            .shadow_theme(theme, ShadowLevel::Lg);
+            .shadow_theme(theme, ShadowLevel::TwoXl);
         row = row.child(
             div()
                 .flex()
@@ -519,7 +533,7 @@ fn build_toast_layer(
                 .h(theme.tokens.spacing(6.0))
                 .rounded_token(&theme.tokens, Radius::Full)
                 .bg(data.variant.color(theme))
-                .text_color(theme.colors.get(SemanticColor::PrimaryForeground))
+                .text_color(data.variant.foreground(theme))
                 .child(data.variant.glyph()),
         );
         let mut text_col = div()

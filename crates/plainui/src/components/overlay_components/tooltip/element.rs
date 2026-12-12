@@ -105,8 +105,21 @@ impl IntoElement for Tooltip {
                     .downcast_mut::<crate::accessibility::AccessibleElement>()
                     .is_some();
                 (
+                    // Element content gets the same bubble chrome
+                    // as the text path (bg/border-less pill,
+                    // padding, shadow, max width), preserving
+                    // the inner markup.
                     div()
                         .debug_selector(|| "plainui-tooltip-bubble".to_string())
+                        .flex()
+                        .flex_col()
+                        .max_w(tokens.spacing(64.0))
+                        .px(tokens.spacing(2.0))
+                        .py(tokens.spacing(1.0))
+                        .rounded_token(tokens, Radius::Sm)
+                        .bg(theme.colors.get(SemanticColor::Foreground))
+                        .text_color(theme.colors.get(SemanticColor::Background))
+                        .shadow_theme(&theme, crate::tokens::ShadowLevel::Md)
                         .child(content)
                         .into_any_element(),
                     None,
@@ -129,8 +142,10 @@ impl IntoElement for Tooltip {
             config,
             direction: self.direction,
             shared: shared.clone(),
+            arrow_color: theme.colors.get(SemanticColor::Foreground),
         })
-        .with_priority(2)
+        // Topmost: above dialogs/menus hosting the trigger.
+        .with_priority(9)
         .into_any_element();
 
         TooltipLayer {

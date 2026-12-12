@@ -1516,9 +1516,17 @@ impl Showcase {
             .child(body)
     }
 
+    /// `section` with the body wrapped in the `preview` frame.
+    /// Heading treatment is identical to `section` (delegates to it);
+    /// the framed variant differs only by the preview frame.
+    pub(crate) fn section_framed(&self, title: &str, body: impl IntoElement) -> Div {
+        self.section(title, self.preview(body))
+    }
+
     pub(crate) fn preview(&self, body: impl IntoElement) -> Div {
         let theme = &self.theme;
         div()
+            .min_w_0()
             .max_w_full()
             .p(theme.tokens.spacing(6.0))
             .rounded_token(&theme.tokens, plainui::tokens::Radius::Xl)

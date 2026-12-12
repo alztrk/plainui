@@ -25,7 +25,7 @@ impl Showcase {
             .flex()
             .flex_col()
             .gap(theme.tokens.spacing(6.0))
-            .child(self.section(
+            .child(self.section_framed(
                 "Button events (click / enter / leave / focus / blur / keys)",
                 div()
                     .flex()
@@ -75,7 +75,7 @@ impl Showcase {
                             }),
                     ),
             ))
-            .child(self.section(
+            .child(self.section_framed(
                 "Uncontrolled slider (shared handle)",
                 div()
                     .flex()
@@ -107,7 +107,7 @@ impl Showcase {
             .flex()
             .flex_col()
             .gap(theme.tokens.spacing(6.0))
-            .child(self.section(
+            .child(self.section_framed(
                 "Lengths (rem / auto) & logical properties",
                 div()
                     .flex()
@@ -161,7 +161,7 @@ impl Showcase {
                             .child("+1"),
                     ),
             ))
-            .child(self.section(
+            .child(self.section_framed(
                 "Typography utilities (transform, clamp, nowrap)",
                 div()
                     .flex()
@@ -203,7 +203,7 @@ impl Showcase {
                         "main",
                     ),
             ))
-            .child(self.section(
+            .child(self.section_framed(
                 "Flex child ordering",
                 div()
                     .flex()
@@ -358,7 +358,7 @@ impl Showcase {
                             }),
                     ),
             ))
-            .child(self.section(
+            .child(self.section_framed(
                 "Viewport + container units",
                 div()
                     .flex()
@@ -450,7 +450,7 @@ impl Showcase {
                             .child(div().flex().items_center().justify_center().h(px(36.0)).child("B")),
                     ),
             ))
-            .child(self.section(
+            .child(self.section_framed(
                 "Typography (spacing, shadow, whitespace)",
                 div()
                     .flex()
@@ -515,7 +515,7 @@ impl Showcase {
                             .child(div().child("overlay — pointer-events: none")),
                     ),
             ))
-            .child(self.section(
+            .child(self.section_framed(
                 "Peer state + structural selectors + focus-within",
                 div()
                     .flex()
@@ -714,7 +714,7 @@ impl Showcase {
                 ),
             )
             .child(
-                self.section(
+                self.section_framed(
                     "Custom toggle (ToggleBehavior + custom rendering)",
                     div()
                         .flex()
@@ -761,7 +761,7 @@ impl Showcase {
                 ),
             )
             .child(
-                self.section(
+                self.section_framed(
                     "Custom selection group (SelectionBehavior)",
                     div()
                         .flex()
@@ -807,7 +807,7 @@ impl Showcase {
                 ),
             )
             .child(
-                self.section(
+                self.section_framed(
                     "Expandable panel (ExpandableBehavior)",
                     div()
                         .flex()
@@ -846,7 +846,7 @@ impl Showcase {
                 ),
             )
             .child(
-                self.section(
+                self.section_framed(
                     "Custom range (RangeBehavior + Slider)",
                     div()
                         .flex()
@@ -908,7 +908,7 @@ impl Showcase {
                 ),
             )
             .child(
-                self.section(
+                self.section_framed(
                     "BehaviorPreset-driven toggle (preset -> ToggleBehavior)",
                     div()
                         .flex()
@@ -962,7 +962,7 @@ impl Showcase {
                 ),
             )
             .child(
-                self.section(
+                self.section_framed(
                     "Custom editable (TextEditingEngine + public IME, no TextInput inside)",
                     div()
                         .flex()
@@ -976,7 +976,7 @@ impl Showcase {
                 ),
             )
             .child(
-                self.section(
+                self.section_framed(
                     "Same behaviour, different presentations",
                     div()
                         .flex()
@@ -1088,7 +1088,7 @@ impl Showcase {
             .flex_col()
             .gap(theme.tokens.spacing(6.0))
             .child(
-                self.section(
+                self.section_framed(
                     "Signal + derived signal",
                     div()
                         .flex()
@@ -1134,7 +1134,7 @@ impl Showcase {
                 ),
             )
             .child(
-                self.section(
+                self.section_framed(
                     "Form (validated fields bound to text inputs)",
                     div()
                         .flex()
@@ -1207,7 +1207,7 @@ impl Showcase {
             .flex_col()
             .gap(theme.tokens.spacing(6.0))
             .child(
-                self.section(
+                self.section_framed(
                     "Command buttons (click, semantic Invoke, or keys Ctrl+I / Ctrl+D / Ctrl+0)",
                     div()
                         .flex()
@@ -1221,7 +1221,7 @@ impl Showcase {
                 ),
             )
             .child(
-                self.section(
+                self.section_framed(
                     "Fuzzy palette (registry.query over title/id/category)",
                     div()
                         .flex()
@@ -1303,7 +1303,7 @@ impl Showcase {
             .flex_col()
             .gap(theme.tokens.spacing(6.0))
             .child(
-                self.section(
+                self.section_framed(
                     "Router state",
                     div()
                         .flex()
@@ -1343,7 +1343,7 @@ impl Showcase {
                 ),
             )
             .child(
-                self.section(
+                self.section_framed(
                     "Guard (/admin blocked unless allowed)",
                     div()
                         .flex()
@@ -1480,7 +1480,7 @@ impl Showcase {
             .flex_col()
             .gap(theme.tokens.spacing(6.0))
             .child(
-                self.section(
+                self.section_framed(
                     "Asset chain (embedded → memory, first hit wins)",
                     div()
                         .flex()
@@ -1501,7 +1501,7 @@ impl Showcase {
                 ),
             )
             .child(
-                self.section(
+                self.section_framed(
                     "i18n (string-table fallback, plurals, grouped numbers)",
                     div()
                         .flex()
@@ -1546,7 +1546,7 @@ impl Showcase {
                 ),
             )
             .child(
-                self.section(
+                self.section_framed(
                     "Perf sampling (bounded ring, explicit measure)",
                     div()
                         .flex()
@@ -1758,7 +1758,7 @@ impl Showcase {
             .gap(theme.tokens.spacing(6.0))
             .child(note(theme, "Recipes are complete specialized designs built only from public PlainUI API — copyable patterns, not core components. Sliders below are mouse-draggable; previews update live."))
             .child(
-                self.section(
+                self.section_framed(
                     "Recipe: Color Picker (HSL sliders + swatch + hex)",
                     div()
                         .flex()
@@ -1772,7 +1772,7 @@ impl Showcase {
                 ),
             )
             .child(
-                self.section(
+                self.section_framed(
                     "Recipe: Gradient Editor (angle + midpoint)",
                     div()
                         .flex()
@@ -1798,7 +1798,7 @@ impl Showcase {
                 ),
             )
             .child(
-                self.section(
+                self.section_framed(
                     "Recipe: Glass Material Editor (live optical preview)",
                     div()
                         .flex()
@@ -1857,7 +1857,7 @@ impl Showcase {
                 ),
             )
             .child(
-                self.section(
+                self.section_framed(
                     "Recipe: Easing Editor (cubic Bézier curve)",
                     div()
                         .flex()
@@ -1904,7 +1904,7 @@ impl Showcase {
                 ),
             )
             .child(
-                self.section(
+                self.section_framed(
                     "Recipe: Shadow Editor (offset / blur / spread / opacity)",
                     div()
                         .flex()
@@ -1949,7 +1949,7 @@ impl Showcase {
                 ),
             )
             .child(
-                self.section(
+                self.section_framed(
                     "Recipe: Theme Builder (accent hue + radius scale + density, scoped)",
                     div()
                         .flex()
@@ -2010,7 +2010,7 @@ impl Showcase {
                 ),
             )
             .child(
-                self.section(
+                self.section_framed(
                     "Recipe: Radial Menu (center trigger + satellites on a circle)",
                     div()
                         .flex()
@@ -2276,7 +2276,7 @@ impl Showcase {
             .flex()
             .flex_col()
             .gap(theme.tokens.spacing(6.0))
-            .child(self.section(
+            .child(self.section_framed(
                 "SplitButton: one outer shape, square junction",
                 div()
                     .flex()
@@ -2333,7 +2333,7 @@ impl Showcase {
                         "The chevron is a joined button-core segment with an Icon Engine glyph — not a standalone rounded icon button. No notches, no double border at the junction; hover/active stay per-segment.",
                     )),
             ))
-            .child(self.section(
+            .child(self.section_framed(
                 "ButtonGroup: horizontal and vertical",
                 div()
                     .flex()
@@ -2364,7 +2364,7 @@ impl Showcase {
                         "Vertical groups square top/bottom junction corners and overlap on the top margin — orientation is part of the geometry, not an afterthought.",
                     )),
             ))
-            .child(self.section(
+            .child(self.section_framed(
                 "Radius tokens flow through the junction",
                 div()
                     .flex()

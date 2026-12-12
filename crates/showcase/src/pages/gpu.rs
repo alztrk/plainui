@@ -51,7 +51,7 @@ impl Showcase {
             .flex()
             .flex_col()
             .gap(theme.tokens.spacing(6.0))
-            .child(self.section(
+            .child(self.section_framed(
                 "Advanced gradients (procedural GPU + texture fallback)",
                 div()
                     .flex()
@@ -108,7 +108,7 @@ impl Showcase {
                         "On fx-supported renderers (Windows DirectX — the only vendored fx renderer in this tree) stops are evaluated procedurally in the fragment shader (OKLCH interpolation, shortest-path hue, no texture upload); elsewhere a bounded LRU rasterizer cache feeds GPUI's sprite atlas. Corner-radius clipping applies either way.",
                     )),
             ))
-            .child(self.section(
+            .child(self.section_framed(
                 "Animated effect transition (live)",
                 div()
                     .flex()
@@ -201,7 +201,7 @@ impl Showcase {
                         "Real in-window backdrop blur (vendored GPUI fx capture): the already-drawn backdrop region is sampled, gaussian-blurred on GPU, tinted, and composited under the sharp child. Watch the panel while the gradient slides behind it. Unsupported renderers (Blade, macOS Metal) fall back to the translucent composition only.",
                     )),
             ))
-            .child(self.section(
+            .child(self.section_framed(
                 "Custom user shader (DirectX) + texture binding",
                 div()
                     .flex()
@@ -233,7 +233,7 @@ impl Showcase {
                         "Live HLSL fragment shader (premultiplied output; uniforms via q.uniforms[0]). Bind an image at t_user/s_user with EffectConfig::custom_shader_texture(ShaderTextureBinding::with_sampler(image, SamplerConfig::new().wrap())) — validate first with config.validate_shader_resources(window) for compile/budget diagnostics. DirectX only; unsupported platforms skip the effect honestly.",
                     )),
             ))
-            .child(self.section(
+            .child(self.section_framed(
                 "Content blur & colour filters",
                 div()
                     .flex()
@@ -294,7 +294,7 @@ impl Showcase {
                         "Content blur/filter capture the element subtree offscreen and composite it through the fx shader (colour matrix in straight-alpha space). Order is deterministic: brightness, contrast, saturate, grayscale, sepia, invert, hue-rotate, tint.",
                     )),
             ))
-            .child(self.section(
+            .child(self.section_framed(
                 "Subtree transforms (scale / rotate / skew / nested)",
                 div()
                     .flex()
@@ -329,7 +329,7 @@ impl Showcase {
                         "The whole subtree (background, text, children) is captured and composited through the transform matrix about the element centre. Layout/hit areas remain untransformed (documented v1 limitation); nested captures compose.",
                     )),
             ))
-            .child(self.section(
+            .child(self.section_framed(
                 "Blur quality & inner shadow/glow",
                 div()
                     .flex()

@@ -41,7 +41,7 @@ impl Showcase {
             .flex()
             .flex_col()
             .gap(theme.tokens.spacing(6.0))
-            .child(self.section(
+            .child(self.section_framed(
                 "Enter animation (mount)",
                 div()
                     .flex()
@@ -64,7 +64,7 @@ impl Showcase {
                         "Replays when the page is re-mounted. Opacity applies at layout (previous frame's sample), translation paints in the exact frame — see MOTION.md.",
                     )),
             ))
-            .child(self.section(
+            .child(self.section_framed(
                 "Hover & focus triggers",
                 div()
                     .flex()
@@ -101,7 +101,7 @@ impl Showcase {
                         "Hover/focus/active animations scrub progress while the state holds and reverse from the current value on leave — no jump. Focus needs a real FocusHandle (Button::focus_handle).",
                     )),
             ))
-            .child(self.section(
+            .child(self.section_framed(
                 "Springs & easings",
                 div()
                     .flex()
@@ -154,7 +154,7 @@ impl Showcase {
                         "Springs are analytic (mass/stiffness/damping solved per regime, velocity-aware trajectories) — PlainUI computes them itself. Scale/rotation render through the fx capture composite on supported windows (see “Scale & rotation” below).",
                     )),
             ))
-            .child(self.section(
+            .child(self.section_framed(
                 "Programmatic control",
                 div()
                     .flex()
@@ -205,7 +205,7 @@ impl Showcase {
                         "The same AnimationConfig on another element gets its own handle/state — configs are data, playback state is per element. Press Play, then Pause/Reverse mid-flight.",
                     )),
             ))
-            .child(self.section(
+            .child(self.section_framed(
                 "Stagger",
                 div()
                     .flex()
@@ -224,7 +224,7 @@ impl Showcase {
                             .children(stagger_chips),
                     ),
             ))
-            .child(self.section(
+            .child(self.section_framed(
                 "Presence (enter / exit)",
                 div()
                     .flex()
@@ -267,7 +267,7 @@ impl Showcase {
                         "GPUI rebuilds the tree every frame, so PresenceView keeps the child mounted while the exit runs and removes it from layout the frame after the exit finishes.",
                     )),
             ))
-            .child(self.section(
+            .child(self.section_framed(
                 "Reduced motion",
                 div()
                     .flex()
@@ -307,7 +307,7 @@ impl Showcase {
                         "With Reduced, hover state changes are instant (no scrub). Disabled removes animation entirely. System follows PLAINUI_REDUCED_MOTION / config (no OS reduced-motion query is taken).",
                     )),
             ))
-            .child(self.section(
+            .child(self.section_framed(
                 "Scale & rotation (GPU capture composite)",
                 div()
                     .flex()
@@ -347,7 +347,7 @@ impl Showcase {
                         "Scale/rotation now render for real via the vendored GPUI fx capture composite (Windows DirectX — the only vendored fx renderer in this tree); on unsupported renderers (Blade, Metal) the values compute but do not paint. Text and children transform together; hit areas stay at layout bounds.",
                     )),
             ))
-            .child(self.section(
+            .child(self.section_framed(
                 "TOML presets (live)",
                 div()
                     .flex()
@@ -439,7 +439,7 @@ impl Showcase {
             .flex()
             .flex_col()
             .gap(theme.tokens.spacing(6.0))
-            .child(self.section(
+            .child(self.section_framed(
                 "Linear gradients (real)",
                 div()
                     .flex()
@@ -496,7 +496,7 @@ impl Showcase {
                             )),
                     ),
             ))
-            .child(self.section(
+            .child(self.section_framed(
                 "Layered shadows & elevation",
                 div()
                     .flex()
@@ -540,7 +540,7 @@ impl Showcase {
                             ),
                     ),
             ))
-            .child(self.section(
+            .child(self.section_framed(
                 "Glass (legacy composition, no backdrop blur)",
                 div()
                     .flex()
@@ -566,7 +566,7 @@ impl Showcase {
                         theme,
                     )),
             ))
-            .child(self.section(
+            .child(self.section_framed(
                 "Glow (layered shadows)",
                 div()
                     .flex()
@@ -592,7 +592,7 @@ impl Showcase {
                             ),
                     ),
             ))
-            .child(self.section(
+            .child(self.section_framed(
                 "Transform (translate real; scale/rotate via fx)",
                 div()
                     .flex()
@@ -639,7 +639,7 @@ impl Showcase {
                         "EffectCapabilities::current() is the machine-readable form of this table. Configs may carry gated values (forward-compatible); rendering skips them instead of faking them.",
                     )),
             ))
-            .child(self.section(
+            .child(self.section_framed(
                 "TOML presets (live)",
                 div()
                     .flex()
@@ -727,7 +727,7 @@ impl Showcase {
                             ]),
                     ),
             ))
-            .child(self.section(
+            .child(self.section_framed(
                 "Reduced transparency (opaque surface, no backdrop sampling)",
                 div()
                     .flex()

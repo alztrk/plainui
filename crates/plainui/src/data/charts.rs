@@ -36,10 +36,10 @@ use crate::theme::{Theme, resolve_theme};
 use gpui::{
     AnyElement, App, Bounds, ElementId, FocusHandle, Hsla, InteractiveElement, IntoElement,
     KeyDownEvent, MouseMoveEvent, ParentElement, PathBuilder, Pixels, Point,
-    StatefulInteractiveElement, Styled, Window, canvas, div, fill, point, px,
+    StatefulInteractiveElement, Styled, Window, WindowId, canvas, div, fill, point, px,
 };
-use std::cell::RefCell;
-use std::collections::{HashMap, VecDeque};
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::rc::Rc;
 
 /// A linear domain→range scale (f64 domain, px range).
@@ -583,38 +583,59 @@ struct ChartHoverState {
 
 const CHART_HOVER_STATE_CAP: usize = 64;
 
-/// Bounded chart-hover registry (states by key, FIFO eviction
-/// order).
-type ChartHoverStates = (
-    HashMap<String, Rc<RefCell<ChartHoverState>>>,
-    VecDeque<String>,
-);
-
-thread_local! {
-    static CHART_HOVER_STATES: RefCell<ChartHoverStates> =
-        RefCell::new((HashMap::new(), VecDeque::new()));
+struct ChartHoverEntry {
+    state: Rc<RefCell<ChartHoverState>>,
+    last_used: u64,
 }
 
-fn chart_hover_state(id: &ElementId) -> Rc<RefCell<ChartHoverState>> {
-    let key = format!("chart-hover:{id:?}");
+thread_local! {
+    static CHART_HOVER_LRU_TICK: Cell<u64> = const { Cell::new(0) };
+    static CHART_HOVER_STATES: RefCell<HashMap<(WindowId, String), ChartHoverEntry>> =
+        RefCell::new(HashMap::new());
+}
+
+fn next_chart_hover_tick() -> u64 {
+    CHART_HOVER_LRU_TICK.with(|tick| {
+        let next = tick.get().wrapping_add(1);
+        tick.set(next);
+        next
+    })
+}
+
+fn chart_hover_state(window_id: WindowId, id: &ElementId) -> Rc<RefCell<ChartHoverState>> {
+    let key = (window_id, format!("chart-hover:{id:?}"));
+    let tick = next_chart_hover_tick();
     CHART_HOVER_STATES.with(|states| {
         let mut states = states.borrow_mut();
-        if let Some(state) = states.0.get(&key) {
-            return Rc::clone(state);
+        if let Some(entry) = states.get_mut(&key) {
+            entry.last_used = tick;
+            return Rc::clone(&entry.state);
+        }
+        if states.len() >= CHART_HOVER_STATE_CAP
+            && let Some(oldest_key) = states
+                .iter()
+                .min_by_key(|(_, entry)| entry.last_used)
+                .map(|(k, _)| k.clone())
+        {
+            states.remove(&oldest_key);
         }
         let state = Rc::new(RefCell::new(ChartHoverState::default()));
-        states.0.insert(key.clone(), Rc::clone(&state));
-        states.1.push_back(key);
-        while states.0.len() > CHART_HOVER_STATE_CAP {
-            match states.1.pop_front() {
-                Some(evict) => {
-                    states.0.remove(&evict);
-                }
-                None => break,
-            }
-        }
+        states.insert(
+            key,
+            ChartHoverEntry {
+                state: Rc::clone(&state),
+                last_used: tick,
+            },
+        );
         state
     })
+}
+
+/// Drop cached chart hover states belonging to a closed window.
+pub(crate) fn clear_window(window_id: WindowId) {
+    CHART_HOVER_STATES.with(|states| {
+        states.borrow_mut().retain(|(wid, _), _| *wid != window_id);
+    });
 }
 
 /// Update the shared hover, invoking the callback and
@@ -1075,11 +1096,6 @@ impl IntoElement for Chart {
         // attached (zero idle cost). State is shared via the
         // id-keyed registry so it survives per-frame rebuilds.
         let interactive = self.on_hover.is_some() || self.focus_handle.is_some();
-        let hover_state = if interactive {
-            Some(chart_hover_state(&comp_id))
-        } else {
-            None
-        };
         let hover_geom = if interactive {
             Some(HoverGeom {
                 kind: self.kind,
@@ -1097,18 +1113,20 @@ impl IntoElement for Chart {
         } else {
             None
         };
-        let bounds_sink = hover_state.clone();
-        let paint_state = hover_state.clone();
+        let bounds_id = interactive.then(|| comp_id.clone());
+        let paint_id = interactive.then(|| comp_id.clone());
         let plot_canvas = canvas(
-            move |bounds: Bounds<Pixels>, _window, _cx| {
-                if let Some(state) = &bounds_sink {
+            move |bounds: Bounds<Pixels>, window: &mut Window, _cx| {
+                if let Some(id) = &bounds_id {
+                    let state = chart_hover_state(window.window_handle().window_id(), id);
                     state.borrow_mut().bounds = Some(bounds);
                 }
             },
             move |bounds: Bounds<Pixels>, _state, window: &mut Window, _cx: &mut App| {
-                let hover = paint_state
-                    .as_ref()
-                    .and_then(|state| state.borrow().hover.clone());
+                let hover = paint_id.as_ref().and_then(|id| {
+                    let state = chart_hover_state(window.window_handle().window_id(), id);
+                    state.borrow().hover.clone()
+                });
                 paint_plot(&plot, bounds, window, hover.as_ref());
             },
         )
@@ -1217,13 +1235,14 @@ impl IntoElement for Chart {
             }
             column = column.child(legend);
         }
-        if let (Some(state), Some(geom)) = (&hover_state, &hover_geom) {
+        if let Some(geom) = &hover_geom {
             let handler = self.on_hover.clone();
             let y_scale_domain = self.domain();
-            let mouse_state = state.clone();
+            let mouse_id = comp_id.clone();
             let mouse_geom = geom.clone();
             let mouse_handler = handler.clone();
             column = column.on_mouse_move(move |event: &MouseMoveEvent, window, cx| {
+                let mouse_state = chart_hover_state(window.window_handle().window_id(), &mouse_id);
                 let bounds = mouse_state.borrow().bounds;
                 let next = bounds.and_then(|b| {
                     hover_at(
@@ -1235,22 +1254,25 @@ impl IntoElement for Chart {
                 });
                 set_hover(&mouse_state, next, mouse_handler.as_ref(), window, cx);
             });
-            let leave_state = state.clone();
+            let leave_id = comp_id.clone();
             let leave_handler = handler.clone();
             column = column.on_hover(move |hovered: &bool, window, cx| {
                 if !*hovered {
+                    let leave_state =
+                        chart_hover_state(window.window_handle().window_id(), &leave_id);
                     set_hover(&leave_state, None, leave_handler.as_ref(), window, cx);
                 }
             });
             if let Some(handle) = &self.focus_handle {
                 column = column.track_focus(handle).tab_stop(true);
-                let key_state = state.clone();
+                let key_id = comp_id.clone();
                 let key_handler = handler.clone();
                 let points = hover_points(geom);
                 column = column.on_key_down(move |event: &KeyDownEvent, window, cx| {
                     if points.is_empty() {
                         return;
                     }
+                    let key_state = chart_hover_state(window.window_handle().window_id(), &key_id);
                     let current = key_state.borrow().hover.clone();
                     let position = current.as_ref().and_then(|hover| {
                         points.iter().position(|point| {

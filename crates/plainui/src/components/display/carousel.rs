@@ -53,12 +53,13 @@ use gpui::{
     AnyElement, App, AppContext, Bounds, Context, Display, DragMoveEvent, Element, ElementId,
     FocusHandle, GlobalElementId, InspectorElementId, InteractiveElement, IntoElement,
     KeyDownEvent, LayoutId, MouseButton, MouseDownEvent, MouseUpEvent, ParentElement, Position,
-    StatefulInteractiveElement, Style as GpuiStyle, Styled, Window, div, px,
+    StatefulInteractiveElement, Style as GpuiStyle, Styled, Task, Window, WindowId, div, px,
 };
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 /// Carousel page-change handler receiving the new page index.
@@ -388,10 +389,9 @@ fn finish_swipe(
 
 /// Per-carousel runtime shared across renders (deadline, hover and
 /// drag state). A component rebuilt per frame cannot keep this in
-/// the builder, so it lives in a thread-local registry keyed by the
-/// component id (same lifetime model as the other path-keyed
-/// registries); the map is hard-capped and cleared wholesale past
-/// the cap rather than growing without bound.
+/// the builder, so it lives in a thread-local LRU registry keyed by
+/// `(WindowId, component id)` so multi-window instances do not collide
+/// and eviction drops only the least-recently-used entry past the cap.
 #[derive(Default)]
 struct CarouselRuntime {
     /// Next autoplay deadline (`None` = not counting).
@@ -409,24 +409,69 @@ struct CarouselRuntime {
     page_hint: usize,
     /// An advance `on_next_frame` callback is already registered.
     tick_pending: bool,
+    /// Deadline currently armed on `wakeup_task`.
+    wakeup_deadline: Option<Instant>,
+    /// One-shot background timer that refreshes the window at `wakeup_deadline`.
+    wakeup_task: Option<Task<()>>,
+    /// Set to `true` when `wakeup_task` fires so early OS wakeups re-arm cleanly.
+    wakeup_fired: Arc<AtomicBool>,
+}
+
+const MAX_CAROUSEL_RUNTIMES: usize = 256;
+
+struct CarouselRuntimeEntry {
+    runtime: Rc<RefCell<CarouselRuntime>>,
+    last_used: u64,
 }
 
 thread_local! {
-    static CAROUSEL_RUNTIMES: RefCell<HashMap<String, Rc<RefCell<CarouselRuntime>>>> =
+    static CAROUSEL_LRU_TICK: Cell<u64> = const { Cell::new(0) };
+    static CAROUSEL_RUNTIMES: RefCell<HashMap<(WindowId, String), CarouselRuntimeEntry>> =
         RefCell::new(HashMap::new());
 }
 
-fn carousel_runtime(comp_id: &ElementId) -> Rc<RefCell<CarouselRuntime>> {
-    let key = comp_id.to_string();
+fn next_carousel_tick() -> u64 {
+    CAROUSEL_LRU_TICK.with(|tick| {
+        let next = tick.get().wrapping_add(1);
+        tick.set(next);
+        next
+    })
+}
+
+fn carousel_runtime(window_id: WindowId, comp_id: &ElementId) -> Rc<RefCell<CarouselRuntime>> {
+    let key = (window_id, comp_id.to_string());
+    let tick = next_carousel_tick();
     CAROUSEL_RUNTIMES.with(|map| {
         let mut map = map.borrow_mut();
-        if map.len() > 256 {
-            map.clear();
+        if let Some(entry) = map.get_mut(&key) {
+            entry.last_used = tick;
+            return entry.runtime.clone();
         }
-        map.entry(key)
-            .or_insert_with(|| Rc::new(RefCell::new(CarouselRuntime::default())))
-            .clone()
+        if map.len() >= MAX_CAROUSEL_RUNTIMES
+            && let Some(oldest_key) = map
+                .iter()
+                .min_by_key(|(_, entry)| entry.last_used)
+                .map(|(k, _)| k.clone())
+        {
+            map.remove(&oldest_key);
+        }
+        let runtime = Rc::new(RefCell::new(CarouselRuntime::default()));
+        map.insert(
+            key,
+            CarouselRuntimeEntry {
+                runtime: runtime.clone(),
+                last_used: tick,
+            },
+        );
+        runtime
     })
+}
+
+/// Drop cached carousel runtimes belonging to a closed window.
+pub(crate) fn clear_window(window_id: WindowId) {
+    CAROUSEL_RUNTIMES.with(|map| {
+        map.borrow_mut().retain(|(wid, _), _| *wid != window_id);
+    });
 }
 
 /// Restart the autoplay countdown at a fresh interval (manual
@@ -580,14 +625,19 @@ impl Element for CarouselAutoplayDriver {
         cx: &mut App,
     ) {
         let Some(interval) = self.config.active_interval() else {
-            self.config.runtime.borrow_mut().deadline = None;
+            let mut runtime = self.config.runtime.borrow_mut();
+            runtime.deadline = None;
+            runtime.wakeup_deadline = None;
+            runtime.wakeup_task = None;
+            runtime.wakeup_fired.store(false, Ordering::Relaxed);
+            drop(runtime);
             self.child.prepaint(window, cx);
             return;
         };
         crate::lifecycle::touch_frame(window);
         let runtime = self.config.runtime.clone();
         let mut due = false;
-        let mut paused = false;
+        let mut needs_immediate_frame = false;
         {
             let mut runtime = runtime.borrow_mut();
             runtime.page_hint = self.config.current;
@@ -595,15 +645,20 @@ impl Element for CarouselAutoplayDriver {
                 runtime.drag_width = f32::from(bounds.size.width);
             }
             if self.config.is_paused(&runtime, window) {
-                paused = true;
-                // Paused: stop the chain. Resume is kicked by the
-                // hover-leave / drag-end handlers (which request a
-                // frame) or by the redraw a focus change triggers;
-                // the next prepaint then starts a fresh interval.
+                // Paused: stop the chain and cancel any armed timer.
+                // Resume is kicked by the hover-leave / drag-end
+                // handlers or by a focus-change redraw; the next
+                // prepaint then starts a fresh interval.
                 runtime.deadline = None;
+                runtime.wakeup_deadline = None;
+                runtime.wakeup_task = None;
+                runtime.wakeup_fired.store(false, Ordering::Relaxed);
             } else if runtime.tick_pending {
-                // Advance callback already registered for the
-                // next frame boundary; keep frames coming.
+                // Advance callback already registered for the next
+                // frame boundary; cancel any timer until the tick runs.
+                runtime.wakeup_deadline = None;
+                runtime.wakeup_task = None;
+                runtime.wakeup_fired.store(false, Ordering::Relaxed);
             } else {
                 match runtime.deadline {
                     None => runtime.deadline = Some(Instant::now() + interval),
@@ -618,23 +673,45 @@ impl Element for CarouselAutoplayDriver {
                         {
                             // Hard end without loop: stop entirely.
                             runtime.deadline = None;
+                            runtime.wakeup_deadline = None;
+                            runtime.wakeup_task = None;
+                            runtime.wakeup_fired.store(false, Ordering::Relaxed);
                         } else {
                             runtime.tick_pending = true;
+                            runtime.wakeup_deadline = None;
+                            runtime.wakeup_task = None;
+                            runtime.wakeup_fired.store(false, Ordering::Relaxed);
                             due = true;
                         }
                     }
                     Some(_) => {}
                 }
+                if !due && let Some(deadline) = runtime.deadline {
+                    let fired_flag = runtime.wakeup_fired.load(Ordering::Relaxed);
+                    if runtime.wakeup_deadline != Some(deadline) || fired_flag {
+                        let remaining = deadline.saturating_duration_since(Instant::now());
+                        if remaining.is_zero() {
+                            runtime.wakeup_deadline = None;
+                            runtime.wakeup_task = None;
+                            runtime.wakeup_fired.store(false, Ordering::Relaxed);
+                            needs_immediate_frame = true;
+                        } else {
+                            let fired = runtime.wakeup_fired.clone();
+                            fired.store(false, Ordering::Relaxed);
+                            runtime.wakeup_deadline = Some(deadline);
+                            runtime.wakeup_task = Some(cx.spawn(async move |acx| {
+                                acx.background_executor().timer(remaining).await;
+                                fired.store(true, Ordering::Relaxed);
+                                let () = acx.refresh();
+                            }));
+                        }
+                    }
+                }
             }
         }
         if due {
             self.register_tick(window);
-        }
-        if !paused {
-            // Live countdown (or tick pending): keep frames
-            // coming. While paused the chain stops here; the
-            // hover-leave / drag-end handlers (or a focus-change
-            // redraw) re-kick it with a fresh interval.
+        } else if needs_immediate_frame {
             crate::motion::request_frame_coalesced(window);
         }
         self.child.prepaint(window, cx);
@@ -975,15 +1052,30 @@ impl Carousel {
     }
 }
 
+#[derive(gpui::IntoElement)]
+struct CarouselView(Carousel);
+
+impl gpui::RenderOnce for CarouselView {
+    fn render(self, window: &mut Window, _cx: &mut App) -> impl IntoElement {
+        self.0.render_in(window)
+    }
+}
+
 impl IntoElement for Carousel {
     type Element = AnyElement;
 
+    fn into_element(self) -> AnyElement {
+        CarouselView(self).into_any_element()
+    }
+}
+
+impl Carousel {
     #[allow(
         clippy::too_many_lines,
         clippy::cast_possible_truncation,
         clippy::cast_sign_loss
     )] // page/controls assembly in one pass; SetValue cast saturates then mins to len-1
-    fn into_element(mut self) -> AnyElement {
+    fn render_in(mut self, window: &mut Window) -> AnyElement {
         let comp_id = self.id.clone();
         let len = self.pages.len();
         let current = self.effective_page();
@@ -1025,7 +1117,7 @@ impl IntoElement for Carousel {
         };
 
         // Shared runtime (deadline/hover/drag) for this carousel.
-        let runtime = carousel_runtime(&comp_id);
+        let runtime = carousel_runtime(window.window_handle().window_id(), &comp_id);
         runtime.borrow_mut().page_hint = current;
         let drag_delta_x = runtime.borrow().drag_delta_x;
 

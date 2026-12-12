@@ -62,8 +62,10 @@ fn main() {
     };
     let rc_file = out_dir.join("plainui.rc");
     let res_file = out_dir.join("plainui.res");
-    // Resource compiler accepts absolute paths in quotes.
-    if std::fs::write(&rc_file, format!("1 ICON \"{}\"\n", icon.display())).is_err() {
+    // Resource compiler accepts absolute paths in quotes, but treats
+    // backslashes inside them as escapes (`\a` in `D:\a\...`).
+    let icon_path = icon.display().to_string().replace('\\', "\\\\");
+    if std::fs::write(&rc_file, format!("1 ICON \"{icon_path}\"\n")).is_err() {
         println!("cargo:warning=failed to write rc file; skipping icon embed");
         return;
     }

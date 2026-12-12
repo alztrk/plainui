@@ -519,23 +519,16 @@ impl AnimationConfig {
     /// the element runtime (velocity-aware); this pure function
     /// evaluates a spring from rest.
     #[must_use]
-    /// # Panics
-    ///
-    /// The `checked_sub(delay).unwrap()` is reached only when
-    /// `elapsed >= delay` (earlier elapsed times return above), so it
-    /// does not panic in practice.
-    #[allow(clippy::unwrap_used)] // elapsed >= delay is guaranteed by the guard above (see doc comment)
     pub fn sample(self, elapsed: Duration) -> Option<AnimSample> {
         let delay = Duration::from_millis(self.delay_ms);
-        if elapsed < delay {
+        let Some(active) = elapsed.checked_sub(delay) else {
             return match self.fill {
                 AnimationFillMode::Backwards | AnimationFillMode::Both => {
                     Some(self.sample_at_progress(0.0, 0))
                 }
                 _ => None,
             };
-        }
-        let active = elapsed.checked_sub(delay).unwrap();
+        };
         if let Some(spring) = self.spring {
             if !self.keyframes.is_empty() {
                 return self.sample_timed(active);

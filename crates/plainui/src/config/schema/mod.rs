@@ -1082,7 +1082,7 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
         }
 
         if let Some(raw) = want_str(&mut values, "components.select.placeholder")? {
-            config.select.placeholder = Some(Box::leak(raw.into_boxed_str()) as &'static str);
+            config.select.placeholder = Some(intern_str(&raw));
         }
         config.select.disabled = want_bool(&mut values, "components.select.disabled")?;
         if let Some(raw) = want_str(&mut values, "components.select.placement")? {
@@ -1106,7 +1106,7 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
         config.radio.disabled = want_bool(&mut values, "components.radio.disabled")?;
 
         if let Some(raw) = want_str(&mut values, "components.input.placeholder")? {
-            config.input.placeholder = Some(Box::leak(raw.into_boxed_str()) as &'static str);
+            config.input.placeholder = Some(intern_str(&raw));
         }
         config.input.disabled = want_bool(&mut values, "components.input.disabled")?;
         config.input.readonly = want_bool(&mut values, "components.input.readonly")?;
@@ -1388,23 +1388,23 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
         config.masked_input.read_only =
             want_bool(&mut values, "components.masked_input.read_only")?;
         if let Some(raw) = want_str(&mut values, "components.masked_input.placeholder")? {
-            config.masked_input.placeholder = Some(Box::leak(raw.into_boxed_str()) as &'static str);
+            config.masked_input.placeholder = Some(intern_str(&raw));
         }
         config.combobox.disabled = want_bool(&mut values, "components.combobox.disabled")?;
         config.combobox.allow_custom = want_bool(&mut values, "components.combobox.allow_custom")?;
         if let Some(raw) = want_str(&mut values, "components.combobox.empty_text")? {
-            config.combobox.empty_text = Some(Box::leak(raw.into_boxed_str()) as &'static str);
+            config.combobox.empty_text = Some(intern_str(&raw));
         }
         config.multi_select.disabled = want_bool(&mut values, "components.multi_select.disabled")?;
         if let Some(raw) = want_str(&mut values, "components.multi_select.placeholder")? {
-            config.multi_select.placeholder = Some(Box::leak(raw.into_boxed_str()) as &'static str);
+            config.multi_select.placeholder = Some(intern_str(&raw));
         }
         config.autocomplete.disabled = want_bool(&mut values, "components.autocomplete.disabled")?;
         config.autocomplete.max_visible =
             want_u64(&mut values, "components.autocomplete.max_visible")?
                 .map(|v| usize::try_from(v).unwrap_or(usize::MAX));
         if let Some(raw) = want_str(&mut values, "components.autocomplete.empty_text")? {
-            config.autocomplete.empty_text = Some(Box::leak(raw.into_boxed_str()) as &'static str);
+            config.autocomplete.empty_text = Some(intern_str(&raw));
         }
 
         // --- Round-4 config families (actions/forms/date/data) ---
@@ -1444,20 +1444,18 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
             )?);
         }
         if let Some(raw) = want_str(&mut values, "components.date_picker.placeholder")? {
-            config.date_picker.placeholder = Some(Box::leak(raw.into_boxed_str()) as &'static str);
+            config.date_picker.placeholder = Some(intern_str(&raw));
         }
         if let Some(raw) = want_str(&mut values, "components.time_picker.placeholder")? {
-            config.time_picker.placeholder = Some(Box::leak(raw.into_boxed_str()) as &'static str);
+            config.time_picker.placeholder = Some(intern_str(&raw));
         }
         if let Some(raw) = want_str(&mut values, "components.date_range_picker.placeholder")? {
-            config.date_range_picker.placeholder =
-                Some(Box::leak(raw.into_boxed_str()) as &'static str);
+            config.date_range_picker.placeholder = Some(intern_str(&raw));
         }
         config.command_palette.disabled =
             want_bool(&mut values, "components.command_palette.disabled")?;
         if let Some(raw) = want_str(&mut values, "components.command_palette.placeholder")? {
-            config.command_palette.placeholder =
-                Some(Box::leak(raw.into_boxed_str()) as &'static str);
+            config.command_palette.placeholder = Some(intern_str(&raw));
         }
         config.time_picker.show_seconds =
             want_bool(&mut values, "components.time_picker.show_seconds")?;
@@ -2048,21 +2046,13 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
             if let Some(raw) =
                 want_str(&mut values, &format!("components.{name}.accessible_label"))?
             {
-                set_component_accessible_label(
-                    &mut config,
-                    name,
-                    Box::leak(raw.into_boxed_str()) as &'static str,
-                );
+                set_component_accessible_label(&mut config, name, intern_str(&raw));
             }
             if let Some(raw) = want_str(
                 &mut values,
                 &format!("components.{name}.accessible_description"),
             )? {
-                set_component_accessible_description(
-                    &mut config,
-                    name,
-                    Box::leak(raw.into_boxed_str()) as &'static str,
-                );
+                set_component_accessible_description(&mut config, name, intern_str(&raw));
             }
             if matches!(
                 name,
@@ -2119,21 +2109,13 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
             if let Some(raw) =
                 want_str(&mut values, &format!("components.{name}.accessible_label"))?
             {
-                set_component_accessible_label(
-                    &mut config,
-                    name,
-                    Box::leak(raw.into_boxed_str()) as &'static str,
-                );
+                set_component_accessible_label(&mut config, name, intern_str(&raw));
             }
             if let Some(raw) = want_str(
                 &mut values,
                 &format!("components.{name}.accessible_description"),
             )? {
-                set_component_accessible_description(
-                    &mut config,
-                    name,
-                    Box::leak(raw.into_boxed_str()) as &'static str,
-                );
+                set_component_accessible_description(&mut config, name, intern_str(&raw));
             }
         }
     }
@@ -2585,8 +2567,7 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
                 // `Transition` holds a static slice; leak the
                 // bounded config-load list (same precedent as
                 // TOML font families above).
-                transition.properties =
-                    Some(Box::leak(properties.into_boxed_slice()) as &'static [Property]);
+                transition.properties = Some(intern_slice(properties));
             }
             config = config.transition_preset(name, transition);
         }
@@ -2761,8 +2742,7 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
                     }
                     keyframes.push(keyframe);
                 }
-                animation.keyframes =
-                    Box::leak(keyframes.into_boxed_slice()) as &'static [Keyframe];
+                animation.keyframes = intern_slice(keyframes);
             }
             config = config.animation_preset(name, animation);
         }
@@ -2822,8 +2802,7 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
                     "{prefix}source: required (HLSL fragment source)"
                 )));
             };
-            let mut shader =
-                crate::shaders::ShaderConfig::new(Box::leak(raw_source.into_boxed_str()));
+            let mut shader = crate::shaders::ShaderConfig::new(intern_str(&raw_source));
             if let Some(TomlValue::Array(uniforms)) = values.remove(&format!("{prefix}uniforms")) {
                 if uniforms.len() > 8 {
                     return Err(validation(format!(
@@ -2931,7 +2910,7 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
                 let value = want_f32(&mut values, &format!("{prefix}{key}"))?
                     .ok_or_else(|| validation(format!("{prefix}{key}: expected a number")))?;
                 material = material.param(
-                    Box::leak(key.into_boxed_str()),
+                    intern_str(&key),
                     crate::shaders::ShaderUniform::Scalar(value),
                 );
             }
@@ -3320,13 +3299,15 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
                 "editable",
                 "pressable",
             ];
-            if !KINDS.contains(&kind.trim().to_lowercase().as_str()) {
+            let normalized = kind.trim().to_lowercase();
+            let Some(&static_kind) = KINDS.iter().find(|&&candidate| candidate == normalized)
+            else {
                 return Err(validation(format!(
                     "{prefix}kind: unknown behaviour kind {kind:?} (expected {})",
                     KINDS.join(", ")
                 )));
-            }
-            preset.kind = Some(Box::leak(kind.trim().to_lowercase().into_boxed_str()));
+            };
+            preset.kind = Some(static_kind);
         }
         if let Some(raw) = want_str(&mut values, &format!("{prefix}checked"))? {
             preset.checked = Some(crate::interaction::tri_state_from_name(&raw).ok_or_else(|| {
@@ -3382,7 +3363,7 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
         let prefix = format!("tooltips.{name}.");
         values.remove(&format!("{prefix}text"));
         let text = match take(&mut values, &format!("{prefix}text")) {
-            Some(TomlValue::String(s)) => Box::leak(s.into_boxed_str()) as &'static str,
+            Some(TomlValue::String(s)) => intern_str(&s),
             Some(_) => {
                 return Err(validation(format!("{prefix}text: expected a string")));
             }

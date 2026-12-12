@@ -128,20 +128,129 @@ pub fn pack_icon_names(pack: IconPack) -> &'static [&'static str] {
     }
 }
 
+#[allow(unused_macros, unused_variables)]
+fn pack_lookup_static(
+    pack: IconPack,
+    style: &str,
+    name: &str,
+) -> Option<(&'static str, &'static str)> {
+    macro_rules! lookup_key {
+        ($module:ident) => {{
+            let index = $module::INDEX;
+            let found = index.binary_search_by(|(key, _, _)| match key.split_once('/') {
+                Some((entry_style, entry_name)) => {
+                    entry_style.cmp(style).then_with(|| entry_name.cmp(name))
+                }
+                None => std::cmp::Ordering::Less,
+            });
+            found
+                .ok()
+                .and_then(|position| index[position].0.split_once('/'))
+        }};
+    }
+    match pack {
+        IconPack::Core => None,
+        #[cfg(feature = "lucide")]
+        IconPack::Lucide => lookup_key!(lucide),
+        #[cfg(not(feature = "lucide"))]
+        IconPack::Lucide => None,
+        #[cfg(feature = "tabler")]
+        IconPack::Tabler => lookup_key!(tabler),
+        #[cfg(not(feature = "tabler"))]
+        IconPack::Tabler => None,
+        #[cfg(feature = "phosphor")]
+        IconPack::Phosphor => lookup_key!(phosphor),
+        #[cfg(not(feature = "phosphor"))]
+        IconPack::Phosphor => None,
+        #[cfg(feature = "fluent")]
+        IconPack::Fluent => lookup_key!(fluent),
+        #[cfg(not(feature = "fluent"))]
+        IconPack::Fluent => None,
+        #[cfg(feature = "heroicons")]
+        IconPack::Heroicons => lookup_key!(heroicons),
+        #[cfg(not(feature = "heroicons"))]
+        IconPack::Heroicons => None,
+        #[cfg(feature = "material")]
+        IconPack::Material => lookup_key!(material),
+        #[cfg(not(feature = "material"))]
+        IconPack::Material => None,
+        #[cfg(feature = "iconoir")]
+        IconPack::Iconoir => lookup_key!(iconoir),
+        #[cfg(not(feature = "iconoir"))]
+        IconPack::Iconoir => None,
+        #[cfg(feature = "bootstrap")]
+        IconPack::Bootstrap => lookup_key!(bootstrap),
+        #[cfg(not(feature = "bootstrap"))]
+        IconPack::Bootstrap => None,
+        #[cfg(feature = "radix")]
+        IconPack::Radix => lookup_key!(radix),
+        #[cfg(not(feature = "radix"))]
+        IconPack::Radix => None,
+    }
+}
+
+const MAX_EMBEDDED_SVGS: usize = 512;
+
+pub(super) struct EmbeddedSvgEntry {
+    pub(super) svg: &'static str,
+    pub(super) last_used: u64,
+}
+
 thread_local! {
+    static EMBEDDED_SVG_TICK: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
     /// Embedded SVG texts registered by `Icon` builds (keyed by
-    /// asset path). Bounded by the number of distinct embedded
-    /// icons the app actually renders.
-    pub(super) static EMBEDDED_SVGS: std::cell::RefCell<std::collections::HashMap<String, &'static str>> =
-        std::cell::RefCell::new(std::collections::HashMap::new());
+    /// asset path, bounded LRU cache).
+    pub(super) static EMBEDDED_SVGS: std::cell::RefCell<
+        std::collections::HashMap<String, EmbeddedSvgEntry>,
+    > = std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+fn next_embedded_svg_tick() -> u64 {
+    EMBEDDED_SVG_TICK.with(|tick| {
+        let next = tick.get().wrapping_add(1);
+        tick.set(next);
+        next
+    })
 }
 
 pub(super) fn embedded_path(svg_text: &'static str) -> String {
     let path = format!("icons/embedded/{:x}.svg", svg_text.as_ptr() as usize);
+    let tick = next_embedded_svg_tick();
     EMBEDDED_SVGS.with(|registry| {
-        registry.borrow_mut().insert(path.clone(), svg_text);
+        let mut registry = registry.borrow_mut();
+        if let Some(entry) = registry.get_mut(&path) {
+            entry.svg = svg_text;
+            entry.last_used = tick;
+            return;
+        }
+        if registry.len() >= MAX_EMBEDDED_SVGS
+            && let Some(oldest_key) = registry
+                .iter()
+                .min_by_key(|(_, entry)| entry.last_used)
+                .map(|(k, _)| k.clone())
+        {
+            registry.remove(&oldest_key);
+        }
+        registry.insert(
+            path.clone(),
+            EmbeddedSvgEntry {
+                svg: svg_text,
+                last_used: tick,
+            },
+        );
     });
     path
+}
+
+pub(super) fn lookup_embedded_svg(base_path: &str) -> Option<&'static str> {
+    let tick = next_embedded_svg_tick();
+    EMBEDDED_SVGS.with(|registry| {
+        let mut registry = registry.borrow_mut();
+        registry.get_mut(base_path).map(|entry| {
+            entry.last_used = tick;
+            entry.svg
+        })
+    })
 }
 
 /// Resolve a semantic role through the active config:
@@ -247,29 +356,24 @@ pub fn parse_icon_reference(reference: &str) -> Result<IconSource, String> {
             } else {
                 style
             };
-            if pack_lookup(pack, style, icon_name).is_none() {
+            let Some((static_style, static_name)) = pack_lookup_static(pack, style, icon_name)
+            else {
                 return Err(format!(
                     "unknown icon {icon_name:?} in pack {} style {}",
                     pack.name(),
                     style
                 ));
-            }
+            };
             Ok(IconSource::Pack(PackIcon::new(
                 pack,
-                leak_icon_name(icon_name),
-                leak_icon_name(style),
+                static_name,
+                static_style,
             )))
         }
         _ => Err(format!(
             "malformed icon reference {reference:?} (expected core:<KindName> or <pack>:<icon>[:<style>])"
         )),
     }
-}
-
-pub(super) fn leak_icon_name(text: &str) -> &'static str {
-    // TOML parse-time strings are few and bounded by config size;
-    // leaking keeps icon names static for the Copy config model.
-    Box::leak(text.to_owned().into_boxed_str())
 }
 
 #[allow(clippy::too_many_lines)] // static (pack, role) -> icon dispatch table

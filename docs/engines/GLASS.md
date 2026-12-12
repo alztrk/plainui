@@ -65,8 +65,8 @@ non-finite/negative/out-of-range values; resolving sanitizes
 `glass_capabilities(window)` reports what actually renders:
 
 - **DirectX** (`custom_optics`): the full optical fragment
-  runs on the backdrop custom-quad path (see `GPU_ARCHITECTURE.md`
-  pipeline notes in ``).
+  runs on the backdrop custom-quad path (see
+  [`EFFECTS.md`](./EFFECTS.md) for the fx renderer pipeline).
 - **Blade/Linux** (`tint_only`): no Blade renderer is vendored
   in this tree, so fx backdrop blur, custom shaders and the
   optics terms (refraction/dispersion/Fresnel) are

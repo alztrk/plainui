@@ -60,6 +60,8 @@ impl core::fmt::Display for CommandError {
     }
 }
 
+impl std::error::Error for CommandError {}
+
 /// Command handler (fallible form).
 pub type CommandHandler = Rc<dyn Fn(&mut Window, &mut App) -> Result<(), CommandError> + 'static>;
 
@@ -360,16 +362,11 @@ impl CommandRegistry {
 
     /// Bind every command keybinding into the GPUI keymap as
     /// [`InvokePlainUiCommand`](crate::command::InvokePlainUiCommand) payloads. Invalid keystroke
-    /// specs are skipped and returned (sorted) instead of
-    /// panicking. Call once after registration: GPUI has
+    /// specs or key-context predicates are skipped and returned (sorted)
+    /// instead of panicking. Call once after registration: GPUI has
     /// no keybinding-removal API, so re-registering a changed
     /// keybinding needs a re-bind (later bindings win in
     /// practice; document your call order).
-    /// # Panics
-    ///
-    /// Panics if a command's key-context predicate cannot be parsed, or a
-    /// keybinding that passed validation cannot be loaded by GPUI.
-    #[allow(clippy::unwrap_used)] // documented # Panics: context was validated at registration
     pub fn bind_keys(&self, cx: &mut App) -> Vec<String> {
         let mut skipped = Vec::new();
         let mut bindings: Vec<KeyBinding> = Vec::new();
@@ -394,20 +391,29 @@ impl CommandRegistry {
             // 0.3.0: dynamic keybinding specs load through
             // `KeyBinding::load` (resolves `secondary-` against the
             // host OS); `KeyBinding::new` requires `&'static str`.
-            let context_predicate = context
-                .map(|context| gpui::KeyBindingContextPredicate::parse(context).unwrap())
-                .map(Rc::new);
-            bindings.push(
-                KeyBinding::load(
-                    &spec,
-                    Box::new(InvokePlainUiCommand { id: id.to_string() }),
-                    context_predicate,
-                    false,
-                    None,
-                    cx,
-                )
-                .unwrap(),
-            );
+            let context_predicate = match context {
+                Some(context) => match gpui::KeyBindingContextPredicate::parse(context) {
+                    Ok(predicate) => Some(Rc::new(predicate)),
+                    Err(err) => {
+                        skipped.push(format!("{id}: invalid key context {context:?}: {err}"));
+                        continue;
+                    }
+                },
+                None => None,
+            };
+            match KeyBinding::load(
+                &spec,
+                Box::new(InvokePlainUiCommand { id: id.to_string() }),
+                context_predicate,
+                false,
+                None,
+                cx,
+            ) {
+                Ok(binding) => bindings.push(binding),
+                Err(err) => {
+                    skipped.push(format!("{id}: invalid keybinding {spec:?}: {err}"));
+                }
+            }
         }
         if !bindings.is_empty() {
             cx.bind_keys(bindings);

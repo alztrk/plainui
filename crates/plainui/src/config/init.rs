@@ -25,7 +25,7 @@ impl PlainUI {
     /// read or parsed (including a missing `PLAINUI_CONFIG` file or a
     /// disabled `toml-config` feature).
     pub fn init(cx: &mut gpui::App) -> Result<(), ConfigError> {
-        let _ = cx;
+        let _ = crate::motion::sync_app_reduce_motion(cx);
         PlainUI::builder().init()
     }
 
@@ -38,7 +38,7 @@ impl PlainUI {
         path: impl AsRef<std::path::Path>,
         cx: &mut gpui::App,
     ) -> Result<(), ConfigError> {
-        let _ = cx;
+        let _ = crate::motion::sync_app_reduce_motion(cx);
         let config = load_config_file(path.as_ref())?;
         apply_config(config);
         Ok(())

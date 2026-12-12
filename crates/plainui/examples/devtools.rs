@@ -16,10 +16,6 @@ struct DevToolsView {
 
 impl Render for DevToolsView {
     fn render(&mut self, window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        let lines = plainui::devtools::diagnostics_lines(window);
-        for line in &lines {
-            println!("{line}");
-        }
         div()
             .flex()
             .flex_col()
@@ -58,7 +54,10 @@ fn main() {
                     }),
                     ..Default::default()
                 },
-                |_window, cx| {
+                |window, cx| {
+                    for line in plainui::devtools::diagnostics_lines(window) {
+                        println!("{line}");
+                    }
                     cx.new(|_cx| DevToolsView {
                         theme: Theme::default(),
                     })

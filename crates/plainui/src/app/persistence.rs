@@ -36,6 +36,15 @@ impl core::fmt::Display for PersistenceError {
     }
 }
 
+impl std::error::Error for PersistenceError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            PersistenceError::Io(error) => Some(error),
+            PersistenceError::InvalidKey(_) | PersistenceError::Codec(_) => None,
+        }
+    }
+}
+
 impl From<std::io::Error> for PersistenceError {
     fn from(error: std::io::Error) -> PersistenceError {
         PersistenceError::Io(error)

@@ -180,6 +180,7 @@ pub struct ScrollArea {
     pub(super) orientation: ScrollOrientation,
     pub(super) handle: std::cell::OnceCell<ScrollHandle>,
     pub(super) content: Option<AnyElement>,
+    pub(super) items: Vec<AnyElement>,
     pub(super) max_width: Option<Pixels>,
     pub(super) max_height: Option<Pixels>,
     pub(super) thickness: Option<Pixels>,
@@ -213,6 +214,7 @@ impl ScrollArea {
             orientation: ScrollOrientation::Vertical,
             handle: std::cell::OnceCell::new(),
             content: None,
+            items: Vec::new(),
             max_width: None,
             max_height: None,
             thickness: None,
@@ -298,6 +300,19 @@ impl ScrollArea {
     #[must_use]
     pub fn child(mut self, content: impl IntoElement) -> ScrollArea {
         self.content = Some(content.into_any_element());
+        self
+    }
+
+    /// Multiple direct scroll children (preserves child indices for
+    /// [`ScrollHandle::scroll_to_top_of_item`]).
+    #[must_use]
+    pub fn children<I, E>(mut self, items: I) -> ScrollArea
+    where
+        I: IntoIterator<Item = E>,
+        E: IntoElement,
+    {
+        self.items
+            .extend(items.into_iter().map(IntoElement::into_any_element));
         self
     }
 

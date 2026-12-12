@@ -3,22 +3,21 @@
 //!
 //! GPUI drops per-element state when an element leaves the tree,
 //! but cross-element registries keyed by element-id path have no
-//! such hook. Instead they are generation-swept: a recurring
-//! `Window::on_next_frame` callback (registered once per window,
-//! from any registry touch point) advances a monotonic frame
+//! such hook. Instead they are generation-swept: each painted frame
+//! that touches a registry schedules a one-shot `Window::on_next_frame`
+//! sweep (`FRAME_SWEEP_PENDING`) which advances a monotonic frame
 //! generation and sweeps registries, dropping entries not touched
 //! within the last frame — i.e. exactly the containers/tooltips
-//! that stopped rendering. Live entries are touched every frame
-//! they render, so active state is never evicted by caps (the
-//! FIFO caps remain only as unbounded-growth backstops).
+//! that stopped rendering. When the window stops painting, no new
+//! sweep is scheduled and the window stays completely idle.
 
-use gpui::{ElementId, Window};
+use gpui::{ElementId, Window, WindowId};
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 
 thread_local! {
     static FRAME_GENERATION: Cell<u64> = const { Cell::new(0) };
-    static REGISTERED_WINDOWS: RefCell<HashSet<gpui::WindowId>> =
+    static FRAME_SWEEP_PENDING: RefCell<HashSet<WindowId>> =
         RefCell::new(HashSet::new());
 }
 
@@ -33,28 +32,38 @@ pub(crate) fn path_key(path: &[ElementId]) -> String {
         .join("/")
 }
 
-/// Current frame generation (incremented once per rendered frame
-/// per registered window; monotonic across windows is fine —
+/// Current frame generation (incremented once per painted frame
+/// that schedules a sweep; monotonic across windows is fine —
 /// registries only compare relative age).
 #[must_use]
 pub(crate) fn current_generation() -> u64 {
     FRAME_GENERATION.with(std::cell::Cell::get)
 }
 
-/// Register the recurring frame sweep for `window`'s frames
-/// (idempotent). Call from any per-frame touch point
-/// (prepaint). The callback re-registers itself each frame while
-/// the window lives; cost is one hashset probe per call site.
+/// Schedule a one-shot post-frame sweep for `window` (coalesced per
+/// painted frame). Call from any per-frame touch point (prepaint).
+/// Once the sweep fires it does NOT re-register itself, so idle
+/// windows incur zero vsync wakeups.
 pub(crate) fn touch_frame(window: &Window) {
     let id = window.window_handle().window_id();
-    let inserted = REGISTERED_WINDOWS.with(|set| set.borrow_mut().insert(id));
+    let inserted = FRAME_SWEEP_PENDING.with(|set| set.borrow_mut().insert(id));
     if inserted {
-        register_sweep(window);
+        schedule_sweep(window, id);
     }
 }
 
-fn register_sweep(window: &Window) {
-    window.on_next_frame(|window, _cx| {
+/// Drop pending-sweep tracking for a closed window.
+pub(crate) fn clear_window(window_id: WindowId) {
+    FRAME_SWEEP_PENDING.with(|set| {
+        set.borrow_mut().remove(&window_id);
+    });
+}
+
+fn schedule_sweep(window: &Window, window_id: WindowId) {
+    window.on_next_frame(move |window, _cx| {
+        FRAME_SWEEP_PENDING.with(|set| {
+            set.borrow_mut().remove(&window_id);
+        });
         FRAME_GENERATION.with(|cell| cell.set(cell.get() + 1));
         let generation = current_generation();
         crate::responsive::sweep_containers(generation);
@@ -67,7 +76,5 @@ fn register_sweep(window: &Window) {
         crate::focus::sweep_focus(generation);
         crate::overlay::sweep_overlays(generation);
         crate::components::toast::sweep_toasts(generation);
-        // Recur: keep sweeping for this window's lifetime.
-        register_sweep(window);
     });
 }

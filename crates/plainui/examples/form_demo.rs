@@ -72,10 +72,11 @@ fn main() {
                 },
                 |_window, cx| cx.new(FormDemo::new),
             );
-            std::mem::drop(cx.spawn(async move |cx| {
+            cx.spawn(async move |cx| {
                 if opening.await.is_ok() {
                     cx.update(|cx| cx.activate(true));
                 }
-            }));
+            })
+            .detach();
         });
 }

@@ -254,7 +254,6 @@ impl ScrollArea {
         };
         let show_vertical = effective_visibility != ScrollbarVisibility::Hidden;
         let show_horizontal = effective_visibility != ScrollbarVisibility::Hidden;
-        let content = self.content.unwrap_or_else(|| div().into_any_element());
         let mut viewport = div()
             .id((self.id.clone(), "viewport"))
             .flex_1()
@@ -268,7 +267,13 @@ impl ScrollArea {
             ScrollOrientation::Horizontal | ScrollOrientation::Both => viewport.overflow_x_scroll(),
             ScrollOrientation::Vertical => viewport,
         };
-        viewport = viewport.track_scroll(handle).child(content);
+        viewport = viewport.track_scroll(handle);
+        if let Some(content) = self.content {
+            viewport = viewport.child(content);
+        }
+        if !self.items.is_empty() {
+            viewport = viewport.children(self.items);
+        }
         if self.focus_handle.is_some() || self.tab_focus {
             let key_handle = ScrollTarget::Viewport(handle.clone());
             let key_orientation = self.orientation;

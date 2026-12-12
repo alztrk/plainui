@@ -40,6 +40,8 @@ impl core::fmt::Display for RouteError {
     }
 }
 
+impl std::error::Error for RouteError {}
+
 /// Result of matching a pattern against a path.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RouteMatch {

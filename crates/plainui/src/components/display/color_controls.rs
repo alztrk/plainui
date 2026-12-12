@@ -782,36 +782,169 @@ impl IntoElement for ColorPicker {
             rows = rows.child(sv_area);
         }
 
-        let slider_row = |label: &'static str,
-                          id_suffix: &'static str,
-                          min: f32,
-                          max: f32,
-                          value: f32,
-                          base_id: gpui::ElementId,
-                          theme: Theme,
-                          tokens: crate::tokens::Tokens,
-                          handle: Option<ColorPickerHandle>,
-                          handler: Option<ColorChangeHandler>,
-                          apply: Rc<dyn Fn(Hsla, f32) -> Hsla + 'static>|
+        // Gradient track rows (hue spectrum / saturation / lightness /
+        // alpha): cached 1px-tall textures stretched over the track,
+        // circle marker, pointer-capture drag like the SV field.
+        let bar_row = |label: &'static str,
+                       id_suffix: &'static str,
+                       kind: u8,
+                       frac: f32,
+                       base_id: gpui::ElementId,
+                       theme: Theme,
+                       tokens: crate::tokens::Tokens,
+                       handle: Option<ColorPickerHandle>,
+                       handler: Option<ColorChangeHandler>,
+                       current: Hsla,
+                       apply: Rc<dyn Fn(Hsla, f32) -> Hsla + 'static>|
          -> AnyElement {
-            let handle_capture = handle.clone();
-            let on_change_capture = handler.clone();
-            let apply_for_change = apply.clone();
-            let current_for_change = value;
-            let _ = current_for_change;
-            let slider = crate::components::forms::slider::Slider::new(
-                (base_id, id_suffix),
-                min,
-                max,
-                value,
+            let bounds_sink: Rc<RefCell<Option<Bounds<Pixels>>>> = Rc::new(RefCell::new(None));
+            let prepaint_sink = bounds_sink.clone();
+            let texture_sink: SvTextureSink = Rc::new(RefCell::new(None));
+            let prepaint_texture = texture_sink.clone();
+            let paint_texture = texture_sink.clone();
+            let checker_a = theme.colors.get(SemanticColor::SurfaceSunken);
+            let checker_b = theme.colors.get(SemanticColor::Surface);
+            let marker_color = current;
+            let alpha_only = kind == BAR_KIND_ALPHA;
+            let track = canvas(
+                move |bounds: Bounds<Pixels>, _window, _cx| {
+                    *prepaint_sink.borrow_mut() = Some(bounds);
+                    *prepaint_texture.borrow_mut() = Some(bar_texture(kind, current));
+                },
+                move |bounds: Bounds<Pixels>, _state, window, _cx| {
+                    if alpha_only {
+                        let step = 8.0_f32;
+                        let cols_c = (f32::from(bounds.size.width) / step).ceil() as u32;
+                        let rows_c = (f32::from(bounds.size.height) / step).ceil() as u32;
+                        for iy in 0..rows_c {
+                            for ix in 0..cols_c {
+                                let color = if (ix + iy) % 2 == 0 {
+                                    checker_a
+                                } else {
+                                    checker_b
+                                };
+                                window.paint_quad(gpui::fill(
+                                    Bounds::new(
+                                        point(
+                                            bounds.left() + px(step * ix as f32),
+                                            bounds.top() + px(step * iy as f32),
+                                        ),
+                                        size(px(step + 1.0), px(step + 1.0)),
+                                    ),
+                                    color,
+                                ));
+                            }
+                        }
+                    }
+                    if let Some(texture) = paint_texture.borrow().clone() {
+                        let _ = window.paint_image(
+                            bounds,
+                            bounds,
+                            gpui::Corners::default(),
+                            texture,
+                            0,
+                            false,
+                        );
+                    }
+                    let cxp = bounds.left() + bounds.size.width * frac.clamp(0.0, 1.0);
+                    let cyp = bounds.top() + bounds.size.height * 0.5;
+                    window.paint_quad(
+                        gpui::fill(
+                            Bounds::new(
+                                point(cxp - px(8.0), cyp - px(8.0)),
+                                size(px(16.0), px(16.0)),
+                            ),
+                            Hsla {
+                                h: 0.0,
+                                s: 0.0,
+                                l: 1.0,
+                                a: 1.0,
+                            },
+                        )
+                        .corner_radii(px(8.0)),
+                    );
+                    window.paint_quad(
+                        gpui::fill(
+                            Bounds::new(
+                                point(cxp - px(5.0), cyp - px(5.0)),
+                                size(px(10.0), px(10.0)),
+                            ),
+                            marker_color,
+                        )
+                        .corner_radii(px(5.0)),
+                    );
+                },
             )
-            .theme(theme.clone())
-            .on_change(move |next_value, window, app| {
-                let next = apply_for_change(current_placeholder(), next_value);
-                let change_ref = &on_change_capture;
-                let handle_ref = &handle_capture;
-                commit_color(next, handle_ref.as_ref(), change_ref.as_ref(), window, app);
-            });
+            .w_full()
+            .h_full();
+            let owner: Rc<str> = format!("color-picker-bar-{id_suffix}:{base_id:?}").into();
+            let handle_down = handle.clone();
+            let on_change_down = handler.clone();
+            let sink_down = bounds_sink.clone();
+            let owner_down = owner.clone();
+            let apply_at = {
+                let apply = apply.clone();
+                move |position: Point<Pixels>, window: &mut Window, app: &mut App| {
+                    if let Some(bounds) = *sink_down.borrow()
+                        && bounds.size.width > px(0.0)
+                    {
+                        let frac = (f32::from(position.x - bounds.left())
+                            / f32::from(bounds.size.width))
+                        .clamp(0.0, 1.0);
+                        let next = apply(current, frac);
+                        commit_color(
+                            next,
+                            handle_down.as_ref(),
+                            on_change_down.as_ref(),
+                            window,
+                            app,
+                        );
+                    }
+                }
+            };
+            let apply_move = {
+                let apply_at_mv = apply_at.clone();
+                let owner_mv = owner.clone();
+                move |position: Point<Pixels>, window: &mut Window, app: &mut App| {
+                    if crate::pointer_capture::is_owner(window, &owner_mv) {
+                        apply_at_mv(position, window, app);
+                    }
+                }
+            };
+            let owner_up = owner.clone();
+            let bar = div()
+                .id((base_id.clone(), id_suffix))
+                .relative()
+                .flex_1()
+                .min_w_0()
+                .h(tokens.spacing(4.0))
+                .rounded_full()
+                .border_1()
+                .border_theme(&theme, SemanticColor::Border)
+                .overflow_hidden()
+                .cursor_pointer()
+                .child(track)
+                .on_mouse_down(
+                    MouseButton::Left,
+                    move |event: &gpui::MouseDownEvent, window, app| {
+                        if crate::pointer_capture::acquire(
+                            window,
+                            owner_down.to_string(),
+                            |_window, _cx| {},
+                        ) {
+                            apply_at(event.position, window, app);
+                        }
+                    },
+                )
+                .on_mouse_move(move |event: &gpui::MouseMoveEvent, window, app| {
+                    apply_move(event.position, window, app);
+                })
+                .on_mouse_up(MouseButton::Left, move |_event, window, _cx| {
+                    let _ = crate::pointer_capture::release(window, &owner_up);
+                })
+                .on_mouse_up_out(MouseButton::Left, move |_event, window, _cx| {
+                    let _ = crate::pointer_capture::release(window, &owner);
+                });
             div()
                 .flex()
                 .flex_row()
@@ -819,114 +952,85 @@ impl IntoElement for ColorPicker {
                 .gap(tokens.spacing(2.0))
                 .child(
                     div()
-                        .w(px(56.0))
+                        .flex_none()
+                        .w(tokens.spacing(20.0))
                         .typography_token(&tokens, TextSize::Sm, Weight::Medium, LineHeight::Snug)
                         .text_theme(&theme, SemanticColor::MutedForeground)
                         .child(label),
                 )
-                .child(div().flex_1().child(slider))
+                .child(bar)
                 .into_any_element()
         };
 
-        // Hue
-        {
-            let current_h = current;
-            let apply: Rc<dyn Fn(Hsla, f32) -> Hsla + 'static> =
-                Rc::new(move |_base, hue_degrees| Hsla {
-                    h: (hue_degrees / 360.0).clamp(0.0, 1.0),
-                    ..current_h
-                });
-            rows = rows.child(slider_row(
-                "Hue",
-                "hue",
-                0.0,
-                360.0,
-                current.h * 360.0,
-                base_id.clone(),
-                theme.clone(),
-                tokens.clone(),
-                self.handle.clone(),
-                self.on_change.clone(),
-                apply,
-            ));
-        }
-        // Saturation
-        {
-            let current_s = current;
-            let apply: Rc<dyn Fn(Hsla, f32) -> Hsla + 'static> =
-                Rc::new(move |_base, percent| Hsla {
-                    s: (percent / 100.0).clamp(0.0, 1.0),
-                    ..current_s
-                });
-            rows = rows.child(slider_row(
-                "Saturation",
-                "saturation",
-                0.0,
-                100.0,
-                current.s * 100.0,
-                base_id.clone(),
-                theme.clone(),
-                tokens.clone(),
-                self.handle.clone(),
-                self.on_change.clone(),
-                apply,
-            ));
-        }
-        // Lightness
-        {
-            let current_l = current;
-            let apply: Rc<dyn Fn(Hsla, f32) -> Hsla + 'static> =
-                Rc::new(move |_base, percent| Hsla {
-                    l: (percent / 100.0).clamp(0.0, 1.0),
-                    ..current_l
-                });
-            rows = rows.child(slider_row(
-                "Lightness",
-                "lightness",
-                0.0,
-                100.0,
-                current.l * 100.0,
-                base_id.clone(),
-                theme.clone(),
-                tokens.clone(),
-                self.handle.clone(),
-                self.on_change.clone(),
-                apply,
-            ));
-        }
+        rows = rows.child(bar_row(
+            "Hue",
+            "hue",
+            BAR_KIND_HUE,
+            current.h,
+            base_id.clone(),
+            theme.clone(),
+            tokens.clone(),
+            self.handle.clone(),
+            self.on_change.clone(),
+            current,
+            Rc::new(|base: Hsla, frac: f32| Hsla {
+                h: frac.clamp(0.0, 1.0),
+                ..base
+            }),
+        ));
+        rows = rows.child(bar_row(
+            "Saturation",
+            "saturation",
+            BAR_KIND_SATURATION,
+            current.s,
+            base_id.clone(),
+            theme.clone(),
+            tokens.clone(),
+            self.handle.clone(),
+            self.on_change.clone(),
+            current,
+            Rc::new(|base: Hsla, frac: f32| Hsla {
+                s: frac.clamp(0.0, 1.0),
+                ..base
+            }),
+        ));
+        rows = rows.child(bar_row(
+            "Lightness",
+            "lightness",
+            BAR_KIND_LIGHTNESS,
+            current.l,
+            base_id.clone(),
+            theme.clone(),
+            tokens.clone(),
+            self.handle.clone(),
+            self.on_change.clone(),
+            current,
+            Rc::new(|base: Hsla, frac: f32| Hsla {
+                l: frac.clamp(0.0, 1.0),
+                ..base
+            }),
+        ));
         if self.show_alpha {
-            let current_a = current;
-            let apply: Rc<dyn Fn(Hsla, f32) -> Hsla + 'static> =
-                Rc::new(move |_base, percent| Hsla {
-                    a: (percent / 100.0).clamp(0.0, 1.0),
-                    ..current_a
-                });
-            rows = rows.child(slider_row(
+            rows = rows.child(bar_row(
                 "Alpha",
                 "alpha",
-                0.0,
-                100.0,
-                current.a * 100.0,
+                BAR_KIND_ALPHA,
+                current.a,
                 base_id.clone(),
                 theme.clone(),
                 tokens.clone(),
                 self.handle.clone(),
                 self.on_change.clone(),
-                apply,
+                current,
+                Rc::new(|base: Hsla, frac: f32| Hsla {
+                    a: frac.clamp(0.0, 1.0),
+                    ..base
+                }),
             ));
         }
 
         let _ = commit;
         rows.into_any_element()
-    }
-}
-
-fn current_placeholder() -> Hsla {
-    Hsla {
-        h: 0.0,
-        s: 0.0,
-        l: 0.0,
-        a: 1.0,
     }
 }
 
@@ -1037,6 +1141,89 @@ fn sv_texture(hue: f32, alpha: f32) -> Arc<gpui::RenderImage> {
         let texture = Arc::new(gpui::RenderImage::new(vec![image::Frame::new(image)]));
         cache.push((key, texture.clone()));
         if cache.len() > SV_TEXTURE_CACHE_MAX {
+            cache.remove(0);
+        }
+        texture
+    })
+}
+
+const BAR_KIND_HUE: u8 = 0;
+const BAR_KIND_SATURATION: u8 = 1;
+const BAR_KIND_LIGHTNESS: u8 = 2;
+const BAR_KIND_ALPHA: u8 = 3;
+
+type BarTextureKey = (u8, u16, u16, u16);
+type BarTextureCache = Vec<(BarTextureKey, Arc<gpui::RenderImage>)>;
+
+thread_local! {
+    static BAR_TEXTURES: RefCell<BarTextureCache> = const { RefCell::new(Vec::new()) };
+}
+
+/// 1px-tall gradient strip for a picker track row, cached by
+/// (kind, hue bucket, channel bucket, alpha bucket); the GPU
+/// stretches it over the track bounds when painting.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // channels are 0..=1 scaled by 255, like format_hex_color
+#[allow(clippy::cast_precision_loss)] // bucket indices only
+fn bar_texture(kind: u8, current: Hsla) -> Arc<gpui::RenderImage> {
+    let hue_bucket = (current.h.rem_euclid(1.0) * 360.0).round() as u16 % 360;
+    let hue = f32::from(hue_bucket) / 360.0;
+    let sat_bucket = (current.s.clamp(0.0, 1.0) * 255.0).round() as u16;
+    let light_bucket = (current.l.clamp(0.0, 1.0) * 255.0).round() as u16;
+    let alpha_bucket = (current.a.clamp(0.0, 1.0) * 255.0).round() as u8;
+    let key = match kind {
+        BAR_KIND_HUE => (kind, 0, 0, 255),
+        BAR_KIND_SATURATION => (kind, hue_bucket, light_bucket, u16::from(alpha_bucket)),
+        BAR_KIND_LIGHTNESS => (kind, hue_bucket, sat_bucket, u16::from(alpha_bucket)),
+        _ => (kind, hue_bucket, sat_bucket, light_bucket),
+    };
+    BAR_TEXTURES.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        if let Some((_, texture)) = cache.iter().find(|(k, _)| *k == key) {
+            return texture.clone();
+        }
+        let width = if kind == BAR_KIND_HUE { 360 } else { 256 };
+        let sat = f32::from(sat_bucket) / 255.0;
+        let light = f32::from(light_bucket) / 255.0;
+        let alpha = f32::from(alpha_bucket) / 255.0;
+        let mut image = image::RgbaImage::new(width, 1);
+        for x in 0..width {
+            let t = (x as f32 + 0.5) / width as f32;
+            let color = match kind {
+                BAR_KIND_HUE => Hsla {
+                    h: t,
+                    s: 1.0,
+                    l: 0.5,
+                    a: 1.0,
+                },
+                BAR_KIND_SATURATION => Hsla {
+                    h: hue,
+                    s: t,
+                    l: light,
+                    a: alpha,
+                },
+                BAR_KIND_LIGHTNESS => Hsla {
+                    h: hue,
+                    s: sat,
+                    l: t,
+                    a: alpha,
+                },
+                _ => Hsla { a: t, ..current },
+            };
+            let rgba: Rgba = color.into();
+            image.put_pixel(
+                x,
+                0,
+                image::Rgba([
+                    (rgba.r * 255.0).round() as u8,
+                    (rgba.g * 255.0).round() as u8,
+                    (rgba.b * 255.0).round() as u8,
+                    (rgba.a * 255.0).round() as u8,
+                ]),
+            );
+        }
+        let texture = Arc::new(gpui::RenderImage::new(vec![image::Frame::new(image)]));
+        cache.push((key, texture.clone()));
+        if cache.len() > 64 {
             cache.remove(0);
         }
         texture

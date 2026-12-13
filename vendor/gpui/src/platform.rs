@@ -1147,6 +1147,10 @@ pub struct UiaSnapshotNode {
     pub is_selection_required: bool,
     /// PlainUI patch: GridItem foundation data.
     pub grid: Option<UiaGridInfo>,
+    /// PlainUI patch: UIA `AriaProperties` text (e.g.
+    /// `current=page` for an `aria-current` state; `None` = the
+    /// property is not published).
+    pub aria_properties: Option<String>,
 }
 
 /// PlainUI patch: scroll-container snapshot data (logical px).

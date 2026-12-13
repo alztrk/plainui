@@ -31,7 +31,7 @@ pub use queries::{
     AccessibilityPlatform, ContrastLevel, clear_window, contrast_ratio, meets_contrast, node_count,
     path_automation_id, relative_luminance,
 };
-pub use role::{HighContrastPreference, SemanticRole, system_high_contrast};
+pub use role::{AriaCurrent, HighContrastPreference, SemanticRole, system_high_contrast};
 pub(crate) use system_colors::system_high_contrast_semantic_colors;
 pub use system_colors::{
     HighContrastSignature, HighContrastSignatureCache, SystemColor, SystemColorPalette,
@@ -41,5 +41,9 @@ pub use system_colors::{
 };
 pub(crate) use tree::sweep_accessibility;
 pub use tree::{AccessibilityNode, accessibility_tree};
-pub(crate) use uia::sync_uia_snapshot;
+// `build_uia_snapshot` is consumed by the Windows sync and by
+// unit tests on every platform; allow the unused re-export for
+// non-Windows non-test builds.
 pub use uia::uia_control_type;
+#[allow(unused_imports)]
+pub(crate) use uia::{build_uia_snapshot, sync_uia_snapshot};

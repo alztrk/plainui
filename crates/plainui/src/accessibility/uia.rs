@@ -7,13 +7,22 @@ use super::queries::*;
 use super::role::*;
 use super::tree::*;
 
+/// UIA `AriaProperties` text for an `aria-current` state:
+/// `current=<value>` (e.g. `current=page`), `None` when unset.
+/// The Windows provider publishes this verbatim through
+/// `UIA_AriaPropertiesPropertyId`.
+#[must_use]
+pub(crate) fn aria_properties_text(current: Option<super::role::AriaCurrent>) -> Option<String> {
+    current.map(|value| format!("current={}", value.name()))
+}
+
 /// UIA control-type id for a semantic role (Windows provider).
 #[must_use]
 pub fn uia_control_type(role: SemanticRole) -> i32 {
     use SemanticRole as R;
     match role {
         R::Window | R::Application | R::Dialog | R::AlertDialog => 50032, // Window
-        R::Group | R::RadioGroup => 50026,                                // Group
+        R::Group | R::RadioGroup | R::Navigation => 50026,                // Group
         R::Button | R::ToggleButton => 50000,                             // Button
         R::Checkbox | R::Switch => 50002,                                 // CheckBox
         R::RadioButton => 50013,                                          // RadioButton
@@ -80,6 +89,7 @@ pub(super) fn role_is_control(role: SemanticRole) -> bool {
         role,
         SemanticRole::Group
             | SemanticRole::RadioGroup
+            | SemanticRole::Navigation
             | SemanticRole::TabList
             | SemanticRole::TabPanel
             | SemanticRole::List
@@ -121,175 +131,7 @@ pub(crate) fn sync_uia_snapshot(window: &mut Window) {
         if already_synced && !dirty {
             return;
         }
-        let viewport = window.viewport_size();
-        let viewport_bounds = Bounds::new(point(px(0.0), px(0.0)), viewport);
-        let nodes = accessibility_tree(window_id);
-        let mut snapshot: Vec<gpui::UiaSnapshotNode> = Vec::with_capacity(nodes.len() + 1);
-        snapshot.push(gpui::UiaSnapshotNode {
-            control_type: uia_control_type(SemanticRole::Window),
-            name: String::new(),
-            automation_id: "plainui-window-root".to_owned(),
-            bounds: viewport_bounds,
-            parent: None,
-            is_control_element: true,
-            is_enabled: true,
-            is_keyboard_focusable: false,
-            has_keyboard_focus: false,
-            is_offscreen: false,
-            is_window_root: true,
-            ..Default::default()
-        });
-        // Path -> snapshot index (root occupies index 0).
-        let mut index_by_path: HashMap<String, usize> = HashMap::new();
-        for (position, node) in nodes.iter().enumerate() {
-            index_by_path.insert(path_key(&node.path), position + 1);
-        }
-        for node in &nodes {
-            let info = &node.info;
-            // Longest registered proper prefix is the parent.
-            let mut parent = 0usize;
-            for prefix_len in (1..node.path.len()).rev() {
-                if let Some(&index) = index_by_path.get(&path_key(&node.path[..prefix_len])) {
-                    parent = index;
-                    break;
-                }
-            }
-            let role = info.role;
-            let toggle_state = if role_has_toggle(role) {
-                Some(if info.indeterminate {
-                    2
-                } else {
-                    match info.checked {
-                        Some(true) => 1,
-                        _ => 0,
-                    }
-                })
-            } else {
-                None
-            };
-            let is_selected = matches!(
-                role,
-                SemanticRole::RadioButton
-                    | SemanticRole::Tab
-                    | SemanticRole::Option
-                    | SemanticRole::ListItem
-                    | SemanticRole::TreeItem
-                    | SemanticRole::MenuItemRadio
-            )
-            .then(|| info.selected.unwrap_or(false));
-            let range_value = match (info.value_min, info.value_max, info.value_now) {
-                (Some(min), Some(max), Some(now)) => Some((
-                    min,
-                    max,
-                    now,
-                    role == SemanticRole::ProgressBar || info.read_only,
-                )),
-                _ => None,
-            };
-            let text = info
-                .text_value
-                .as_ref()
-                .map(std::string::ToString::to_string);
-            let text_selection_utf16 = match (&text, info.selection_start, info.selection_end) {
-                (Some(text), Some(start), Some(end)) => {
-                    let to_utf16 = |offset: usize| -> i32 {
-                        crate::text_mapping::utf16_offset_for_byte(text, offset) as i32
-                    };
-                    Some((to_utf16(start), to_utf16(end)))
-                }
-                _ => None,
-            };
-            let scroll = match (
-                info.scroll_offset_x,
-                info.scroll_offset_y,
-                info.scroll_viewport_width,
-                info.scroll_viewport_height,
-                info.scroll_content_width,
-                info.scroll_content_height,
-            ) {
-                (Some(offset_x), Some(offset_y), Some(vw), Some(vh), Some(cw), Some(ch)) => {
-                    Some(gpui::UiaScrollInfo {
-                        offset_x,
-                        offset_y,
-                        viewport_width: vw,
-                        viewport_height: vh,
-                        content_width: cw,
-                        content_height: ch,
-                    })
-                }
-                _ => None,
-            };
-            // GridItem needs row+column; spans default to 1 when
-            // unset (and clamp to the UIA minimum of 1). Row-only
-            // nodes (DataGrid GridRow intermediates carry no
-            // column) still get no grid info, so they never
-            // masquerade as the cell at column 0 in GetItem.
-            // Header cells keep row = -1 here; the Windows
-            // provider excludes them from 0-based grid indexing.
-            let grid = match (info.grid_row, info.grid_column) {
-                (Some(row), Some(column)) => Some(gpui::UiaGridInfo {
-                    row,
-                    column,
-                    row_span: info.grid_row_span.unwrap_or(1).max(1),
-                    column_span: info.grid_column_span.unwrap_or(1).max(1),
-                }),
-                _ => None,
-            };
-            snapshot.push(gpui::UiaSnapshotNode {
-                control_type: uia_control_type(role),
-                name: info
-                    .name
-                    .as_ref()
-                    .map_or_default(std::string::ToString::to_string),
-                automation_id: path_key(&node.path),
-                bounds: node.bounds,
-                parent: Some(parent),
-                is_control_element: role_is_control(role),
-                is_enabled: !info.disabled,
-                is_keyboard_focusable: node.focusable,
-                has_keyboard_focus: node.focused,
-                is_offscreen: !node.bounds.intersects(&viewport_bounds),
-                is_window_root: false,
-                has_invoke: role_has_invoke(role),
-                toggle_state,
-                is_selected,
-                has_expand_collapse: info.expanded.is_some()
-                    || matches!(role, SemanticRole::ComboBox | SemanticRole::MenuItem),
-                is_expanded: info.expanded.unwrap_or(false),
-                value_text: info
-                    .value_text
-                    .as_ref()
-                    .map(std::string::ToString::to_string),
-                value_is_read_only: info.read_only,
-                range_value,
-                text,
-                text_selection_utf16,
-                scroll,
-                scroll_container: None,
-                has_selection_container: matches!(
-                    role,
-                    SemanticRole::TabList
-                        | SemanticRole::List
-                        | SemanticRole::ListBox
-                        | SemanticRole::Tree
-                        | SemanticRole::RadioGroup
-                ),
-                can_select_multiple: info.can_select_multiple,
-                is_selection_required: info.selection_required,
-                grid,
-            });
-        }
-        // Second pass: nearest scroll-container ancestor per node.
-        for index in 1..snapshot.len() {
-            let mut cursor = snapshot[index].parent;
-            while let Some(parent) = cursor {
-                if snapshot[parent].scroll.is_some() {
-                    snapshot[index].scroll_container = Some(parent);
-                    break;
-                }
-                cursor = snapshot[parent].parent;
-            }
-        }
+        let snapshot = build_uia_snapshot(window);
         UIA_DIRTY.with(|dirty| {
             dirty.borrow_mut().remove(&window_id);
         });
@@ -298,4 +140,189 @@ pub(crate) fn sync_uia_snapshot(window: &mut Window) {
         });
         window.set_uia_snapshot(snapshot);
     }
+}
+
+/// Build the UIA snapshot nodes for `window` from the live tree
+/// (cross-platform: [`gpui::UiaSnapshotNode`] is a plain data
+/// type; only the Windows provider consumes it). Split from
+/// [`sync_uia_snapshot`] so the mapping is unit-testable.
+#[must_use]
+#[allow(
+    clippy::too_many_lines,
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap
+)] // one-pass snapshot build; UTF-16 offset is bounded by the text length and fits i32
+pub(crate) fn build_uia_snapshot(window: &mut Window) -> Vec<gpui::UiaSnapshotNode> {
+    let window_id = window.window_handle().window_id();
+    let viewport = window.viewport_size();
+    let viewport_bounds = Bounds::new(point(px(0.0), px(0.0)), viewport);
+    let nodes = accessibility_tree(window_id);
+    let mut snapshot: Vec<gpui::UiaSnapshotNode> = Vec::with_capacity(nodes.len() + 1);
+    snapshot.push(gpui::UiaSnapshotNode {
+        control_type: uia_control_type(SemanticRole::Window),
+        name: String::new(),
+        automation_id: "plainui-window-root".to_owned(),
+        bounds: viewport_bounds,
+        parent: None,
+        is_control_element: true,
+        is_enabled: true,
+        is_keyboard_focusable: false,
+        has_keyboard_focus: false,
+        is_offscreen: false,
+        is_window_root: true,
+        ..Default::default()
+    });
+    // Path -> snapshot index (root occupies index 0).
+    let mut index_by_path: HashMap<String, usize> = HashMap::new();
+    for (position, node) in nodes.iter().enumerate() {
+        index_by_path.insert(path_key(&node.path), position + 1);
+    }
+    for node in &nodes {
+        let info = &node.info;
+        // Longest registered proper prefix is the parent.
+        let mut parent = 0usize;
+        for prefix_len in (1..node.path.len()).rev() {
+            if let Some(&index) = index_by_path.get(&path_key(&node.path[..prefix_len])) {
+                parent = index;
+                break;
+            }
+        }
+        let role = info.role;
+        let toggle_state = if role_has_toggle(role) {
+            Some(if info.indeterminate {
+                2
+            } else {
+                match info.checked {
+                    Some(true) => 1,
+                    _ => 0,
+                }
+            })
+        } else {
+            None
+        };
+        let is_selected = matches!(
+            role,
+            SemanticRole::RadioButton
+                | SemanticRole::Tab
+                | SemanticRole::Option
+                | SemanticRole::ListItem
+                | SemanticRole::TreeItem
+                | SemanticRole::MenuItemRadio
+        )
+        .then(|| info.selected.unwrap_or(false));
+        let range_value = match (info.value_min, info.value_max, info.value_now) {
+            (Some(min), Some(max), Some(now)) => Some((
+                min,
+                max,
+                now,
+                role == SemanticRole::ProgressBar || info.read_only,
+            )),
+            _ => None,
+        };
+        let text = info
+            .text_value
+            .as_ref()
+            .map(std::string::ToString::to_string);
+        let text_selection_utf16 = match (&text, info.selection_start, info.selection_end) {
+            (Some(text), Some(start), Some(end)) => {
+                let to_utf16 = |offset: usize| -> i32 {
+                    crate::text_mapping::utf16_offset_for_byte(text, offset) as i32
+                };
+                Some((to_utf16(start), to_utf16(end)))
+            }
+            _ => None,
+        };
+        let scroll = match (
+            info.scroll_offset_x,
+            info.scroll_offset_y,
+            info.scroll_viewport_width,
+            info.scroll_viewport_height,
+            info.scroll_content_width,
+            info.scroll_content_height,
+        ) {
+            (Some(offset_x), Some(offset_y), Some(vw), Some(vh), Some(cw), Some(ch)) => {
+                Some(gpui::UiaScrollInfo {
+                    offset_x,
+                    offset_y,
+                    viewport_width: vw,
+                    viewport_height: vh,
+                    content_width: cw,
+                    content_height: ch,
+                })
+            }
+            _ => None,
+        };
+        // GridItem needs row+column; spans default to 1 when
+        // unset (and clamp to the UIA minimum of 1). Row-only
+        // nodes (DataGrid GridRow intermediates carry no
+        // column) still get no grid info, so they never
+        // masquerade as the cell at column 0 in GetItem.
+        // Header cells keep row = -1 here; the Windows
+        // provider excludes them from 0-based grid indexing.
+        let grid = match (info.grid_row, info.grid_column) {
+            (Some(row), Some(column)) => Some(gpui::UiaGridInfo {
+                row,
+                column,
+                row_span: info.grid_row_span.unwrap_or(1).max(1),
+                column_span: info.grid_column_span.unwrap_or(1).max(1),
+            }),
+            _ => None,
+        };
+        snapshot.push(gpui::UiaSnapshotNode {
+            control_type: uia_control_type(role),
+            name: info
+                .name
+                .as_ref()
+                .map_or_default(std::string::ToString::to_string),
+            automation_id: path_key(&node.path),
+            bounds: node.bounds,
+            parent: Some(parent),
+            is_control_element: role_is_control(role),
+            is_enabled: !info.disabled,
+            is_keyboard_focusable: node.focusable,
+            has_keyboard_focus: node.focused,
+            is_offscreen: !node.bounds.intersects(&viewport_bounds),
+            is_window_root: false,
+            has_invoke: role_has_invoke(role),
+            toggle_state,
+            is_selected,
+            has_expand_collapse: info.expanded.is_some()
+                || matches!(role, SemanticRole::ComboBox | SemanticRole::MenuItem),
+            is_expanded: info.expanded.unwrap_or(false),
+            value_text: info
+                .value_text
+                .as_ref()
+                .map(std::string::ToString::to_string),
+            value_is_read_only: info.read_only,
+            range_value,
+            text,
+            text_selection_utf16,
+            scroll,
+            scroll_container: None,
+            has_selection_container: matches!(
+                role,
+                SemanticRole::TabList
+                    | SemanticRole::List
+                    | SemanticRole::ListBox
+                    | SemanticRole::Tree
+                    | SemanticRole::RadioGroup
+            ),
+            can_select_multiple: info.can_select_multiple,
+            is_selection_required: info.selection_required,
+            grid,
+            aria_properties: aria_properties_text(info.current),
+        });
+    }
+    // Second pass: nearest scroll-container ancestor per node.
+    for index in 1..snapshot.len() {
+        let mut cursor = snapshot[index].parent;
+        while let Some(parent) = cursor {
+            if snapshot[parent].scroll.is_some() {
+                snapshot[index].scroll_container = Some(parent);
+                break;
+            }
+            cursor = snapshot[parent].parent;
+        }
+    }
+    snapshot
 }

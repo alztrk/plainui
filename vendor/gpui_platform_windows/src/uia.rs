@@ -579,6 +579,13 @@ impl IRawElementProviderSimple_Impl for UiaProvider_Impl {
                 Some(grid) => grid.column_span.into(),
                 None => VARIANT::default(),
             }
+        } else if propertyid == UIA_AriaPropertiesPropertyId {
+            // PlainUI patch: AriaProperties publishes the
+            // accessibility tree's aria state (aria-current).
+            match &node.aria_properties {
+                Some(properties) => VARIANT::from(BSTR::from(properties.as_str())),
+                None => VARIANT::default(),
+            }
         } else {
             VARIANT::default()
         })

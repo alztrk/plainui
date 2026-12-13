@@ -43,6 +43,9 @@ pub struct AccessibilityConfig {
     pub selected: Option<bool>,
     /// Checked state.
     pub checked: Option<bool>,
+    /// `aria-current` state (the current item within a container,
+    /// e.g. the current breadcrumb page).
+    pub current: Option<AriaCurrent>,
     /// Focus-visible indicator style (painted when keyboard focus).
     pub focus_visible_style: Option<Style>,
 }
@@ -74,6 +77,7 @@ impl AccessibilityConfig {
             expanded: None,
             selected: None,
             checked: None,
+            current: None,
             focus_visible_style: None,
         }
     }
@@ -196,6 +200,13 @@ impl AccessibilityConfig {
         self
     }
 
+    /// `aria-current` state (set fields win in merges).
+    #[must_use]
+    pub const fn current(mut self, value: Option<AriaCurrent>) -> AccessibilityConfig {
+        self.current = value;
+        self
+    }
+
     /// Focus-visible indicator style.
     #[must_use]
     pub const fn focus_visible_style(mut self, style: Style) -> AccessibilityConfig {
@@ -239,6 +250,9 @@ pub struct AccessibilityInfo {
     pub selected: Option<bool>,
     /// Checked state.
     pub checked: Option<bool>,
+    /// `aria-current` state: the current item within a container
+    /// (e.g. the current page in a breadcrumb trail).
+    pub current: Option<AriaCurrent>,
     /// Indeterminate (mixed) checked state.
     pub indeterminate: bool,
     /// Selection container requires a selection (tabs/radio groups).
@@ -335,6 +349,9 @@ impl AccessibilityInfo {
         if config.checked.is_some() {
             self.checked = config.checked;
         }
+        if config.current.is_some() {
+            self.current = config.current;
+        }
         if config.focus_visible_style.is_some() {
             self.focus_visible_style = config.focus_visible_style;
         }
@@ -387,6 +404,13 @@ impl AccessibilityInfo {
         self.disabled = value;
         self
     }
+
+    /// Set the `aria-current` state.
+    #[must_use]
+    pub const fn current(mut self, value: AriaCurrent) -> AccessibilityInfo {
+        self.current = Some(value);
+        self
+    }
 }
 
 impl AccessibilityConfig {
@@ -411,6 +435,7 @@ impl AccessibilityConfig {
             expanded: other.expanded.or(self.expanded),
             selected: other.selected.or(self.selected),
             checked: other.checked.or(self.checked),
+            current: other.current.or(self.current),
             focus_visible_style: other.focus_visible_style.or(self.focus_visible_style),
         }
     }

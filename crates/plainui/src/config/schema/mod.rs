@@ -1547,6 +1547,19 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
         config.kanban.column_width = want_positive(&mut values, "components.kanban.column_width")?;
         config.breadcrumb.max_visible = want_u64(&mut values, "components.breadcrumb.max_visible")?
             .map(|v| usize::try_from(v).unwrap_or(usize::MAX));
+        if let Some(raw) = want_str(&mut values, "components.breadcrumb.overflow")? {
+            config.breadcrumb.overflow = Some(
+                match crate::components::breadcrumb::BreadcrumbOverflow::from_name(&raw) {
+                    Some(mode) => mode,
+                    None => {
+                        return Err(validation(format!(
+                            "components.breadcrumb.overflow: unknown value {other:?} (expected count or responsive)",
+                            other = raw.trim()
+                        )));
+                    }
+                },
+            );
+        }
         if let Some(raw) = want_str(&mut values, "components.selectable_text.font_size")? {
             config.selectable_text.font_size = Some(match raw.trim().to_lowercase().as_str() {
                 "xs" => TextSize::Xs,

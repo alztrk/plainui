@@ -318,6 +318,10 @@ impl PlainUIConfig {
             std::mem::take(&mut *self.split_panel),
             *overrides.split_panel,
         );
+        *self.multi_split_panel = merge_component_config(
+            std::mem::take(&mut *self.multi_split_panel),
+            *overrides.multi_split_panel,
+        );
         *self.resizable_panel = merge_component_config(
             std::mem::take(&mut *self.resizable_panel),
             *overrides.resizable_panel,
@@ -496,6 +500,22 @@ impl ComponentConfigMerge for crate::components::split_panel::SplitPanelConfig {
             orientation: other.orientation.or(self.orientation),
             ratio: other.ratio.or(self.ratio),
             gap: other.gap.or(self.gap),
+            styles: self.styles.merge(other.styles),
+            accessibility: self.accessibility.merged(other.accessibility),
+            custom_variant: other.custom_variant.or(self.custom_variant),
+        }
+    }
+}
+
+impl ComponentConfigMerge for crate::components::multi_split_panel::MultiSplitPanelConfig {
+    fn merged(self, other: Self) -> Self {
+        Self {
+            orientation: other.orientation.or(self.orientation),
+            divider_size: other.divider_size.or(self.divider_size),
+            keyboard_step: other.keyboard_step.or(self.keyboard_step),
+            keyboard_coarse_step: other.keyboard_coarse_step.or(self.keyboard_coarse_step),
+            density: other.density.or(self.density),
+            motion_preference: other.motion_preference.or(self.motion_preference),
             styles: self.styles.merge(other.styles),
             accessibility: self.accessibility.merged(other.accessibility),
             custom_variant: other.custom_variant.or(self.custom_variant),

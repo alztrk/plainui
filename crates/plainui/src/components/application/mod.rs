@@ -10,6 +10,7 @@
 
 pub mod dockable_panel;
 pub mod layout_persistence;
+pub mod multi_split_panel;
 pub mod resizable_panel;
 pub mod sidebar;
 pub mod split_panel;
@@ -26,8 +27,18 @@ pub use dockable_panel::{
 };
 pub use layout_persistence::{
     DockLayoutState, LayoutBoolPersistence, LayoutDockPersistence, LayoutDocksPersistence,
-    LayoutRatioPersistence, load_layout_bool, load_layout_dock, load_layout_docks,
-    load_layout_ratio, save_layout_bool, save_layout_dock, save_layout_docks, save_layout_ratio,
+    LayoutMultiSplitPersistence, LayoutRatioPersistence, SplitPaneState, load_layout_bool,
+    load_layout_dock, load_layout_docks, load_layout_multi_split, load_layout_ratio,
+    save_layout_bool, save_layout_dock, save_layout_docks, save_layout_multi_split,
+    save_layout_ratio,
+};
+pub use multi_split_panel::{
+    DEFAULT_KEYBOARD_COARSE_STEP, DEFAULT_KEYBOARD_STEP, DEFAULT_MIN_RATIO, DividerKeyboardAction,
+    MULTI_SPLIT_SNAP_THRESHOLD, MultiSplitMetrics, MultiSplitPanel, MultiSplitPanelConfig,
+    MultiSplitPanelHandle, MultiSplitResizeHandler, MultiSplitSnapshot, SplitPane,
+    SplitPaneConstraints, allows_divider_motion, drag_divider_pair, normalize_multi_split,
+    reset_all_panes, reset_divider_pair, set_pane_collapsed, step_divider_pair,
+    toggle_pane_collapse,
 };
 pub use resizable_panel::{ResizablePanel, ResizablePanelConfig, ResizablePanelHandle};
 pub use sidebar::{

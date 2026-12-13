@@ -529,6 +529,263 @@ impl Showcase {
         )
     }
 
+    pub(crate) fn multi_split_panel_page(&self, cx: &mut Context<Self>) -> Div {
+        let horizontal_demo = self.multi_split_horizontal_demo(cx);
+        let vertical_demo = self.multi_split_vertical_demo(cx);
+        self.shell(
+            self.section(
+                "3-Pane Horizontal Split (Collapsible + Keyboard Handles)",
+                self.preview(horizontal_demo),
+            )
+            .child(self.section(
+                "Vertical Split with Nested 3-Pane Tray",
+                self.preview(vertical_demo),
+            )),
+        )
+    }
+
+    fn multi_split_pane_box(&self, title: &str, subtitle: &str) -> Div {
+        let theme = self.theme.clone();
+        let surface = theme.colors.get(SemanticColor::SurfaceElevated);
+        div()
+            .size_full()
+            .p(px(12.0))
+            .bg(surface)
+            .flex()
+            .flex_col()
+            .gap(px(4.0))
+            .child(
+                Label::new(title.to_string())
+                    .weight(Weight::SemiBold)
+                    .theme(theme.clone()),
+            )
+            .child(
+                Label::new(subtitle.to_string())
+                    .size(TextSize::Xs)
+                    .theme(theme),
+            )
+    }
+
+    fn multi_split_horizontal_controls(&self, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme.clone();
+        let h_snapshot = self.multi_split_h.snapshot();
+        let format_pane = |idx: usize, name: &str| {
+            h_snapshot.panes.get(idx).map_or_else(
+                || format!("{name}: --"),
+                |p| {
+                    if p.collapsed {
+                        format!("{name}: collapsed")
+                    } else {
+                        format!("{name}: {:.0}%", p.ratio * 100.0)
+                    }
+                },
+            )
+        };
+        let readout = format!(
+            "{}  |  {}  |  {}",
+            format_pane(0, "Nav"),
+            format_pane(1, "Editor"),
+            format_pane(2, "Inspector"),
+        );
+
+        div()
+            .flex()
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .gap(px(8.0))
+            .child(
+                Button::with_id("ms-toggle-nav", "Toggle Nav")
+                    .size(ButtonSize::Sm)
+                    .variant(ButtonVariant::Outline)
+                    .theme(theme.clone())
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.multi_split_h.toggle_collapsed(0);
+                        cx.notify();
+                    })),
+            )
+            .child(
+                Button::with_id("ms-toggle-inspector", "Toggle Inspector")
+                    .size(ButtonSize::Sm)
+                    .variant(ButtonVariant::Outline)
+                    .theme(theme.clone())
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.multi_split_h.toggle_collapsed(2);
+                        cx.notify();
+                    })),
+            )
+            .child(
+                Button::with_id("ms-reset", "Reset 3-pane")
+                    .size(ButtonSize::Sm)
+                    .variant(ButtonVariant::Ghost)
+                    .theme(theme.clone())
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.multi_split_h.reset();
+                        cx.notify();
+                    })),
+            )
+            .child(Badge::new(readout).variant(BadgeVariant::Soft).theme(theme))
+    }
+
+    fn multi_split_horizontal_demo(&self, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme.clone();
+        let border = theme.colors.get(SemanticColor::Border);
+
+        div()
+            .w_full()
+            .max_w(px(680.0))
+            .flex()
+            .flex_col()
+            .gap(px(10.0))
+            .child(self.multi_split_horizontal_controls(cx))
+            .child(
+                div()
+                    .w_full()
+                    .h(px(210.0))
+                    .border_1()
+                    .border_color(border)
+                    .rounded(px(6.0))
+                    .overflow_hidden()
+                    .child(
+                        MultiSplitPanel::uncontrolled(
+                            "multi-split-demo-h",
+                            self.multi_split_h.clone(),
+                        )
+                        .theme(theme.clone())
+                        .snap_points([0.2, 0.25, 0.5])
+                        .divider_focus_handles(self.multi_split_h_focus.clone())
+                        .pane(
+                            SplitPane::new(
+                                "nav",
+                                self.multi_split_pane_box("Explorer", "Collapsible · min 12%"),
+                            )
+                            .default_ratio(0.22)
+                            .min_ratio(0.12)
+                            .max_ratio(0.35)
+                            .collapsible(true),
+                        )
+                        .pane(
+                            SplitPane::new(
+                                "editor",
+                                self.multi_split_pane_box("Editor", "Main pane · min 25%"),
+                            )
+                            .default_ratio(0.50)
+                            .min_ratio(0.25)
+                            .max_ratio(0.75),
+                        )
+                        .pane(
+                            SplitPane::new(
+                                "inspector",
+                                self.multi_split_pane_box("Inspector", "Collapsible · min 15%"),
+                            )
+                            .default_ratio(0.28)
+                            .min_ratio(0.15)
+                            .max_ratio(0.45)
+                            .collapsible(true),
+                        )
+                        .on_resize({
+                            let weak = Self::weak(cx);
+                            move |_snapshot, _window, app| {
+                                let _ = weak.update(app, |_this, cx| cx.notify());
+                            }
+                        }),
+                    ),
+            )
+            .child(
+                Label::new(
+                    "Drag any divider, double-click a divider to reset its pair, or Tab to a divider and press Arrow / Shift+Arrow / Home / End / Enter.",
+                )
+                .size(TextSize::Xs)
+                .theme(theme),
+            )
+    }
+
+    fn multi_split_vertical_demo(&self, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme.clone();
+        let border = theme.colors.get(SemanticColor::Border);
+
+        let nested_bottom = MultiSplitPanel::uncontrolled(
+            "multi-split-demo-nested",
+            self.multi_split_nested.clone(),
+        )
+        .theme(theme.clone())
+        .density(plainui::tokens::Density::Compact)
+        .pane(
+            SplitPane::new(
+                "terminal",
+                self.multi_split_pane_box("Terminal", "Compact density"),
+            )
+            .default_ratio(0.34)
+            .min_ratio(0.15),
+        )
+        .pane(
+            SplitPane::new(
+                "problems",
+                self.multi_split_pane_box("Problems", "Nested split"),
+            )
+            .default_ratio(0.33)
+            .min_ratio(0.15),
+        )
+        .pane(
+            SplitPane::new(
+                "output",
+                self.multi_split_pane_box("Output", "Independent drags"),
+            )
+            .default_ratio(0.33)
+            .min_ratio(0.15),
+        )
+        .on_resize({
+            let weak = Self::weak(cx);
+            move |_snapshot, _window, app| {
+                let _ = weak.update(app, |_this, cx| cx.notify());
+            }
+        });
+
+        div()
+            .w_full()
+            .max_w(px(680.0))
+            .h(px(280.0))
+            .border_1()
+            .border_color(border)
+            .rounded(px(6.0))
+            .overflow_hidden()
+            .child(
+                MultiSplitPanel::uncontrolled("multi-split-demo-v", self.multi_split_v.clone())
+                    .theme(theme)
+                    .orientation(Orientation::Vertical)
+                    .divider_focus_handles(self.multi_split_v_focus.clone())
+                    .pane(
+                        SplitPane::new(
+                            "outline",
+                            self.multi_split_pane_box("Header / Outline", "Collapsible top pane"),
+                        )
+                        .default_ratio(0.25)
+                        .min_ratio(0.15)
+                        .collapsible(true),
+                    )
+                    .pane(
+                        SplitPane::new(
+                            "canvas",
+                            self.multi_split_pane_box("Main Canvas", "Vertical middle pane"),
+                        )
+                        .default_ratio(0.45)
+                        .min_ratio(0.20),
+                    )
+                    .pane(
+                        SplitPane::new("tray", nested_bottom)
+                            .default_ratio(0.30)
+                            .min_ratio(0.20)
+                            .collapsible(true),
+                    )
+                    .on_resize({
+                        let weak = Self::weak(cx);
+                        move |_snapshot, _window, app| {
+                            let _ = weak.update(app, |_this, cx| cx.notify());
+                        }
+                    }),
+            )
+    }
+
     pub(crate) fn tree_grid_page(&self, _cx: &mut Context<Self>) -> Div {
         self.shell(self.section(
             "Tree grid",

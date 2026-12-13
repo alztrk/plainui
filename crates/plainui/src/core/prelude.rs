@@ -26,8 +26,7 @@ pub use crate::canvas::{
     distance_point_to_segment, point_in_circle, point_in_path, point_in_polygon, point_in_rect,
 };
 pub use crate::charts::{
-    Chart, ChartHover, ChartHoverHandler, ChartKind, ChartSeries, LinearScale, Sparkline,
-    nice_ticks,
+    Chart, ChartHover, ChartHoverHandler, ChartKind, ChartSeries, LinearScale, nice_ticks,
 };
 pub use crate::command::{
     Command, CommandError, CommandOverride, CommandRegistry, InvokePlainUiCommand, command_button,
@@ -205,6 +204,10 @@ pub use crate::shell::{
     MenuBar, MenuDef, MenuItemDef, PlatformInfo, ShellConfig, close_window, open_shell_window,
 };
 pub use crate::slots::{Slot, SlotContext};
+pub use crate::sparkline::{
+    Sparkline, SparklineBar, SparklineBaseline, SparklineColor, SparklineGeometry,
+    SparklineMarkers, SparklineMetrics, SparklinePoint, SparklineStyle, SparklineTrend,
+};
 pub use crate::style::{
     Color, PlainStyleExt, StackingLayer, Style, StyleAlignSelf, StyleColor, StyleDirection,
     StyleLength, StyleLineKind, StylePointerEvents, StylePosition, StyleStrikethrough,

@@ -818,7 +818,7 @@ impl Showcase {
             Page::HotkeyInput => Icon::from(Keyboard),
             Page::DataGridPage => Icon::from(Table),
             Page::KanbanPage => Icon::from(Kanban),
-            Page::Charts => Icon::from(ChartLine),
+            Page::Charts | Page::Sparkline => Icon::from(ChartLine),
             Page::VirtualList => Icon::from(List),
             Page::DialogPage | Page::AlertDialog => Icon::from(MessageSquare),
             Page::Popover => Icon::from(PanelTop),

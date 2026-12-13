@@ -521,6 +521,270 @@ impl Showcase {
     }
 
     #[allow(clippy::too_many_lines)] // declarative page composition
+    pub(crate) fn sparkline_page(&self, _cx: &mut Context<Self>) -> Div {
+        let theme = self.theme.clone();
+        let rising = [12.0, 16.0, 14.0, 21.0, 19.0, 28.0, 34.0];
+        let falling = [36.0, 31.0, 33.0, 25.0, 22.0, 17.0, 11.0];
+        let flat = [24.0, 24.0, 24.0, 24.0, 24.0];
+        let mixed_bars = [-8.0, 4.0, 12.0, -3.0, 18.0, 9.0, -5.0, 15.0];
+        let non_finite = [
+            10.0,
+            f64::NAN,
+            18.0,
+            f64::INFINITY,
+            14.0,
+            f64::NEG_INFINITY,
+            26.0,
+        ];
+
+        let tile = |label: &'static str, spark: Sparkline| {
+            let summary = spark.accessible_summary();
+            div()
+                .flex()
+                .flex_col()
+                .gap(theme.tokens.spacing(1.5))
+                .p(theme.tokens.spacing(3.0))
+                .rounded_token(&theme.tokens, Radius::Md)
+                .border_1()
+                .border_color(theme.colors.get(SemanticColor::Border))
+                .bg(theme.colors.get(SemanticColor::Surface))
+                .child(caption(&theme, label))
+                .child(spark)
+                .child(
+                    div()
+                        .max_w(px(210.0))
+                        .typography_token(
+                            &theme.tokens,
+                            TextSize::Xs,
+                            Weight::Normal,
+                            LineHeight::Snug,
+                        )
+                        .text_theme(&theme, SemanticColor::MutedForeground)
+                        .child(summary),
+                )
+        };
+
+        div()
+            .flex()
+            .flex_col()
+            .gap(theme.tokens.spacing(6.0))
+            .child(
+                self.section(
+                    "Styles (Line, Area, Bar)",
+                    self.preview(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .flex_wrap()
+                            .gap(theme.tokens.spacing(4.0))
+                            .child(tile(
+                                "Line",
+                                Sparkline::from_slice(&rising)
+                                    .theme(theme.clone())
+                                    .line()
+                                    .size(140.0, 36.0)
+                                    .accessible_label("Requests line"),
+                            ))
+                            .child(tile(
+                                "Area",
+                                Sparkline::from_slice(&rising)
+                                    .theme(theme.clone())
+                                    .area()
+                                    .size(140.0, 36.0)
+                                    .accessible_label("Requests area"),
+                            ))
+                            .child(tile(
+                                "Bar",
+                                Sparkline::from_slice(&rising)
+                                    .theme(theme.clone())
+                                    .bar()
+                                    .size(140.0, 36.0)
+                                    .accessible_label("Requests bar"),
+                            )),
+                    ),
+                ),
+            )
+            .child(
+                self.section(
+                    "Semantic trend colours",
+                    self.preview(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .flex_wrap()
+                            .gap(theme.tokens.spacing(4.0))
+                            .child(tile(
+                                "Rising (Success)",
+                                Sparkline::from_slice(&rising)
+                                    .theme(theme.clone())
+                                    .area()
+                                    .trend_colored(true)
+                                    .show_last_marker(true)
+                                    .size(140.0, 36.0)
+                                    .accessible_label("Throughput"),
+                            ))
+                            .child(tile(
+                                "Falling (Destructive)",
+                                Sparkline::from_slice(&falling)
+                                    .theme(theme.clone())
+                                    .area()
+                                    .trend_colored(true)
+                                    .show_last_marker(true)
+                                    .size(140.0, 36.0)
+                                    .accessible_label("Queue depth"),
+                            ))
+                            .child(tile(
+                                "Flat (Muted)",
+                                Sparkline::from_slice(&flat)
+                                    .theme(theme.clone())
+                                    .line()
+                                    .trend_colored(true)
+                                    .show_last_marker(true)
+                                    .size(140.0, 36.0)
+                                    .accessible_label("Baseline load"),
+                            )),
+                    ),
+                ),
+            )
+            .child(
+                self.section(
+                    "Markers & reference baselines",
+                    self.preview(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .flex_wrap()
+                            .gap(theme.tokens.spacing(4.0))
+                            .child(tile(
+                                "Min / Max / Last + Mean",
+                                Sparkline::from_slice(&[18.0, 9.0, 24.0, 38.0, 21.0, 31.0, 27.0])
+                                    .theme(theme.clone())
+                                    .line()
+                                    .markers(SparklineMarkers::all())
+                                    .baseline(SparklineBaseline::Mean)
+                                    .size(150.0, 40.0)
+                                    .accessible_label("CPU usage"),
+                            ))
+                            .child(tile(
+                                "Area + Median baseline",
+                                Sparkline::from_slice(&[14.0, 29.0, 22.0, 19.0, 41.0, 35.0])
+                                    .theme(theme.clone())
+                                    .area()
+                                    .semantic_color(SemanticColor::Accent)
+                                    .markers(SparklineMarkers::extrema())
+                                    .baseline(SparklineBaseline::Median)
+                                    .size(150.0, 40.0)
+                                    .accessible_label("Memory"),
+                            ))
+                            .child(tile(
+                                "Signed bars + Zero line",
+                                Sparkline::from_slice(&mixed_bars)
+                                    .theme(theme.clone())
+                                    .bar()
+                                    .trend_colored(true)
+                                    .baseline(SparklineBaseline::Zero)
+                                    .size(150.0, 40.0)
+                                    .accessible_label("Net delta"),
+                            )),
+                    ),
+                ),
+            )
+            .child(
+                self.section(
+                    "Density tokens",
+                    self.preview(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .flex_wrap()
+                            .items_end()
+                            .gap(theme.tokens.spacing(4.0))
+                            .child(tile(
+                                "Compact",
+                                Sparkline::from_slice(&rising)
+                                    .theme(theme.clone())
+                                    .density(plainui::theme::Density::Compact)
+                                    .area()
+                                    .show_last_marker(true)
+                                    .accessible_label("Compact density"),
+                            ))
+                            .child(tile(
+                                "Comfortable",
+                                Sparkline::from_slice(&rising)
+                                    .theme(theme.clone())
+                                    .density(plainui::theme::Density::Comfortable)
+                                    .area()
+                                    .show_last_marker(true)
+                                    .accessible_label("Comfortable density"),
+                            ))
+                            .child(tile(
+                                "Spacious",
+                                Sparkline::from_slice(&rising)
+                                    .theme(theme.clone())
+                                    .density(plainui::theme::Density::Spacious)
+                                    .area()
+                                    .show_last_marker(true)
+                                    .accessible_label("Spacious density"),
+                            )),
+                    ),
+                ),
+            )
+            .child(
+                self.section(
+                    "Edge cases (empty, single point, flat, non-finite)",
+                    self.preview(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .flex_wrap()
+                            .gap(theme.tokens.spacing(4.0))
+                            .child(tile(
+                                "Empty series",
+                                Sparkline::from_slice(&[])
+                                    .theme(theme.clone())
+                                    .size(130.0, 34.0)
+                                    .accessible_label("Empty"),
+                            ))
+                            .child(tile(
+                                "Single point (Line)",
+                                Sparkline::from_slice(&[42.0])
+                                    .theme(theme.clone())
+                                    .line()
+                                    .size(130.0, 34.0)
+                                    .accessible_label("Single line"),
+                            ))
+                            .child(tile(
+                                "Single point (Bar)",
+                                Sparkline::from_slice(&[42.0])
+                                    .theme(theme.clone())
+                                    .bar()
+                                    .size(130.0, 34.0)
+                                    .accessible_label("Single bar"),
+                            ))
+                            .child(tile(
+                                "Flat series (Area)",
+                                Sparkline::from_slice(&flat)
+                                    .theme(theme.clone())
+                                    .area()
+                                    .size(130.0, 34.0)
+                                    .accessible_label("Flat area"),
+                            ))
+                            .child(tile(
+                                "Non-finite sanitized",
+                                Sparkline::from_slice(&non_finite)
+                                    .theme(theme.clone())
+                                    .line()
+                                    .markers(SparklineMarkers::all())
+                                    .reduced_motion(true)
+                                    .size(130.0, 34.0)
+                                    .accessible_label("Sanitized"),
+                            )),
+                    ),
+                ),
+            )
+    }
+
+    #[allow(clippy::too_many_lines)] // declarative page composition
     pub(crate) fn canvas_page(&self, _cx: &mut Context<Self>) -> Div {
         let theme = self.theme.clone();
         let primary = theme.colors.primary;

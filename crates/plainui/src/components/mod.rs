@@ -35,6 +35,7 @@ pub mod overlay_components;
 
 // Leaf-module compatibility shims: preserve the historical
 // `components::<leaf>::…` paths after the regrouping above.
+pub use crate::data::sparkline;
 pub use actions::button;
 pub use application::{
     dockable_panel, layout_persistence, resizable_panel, sidebar, split_panel, status_bar,
@@ -59,6 +60,10 @@ pub use navigation::{breadcrumb, collapsible, navigation_menu, pagination, stepp
 pub(crate) use overlay_components::overlay_layer;
 pub use overlay_components::{command_palette, menus, overlays, toast, tooltip};
 
+pub use crate::data::sparkline::{
+    Sparkline, SparklineBar, SparklineBaseline, SparklineColor, SparklineGeometry,
+    SparklineMarkers, SparklineMetrics, SparklinePoint, SparklineStyle, SparklineTrend,
+};
 pub use actions::button::{
     Button, ButtonBehavior, ButtonConfig, ButtonGroup, ButtonGroupConfig, ButtonSize,
     ButtonStructure, ButtonStyleOverride, ButtonVariant, ClickHandler, ContentAlignment,

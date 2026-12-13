@@ -575,6 +575,7 @@ impl IntoElement for ToggleButton {
             on_double_click: None,
             on_mouse_down: None,
             on_mouse_up: None,
+            on_mouse_up_out: None,
             on_hover: None,
             peer_id: self.peer_id.clone(),
             structure: self.structure,

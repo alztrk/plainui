@@ -29,6 +29,9 @@ pub mod tags_input;
 pub mod text_input;
 pub mod transfer_list;
 pub mod tree_select;
+pub(crate) mod virtual_panel;
+#[cfg(test)]
+mod virtual_panel_tests;
 
 pub use autocomplete::*;
 pub use checkbox::*;

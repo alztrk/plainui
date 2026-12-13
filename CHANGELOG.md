@@ -15,6 +15,20 @@ and compile verification is reported per change.
   `GlassSurface::transition` and `GlassSurface::reduced_transparency`.
   `Tokens` gains the public `elevations` field; code that builds
   `Tokens` with a struct literal needs `..Tokens::default()`.
+- `Select`, `Combobox` and `MultiSelect` popups are virtualized
+  through GPUI `uniform_list`: an open panel builds only the rows in
+  view (plus the measured row, no extra overscan) and scrolls to the
+  keyboard highlight when it moves.
+  - Every row now takes the first option row's height: long labels
+    are ellipsized instead of wrapping, and `item_renderer` content
+    must be uniform in height.
+  - Off-screen options are no longer in the accessibility tree; each
+    panel is a `ListBox` node reporting the total option count.
+  - `Select::empty_text` / `MultiSelect::empty_text` (default
+    "No options"); Escape now closes an empty `Select`.
+  - `Combobox` arrow keys start from the highlight the panel shows
+    (the selected option when no explicit highlight is set).
+  - Showcase: a 5,000-entry demo on the Select page.
 
 ## 1.1.0 - 2026-12-12
 

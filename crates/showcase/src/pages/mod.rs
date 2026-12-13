@@ -2,6 +2,7 @@
 //! `impl Showcase` page methods for its category; dispatch stays in
 //! `crate::app` (`page_content`).
 
+pub(crate) mod city_demo;
 pub(crate) mod components_display;
 pub(crate) mod components_forms;
 pub(crate) mod components_navigation;

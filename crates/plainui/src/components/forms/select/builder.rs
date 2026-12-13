@@ -83,6 +83,7 @@ pub struct Select<V> {
     pub(super) handle: Option<SelectHandle<V>>,
     pub(super) placeholder: gpui::SharedString,
     pub(super) options: Vec<(V, gpui::SharedString)>,
+    pub(super) empty_text: gpui::SharedString,
     pub(super) open: bool,
     pub(super) disabled: bool,
     pub(super) focus_handle: Option<FocusHandle>,
@@ -140,6 +141,7 @@ impl<V> Select<V> {
             handle: None,
             placeholder: "Select…".into(),
             options: Vec::new(),
+            empty_text: "No options".into(),
             open: false,
             disabled: false,
             focus_handle: None,
@@ -418,8 +420,9 @@ impl<V> Select<V> {
     }
 
     /// Custom option-row content renderer
-    /// (see [`super::SelectOptionRenderer`]). Replaces each row's
-    /// label+checkmark; the accessibility `Option` node still carries
+    /// (see [`super::SelectOptionRenderer`]). The panel is
+    /// virtualized, so every row takes the first row's height.
+    /// Replaces each row's label+checkmark; the accessibility `Option` node still carries
     /// the option label as its name.
     #[must_use]
     pub fn item_renderer(
@@ -473,6 +476,13 @@ impl<V> Select<V> {
     #[must_use]
     pub fn custom_variant(mut self, style: crate::style::Style) -> Select<V> {
         self.styles.style = style.merge(self.styles.style);
+        self
+    }
+
+    /// Text shown in the panel when there are no options.
+    #[must_use]
+    pub fn empty_text(mut self, text: impl Into<gpui::SharedString>) -> Select<V> {
+        self.empty_text = text.into();
         self
     }
 

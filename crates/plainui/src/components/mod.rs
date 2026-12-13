@@ -234,7 +234,8 @@ pub use overlay_components::menus::{
 pub use overlay_components::overlay_layer::{DragSpec, EdgeSide, ToastPosition, TriggerMode};
 pub use overlay_components::overlays::{
     AlertDialog, AlertDialogHandle, Dialog, DialogConfig, DialogHandle, Drawer, DrawerConfig,
-    DrawerHandle, HoverCard, HoverCardConfig, HoverCardHandle, OverlayOpenHandle, Popover,
+    DrawerHandle, FlyoutCollision, FlyoutMaterial, FlyoutPhase, GlassFlyout, GlassFlyoutConfig,
+    GlassFlyoutHandle, HoverCard, HoverCardConfig, HoverCardHandle, OverlayOpenHandle, Popover,
     PopoverConfig, PopoverHandle, Sheet, SheetConfig, SheetHandle,
 };
 pub use overlay_components::toast::{

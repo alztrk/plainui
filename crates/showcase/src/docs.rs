@@ -806,6 +806,7 @@ impl Showcase {
             Page::SearchField => Icon::from(Search),
             Page::Checkbox => Icon::from(Check),
             Page::Switch => Icon::from(ToggleLeft),
+            Page::SettingsSurface => Icon::from(Settings),
             Page::Configuration | Page::Slider | Page::RangeSlider => Icon::from(SlidersHorizontal),
             Page::Calendar | Page::DatePicker | Page::DateRangePicker | Page::TimePicker => {
                 Icon::from(Calendar)

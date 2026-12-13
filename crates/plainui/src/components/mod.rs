@@ -47,7 +47,7 @@ pub use data::{
 pub use display::{
     alert, aspect_ratio, avatar, avatar_group, badge, card, carousel, chip, circular_progress,
     color_controls, empty_state, glass_surface, image, kbd, loading_overlay, progress, rating,
-    separator, skeleton, spinner, timeline, typography,
+    separator, settings_surface, skeleton, spinner, timeline, typography,
 };
 pub use forms::date_time;
 pub use forms::{
@@ -155,6 +155,7 @@ pub use display::loading_overlay::LoadingOverlay;
 pub use display::progress::{ProgressBar, ProgressBarConfig};
 pub use display::rating::{Rating, RatingConfig, RatingHandle, RatingHandler, RatingPrecision};
 pub use display::separator::{Orientation, Separator, SeparatorConfig};
+pub use display::settings_surface::{SectionCard, SettingGroup, SettingRow, SettingsMetrics};
 pub use display::skeleton::{Skeleton, SkeletonConfig, SkeletonShape};
 pub use display::spinner::{Spinner, SpinnerConfig, SpinnerElement, SpinnerVariant};
 pub use display::timeline::{Timeline, TimelineConfig, TimelineEvent, TimelineOrientation};

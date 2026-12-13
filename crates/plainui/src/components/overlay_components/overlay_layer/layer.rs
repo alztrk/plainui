@@ -645,6 +645,11 @@ impl Element for AnchoredLayer {
                     }
                     crate::overlay::stack_push(window_id, gid_owned.to_vec(), kind);
                     if modal || trap.enabled {
+                        if let Some(handle) = &trigger_focus
+                            && handle.is_focused(window)
+                        {
+                            crate::focus::track(window, handle);
+                        }
                         crate::focus::push_scope(window, stack_name.clone(), focus_handles.clone());
                         state.scope_pushed = true;
                         if !focus_handles.is_empty() {
@@ -720,7 +725,8 @@ impl Element for AnchoredLayer {
                     crate::overlay::stack_pop(window_id, &gid_owned[..]);
                     if state.scope_pushed {
                         state.scope_pushed = false;
-                        let previous = crate::focus::pop_scope(window);
+                        let previous =
+                            crate::focus::pop_scope(window).or_else(|| trigger_focus.clone());
                         if trap.restore_on_close
                             && crate::config::current().focus.restore_on_close
                             && let Some(handle) = previous
@@ -860,8 +866,10 @@ impl Element for AnchoredLayer {
         window: &mut Window,
         cx: &mut App,
     ) {
-        self.trigger.paint(window, cx);
-        let Some(gid) = id else { return };
+        let Some(gid) = id else {
+            self.trigger.paint(window, cx);
+            return;
+        };
         let actions = self.actions_for(Some(gid), window);
         let shared = self.shared.clone();
         let dismiss = self.dismiss;
@@ -870,6 +878,121 @@ impl Element for AnchoredLayer {
         let trap = self.trap;
         let window_id = window.window_handle().window_id();
         let path: Vec<ElementId> = gid.to_vec();
+        let capture_owner = format!("overlay-drag:{path:?}");
+        // Register keyboard listeners BEFORE `self.trigger.paint` so they
+        // attach to `AnchoredLayer`'s own dispatch node (the common ancestor
+        // of both the trigger subtree and the deferred overlay subtree).
+        // `self.trigger.paint` advances GPUI's `dispatch_tree.active_node()`
+        // to the trigger's last leaf child, which is neither an ancestor of
+        // the trigger focus handle nor of deferred overlay content.
+        if trigger_mode == TriggerMode::Click && self.kind == OverlayKind::Anchored {
+            let actions = actions.clone();
+            let trigger_focus = self.trigger_focus.clone();
+            window.on_key_event(move |event: &gpui::KeyDownEvent, phase, window, cx| {
+                if phase != gpui::DispatchPhase::Bubble {
+                    return;
+                }
+                let modifiers = event.keystroke.modifiers;
+                if modifiers.control || modifiers.alt || modifiers.platform || modifiers.function {
+                    return;
+                }
+                let is_activate = event.keystroke.key == "enter" || event.keystroke.key == "space";
+                if !is_activate {
+                    return;
+                }
+                let focused = trigger_focus
+                    .as_ref()
+                    .is_some_and(|handle| handle.is_focused(window));
+                if !focused {
+                    return;
+                }
+                actions.toggle(window, cx, DismissReason::TriggerToggle);
+                cx.stop_propagation();
+            });
+        }
+        // Context-menu keyboard open (Shift+F10 / Menu key while
+        // the trigger holds focus).
+        if trigger_mode == TriggerMode::ContextMenu {
+            let actions = actions.clone();
+            let hitbox = hitbox.clone();
+            let trigger_focus = self.trigger_focus.clone();
+            let anchor_offset = crate::theme::resolve_theme(self.theme.clone())
+                .tokens
+                .spacing(2.0);
+            window.on_key_event(move |event: &gpui::KeyDownEvent, phase, window, cx| {
+                if phase != gpui::DispatchPhase::Bubble {
+                    return;
+                }
+                let is_menu_key = (event.keystroke.key == "f10" && event.keystroke.modifiers.shift)
+                    || event.keystroke.key == "menu";
+                if !is_menu_key {
+                    return;
+                }
+                let focused = trigger_focus
+                    .as_ref()
+                    .is_some_and(|handle| handle.is_focused(window));
+                if !focused {
+                    return;
+                }
+                let origin = hitbox.bounds.origin;
+                actions.set_anchor_point(
+                    window,
+                    cx,
+                    point(origin.x + anchor_offset, origin.y + anchor_offset),
+                );
+                cx.stop_propagation();
+            });
+        }
+        // Escape + focus-trap tab cycling (capture).
+        {
+            let actions = actions.clone();
+            let shared = shared.clone();
+            let path = path.clone();
+            let drag_runtime = self.runtime.clone();
+            let drag_owner = capture_owner.clone();
+            let has_focus_handles = !self.focus_handles.is_empty();
+            window.on_key_event(move |event: &gpui::KeyDownEvent, phase, window, cx| {
+                if phase != gpui::DispatchPhase::Capture {
+                    return;
+                }
+                let visible = shared.borrow().visible;
+                if !visible || !crate::overlay::stack_is_top(window_id, &path) {
+                    return;
+                }
+                // Escape during an active edge-panel drag/resize
+                // cancels the drag (releasing capture) instead of
+                // dismissing the panel.
+                if event.keystroke.key == "escape"
+                    && crate::pointer_capture::is_owner(window, &drag_owner)
+                {
+                    {
+                        let mut state = drag_runtime.borrow_mut();
+                        state.drag_active = false;
+                        state.resizing = false;
+                        state.drag_offset = 0.0;
+                        state.drag_start = None;
+                        state.drag_last = None;
+                        state.resize_start = None;
+                    }
+                    crate::pointer_capture::release(window, &drag_owner);
+                    crate::motion::request_frame_coalesced(window);
+                    cx.stop_propagation();
+                    return;
+                }
+                if event.keystroke.key == "escape" && dismiss.on_escape {
+                    actions.close(window, cx, DismissReason::Escape);
+                    cx.stop_propagation();
+                    return;
+                }
+                if (modal || (trap.enabled && has_focus_handles))
+                    && event.keystroke.key == "tab"
+                    && (crate::focus::cycle(window, cx, !event.keystroke.modifiers.shift) || modal)
+                {
+                    cx.stop_propagation();
+                }
+            });
+        }
+        self.trigger.paint(window, cx);
         if trigger_mode == TriggerMode::Hover {
             let shared = shared.clone();
             let mut last = window.mouse_position();
@@ -955,44 +1078,10 @@ impl Element for AnchoredLayer {
                 }
             });
         }
-        // Context-menu keyboard open (Shift+F10 / Menu key while
-        // the trigger holds focus).
-        if trigger_mode == TriggerMode::ContextMenu {
-            let actions = actions.clone();
-            let hitbox = hitbox.clone();
-            let trigger_focus = self.trigger_focus.clone();
-            let anchor_offset = crate::theme::resolve_theme(self.theme.clone())
-                .tokens
-                .spacing(2.0);
-            window.on_key_event(move |event: &gpui::KeyDownEvent, phase, window, cx| {
-                if phase != gpui::DispatchPhase::Bubble {
-                    return;
-                }
-                let is_menu_key = (event.keystroke.key == "f10" && event.keystroke.modifiers.shift)
-                    || event.keystroke.key == "menu";
-                if !is_menu_key {
-                    return;
-                }
-                let focused = trigger_focus
-                    .as_ref()
-                    .is_some_and(|handle| handle.is_focused(window));
-                if !focused {
-                    return;
-                }
-                let origin = hitbox.bounds.origin;
-                actions.set_anchor_point(
-                    window,
-                    cx,
-                    point(origin.x + anchor_offset, origin.y + anchor_offset),
-                );
-                cx.stop_propagation();
-            });
-        }
         // Edge-panel drag-to-dismiss / resize. Pointer capture is
         // owned through the shared Pointer Capture Engine: moves
         // outside the window, capture loss and Escape all clean up
         // drag state instead of leaving it stuck.
-        let capture_owner = format!("overlay-drag:{path:?}");
         if let Some(spec) = self.drag {
             let shared_drag = shared.clone();
             let runtime_down = self.runtime.clone();
@@ -1151,52 +1240,6 @@ impl Element for AnchoredLayer {
                     actions_up.close(window, cx, DismissReason::Swipe);
                 } else if was_active {
                     crate::motion::request_frame_coalesced(window);
-                }
-            });
-        }
-        // Escape + focus-trap tab cycling (capture).
-        {
-            let actions = actions.clone();
-            let shared = shared.clone();
-            let path = path.clone();
-            let drag_runtime = self.runtime.clone();
-            let drag_owner = capture_owner.clone();
-            window.on_key_event(move |event: &gpui::KeyDownEvent, phase, window, cx| {
-                if phase != gpui::DispatchPhase::Capture {
-                    return;
-                }
-                let visible = shared.borrow().visible;
-                if !visible || !crate::overlay::stack_is_top(window_id, &path) {
-                    return;
-                }
-                // Escape during an active edge-panel drag/resize
-                // cancels the drag (releasing capture) instead of
-                // dismissing the panel.
-                if event.keystroke.key == "escape"
-                    && crate::pointer_capture::is_owner(window, &drag_owner)
-                {
-                    {
-                        let mut state = drag_runtime.borrow_mut();
-                        state.drag_active = false;
-                        state.resizing = false;
-                        state.drag_offset = 0.0;
-                        state.drag_start = None;
-                        state.drag_last = None;
-                        state.resize_start = None;
-                    }
-                    crate::pointer_capture::release(window, &drag_owner);
-                    crate::motion::request_frame_coalesced(window);
-                    cx.stop_propagation();
-                    return;
-                }
-                if event.keystroke.key == "escape" && dismiss.on_escape {
-                    actions.close(window, cx, DismissReason::Escape);
-                    cx.stop_propagation();
-                    return;
-                }
-                if modal && trap.enabled && event.keystroke.key == "tab" {
-                    crate::focus::cycle(window, cx, !event.keystroke.modifiers.shift);
-                    cx.stop_propagation();
                 }
             });
         }

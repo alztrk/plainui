@@ -274,6 +274,7 @@ impl LayerActions {
         if let Some(handler) = &self.on_open_change {
             handler(open, reason, window, cx);
         }
+        window.refresh();
         crate::motion::request_frame_coalesced(window);
     }
 

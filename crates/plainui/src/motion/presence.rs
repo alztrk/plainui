@@ -4,6 +4,8 @@ use gpui::{
     AnyElement, App, Bounds, Display, Element, ElementId, GlobalElementId, InspectorElementId,
     LayoutId, Pixels, Position, Style as GpuiStyle, Window, point, px,
 };
+use std::cell::Cell;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use super::animation::*;
@@ -20,23 +22,133 @@ pub fn staggered_animation(stagger: StaggerConfig, index: usize, count: usize) -
         .delay(stagger.animation.delay_ms.saturating_add(extra))
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Default)]
-pub(super) enum PresencePhase {
+/// Lifecycle phase of a [`PresenceView`] child.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+pub enum PresencePhase {
+    /// Child is unmounted from layout.
     #[default]
     Hidden,
+    /// Child is playing its enter transition.
     Entering,
+    /// Child is mounted and settled.
     Shown,
+    /// Child is playing its exit transition before unmounting.
     Exiting,
 }
 
+/// Optional callback invoked when a [`PresenceView`] changes phase.
+pub type PresencePhaseHandler = Rc<dyn Fn(PresencePhase)>;
+
 #[derive(Default)]
-pub(super) struct PresenceRuntime {
-    pub(super) phase: PresencePhase,
-    pub(super) initialized: bool,
-    pub(super) last_visible: bool,
-    pub(super) elapsed: Duration,
-    pub(super) last_tick: Option<Instant>,
-    pub(super) last_sample: AnimSample,
+pub(crate) struct PresenceRuntime {
+    pub(crate) phase: PresencePhase,
+    pub(crate) initialized: bool,
+    pub(crate) last_visible: bool,
+    pub(crate) elapsed: Duration,
+    pub(crate) last_tick: Option<Instant>,
+    pub(crate) last_sample: AnimSample,
+    pub(crate) last_reported: Option<PresencePhase>,
+}
+
+/// Synchronize a [`PresenceRuntime`] with the desired `visible` flag.
+///
+/// When `instant` is true (reduced or disabled motion), phase changes
+/// jump directly to [`PresencePhase::Shown`] or [`PresencePhase::Hidden`]
+/// so no enter/exit frames are needed.
+pub(crate) fn sync_presence_visibility(
+    state: &mut PresenceRuntime,
+    visible: bool,
+    instant: bool,
+    now: Instant,
+) {
+    if !state.initialized {
+        state.initialized = true;
+        state.last_visible = visible;
+        state.elapsed = Duration::ZERO;
+        state.last_tick = Some(now);
+        state.phase = match (visible, instant) {
+            (true, true) => PresencePhase::Shown,
+            (true, false) => PresencePhase::Entering,
+            (false, _) => PresencePhase::Hidden,
+        };
+        if instant {
+            state.last_sample = AnimSample::identity();
+        }
+    } else if visible != state.last_visible {
+        state.last_visible = visible;
+        state.elapsed = Duration::ZERO;
+        state.last_tick = Some(now);
+        state.phase = match (visible, instant) {
+            (true, true) => PresencePhase::Shown,
+            (true, false) => PresencePhase::Entering,
+            (false, true) => PresencePhase::Hidden,
+            (false, false) => PresencePhase::Exiting,
+        };
+        if instant {
+            state.last_sample = AnimSample::identity();
+        }
+    } else if instant {
+        state.phase = if visible {
+            PresencePhase::Shown
+        } else {
+            PresencePhase::Hidden
+        };
+        state.last_sample = AnimSample::identity();
+    }
+}
+
+/// Advance a [`PresenceRuntime`] by `dt` under an already-resolved
+/// effective [`MotionPreference`], returning `(sample, needs_frame)`.
+pub(crate) fn advance_presence_phase(
+    state: &mut PresenceRuntime,
+    enter: &AnimationConfig,
+    exit: &AnimationConfig,
+    effective_preference: MotionPreference,
+    dt: Duration,
+) -> (AnimSample, bool) {
+    let reduced = effective_preference == MotionPreference::Reduced;
+    let disabled = effective_preference == MotionPreference::Disabled;
+    let (config, end) = match state.phase {
+        PresencePhase::Exiting => (*exit, PresenceView::phase_end(exit)),
+        _ => (*enter, PresenceView::phase_end(enter)),
+    };
+    if disabled {
+        state.phase = if state.last_visible {
+            PresencePhase::Shown
+        } else {
+            PresencePhase::Hidden
+        };
+        state.last_sample = AnimSample::identity();
+        return (state.last_sample, false);
+    }
+    if reduced {
+        state.elapsed = end;
+    } else if matches!(
+        state.phase,
+        PresencePhase::Entering | PresencePhase::Exiting
+    ) {
+        state.elapsed += dt.min(Duration::from_millis(250));
+    }
+    let sample = config
+        .sample(state.elapsed)
+        .unwrap_or_else(AnimSample::identity);
+    state.last_sample = sample;
+    match state.phase {
+        PresencePhase::Entering if state.elapsed >= end => {
+            state.phase = PresencePhase::Shown;
+        }
+        PresencePhase::Exiting if state.elapsed >= end => {
+            state.phase = PresencePhase::Hidden;
+            state.last_sample.opacity = Some(0.0);
+            return (state.last_sample, false);
+        }
+        _ => {}
+    }
+    let needs_frame = matches!(
+        state.phase,
+        PresencePhase::Entering | PresencePhase::Exiting
+    );
+    (sample, needs_frame)
 }
 
 /// Enter/exit presence host: while `visible` flips false, the
@@ -51,6 +163,8 @@ pub struct PresenceView {
     pub(super) enter: AnimationConfig,
     pub(super) exit: AnimationConfig,
     pub(super) preference: Option<MotionPreference>,
+    pub(super) phase_sink: Option<Rc<Cell<PresencePhase>>>,
+    pub(super) on_phase: Option<PresencePhaseHandler>,
 }
 
 /// Layout state for [`PresenceView`].
@@ -87,6 +201,8 @@ impl PresenceView {
                 .opacity(0.0)
                 .fill_forwards(),
             preference: None,
+            phase_sink: None,
+            on_phase: None,
         }
     }
 
@@ -111,6 +227,20 @@ impl PresenceView {
         self
     }
 
+    /// Write the current [`PresencePhase`] into `sink` whenever it updates.
+    #[must_use]
+    pub fn track_phase(mut self, sink: Rc<Cell<PresencePhase>>) -> PresenceView {
+        self.phase_sink = Some(sink);
+        self
+    }
+
+    /// Invoke `callback` whenever the [`PresencePhase`] changes.
+    #[must_use]
+    pub fn on_phase(mut self, callback: impl Fn(PresencePhase) + 'static) -> PresenceView {
+        self.on_phase = Some(Rc::new(callback));
+        self
+    }
+
     fn effective_preference(&self) -> MotionPreference {
         if let Some(p) = self.preference {
             return p;
@@ -122,11 +252,20 @@ impl PresenceView {
         config.motion.preference
     }
 
-    fn phase_end(config: &AnimationConfig) -> Duration {
+    pub(crate) fn phase_end(config: &AnimationConfig) -> Duration {
         let total = config
             .total_duration()
             .unwrap_or_else(|| Duration::from_millis(config.duration_ms.max(1)));
         Duration::from_millis(config.delay_ms) + total
+    }
+
+    fn report_phase(&self, phase: PresencePhase, changed: bool) {
+        if let Some(sink) = &self.phase_sink {
+            sink.set(phase);
+        }
+        if changed && let Some(callback) = &self.on_phase {
+            callback(phase);
+        }
     }
 }
 
@@ -150,38 +289,31 @@ impl Element for PresenceView {
         cx: &mut App,
     ) -> (LayoutId, PresenceLayout) {
         let visible = self.visible;
-        let (include, opacity) = match id {
-            Some(global_id) => window.with_element_state::<PresenceRuntime, (bool, Option<f32>)>(
+        let instant = self.effective_preference().effective_in(cx) != MotionPreference::Full;
+        let now = Instant::now();
+        let (include, opacity, phase, changed) = if let Some(global_id) = id {
+            window.with_element_state::<PresenceRuntime, (bool, Option<f32>, PresencePhase, bool)>(
                 global_id,
                 |state, _window| {
                     let mut state = state.unwrap_or_default();
-                    if !state.initialized {
-                        state.initialized = true;
-                        state.last_visible = visible;
-                        state.phase = if visible {
-                            PresencePhase::Entering
-                        } else {
-                            PresencePhase::Hidden
-                        };
-                        state.elapsed = Duration::ZERO;
-                        state.last_tick = Some(Instant::now());
-                    } else if visible != state.last_visible {
-                        state.last_visible = visible;
-                        state.elapsed = Duration::ZERO;
-                        state.last_tick = Some(Instant::now());
-                        state.phase = if visible {
-                            PresencePhase::Entering
-                        } else {
-                            PresencePhase::Exiting
-                        };
-                    }
+                    sync_presence_visibility(&mut state, visible, instant, now);
                     let include = state.phase != PresencePhase::Hidden;
                     let opacity = state.last_sample.opacity;
-                    ((include, opacity), state)
+                    let phase = state.phase;
+                    let changed = state.last_reported != Some(phase);
+                    state.last_reported = Some(phase);
+                    ((include, opacity, phase, changed), state)
                 },
-            ),
-            None => (visible, None),
+            )
+        } else {
+            let phase = if visible {
+                PresencePhase::Shown
+            } else {
+                PresencePhase::Hidden
+            };
+            (visible, None, phase, true)
         };
+        self.report_phase(phase, changed);
         if include {
             let child_layout = self.child.request_layout(window, cx);
             let style = GpuiStyle {
@@ -228,63 +360,35 @@ impl Element for PresenceView {
         let enter = self.enter;
         let exit = self.exit;
         let now = Instant::now();
-        let reduced = preference.effective_in(cx) == MotionPreference::Reduced;
-        let disabled = !preference.animations_enabled_in(cx);
-        let sample = match id {
-            Some(global_id) => {
-                window.with_element_state::<PresenceRuntime, AnimSample>(global_id, |state, w| {
-                    let mut state = state.unwrap_or_default();
-                    let dt = state.last_tick.map_or(Duration::ZERO, |t| {
-                        now.duration_since(t).min(Duration::from_millis(250))
-                    });
-                    state.last_tick = Some(now);
-                    let (config, end) = match state.phase {
-                        PresencePhase::Exiting => (exit, PresenceView::phase_end(&exit)),
-                        _ => (enter, PresenceView::phase_end(&enter)),
-                    };
-                    if disabled {
-                        state.phase = if state.last_visible {
-                            PresencePhase::Shown
-                        } else {
-                            PresencePhase::Hidden
-                        };
-                        state.last_sample = AnimSample::identity();
-                        return (state.last_sample, state);
-                    }
-                    if reduced {
-                        state.elapsed = end;
-                    } else if matches!(
-                        state.phase,
-                        PresencePhase::Entering | PresencePhase::Exiting
-                    ) {
-                        state.elapsed += dt;
-                    }
-                    let sample = config
-                        .sample(state.elapsed)
-                        .unwrap_or_else(AnimSample::identity);
-                    state.last_sample = sample;
-                    match state.phase {
-                        PresencePhase::Entering if state.elapsed >= end => {
-                            state.phase = PresencePhase::Shown;
+        let effective_pref = preference.effective_in(cx);
+        let (sample, phase, changed) = match id {
+            Some(global_id) => window
+                .with_element_state::<PresenceRuntime, (AnimSample, PresencePhase, bool)>(
+                    global_id,
+                    |state, w| {
+                        let mut state = state.unwrap_or_default();
+                        let dt = state
+                            .last_tick
+                            .map_or(Duration::ZERO, |t| now.duration_since(t));
+                        state.last_tick = Some(now);
+                        let (sample, needs_frame) =
+                            advance_presence_phase(&mut state, &enter, &exit, effective_pref, dt);
+                        if needs_frame {
+                            request_frame_coalesced(w);
                         }
-                        PresencePhase::Exiting if state.elapsed >= end => {
-                            state.phase = PresencePhase::Hidden;
-                            state.last_sample.opacity = Some(0.0);
-                            return (state.last_sample, state);
-                        }
-                        _ => {}
-                    }
-                    if matches!(
-                        state.phase,
-                        PresencePhase::Entering | PresencePhase::Exiting
-                    ) {
-                        request_frame_coalesced(w);
-                    }
-                    (sample, state)
-                })
-            }
-            None => AnimSample::identity(),
+                        let phase = state.phase;
+                        let changed = state.last_reported != Some(phase);
+                        state.last_reported = Some(phase);
+                        ((sample, phase, changed), state)
+                    },
+                ),
+            None => (AnimSample::identity(), PresencePhase::Shown, false),
         };
+        self.report_phase(phase, changed);
+        if phase == PresencePhase::Hidden {
+            request_layout.include_child = false;
+            return sample;
+        }
         let offset = point(px(sample.translate_x), px(sample.translate_y));
         if offset.x != px(0.0) || offset.y != px(0.0) {
             window.with_element_offset(offset, |window| {

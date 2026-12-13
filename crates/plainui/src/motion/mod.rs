@@ -54,5 +54,9 @@ pub use easing::{Easing, Interpolate, sanitize};
 pub use playback::{AnimationHandle, AnimationPlayback};
 pub(crate) use preference::sync_app_reduce_motion;
 pub use preference::{MotionConfig, MotionPreference};
-pub use presence::{PresenceLayout, PresenceView, staggered_animation};
+pub use presence::{
+    PresenceLayout, PresencePhase, PresencePhaseHandler, PresenceView, staggered_animation,
+};
+#[cfg(test)]
+pub(crate) use presence::{PresenceRuntime, advance_presence_phase, sync_presence_visibility};
 pub use transition::{Property, PropertyTransition, SpringConfig, Transition};

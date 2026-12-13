@@ -57,10 +57,12 @@ pub use crate::components::{
     DropdownMenu, DropdownMenuHandle, Dropzone, EdgeSide, EditableCommitHandler, EditableTextState,
     EmptyState, EmptyStateConfig, Field, FieldGroup, FileEntry, FileExplorer, FileExplorerConfig,
     FileInputSelectHandler, FileInputState, FileNavigateHandler, FileOpenHandler,
-    FileSelectHandler, FileSortDirection, FileSortField, FileSortHandler, FileViewMode, GridAlign,
-    HotkeyChangeHandler, HotkeyInputState, HoverCard, HoverCardConfig, HoverCardHandle, IconButton,
-    IconPosition, Image, ImageConfig, ImageFit, Input, InputGroup, InputGroupConfig, Kanban,
-    KanbanCard, KanbanColumn, KanbanConfig, KanbanFocusCardHandler, KanbanMoveHandler, Kbd,
+    FileSelectHandler, FileSortDirection, FileSortField, FileSortHandler, FileViewMode,
+    FlyoutCollision, FlyoutMaterial, FlyoutPhase, GlassFlyout, GlassFlyoutConfig,
+    GlassFlyoutHandle, GlassSurface, GlassSurfaceHandle, GlassSurfaceState, GlassSurfaceStatus,
+    GridAlign, HotkeyChangeHandler, HotkeyInputState, HoverCard, HoverCardConfig, HoverCardHandle,
+    IconButton, IconPosition, Image, ImageConfig, ImageFit, Input, InputGroup, InputGroupConfig,
+    Kanban, KanbanCard, KanbanColumn, KanbanConfig, KanbanFocusCardHandler, KanbanMoveHandler, Kbd,
     KbdConfig, Label, LabelConfig, LabelPosition, LayoutBoolPersistence, LayoutDockPersistence,
     LayoutDocksPersistence, LayoutRatioPersistence, ListBox, ListBoxConfig, ListBoxHandle,
     ListBoxItem, ListView, ListViewConfig, ListViewHandle, LoadingOverlay, MaskedInputConfig,
@@ -130,8 +132,8 @@ pub use crate::forms::{
     required_validator,
 };
 pub use crate::glass::{
-    Elevation, ElevationTransition, GlassCapabilities, GlassError, GlassExt, GlassMaterial,
-    GlassMaterialKind, GlassQuality, glass_capabilities,
+    Elevation, ElevationProfile, ElevationTransition, GlassCapabilities, GlassError, GlassExt,
+    GlassMaterial, GlassMaterialKind, GlassQuality, glass_capabilities,
 };
 pub use crate::gpui;
 pub use crate::i18n::{Locale, StringTable, Translator, format_number};
@@ -156,7 +158,7 @@ pub use crate::metadata::{ComponentMetadata, component_metadata, metadata_count,
 pub use crate::motion::{
     Animated, AnimatedView, AnimationConfig, AnimationDirection, AnimationFillMode,
     AnimationHandle, AnimationPlayback, AnimationRepeat, AnimationTrigger, Easing, Interpolate,
-    Keyframe, MotionConfig, MotionExt, MotionPreference, PresenceView, Property,
+    Keyframe, MotionConfig, MotionExt, MotionPreference, PresencePhase, PresenceView, Property,
     PropertyTransition, ScrollMotion, SpringConfig, StaggerConfig, StaggerOrder, Transition,
     TransitionDriver, interpolate_style, sanitize, staggered_animation,
 };

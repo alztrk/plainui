@@ -7,6 +7,7 @@
 mod alert_dialog;
 mod dialog;
 mod drawer;
+mod glass_flyout;
 mod helpers;
 mod hover_card;
 mod popover;
@@ -14,6 +15,9 @@ mod sheet;
 pub use alert_dialog::{AlertDialog, AlertDialogHandle};
 pub use dialog::{Dialog, DialogConfig, DialogHandle};
 pub use drawer::{Drawer, DrawerConfig, DrawerHandle};
+pub use glass_flyout::{
+    FlyoutCollision, FlyoutMaterial, FlyoutPhase, GlassFlyout, GlassFlyoutConfig, GlassFlyoutHandle,
+};
 pub use helpers::{OverlayOpenHandle, PopoverConfig};
 pub use hover_card::{HoverCard, HoverCardConfig, HoverCardHandle};
 pub use popover::{Popover, PopoverHandle};

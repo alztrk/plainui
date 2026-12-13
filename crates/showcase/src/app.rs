@@ -451,7 +451,7 @@ impl Page {
             Page::ScrollArea => "Classic and overlay scrolling.",
             Page::Accordion => "Single-open, multi-open and collapsible items.",
             Page::ListBox => "Single and multiple selection with keyboard support.",
-            Page::NumberInput => "Numeric entry, range limits and steps.",
+            Page::NumberInput => "Numeric entry, range limits, steps and hold-to-repeat.",
             Page::DragDrop => "Drag items into compatible targets.",
             Page::Virtualization => "Fixed-height and variable-height lists plus DataGrid.",
             Page::Charts => "Bar, line, area and pie charts.",
@@ -831,6 +831,7 @@ pub struct Showcase {
     pub(crate) listbox_multi_handle: ListBoxHandle,
     pub(crate) listbox_focus: FocusHandle,
     pub(crate) number_input: Entity<NumberInputState>,
+    pub(crate) number_input_fast: Entity<NumberInputState>,
     pub(crate) virtual_scroll: plainui::gpui::UniformListScrollHandle,
     pub(crate) variable_state: gpui::ListState,
     pub(crate) grid_scroll: plainui::gpui::UniformListScrollHandle,
@@ -1021,6 +1022,20 @@ impl Showcase {
                 .on_change(move |value, _window, app| {
                     let _ = number_weak.update(app, |this, cx| {
                         this.last_event = format!("NumberInput: {value}");
+                        cx.notify();
+                    });
+                })
+        });
+        let number_fast_weak = Self::weak(cx);
+        let number_input_fast = cx.new(|cx| {
+            NumberInputState::new(cx, -10.0, 10.0, 0.0)
+                .step(1.0)
+                .repeat_delay(std::time::Duration::from_millis(250))
+                .repeat_interval(std::time::Duration::from_millis(40))
+                .placeholder("-10–10")
+                .on_change(move |value, _window, app| {
+                    let _ = number_fast_weak.update(app, |this, cx| {
+                        this.last_event = format!("NumberInput (bounded): {value}");
                         cx.notify();
                     });
                 })
@@ -1389,6 +1404,7 @@ impl Showcase {
             listbox_multi_handle: ListBoxHandle::new(),
             listbox_focus: cx.focus_handle(),
             number_input,
+            number_input_fast,
             virtual_scroll: plainui::gpui::UniformListScrollHandle::new(),
             variable_state: variable_list_state(200, gpui::ListAlignment::Top, 60.0)
                 .with_uniform_item_height(px(42.0)),

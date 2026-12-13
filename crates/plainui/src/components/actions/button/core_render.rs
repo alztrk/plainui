@@ -281,6 +281,12 @@ pub(super) fn render_button_core(params: CoreParams) -> Stateful<Div> {
                 handler(event, window, cx);
             });
         }
+        if let Some(handler) = &params.on_mouse_up_out {
+            let handler = handler.clone();
+            element = element.on_mouse_up_out(MouseButton::Left, move |event, window, cx| {
+                handler(event, window, cx);
+            });
+        }
         if params.on_hover.is_some()
             || params.on_mouse_enter.is_some()
             || params.on_mouse_leave.is_some()

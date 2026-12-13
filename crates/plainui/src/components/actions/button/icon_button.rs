@@ -5,7 +5,8 @@ use crate::connected::GroupOrientation;
 use crate::style::{Style, StyleProps};
 use crate::theme::{Theme, resolve_theme};
 use gpui::{
-    AnyElement, App, ClickEvent, CursorStyle, ElementId, FocusHandle, IntoElement, Styled, Window,
+    AnyElement, App, ClickEvent, CursorStyle, ElementId, FocusHandle, IntoElement, MouseDownEvent,
+    MouseUpEvent, Styled, Window,
 };
 use std::rc::Rc;
 
@@ -28,6 +29,9 @@ pub struct IconButton {
     pub(super) cursor: Option<CursorStyle>,
     pub(super) style_override: ButtonStyleOverride,
     pub(super) on_click: Option<ClickHandler>,
+    pub(super) on_mouse_down: Option<MouseDownHandler>,
+    pub(super) on_mouse_up: Option<MouseUpHandler>,
+    pub(super) on_mouse_up_out: Option<MouseUpHandler>,
     pub(super) tooltip: Option<TooltipSpec>,
     pub(super) styles: StyleProps,
     pub(super) loading_indicator: Option<AnyElement>,
@@ -72,6 +76,9 @@ impl IconButton {
             cursor: None,
             style_override: ButtonStyleOverride::default(),
             on_click: None,
+            on_mouse_down: None,
+            on_mouse_up: None,
+            on_mouse_up_out: None,
             tooltip: None,
             styles: StyleProps::default(),
             peer_id: None,
@@ -477,6 +484,36 @@ impl IconButton {
         self.on_click = Some(Rc::new(handler));
         self
     }
+
+    /// Mouse-down handler (left button; suppressed when disabled/loading).
+    #[must_use]
+    pub fn on_mouse_down(
+        mut self,
+        handler: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
+    ) -> IconButton {
+        self.on_mouse_down = Some(Rc::new(handler));
+        self
+    }
+
+    /// Mouse-up handler (left button; suppressed when disabled/loading).
+    #[must_use]
+    pub fn on_mouse_up(
+        mut self,
+        handler: impl Fn(&MouseUpEvent, &mut Window, &mut App) + 'static,
+    ) -> IconButton {
+        self.on_mouse_up = Some(Rc::new(handler));
+        self
+    }
+
+    /// Mouse-up-outside handler (left button; suppressed when disabled/loading).
+    #[must_use]
+    pub fn on_mouse_up_out(
+        mut self,
+        handler: impl Fn(&MouseUpEvent, &mut Window, &mut App) + 'static,
+    ) -> IconButton {
+        self.on_mouse_up_out = Some(Rc::new(handler));
+        self
+    }
 }
 
 impl IntoElement for IconButton {
@@ -518,8 +555,9 @@ impl IntoElement for IconButton {
             customize: None,
             on_click: self.on_click,
             on_double_click: None,
-            on_mouse_down: None,
-            on_mouse_up: None,
+            on_mouse_down: self.on_mouse_down,
+            on_mouse_up: self.on_mouse_up,
+            on_mouse_up_out: self.on_mouse_up_out,
             on_hover: None,
             peer_id: self.peer_id.clone(),
             structure: self.structure,

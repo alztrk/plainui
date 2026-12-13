@@ -387,6 +387,7 @@ pub(super) struct CoreParams {
     pub(super) on_double_click: Option<ClickHandler>,
     pub(super) on_mouse_down: Option<MouseDownHandler>,
     pub(super) on_mouse_up: Option<MouseUpHandler>,
+    pub(super) on_mouse_up_out: Option<MouseUpHandler>,
     pub(super) on_hover: Option<HoverHandler>,
     pub(super) on_focus: Option<crate::components::focus_watcher::FocusHandler>,
     pub(super) on_blur: Option<crate::components::focus_watcher::FocusHandler>,

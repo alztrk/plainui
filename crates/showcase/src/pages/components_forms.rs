@@ -1122,10 +1122,27 @@ impl Showcase {
             .gap(theme.tokens.spacing(6.0))
             .child(
                 self.section(
-                    "Number input (step 5, range 0–100)",
+                    "Hold-to-repeat stepping (step 5, range 0–100)",
                     self.preview(
                         col(&theme)
-                            .child(div().w(px(280.0)).child(self.number_input.clone())),
+                            .child(div().w(px(280.0)).child(self.number_input.clone()))
+                            .child(caption(
+                                &theme,
+                                "Press and hold either chevron to repeat after 400 ms (60 ms cadence). Arrow keys stay single-step; reduced-motion keeps single-step.",
+                            )),
+                    ),
+                ),
+            )
+            .child(
+                self.section(
+                    "Fast cadence & min/max clamping (step 1, range -10–10)",
+                    self.preview(
+                        col(&theme)
+                            .child(div().w(px(280.0)).child(self.number_input_fast.clone()))
+                            .child(caption(
+                                &theme,
+                                "250 ms delay / 40 ms repeat cadence; holding sweeps quickly and stops automatically at -10 or 10.",
+                            )),
                     ),
                 ),
             )
@@ -1134,7 +1151,7 @@ impl Showcase {
                     "Code",
                     super::helpers::snippet(
                         &theme,
-                        "cx.new(|cx| NumberInputState::new(cx, 0.0, 100.0, 25.0)\n    .step(5.0)\n    .placeholder(\"0–100\")\n    .on_change(|value, _w, _cx| { /* committed */ }));",
+                        "cx.new(|cx| NumberInputState::new(cx, -10.0, 10.0, 0.0)\n    .step(1.0)\n    .repeat_delay(std::time::Duration::from_millis(250))\n    .repeat_interval(std::time::Duration::from_millis(40))\n    .placeholder(\"-10–10\")\n    .on_change(|value, _w, _cx| { /* committed */ }));",
                     ),
                 ),
             )

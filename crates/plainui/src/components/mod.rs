@@ -191,7 +191,10 @@ pub use forms::multi_select::{
     MultiSelect, MultiSelectChangeHandler, MultiSelectConfig, MultiSelectHandle,
     MultiSelectHighlightHandler, MultiSelectOpenHandler,
 };
-pub use forms::number_input::{NumberHandler, NumberInputConfig, NumberInputState};
+pub use forms::number_input::{
+    DEFAULT_HOLD_REPEAT_DELAY, DEFAULT_HOLD_REPEAT_INTERVAL, HoldRepeatConfig,
+    MIN_HOLD_REPEAT_INTERVAL, NumberHandler, NumberInputConfig, NumberInputState,
+};
 pub use forms::otp_input::{OTPInput, OTPInputConfig, OTPInputHandle};
 pub use forms::password_input::{PasswordInputConfig, PasswordInputState};
 pub use forms::pin_input::{PinInput, PinInputHandle};

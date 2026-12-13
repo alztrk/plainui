@@ -111,7 +111,7 @@ pub use app::{command, persistence, routing, shell};
 pub(crate) use core::lifecycle;
 pub use core::prelude;
 pub use core::{colors, context, design_systems, semantic, slots, theme, tokens};
-pub use data::{charts, virtualization};
+pub use data::{charts, sparkline, virtualization};
 pub use graphics::{canvas, effects, rendering, shaders};
 pub use headless::{dragdrop, focus, interaction, overlay, pointer_capture, semantic_actions};
 pub use layout_engine::{connected, layout, responsive};

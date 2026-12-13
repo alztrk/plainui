@@ -20,16 +20,23 @@
 //! `Off` means "no glass was built", never "nothing is painted": the
 //! content always keeps a readable surface behind it.
 //!
-//! The material is set with [`GlassSurface::material`] only. Building
-//! it from the glass parameters shared with `OpenTaskbar` belongs
-//! here too, once the crate that defines those parameters exists.
+//! The material is set with [`GlassSurface::material`], derived from
+//! a surface [`Elevation`] with [`GlassSurface::elevation`], or
+//! sampled from an animated [`ElevationTransition`] with
+//! [`GlassSurface::transition`]; the last of the three calls wins.
+//! Building it from the glass parameters shared with `OpenTaskbar`
+//! belongs here too, once the crate that defines those parameters
+//! exists.
 
 use crate::accessibility::{AccessibilityInfo, SemanticRole, wrap_accessible};
 use crate::effects::{EffectConfig, EffectView, ShadowConfig};
-use crate::glass::{GlassCapabilities, GlassMaterial, glass_capabilities};
+use crate::glass::{
+    Elevation, ElevationTransition, GlassCapabilities, GlassMaterial, glass_capabilities,
+};
 use crate::theme::{Theme, resolve_theme};
 use crate::tokens::{Radius, ShadowLevel};
 use gpui::{AnyElement, App, AppContext, ElementId, Entity, IntoElement, Window, div};
+use std::time::Instant;
 
 /// Which rung of the glass ladder a surface is on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -123,6 +130,9 @@ pub struct GlassSurface {
     id: ElementId,
     theme: Option<Theme>,
     material: GlassMaterial,
+    /// Elevation source; a plain level is a settled transition.
+    elevation: Option<ElevationTransition>,
+    reduced_transparency: bool,
     radius: Option<Radius>,
     shadow: Option<ShadowLevel>,
     enabled: bool,
@@ -135,6 +145,8 @@ impl std::fmt::Debug for GlassSurface {
         f.debug_struct("GlassSurface")
             .field("id", &self.id)
             .field("material", &self.material)
+            .field("elevation", &self.elevation)
+            .field("reduced_transparency", &self.reduced_transparency)
             .field("radius", &self.radius)
             .field("shadow", &self.shadow)
             .field("enabled", &self.enabled)
@@ -150,6 +162,8 @@ impl GlassSurface {
             id: id.into(),
             theme: None,
             material: GlassMaterial::frosted(),
+            elevation: None,
+            reduced_transparency: false,
             radius: None,
             shadow: None,
             enabled: true,
@@ -164,6 +178,50 @@ impl GlassSurface {
     #[must_use]
     pub fn material(mut self, material: GlassMaterial) -> GlassSurface {
         self.material = material;
+        self.elevation = None;
+        self
+    }
+
+    /// Material and shadow of a surface elevation level
+    /// ([`Elevation::material`] on the surface's theme), replacing
+    /// [`Self::material`]. [`Self::shadow`] still overrides the
+    /// level's shadow.
+    #[must_use]
+    pub fn elevation(mut self, level: Elevation) -> GlassSurface {
+        self.elevation = Some(ElevationTransition::new(level));
+        self
+    }
+
+    /// Material sampled from `transition` at render time, replacing
+    /// [`Self::material`]. While it runs the surface requests
+    /// animation frames; a settled transition requests none.
+    #[must_use]
+    pub fn transition(mut self, transition: &ElevationTransition) -> GlassSurface {
+        self.elevation = Some(*transition);
+        self
+    }
+
+    /// Material to paint at `now`, and whether it is still animating.
+    fn material_at(&self, theme: &Theme, now: Instant) -> (GlassMaterial, bool) {
+        let (mut material, animating) = match &self.elevation {
+            None => (self.material, false),
+            Some(transition) => (
+                transition.material_at(theme, now),
+                !transition.is_finished_at(now),
+            ),
+        };
+        if self.reduced_transparency {
+            material.reduced_transparency = true;
+        }
+        (material, animating)
+    }
+
+    /// Paint an opaque tint instead of glass, whatever the material
+    /// says (default false: the material's own flag decides). This is
+    /// how an elevated surface follows a reduced-transparency setting.
+    #[must_use]
+    pub fn reduced_transparency(mut self, reduced: bool) -> GlassSurface {
+        self.reduced_transparency = reduced;
         self
     }
 
@@ -212,13 +270,24 @@ impl GlassSurface {
     }
 
     /// Status and matching effect for a window with `capabilities`.
+    #[cfg(test)]
     fn resolve(
         &self,
         theme: &Theme,
         capabilities: GlassCapabilities,
     ) -> (GlassSurfaceStatus, EffectConfig) {
-        let status = GlassSurfaceStatus::evaluate(self.enabled, &self.material, capabilities);
-        let mut material = self.material;
+        let (material, _) = self.material_at(theme, Instant::now());
+        self.resolve_material(material, theme, capabilities)
+    }
+
+    /// [`Self::resolve`] for an already sampled `material`.
+    fn resolve_material(
+        &self,
+        mut material: GlassMaterial,
+        theme: &Theme,
+        capabilities: GlassCapabilities,
+    ) -> (GlassSurfaceStatus, EffectConfig) {
+        let status = GlassSurfaceStatus::evaluate(self.enabled, &material, capabilities);
         if let Some(level) = self.shadow {
             material.shadow = Some(ShadowConfig::elevation(level));
         }
@@ -247,7 +316,11 @@ impl GlassSurface {
 impl gpui::RenderOnce for GlassSurface {
     fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = resolve_theme(self.theme.take());
-        let (status, effect) = self.resolve(&theme, glass_capabilities(window));
+        let (material, animating) = self.material_at(&theme, Instant::now());
+        if animating {
+            crate::motion::request_frame_coalesced(window);
+        }
+        let (status, effect) = self.resolve_material(material, &theme, glass_capabilities(window));
         if let Some(handle) = &self.handle {
             handle.record(status, cx);
         }
@@ -392,6 +465,98 @@ mod tests {
             .material(material)
             .resolve(&theme, SHADER);
         assert_eq!(effect, material.to_effect(&theme));
+    }
+
+    #[test]
+    fn elevation_derives_the_material_and_shadow() {
+        let theme = Theme::dark();
+        for level in Elevation::ALL {
+            let (status, effect) = GlassSurface::new("surface")
+                .elevation(level)
+                .resolve(&theme, SHADER);
+            assert_eq!(
+                status,
+                GlassSurfaceStatus::new(GlassSurfaceState::Live, "shader")
+            );
+            assert_eq!(
+                effect,
+                level.material(&theme).to_effect(&theme),
+                "{}",
+                level.name()
+            );
+            let shadow = theme
+                .tokens
+                .shadow(level.profile(&theme).shadow, theme.colors.shadow);
+            assert_eq!(effect.resolved_shadows(&theme), shadow);
+        }
+    }
+
+    #[test]
+    fn the_last_material_source_wins_and_shadow_still_overrides() {
+        let theme = Theme::light();
+        let frosted = GlassMaterial::frosted();
+        let explicit = GlassSurface::new("surface")
+            .elevation(Elevation::Modal)
+            .material(frosted);
+        assert_eq!(
+            explicit.resolve(&theme, SHADER).1,
+            frosted.to_effect(&theme)
+        );
+        let elevated = GlassSurface::new("surface")
+            .material(frosted)
+            .elevation(Elevation::Dock);
+        assert_eq!(
+            elevated.resolve(&theme, SHADER).1,
+            Elevation::Dock.material(&theme).to_effect(&theme)
+        );
+        let (_, flat) = elevated.shadow(ShadowLevel::None).resolve(&theme, SHADER);
+        assert_eq!(flat.resolved_shadows(&theme), Vec::new());
+    }
+
+    #[test]
+    fn elevated_surfaces_follow_reduced_transparency() {
+        let theme = Theme::light();
+        for level in Elevation::ALL {
+            let (status, effect) = GlassSurface::new("surface")
+                .elevation(level)
+                .reduced_transparency(true)
+                .resolve(&theme, SHADER);
+            assert_eq!(status.reason, "reduced_transparency");
+            assert!(background_alpha(&effect, &theme) >= 0.92);
+            // The level's shadow is kept on the opaque path.
+            let shadow = theme
+                .tokens
+                .shadow(level.profile(&theme).shadow, theme.colors.shadow);
+            assert_eq!(effect.resolved_shadows(&theme), shadow);
+        }
+    }
+
+    #[test]
+    fn a_settled_transition_paints_its_level() {
+        let theme = Theme::light();
+        let now = Instant::now();
+        let mut transition = ElevationTransition::new(Elevation::Raised);
+        transition.set_at(
+            Elevation::Panel,
+            &theme,
+            crate::motion::MotionPreference::Disabled,
+            now,
+        );
+        let surface = GlassSurface::new("surface").transition(&transition);
+        let (material, animating) = surface.material_at(&theme, now);
+        assert!(!animating, "reduced motion must not request frames");
+        assert_eq!(material, Elevation::Panel.material(&theme));
+
+        transition.set_at(
+            Elevation::Modal,
+            &theme,
+            crate::motion::MotionPreference::Full,
+            now,
+        );
+        let (_, animating) = GlassSurface::new("surface")
+            .transition(&transition)
+            .material_at(&theme, now);
+        assert!(animating);
     }
 
     struct Root {

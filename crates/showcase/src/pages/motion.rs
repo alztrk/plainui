@@ -2,6 +2,7 @@
 
 use super::helpers::{ENTER_FRAMES, STAGGER, caption, demo_box, note, snippet};
 use crate::app::Showcase;
+use plainui::components::GlassSurface;
 use plainui::gpui::{Context, Div, IntoElement, ParentElement, Styled, div, px};
 use plainui::prelude::*;
 use plainui::semantic::SemanticColor;
@@ -661,8 +662,25 @@ impl Showcase {
             ))
     }
 
-    pub(crate) fn glass_page(&self) -> Div {
+    #[allow(clippy::too_many_lines)] // declarative page composition
+    pub(crate) fn glass_page(&self, cx: &mut Context<Self>) -> Div {
         let theme = &self.theme;
+        let weak_elevation = Self::weak(cx);
+        let level_tile = |level: Elevation| {
+            GlassSurface::new(("glass-elevation", level as usize))
+                .theme(theme.clone())
+                .elevation(level)
+                .child(
+                    div()
+                        .w(px(84.0))
+                        .px(theme.tokens.spacing(3.0))
+                        .py(theme.tokens.spacing(2.5))
+                        .text_theme(theme, SemanticColor::Foreground)
+                        .child(level.name()),
+                )
+                .into_any_element()
+        };
+        let elevation_target = self.glass_elevation.target();
         let renderer_caps = RendererCapabilities::current();
         let caps = plainui::glass::GlassCapabilities {
             custom_optics: renderer_caps.custom_shader,
@@ -726,6 +744,66 @@ impl Showcase {
                                 chip("glass-prismatic", "Prismatic", GlassMaterial::prismatic()),
                             ]),
                     ),
+            ))
+            .child(self.section(
+                "Surface elevation (token-driven levels)",
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme.tokens.spacing(3.0))
+                    .child(note(theme, "GlassSurface::elevation(level) takes the shadow token, base preset, blur/edge-light/tint scales and layer from Tokens::elevations. The animated surface lerps GlassMaterial between levels over DurationToken::Normal; with reduced motion the change is instant."))
+                    .child(
+                        div()
+                            .relative()
+                            .w(px(600.0))
+                            .h(px(240.0))
+                            .child(
+                                PlainBox::new()
+                                    .style(Style::new().w(600.0).h(240.0).rounded(10.0))
+                                    .effect("glass-elevation-backdrop", EffectConfig::new().advanced_gradient(grade)),
+                            )
+                            .child(
+                                div()
+                                    .absolute()
+                                    .inset_0()
+                                    .flex()
+                                    .flex_col()
+                                    .justify_between()
+                                    .p(px(20.0))
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .flex_row()
+                                            .gap(theme.tokens.spacing(4.0))
+                                            .children(Elevation::ALL.map(level_tile)),
+                                    )
+                                    .child(
+                                        GlassSurface::new("glass-elevation-animated")
+                                            .theme(theme.clone())
+                                            .transition(&self.glass_elevation)
+                                            .child(
+                                                div()
+                                                    .px(theme.tokens.spacing(4.0))
+                                                    .py(theme.tokens.spacing(3.0))
+                                                    .text_theme(theme, SemanticColor::Foreground)
+                                                    .child(format!("Animated surface: {}", elevation_target.name())),
+                                            ),
+                                    ),
+                            ),
+                    )
+                    .child(
+                        Button::new(format!("Raise to {}", elevation_target.next().name()))
+                            .variant(ButtonVariant::Secondary)
+                            .on_click(move |_event, _window, app| {
+                                let _ = weak_elevation.update(app, |this, cx| {
+                                    let next = this.glass_elevation.target().next();
+                                    let theme = this.theme.clone();
+                                    this.glass_elevation.animate_to(next, &theme, cx);
+                                    cx.notify();
+                                });
+                            }),
+                    )
+                    .child(snippet(theme, "GlassSurface::new(\"flyout\").elevation(Elevation::Flyout).child(menu);\n\n// Animated: keep an ElevationTransition in your view state.\nself.elevation.animate_to(Elevation::Modal, &theme, cx);\nGlassSurface::new(\"panel\").transition(&self.elevation).child(content);")),
             ))
             .child(self.section_framed(
                 "Reduced transparency (opaque surface, no backdrop sampling)",

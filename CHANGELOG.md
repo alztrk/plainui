@@ -8,6 +8,14 @@ and compile verification is reported per change.
 
 ## Unreleased
 
+- Added token-driven surface elevation: `Elevation` (Dock, Raised,
+  Flyout, Panel, Modal), `ElevationProfile`, `Tokens::elevations`
+  (`ElevationTokens` / `ElevationSpec`), the animated
+  `ElevationTransition`, and `GlassSurface::elevation`,
+  `GlassSurface::transition` and `GlassSurface::reduced_transparency`.
+  `Tokens` gains the public `elevations` field; code that builds
+  `Tokens` with a struct literal needs `..Tokens::default()`.
+
 ## 1.1.0 - 2026-12-12
 
 ### GPUI 0.3.0 migration (vendored core + Windows siblings)

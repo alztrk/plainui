@@ -131,8 +131,8 @@ pub use crate::forms::{
     required_validator,
 };
 pub use crate::glass::{
-    GlassCapabilities, GlassError, GlassExt, GlassMaterial, GlassMaterialKind, GlassQuality,
-    glass_capabilities,
+    Elevation, ElevationTransition, GlassCapabilities, GlassError, GlassExt, GlassMaterial,
+    GlassMaterialKind, GlassQuality, glass_capabilities,
 };
 pub use crate::gpui;
 pub use crate::i18n::{Locale, StringTable, Translator, format_number};

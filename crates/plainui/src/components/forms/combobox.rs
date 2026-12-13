@@ -36,6 +36,10 @@
 
 use super::text_input::TextInputState;
 use crate::accessibility::{AccessibilityInfo, SemanticRole};
+use crate::components::forms::virtual_panel::{
+    PanelEntry, PanelList, empty_row, header_row, list_box, list_max_height, row_label,
+    scroll_target,
+};
 use crate::semantic::SemanticColor;
 use crate::style::{Style, StyleProps};
 use crate::styling::TokenStyleExt;
@@ -270,6 +274,24 @@ fn filtered_indices<V: PartialEq>(
         })
         .map(|(index, _label)| index)
         .collect()
+}
+
+/// Highlighted position within `filtered`: the explicit highlight
+/// when in range, else the selected option, else the first match.
+fn effective_highlight<V: PartialEq>(
+    options: &[(V, gpui::SharedString)],
+    filtered: &[usize],
+    highlighted: Option<usize>,
+    value: Option<&V>,
+) -> usize {
+    highlighted
+        .filter(|index| *index < filtered.len())
+        .unwrap_or_else(|| {
+            filtered
+                .iter()
+                .position(|&index| Some(&options[index].0) == value)
+                .unwrap_or(0)
+        })
 }
 
 /// Write `text` into the entity (selection to end, notifies).
@@ -536,7 +558,8 @@ impl<V> Combobox<V> {
     }
 
     /// Custom option-row content renderer
-    /// (see [`ComboboxOptionRenderer`]).
+    /// (see [`ComboboxOptionRenderer`]). The panel is
+    /// virtualized, so every row takes the first row's height.
     #[must_use]
     pub fn item_renderer(
         mut self,
@@ -824,6 +847,7 @@ where
         let options_snapshot: Vec<(V, gpui::SharedString)> = self.options.clone();
         let disabled_snapshot = self.disabled_values.clone();
         let highlighted_now = self.highlighted;
+        let value_key = self.value.clone();
         let allow_custom = self.allow_custom;
         let on_change_key = self.on_change.clone();
         let on_custom_key = self.on_change_custom.clone();
@@ -857,9 +881,13 @@ where
                             request_open(window, cx);
                             return;
                         }
-                        let current = highlighted_now
-                            .filter(|index| *index < filtered.len())
-                            .unwrap_or(0);
+                        // Start from the highlight the panel shows.
+                        let current = effective_highlight(
+                            &options_snapshot,
+                            &filtered,
+                            highlighted_now,
+                            value_key.as_ref(),
+                        );
                         let next = if event.keystroke.key.as_str() == "down" {
                             (current + 1) % filtered.len()
                         } else {
@@ -985,7 +1013,7 @@ where
         let trigger = self.styles.apply_all(trigger_row, &theme, disabled);
 
         // --- Panel (builder is cx-less: reads the mirror cell). ---
-        let options_cell = RefCell::new(std::mem::take(&mut self.options));
+        let options = Rc::new(std::mem::take(&mut self.options));
         let disabled_values = self.disabled_values.clone();
         let value_now = self.value.clone();
         let highlight_prop = self.highlighted;
@@ -1002,17 +1030,173 @@ where
                 let tokens = &theme.tokens;
                 let colors = &theme.colors;
                 let query = mirror_row.borrow().clone();
-                let options = options_cell.borrow();
                 let filtered = filtered_indices(&options, &disabled_values, &query);
-                let effective = highlight_prop
-                    .filter(|index| *index < filtered.len())
-                    .unwrap_or_else(|| {
-                        filtered
+                let effective =
+                    effective_highlight(&options, &filtered, highlight_prop, value_now.as_ref());
+                let content = if filtered.is_empty() {
+                    empty_row(theme, empty_text.clone())
+                } else {
+                    // Group headers precede the first match of each group.
+                    let mut shown_groups: Vec<usize> = Vec::new();
+                    let mut entries: Vec<PanelEntry> = Vec::with_capacity(filtered.len());
+                    for &index in &filtered {
+                        if let Some(group_pos) = groups_rows
                             .iter()
-                            .position(|&index| Some(&options[index].0) == value_now.as_ref())
-                            .unwrap_or(0)
-                    });
-                let mut panel = div()
+                            .position(|group| group.values.contains(&options[index].0))
+                            && !shown_groups.contains(&group_pos)
+                        {
+                            shown_groups.push(group_pos);
+                            entries.push(PanelEntry::Header(groups_rows[group_pos].label.clone()));
+                        }
+                        entries.push(PanelEntry::Option(index));
+                    }
+                    let entries = Rc::new(entries);
+                    let highlighted_index = filtered[effective];
+                    let target = scroll_target(&entries, highlighted_index);
+                    let row_theme = theme.clone();
+                    let options = options.clone();
+                    let value_now = value_now.clone();
+                    let select_id_row = select_id.clone();
+                    let on_change_row = on_change_row.clone();
+                    let item_renderer = item_renderer.clone();
+                    let input_row = input_row.clone();
+                    let mirror_row = mirror_row.clone();
+                    let actions = ctx.actions.clone();
+                    let render_entry = move |entry: &PanelEntry| -> AnyElement {
+                        let theme = &row_theme;
+                        let index = match entry {
+                            PanelEntry::Header(label) => return header_row(theme, label.clone()),
+                            PanelEntry::Option(index) => *index,
+                        };
+                        let tokens = &theme.tokens;
+                        let colors = &theme.colors;
+                        let (value, label) = &options[index];
+                        let is_selected = Some(value) == value_now.as_ref();
+                        let is_highlighted = index == highlighted_index;
+                        let mut row = div()
+                            .id((select_id_row.clone(), index.to_string()))
+                            .w_full()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .gap(tokens.spacing(2.0))
+                            .px(tokens.spacing(2.0))
+                            .py(tokens.spacing(1.5))
+                            .rounded_token(tokens, Radius::Sm)
+                            .typography_token(
+                                tokens,
+                                TextSize::Base,
+                                Weight::Normal,
+                                LineHeight::Snug,
+                            )
+                            .text_theme(
+                                theme,
+                                if is_selected {
+                                    SemanticColor::Primary
+                                } else {
+                                    SemanticColor::SurfaceElevatedForeground
+                                },
+                            )
+                            .cursor(CursorStyle::PointingHand);
+                        row = match &item_renderer {
+                            Some(renderer) => row.child(div().flex_1().child(renderer(
+                                value,
+                                label,
+                                index,
+                                is_selected,
+                                is_highlighted,
+                            ))),
+                            None => row
+                                .child(row_label(label.clone()))
+                                .child(div().child(if is_selected { "✓" } else { "" })),
+                        };
+                        if is_highlighted {
+                            row = row.bg(colors.get(SemanticColor::Muted));
+                        }
+                        {
+                            let option_value = value.clone();
+                            let label_text = label.to_string();
+                            let handler = on_change_row.clone();
+                            let actions = actions.clone();
+                            let pick_input = input_row.clone();
+                            let pick_mirror = mirror_row.clone();
+                            let hover_bg = colors.get(SemanticColor::Muted);
+                            row = row
+                                .on_click(move |_event, window, cx| {
+                                    write_back(&pick_input, &label_text, cx);
+                                    (*pick_mirror.borrow_mut()).clone_from(&label_text);
+                                    if let Some(handler) = &handler {
+                                        handler(option_value.clone(), window, cx);
+                                    }
+                                    // actions.close also forwards to
+                                    // on_open_change via the layer.
+                                    actions.close(
+                                        window,
+                                        cx,
+                                        crate::overlay::DismissReason::ActionSelected,
+                                    );
+                                })
+                                .hover(move |style| style.bg(hover_bg));
+                        }
+                        let mut option_info = AccessibilityInfo::for_role(SemanticRole::Option);
+                        option_info.name = Some(label.clone());
+                        option_info.selected = Some(is_selected);
+                        let option_handler: crate::semantic_actions::SemanticActionHandler = {
+                            let handler = on_change_row.clone();
+                            let semantic_value = value.clone();
+                            let label_text = label.to_string();
+                            let actions = actions.clone();
+                            let pick_input = input_row.clone();
+                            let pick_mirror = mirror_row.clone();
+                            Rc::new(move |action, _bounds, window, cx| {
+                                use crate::semantic_actions::SemanticAction;
+                                match action {
+                                    SemanticAction::Select | SemanticAction::Invoke => {}
+                                    _ => {
+                                        return Err(
+                                            crate::semantic_actions::ActionError::Unsupported,
+                                        );
+                                    }
+                                }
+                                write_back(&pick_input, &label_text, cx);
+                                (*pick_mirror.borrow_mut()).clone_from(&label_text);
+                                let Some(handler) = &handler else {
+                                    return Err(crate::semantic_actions::ActionError::Unsupported);
+                                };
+                                handler(semantic_value.clone(), window, cx);
+                                actions.close(
+                                    window,
+                                    cx,
+                                    crate::overlay::DismissReason::ActionSelected,
+                                );
+                                Ok(())
+                            })
+                        };
+                        crate::accessibility::wrap_accessible_with_actions(
+                            row.into_any_element(),
+                            option_info,
+                            None,
+                            option_handler,
+                        )
+                    };
+                    let measure = entries
+                        .iter()
+                        .position(|entry| matches!(entry, PanelEntry::Option(_)))
+                        .unwrap_or(0);
+                    let rows = entries.clone();
+                    PanelList::new(
+                        (select_id.clone(), "list"),
+                        entries.len(),
+                        measure,
+                        list_max_height(theme),
+                        move |range, _window, _cx| rows[range].iter().map(&render_entry).collect(),
+                    )
+                    .scroll_to(target)
+                    .query(query)
+                    .into_any_element()
+                };
+                let panel = div()
                     .id((select_id.clone(), "panel"))
                     .flex()
                     .flex_col()
@@ -1020,156 +1204,14 @@ where
                         .trigger_width
                         .unwrap_or_else(|| tokens.control_height(ControlSize::Md) * 4.0))
                     .max_h(tokens.spacing(64.0))
-                    .overflow_y_scroll()
                     .rounded_token(tokens, Radius::Md)
                     .border_1()
                     .border_color(colors.get(SemanticColor::Border))
                     .bg(colors.get(SemanticColor::SurfaceElevated))
                     .shadow_theme(theme, ShadowLevel::Lg)
-                    .p(tokens.spacing(1.0));
-                if filtered.is_empty() {
-                    panel = panel.child(
-                        div()
-                            .px(tokens.spacing(2.0))
-                            .py(tokens.spacing(1.5))
-                            .typography_token(
-                                tokens,
-                                TextSize::Base,
-                                Weight::Normal,
-                                LineHeight::Snug,
-                            )
-                            .text_theme(theme, SemanticColor::MutedForeground)
-                            .child(empty_text.clone()),
-                    );
-                }
-                let mut shown_groups: Vec<usize> = Vec::new();
-                for (filtered_pos, &index) in filtered.iter().enumerate() {
-                    let (value, label) = &options[index];
-                    if let Some(group_pos) = groups_rows
-                        .iter()
-                        .position(|group| group.values.contains(value))
-                        && !shown_groups.contains(&group_pos)
-                    {
-                        shown_groups.push(group_pos);
-                        panel = panel.child(
-                            div()
-                                .sticky()
-                                .top_0()
-                                .bg(colors.get(SemanticColor::SurfaceElevated))
-                                .px(tokens.spacing(2.0))
-                                .pt(tokens.spacing(2.5))
-                                .pb(tokens.spacing(1.0))
-                                .typography_token(
-                                    tokens,
-                                    TextSize::Sm,
-                                    Weight::SemiBold,
-                                    LineHeight::Snug,
-                                )
-                                .text_theme(theme, SemanticColor::MutedForeground)
-                                .child(groups_rows[group_pos].label.clone()),
-                        );
-                    }
-                    let is_selected = Some(value) == value_now.as_ref();
-                    let is_highlighted = filtered_pos == effective;
-                    let mut row = div()
-                        .id((select_id.clone(), index.to_string()))
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .gap(tokens.spacing(2.0))
-                        .px(tokens.spacing(2.0))
-                        .py(tokens.spacing(1.5))
-                        .rounded_token(tokens, Radius::Sm)
-                        .typography_token(tokens, TextSize::Base, Weight::Normal, LineHeight::Snug)
-                        .text_theme(
-                            theme,
-                            if is_selected {
-                                SemanticColor::Primary
-                            } else {
-                                SemanticColor::SurfaceElevatedForeground
-                            },
-                        )
-                        .cursor(CursorStyle::PointingHand);
-                    row = match &item_renderer {
-                        Some(renderer) => row.child(div().flex_1().child(renderer(
-                            value,
-                            label,
-                            index,
-                            is_selected,
-                            is_highlighted,
-                        ))),
-                        None => row
-                            .child(div().child(label.clone()))
-                            .child(div().child(if is_selected { "✓" } else { "" })),
-                    };
-                    if is_highlighted {
-                        row = row.bg(colors.get(SemanticColor::Muted));
-                    }
-                    {
-                        let option_value = value.clone();
-                        let label_text = label.to_string();
-                        let handler = on_change_row.clone();
-                        let actions = ctx.actions.clone();
-                        let pick_input = input_row.clone();
-                        let pick_mirror = mirror_row.clone();
-                        row = row
-                            .on_click(move |_event, window, cx| {
-                                write_back(&pick_input, &label_text, cx);
-                                (*pick_mirror.borrow_mut()).clone_from(&label_text);
-                                if let Some(handler) = &handler {
-                                    handler(option_value.clone(), window, cx);
-                                }
-                                // actions.close also forwards to
-                                // on_open_change via the layer.
-                                actions.close(
-                                    window,
-                                    cx,
-                                    crate::overlay::DismissReason::ActionSelected,
-                                );
-                            })
-                            .hover(|style| style.bg(colors.get(SemanticColor::Muted)));
-                    }
-                    let mut option_info = AccessibilityInfo::for_role(SemanticRole::Option);
-                    option_info.name = Some(label.clone());
-                    option_info.selected = Some(is_selected);
-                    let option_handler: crate::semantic_actions::SemanticActionHandler = {
-                        let handler = on_change_row.clone();
-                        let semantic_value = value.clone();
-                        let label_text = label.to_string();
-                        let actions = ctx.actions.clone();
-                        let pick_input = input_row.clone();
-                        let pick_mirror = mirror_row.clone();
-                        Rc::new(move |action, _bounds, window, cx| {
-                            use crate::semantic_actions::SemanticAction;
-                            match action {
-                                SemanticAction::Select | SemanticAction::Invoke => {}
-                                _ => {
-                                    return Err(crate::semantic_actions::ActionError::Unsupported);
-                                }
-                            }
-                            write_back(&pick_input, &label_text, cx);
-                            (*pick_mirror.borrow_mut()).clone_from(&label_text);
-                            let Some(handler) = &handler else {
-                                return Err(crate::semantic_actions::ActionError::Unsupported);
-                            };
-                            handler(semantic_value.clone(), window, cx);
-                            actions.close(
-                                window,
-                                cx,
-                                crate::overlay::DismissReason::ActionSelected,
-                            );
-                            Ok(())
-                        })
-                    };
-                    panel = panel.child(crate::accessibility::wrap_accessible_with_actions(
-                        row.into_any_element(),
-                        option_info,
-                        None,
-                        option_handler,
-                    ));
-                }
-                let mut element = panel.into_any_element();
+                    .p(tokens.spacing(1.0))
+                    .child(content);
+                let mut element = list_box(panel.into_any_element(), filtered.len(), false);
                 if ctx.opacity < 0.999 {
                     element = div().opacity(ctx.opacity).child(element).into_any_element();
                 }

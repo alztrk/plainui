@@ -862,6 +862,7 @@ impl IntoElement for Button {
             on_double_click: self.on_double_click,
             on_mouse_down: self.on_mouse_down,
             on_mouse_up: self.on_mouse_up,
+            on_mouse_up_out: None,
             on_hover: self.on_hover,
             on_focus: self.on_focus.clone(),
             on_blur: self.on_blur.clone(),

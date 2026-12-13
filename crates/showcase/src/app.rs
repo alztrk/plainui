@@ -93,6 +93,7 @@ pub enum Page {
     DragDrop,
     Virtualization,
     Charts,
+    Sparkline,
     TextContent,
     Canvas,
     Accessibility,
@@ -249,6 +250,7 @@ impl Page {
             Page::DragDrop => "Drag & Drop",
             Page::Virtualization => "Virtualization & Data",
             Page::Charts => "Charts",
+            Page::Sparkline => "Sparkline",
             Page::TextContent => "Advanced Text",
             Page::Canvas => "Canvas & Vector",
             Page::Accessibility => "Accessibility",
@@ -451,10 +453,11 @@ impl Page {
             Page::ScrollArea => "Classic and overlay scrolling.",
             Page::Accordion => "Single-open, multi-open and collapsible items.",
             Page::ListBox => "Single and multiple selection with keyboard support.",
-            Page::NumberInput => "Numeric entry, range limits and steps.",
+            Page::NumberInput => "Numeric entry, range limits, steps and hold-to-repeat.",
             Page::DragDrop => "Drag items into compatible targets.",
             Page::Virtualization => "Fixed-height and variable-height lists plus DataGrid.",
             Page::Charts => "Bar, line, area and pie charts.",
+            Page::Sparkline => "Axisless mini trend lines, area fills and bars.",
             Page::TextContent => "Rich text, links, code and callouts.",
             Page::Canvas => "Native drawing with paths and shapes.",
             Page::Accessibility => "Accessible names, states and tree inspection.",
@@ -587,6 +590,7 @@ pub(crate) fn page_aliases(page: Page) -> &'static [&'static str] {
         Page::Input => &["password input", "masked input", "password"],
         Page::ScrollArea => &["scrollbar"],
         Page::Virtualization => &["datagrid", "data grid", "virtual list", "table"],
+        Page::Sparkline => &["sparkline", "mini chart", "trend", "inline chart"],
         Page::Tabs => &["segmented"],
         Page::Accordion => &["collapsible"],
         Page::DragDrop => &["drag", "drop"],
@@ -772,6 +776,7 @@ pub struct Showcase {
     pub(crate) select_value: Option<&'static str>,
     pub(crate) select_open: bool,
     pub(crate) select_highlight: usize,
+    pub(crate) city_demo: crate::pages::city_demo::CityDemo,
     pub(crate) tabs_selected: usize,
     pub(crate) progress_percent: f32,
     pub(crate) toggle_on: bool,
@@ -845,6 +850,7 @@ pub struct Showcase {
     pub(crate) listbox_multi_handle: ListBoxHandle,
     pub(crate) listbox_focus: FocusHandle,
     pub(crate) number_input: Entity<NumberInputState>,
+    pub(crate) number_input_fast: Entity<NumberInputState>,
     pub(crate) virtual_scroll: plainui::gpui::UniformListScrollHandle,
     pub(crate) variable_state: gpui::ListState,
     pub(crate) grid_scroll: plainui::gpui::UniformListScrollHandle,
@@ -872,6 +878,7 @@ pub struct Showcase {
     pub(crate) recipe_glass_thick: SliderHandle,
     pub(crate) recipe_glass_chroma: SliderHandle,
     pub(crate) recipe_glass_fres: SliderHandle,
+    pub(crate) glass_elevation: ElevationTransition,
     pub(crate) recipe_ease_x1: SliderHandle,
     pub(crate) recipe_ease_y1: SliderHandle,
     pub(crate) recipe_ease_x2: SliderHandle,
@@ -908,6 +915,14 @@ pub struct Showcase {
     pub(crate) dialog_open: bool,
     pub(crate) alert_open: bool,
     pub(crate) drawer_open: bool,
+    pub(crate) glass_flyout_handle: GlassFlyoutHandle,
+    pub(crate) glass_flyout_focus: FocusHandle,
+    pub(crate) glass_flyout_volume: SliderHandle,
+    pub(crate) glass_flyout_mute: SwitchHandle,
+    pub(crate) glass_flyout_enabled: bool,
+    pub(crate) glass_flyout_reduced: bool,
+    pub(crate) glass_flyout_placement: OverlayPlacement,
+    pub(crate) glass_flyout_collision: FlyoutCollision,
     pub(crate) icon_search_input: Entity<TextInputState>,
     pub(crate) icon_pack: IconPack,
     pub(crate) icon_style_index: usize,
@@ -1026,6 +1041,20 @@ impl Showcase {
                 .on_change(move |value, _window, app| {
                     let _ = number_weak.update(app, |this, cx| {
                         this.last_event = format!("NumberInput: {value}");
+                        cx.notify();
+                    });
+                })
+        });
+        let number_fast_weak = Self::weak(cx);
+        let number_input_fast = cx.new(|cx| {
+            NumberInputState::new(cx, -10.0, 10.0, 0.0)
+                .step(1.0)
+                .repeat_delay(std::time::Duration::from_millis(250))
+                .repeat_interval(std::time::Duration::from_millis(40))
+                .placeholder("-10–10")
+                .on_change(move |value, _window, app| {
+                    let _ = number_fast_weak.update(app, |this, cx| {
+                        this.last_event = format!("NumberInput (bounded): {value}");
                         cx.notify();
                     });
                 })
@@ -1307,6 +1336,7 @@ impl Showcase {
             select_value: Some("option-b"),
             select_open: false,
             select_highlight: 1,
+            city_demo: crate::pages::city_demo::CityDemo::new(cx),
             tabs_selected: 0,
             progress_percent: 72.0,
             toggle_on: true,
@@ -1393,6 +1423,7 @@ impl Showcase {
             listbox_multi_handle: ListBoxHandle::new(),
             listbox_focus: cx.focus_handle(),
             number_input,
+            number_input_fast,
             virtual_scroll: plainui::gpui::UniformListScrollHandle::new(),
             variable_state: variable_list_state(200, gpui::ListAlignment::Top, 60.0)
                 .with_uniform_item_height(px(42.0)),
@@ -1426,6 +1457,7 @@ impl Showcase {
             recipe_glass_thick: SliderHandle::new(8.0),
             recipe_glass_chroma: SliderHandle::new(0.4),
             recipe_glass_fres: SliderHandle::new(0.35),
+            glass_elevation: ElevationTransition::new(Elevation::Raised),
             recipe_ease_x1: SliderHandle::new(0.25),
             recipe_ease_y1: SliderHandle::new(0.1),
             recipe_ease_x2: SliderHandle::new(0.25),
@@ -1469,6 +1501,14 @@ impl Showcase {
             dialog_open: false,
             alert_open: false,
             drawer_open: false,
+            glass_flyout_handle: GlassFlyoutHandle::new(cx),
+            glass_flyout_focus: cx.focus_handle(),
+            glass_flyout_volume: SliderHandle::new(68.0),
+            glass_flyout_mute: SwitchHandle::new(false),
+            glass_flyout_enabled: true,
+            glass_flyout_reduced: false,
+            glass_flyout_placement: OverlayPlacement::Top,
+            glass_flyout_collision: FlyoutCollision::Flip,
             icon_search_input,
             icon_pack: IconPack::Lucide,
             icon_style_index: 0,
@@ -1651,7 +1691,7 @@ impl Showcase {
             Page::DesignSystems => self.design_systems_page(cx),
             Page::Recipes => self.recipes_page(cx),
             Page::GpuPlayground => self.gpu_playground_page(),
-            Page::Glass => self.glass_page(),
+            Page::Glass => self.glass_page(cx),
             Page::Colors => self.colors_page(cx),
             Page::SemanticColors => self.semantic_page(),
             Page::Typography => self.typography_page(),
@@ -1693,6 +1733,7 @@ impl Showcase {
             Page::DragDrop => self.dragdrop_page(cx),
             Page::Virtualization => self.virtualization_page(cx),
             Page::Charts => self.charts_page(cx),
+            Page::Sparkline => self.sparkline_page(cx),
             Page::TextContent => self.textcontent_page(cx),
             Page::Canvas => self.canvas_page(cx),
             Page::Accessibility => self.accessibility_page(cx),

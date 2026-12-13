@@ -951,6 +951,12 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
         config.number_input.read_only =
             want_bool(&mut values, "components.number_input.read_only")?;
         config.number_input.step = want_positive(&mut values, "components.number_input.step")?;
+        config.number_input.hold_to_repeat =
+            want_bool(&mut values, "components.number_input.hold_to_repeat")?;
+        config.number_input.repeat_delay_ms =
+            want_u64(&mut values, "components.number_input.repeat_delay_ms")?;
+        config.number_input.repeat_interval_ms =
+            want_u64(&mut values, "components.number_input.repeat_interval_ms")?;
         config.listbox.disabled = want_bool(&mut values, "components.listbox.disabled")?;
         config.listbox.multiple = want_bool(&mut values, "components.listbox.multiple")?;
         config.listbox.required = want_bool(&mut values, "components.listbox.required")?;

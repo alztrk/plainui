@@ -6,7 +6,7 @@ use plainui::gpui::{Context, Div, ParentElement, Styled, div, px};
 use plainui::prelude::*;
 use plainui::semantic::SemanticColor;
 use plainui::styling::TokenStyleExt;
-use plainui::tokens::{IconSize, LineHeight, TextSize, Weight};
+use plainui::tokens::{Density, IconSize, LineHeight, TextSize, Weight};
 
 impl Showcase {
     #[allow(clippy::too_many_lines)] // declarative page composition
@@ -567,6 +567,207 @@ impl Showcase {
                             .shape(SkeletonShape::Text)
                             .width_steps(62.0)
                             .lines(4),
+                    ),
+                ),
+            )
+    }
+
+    /// Muted helper text line reusing theme typography tokens.
+    fn settings_note(&self, text: &str) -> Div {
+        let theme = &self.theme;
+        div()
+            .typography_token(
+                &theme.tokens,
+                TextSize::Xs,
+                Weight::Normal,
+                LineHeight::Normal,
+            )
+            .text_theme(theme, SemanticColor::MutedForeground)
+            .child(text.to_string())
+    }
+
+    #[allow(clippy::too_many_lines)] // declarative page composition
+    pub(crate) fn settings_surface_page(&self, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme.clone();
+        let bounded = |body: SectionCard| div().w_full().max_w(px(560.0)).child(body);
+        div()
+            .flex()
+            .flex_col()
+            .gap(theme.tokens.spacing(6.0))
+            .child(
+                self.section(
+                    "SectionCard with setting rows (switch, select, button)",
+                    bounded(
+                        SectionCard::new()
+                            .theme(theme.clone())
+                            .title("Behaviour")
+                            .description("How the taskbar reacts on this device.")
+                            .header_action(
+                                Button::with_id("settings-reset", "Reset")
+                                    .size(ButtonSize::Sm)
+                                    .on_click(Self::click_log(cx, "Section reset")),
+                            )
+                            .row(
+                                SettingRow::new("settings-autostart", "Start with Windows")
+                                    .description("Launch the app at sign-in.")
+                                    .icon(Icon::new(IconKind::Settings))
+                                    .control(Switch::uncontrolled(
+                                        "settings-autostart-switch",
+                                        self.settings_autostart.clone(),
+                                    )),
+                            )
+                            .row(
+                                SettingRow::new("settings-position", "Bar position")
+                                    .description("Edge the bar sticks to.")
+                                    .control(
+                                        Select::uncontrolled(
+                                            "settings-position-select",
+                                            self.settings_position.clone(),
+                                        )
+                                        .option("pos-bottom", "Bottom")
+                                        .option("pos-top", "Top")
+                                        .option("pos-left", "Left"),
+                                    ),
+                            )
+                            .row(
+                                SettingRow::new("settings-clear", "Clear recent files")
+                                    .description("Remove the history shown in the jump list.")
+                                    .badge(Badge::new("New"))
+                                    .control(
+                                        Button::with_id("settings-clear-button", "Clear")
+                                            .size(ButtonSize::Sm)
+                                            .on_click(Self::click_log(cx, "Cleared recent files")),
+                                    ),
+                            )
+                            .footer(self.settings_note(
+                                "Dividers, paddings and row height come from the theme tokens.",
+                            )),
+                    ),
+                ),
+            )
+            .child(
+                self.section(
+                    "Expandable detail, footer and disabled row",
+                    bounded(
+                        SectionCard::new()
+                            .theme(theme.clone())
+                            .title("Advanced")
+                            .row(
+                                SettingRow::new("settings-displays", "Multiple displays")
+                                    .description("Configure per-screen behaviour.")
+                                    .expanded_handle(self.settings_detail.clone())
+                                    .detail(col(&theme).child(self.settings_note(
+                                        "Detail content is inset to line up with the row title; \
+                                     the disclosure button is keyboard reachable.",
+                                    ))),
+                            )
+                            .row(
+                                SettingRow::new("settings-language", "Override language")
+                                    .description("Falls back to the system language.")
+                                    .control(Switch::new("settings-language-switch", false))
+                                    .footer(self.settings_note(
+                                        "Footers stay visible under the control, \
+                                     aligned with the title.",
+                                    )),
+                            )
+                            .row(
+                                SettingRow::new("settings-locked", "Managed by policy")
+                                    .description("This preference is locked by your organisation.")
+                                    .disabled(true)
+                                    .control(
+                                        Switch::new("settings-locked-switch", true).disabled(true),
+                                    ),
+                            ),
+                    ),
+                ),
+            )
+            .child(
+                self.section(
+                    "SettingGroup (titled stack of section cards)",
+                    div().w_full().max_w(px(560.0)).child(
+                        SettingGroup::new()
+                            .theme(theme.clone())
+                            .title("Appearance")
+                            .description("Colours and elevation for this area.")
+                            .header_action(
+                                Button::with_id("settings-restore", "Restore defaults")
+                                    .size(ButtonSize::Sm)
+                                    .on_click(Self::click_log(cx, "Restored defaults")),
+                            )
+                            .section(
+                                SectionCard::new().title("Surfaces").row(
+                                    SettingRow::new("group-shadows", "Window shadows")
+                                        .description("Soft shadow under floating panels.")
+                                        .control(Switch::uncontrolled(
+                                            "group-shadows-switch",
+                                            self.settings_autohide.clone(),
+                                        )),
+                                ),
+                            )
+                            .section(
+                                SectionCard::new().elevated(true).dividers(false).row(
+                                    SettingRow::new("group-blur", "Backdrop blur").control(
+                                        Button::with_id("group-blur-button", "Customize")
+                                            .size(ButtonSize::Sm)
+                                            .on_click(Self::click_log(cx, "Opened blur editor")),
+                                    ),
+                                ),
+                            ),
+                    ),
+                ),
+            )
+            .child(
+                self.section(
+                    "Density (compact, comfortable, spacious)",
+                    self.preview(
+                        div()
+                            .w_full()
+                            .flex()
+                            .flex_row()
+                            .flex_wrap()
+                            .gap(theme.tokens.spacing(4.0))
+                            .child(
+                                div().flex_1().min_w(px(200.0)).child(
+                                    SectionCard::new()
+                                        .density(Density::Compact)
+                                        .title("Compact")
+                                        .row(
+                                            SettingRow::new("density-compact", "Auto-hide")
+                                                .control(Switch::new(
+                                                    "density-compact-switch",
+                                                    true,
+                                                )),
+                                        ),
+                                ),
+                            )
+                            .child(
+                                div().flex_1().min_w(px(200.0)).child(
+                                    SectionCard::new()
+                                        .density(Density::Comfortable)
+                                        .title("Comfortable")
+                                        .row(
+                                            SettingRow::new("density-comfortable", "Auto-hide")
+                                                .control(Switch::new(
+                                                    "density-comfortable-switch",
+                                                    true,
+                                                )),
+                                        ),
+                                ),
+                            )
+                            .child(
+                                div().flex_1().min_w(px(200.0)).child(
+                                    SectionCard::new()
+                                        .density(Density::Spacious)
+                                        .title("Spacious")
+                                        .row(
+                                            SettingRow::new("density-spacious", "Auto-hide")
+                                                .control(Switch::new(
+                                                    "density-spacious-switch",
+                                                    true,
+                                                )),
+                                        ),
+                                ),
+                            ),
                     ),
                 ),
             )

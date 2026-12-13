@@ -67,7 +67,7 @@ catalog! {
         Accordion, Collapsible, Breadcrumb, Pagination, Tabs, Stepper, NavigationMenu, CommandPalette
     ],
     "Display" [
-        Label, Avatar, AvatarGroup, Badge, Card, Chip, Kbd, Separator, Timeline,
+        Label, Avatar, AvatarGroup, Badge, Card, SettingsSurface, Chip, Kbd, Separator, Timeline,
         TypographyText, SelectableText, RichText, TextLink, CodeBlock, Callout, TextContent,
         AspectRatio, Carousel, ImagePage, Canvas
     ],
@@ -700,6 +700,19 @@ impl Page {
                     .title("Profile")
                     .description("Account details")
                     .child(Label::new("Ada")),
+            ),
+            Self::SettingsSurface => example!(
+                "row · control · detail · density",
+                "Compose preference rows inside section cards; token dividers, \
+                 density and accessibility come from the theme.",
+                SectionCard::new()
+                    .title("Behaviour")
+                    .row(
+                        SettingRow::new("autohide", "Hide automatically")
+                            .description("Reveal when the pointer touches the edge.")
+                            .control(Switch::new("autohide-switch", false)),
+                    )
+                    .row(SettingRow::new("opacity", "Opacity").detail(Label::new("Advanced"))),
             ),
             Self::Chip => example!(
                 "icon · removable",

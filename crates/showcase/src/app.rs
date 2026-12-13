@@ -169,6 +169,7 @@ pub enum Page {
     ColorPalettePage,
     ColorInputPage,
     ColorPickerPage,
+    SettingsSurface,
 }
 
 impl Page {
@@ -324,6 +325,7 @@ impl Page {
             Page::ColorPalettePage => "Color Palette",
             Page::ColorInputPage => "Color Input",
             Page::ColorPickerPage => "Color Picker",
+            Page::SettingsSurface => "Settings Surface",
         }
     }
 
@@ -529,6 +531,9 @@ impl Page {
             Page::ColorPalettePage => "Selectable colour grid.",
             Page::ColorInputPage => "Swatch plus editable hex.",
             Page::ColorPickerPage => "HSLA picker with preview.",
+            Page::SettingsSurface => {
+                "SectionCard, SettingRow and SettingGroup preference surfaces."
+            }
         }
     }
 }
@@ -628,6 +633,16 @@ pub(crate) fn page_aliases(page: Page) -> &'static [&'static str] {
         Page::ColorInputPage => &["colorinput", "color input", "hex"],
         Page::ColorPalettePage => &["colorpalette", "palette"],
         Page::ColorSwatchPage => &["colorswatch", "swatch"],
+        Page::SettingsSurface => &[
+            "settings",
+            "settingrow",
+            "setting row",
+            "sectioncard",
+            "section card",
+            "settinggroup",
+            "setting group",
+            "preferences",
+        ],
         Page::Canvas => &["vector", "drawing"],
         _ => &[],
     }
@@ -822,6 +837,10 @@ pub struct Showcase {
     pub(crate) accordion_handle: AccordionHandle,
     pub(crate) multi_accordion: AccordionHandle,
     pub(crate) collapsible_handle: CollapsibleHandle,
+    pub(crate) settings_detail: CollapsibleHandle,
+    pub(crate) settings_autostart: SwitchHandle,
+    pub(crate) settings_autohide: SwitchHandle,
+    pub(crate) settings_position: SelectHandle<&'static str>,
     pub(crate) listbox_handle: ListBoxHandle,
     pub(crate) listbox_multi_handle: ListBoxHandle,
     pub(crate) listbox_focus: FocusHandle,
@@ -1439,6 +1458,10 @@ impl Showcase {
             _form_name_binding: form_name_binding,
             _form_age_binding: form_age_binding,
             collapsible_handle: CollapsibleHandle::new(false),
+            settings_detail: CollapsibleHandle::new(false),
+            settings_autostart: SwitchHandle::new(true),
+            settings_autohide: SwitchHandle::new(false),
+            settings_position: SelectHandle::new(Some("pos-bottom")),
             motion_visible: true,
             motion_handle: AnimationHandle::new(),
             motion_focus: cx.focus_handle(),
@@ -1745,6 +1768,7 @@ impl Showcase {
             Page::ColorPalettePage => self.color_palette_page(cx),
             Page::ColorInputPage => self.color_input_page(cx),
             Page::ColorPickerPage => self.color_picker_page(cx),
+            Page::SettingsSurface => self.settings_surface_page(cx),
             Page::Overlays => self.overlays_page(cx),
         }
     }

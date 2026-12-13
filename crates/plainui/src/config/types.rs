@@ -260,6 +260,10 @@ pub fn apply_palette(theme: &mut Theme, preset: &PalettePreset) {
 pub struct PlainUIConfig {
     /// Default theme preference.
     pub theme_default: Option<ThemeDefault>,
+    /// Policy governing automatic OS high-contrast adaptation over manual
+    /// themes (`[theme] high_contrast_policy` or
+    /// `[accessibility] high_contrast_policy`).
+    pub high_contrast_policy: Option<crate::theme::HighContrastThemePolicy>,
     /// Semantic colour overrides for light themes.
     pub light_colors: Vec<(SemanticColor, Hsla)>,
     /// Semantic colour overrides for dark themes.

@@ -139,6 +139,16 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
         });
     }
 
+    if let Some(raw) = want_str(&mut values, "theme.high_contrast_policy")? {
+        let policy =
+            crate::theme::HighContrastThemePolicy::from_name(&raw).ok_or_else(|| {
+                validation(format!(
+                    "theme.high_contrast_policy: unknown value {raw:?} (expected adapt-all-themes or system-theme-only)"
+                ))
+            })?;
+        config.high_contrast_policy = Some(policy);
+    }
+
     for (prefix, target_light) in [("colors.light.", true), ("colors.dark.", false)] {
         for key in direct_keys(&values, prefix) {
             let path = format!("{prefix}{key}");
@@ -2390,6 +2400,15 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
                             "accessibility.high_contrast: unknown value {raw:?} (expected system, on, or off)"
                         ))
                     })?;
+            }
+            if let Some(raw) = want_str(&mut values, "accessibility.high_contrast_policy")? {
+                let policy =
+                    crate::theme::HighContrastThemePolicy::from_name(&raw).ok_or_else(|| {
+                        validation(format!(
+                            "accessibility.high_contrast_policy: unknown value {raw:?} (expected adapt-all-themes or system-theme-only)"
+                        ))
+                    })?;
+                config.high_contrast_policy = Some(policy);
             }
             if let Some(raw) = want_str(&mut values, "accessibility.reduced_motion")? {
                 config.motion.preference = match raw.trim().to_lowercase().as_str() {

@@ -76,6 +76,17 @@ impl Showcase {
                 .collect()
         });
         let hc = system_high_contrast();
+        let cfg = plainui::config::current();
+        let hc_pref = cfg.accessibility.high_contrast;
+        let hc_policy = cfg.effective_high_contrast_policy();
+        let hc_effective = effective_high_contrast();
+        let hc_polarity =
+            system_high_contrast_palette().map_or(theme.mode, |palette| palette.theme_mode());
+        let glass_effect = GlassMaterial::frosted().resolve(theme, false);
+        let glass_alpha = glass_effect
+            .background
+            .map_or(0.0, |color| color.resolve(theme).a);
+        let glass_blur = glass_effect.backdrop_blur.is_some();
         let fg = theme.colors.get(SemanticColor::Foreground);
         let bg = theme.colors.get(SemanticColor::Background);
         let ratio = contrast_ratio(fg, bg);
@@ -170,7 +181,7 @@ impl Showcase {
                     )),
             ))
             .child(self.section(
-                "System preferences & contrast",
+                "System preferences & high-contrast theme",
                 div()
                     .flex()
                     .flex_col()
@@ -182,8 +193,22 @@ impl Showcase {
                     .child(demo_label(
                         theme,
                         &format!(
-                            "Foreground/Background contrast = {ratio:.2} (AA normal needs 4.5: {})",
-                            if meets_contrast(fg, bg, ContrastLevel::AaNormal) { "pass" } else { "fail" }
+                            "Preference = {hc_pref:?} · Policy = {} · Effective HC = {hc_effective} · Polarity = {hc_polarity:?}",
+                            hc_policy.name()
+                        ),
+                    ))
+                    .child(demo_label(
+                        theme,
+                        &format!(
+                            "Foreground/Background contrast = {ratio:.2}:1 (AA ≥ 4.5: {} · AAA ≥ 7.0: {})",
+                            if meets_contrast(fg, bg, ContrastLevel::AaNormal) { "pass" } else { "fail" },
+                            if meets_contrast(fg, bg, ContrastLevel::AaaNormal) { "pass" } else { "fail" }
+                        ),
+                    ))
+                    .child(demo_label(
+                        theme,
+                        &format!(
+                            "GlassMaterial::frosted().resolve() → alpha = {glass_alpha:.2}, backdrop_blur = {glass_blur} (forces opaque 1.0 with zero blur when HC is active)",
                         ),
                     ))
                     .child(demo_label(
@@ -192,7 +217,7 @@ impl Showcase {
                     ))
                     .child(note(
                         theme,
-                        "Windows reduced-motion is queried natively (SPI_GETCLIENTAREAANIMATION); PLAINUI_REDUCED_MOTION overrides everywhere. Contrast helpers measure WCAG ratios — no theme is claimed accessible by default.",
+                        "Use the Appearance popover (top-right) to test HC: System / On / Off and HighContrastThemePolicy (Adapt All vs System Only). Active high-contrast maps OS SystemColor tokens (or built-in WCAG AAA ≥ 7.0:1 palettes) while forcing opaque alpha = 1.0 glass fallbacks with zero backdrop capture.",
                     )),
             ))
             .child(self.section(

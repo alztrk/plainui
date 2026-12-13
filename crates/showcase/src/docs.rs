@@ -46,6 +46,7 @@ pub(crate) struct Docs {
     design_system: DesignSystemKind,
     direction: StyleDirection,
     high_contrast: HighContrastPreference,
+    high_contrast_policy: HighContrastThemePolicy,
     motion: MotionPreference,
     _shortcut: gpui::Subscription,
 }
@@ -95,6 +96,7 @@ impl Docs {
             design_system: DesignSystemKind::PlainModern,
             direction: StyleDirection::Ltr,
             high_contrast: HighContrastPreference::System,
+            high_contrast_policy: HighContrastThemePolicy::AdaptAllThemes,
             motion: MotionPreference::System,
             _shortcut: shortcut,
         }
@@ -555,19 +557,22 @@ impl Showcase {
         if let Some(accent) = self.docs.accent {
             next = next.with_accent(accent);
         }
-        if self.docs.high_contrast == HighContrastPreference::On {
-            apply_high_contrast(&mut next);
-        }
         let reduced = self.docs.motion == MotionPreference::Reduced;
         cx.set_reduce_motion(reduced);
         let mut cfg = Box::new((*plainui::config::current()).clone());
-        cfg.theme_default = None;
+        cfg.theme_default = if self.docs.mode.is_none() {
+            Some(ThemeDefault::System)
+        } else {
+            None
+        };
         cfg.accessibility.high_contrast = self.docs.high_contrast;
+        cfg.high_contrast_policy = Some(self.docs.high_contrast_policy);
         cfg.motion.preference = self.docs.motion;
         let _ = PlainUI::builder()
             .auto_discover(false)
             .overrides_boxed(cfg)
             .init();
+        let _ = apply_high_contrast_if_active(&mut next, self.docs.mode.is_some());
         self.apply_theme(&next, cx);
     }
 
@@ -575,6 +580,65 @@ impl Showcase {
         self.docs.mode = mode;
         let density = Some(self.theme.tokens.density);
         self.sync_appearance(density, cx);
+    }
+
+    fn appearance_high_contrast_controls(&self, cx: &mut Context<Self>) -> Div {
+        let choice = |selected| {
+            if selected {
+                ButtonVariant::Solid
+            } else {
+                ButtonVariant::Ghost
+            }
+        };
+        let hc_modes = div().flex().flex_wrap().gap_1().children(
+            [
+                ("hc-system", "HC: System", HighContrastPreference::System),
+                ("hc-on", "HC: On", HighContrastPreference::On),
+                ("hc-off", "HC: Off", HighContrastPreference::Off),
+            ]
+            .into_iter()
+            .map(|(id, label, pref)| {
+                Button::with_id(id, label)
+                    .variant(choice(self.docs.high_contrast == pref))
+                    .size(ButtonSize::Xs)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.docs.high_contrast = pref;
+                        let density = Some(this.theme.tokens.density);
+                        this.sync_appearance(density, cx);
+                    }))
+            }),
+        );
+        let hc_policies = div().flex().flex_wrap().gap_1().children(
+            [
+                (
+                    "hc-policy-all",
+                    "Adapt All",
+                    HighContrastThemePolicy::AdaptAllThemes,
+                ),
+                (
+                    "hc-policy-sys",
+                    "System Only",
+                    HighContrastThemePolicy::SystemThemeOnly,
+                ),
+            ]
+            .into_iter()
+            .map(|(id, label, policy)| {
+                Button::with_id(id, label)
+                    .variant(choice(self.docs.high_contrast_policy == policy))
+                    .size(ButtonSize::Xs)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.docs.high_contrast_policy = policy;
+                        let density = Some(this.theme.tokens.density);
+                        this.sync_appearance(density, cx);
+                    }))
+            }),
+        );
+        div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(hc_modes)
+            .child(hc_policies)
     }
 
     fn appearance_a11y_controls(&self, cx: &mut Context<Self>) -> Div {
@@ -618,27 +682,12 @@ impl Showcase {
                         cx.notify();
                     })),
             );
-        let hc_on = self.docs.high_contrast == HighContrastPreference::On;
         let rm_on = self.docs.motion == MotionPreference::Reduced;
         let a11y_toggles = div()
             .flex()
-            .flex_wrap()
+            .flex_col()
             .gap_1()
-            .child(
-                Button::with_id("a11y-high-contrast", "High Contrast")
-                    .variant(choice(hc_on))
-                    .size(ButtonSize::Sm)
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.docs.high_contrast =
-                            if this.docs.high_contrast == HighContrastPreference::On {
-                                HighContrastPreference::System
-                            } else {
-                                HighContrastPreference::On
-                            };
-                        let density = Some(this.theme.tokens.density);
-                        this.sync_appearance(density, cx);
-                    })),
-            )
+            .child(self.appearance_high_contrast_controls(cx))
             .child(
                 Button::with_id("a11y-reduced-motion", "Reduced Motion")
                     .variant(choice(rm_on))
@@ -758,6 +807,7 @@ impl Showcase {
                         this.docs.design_system = DesignSystemKind::PlainModern;
                         this.docs.direction = StyleDirection::Ltr;
                         this.docs.high_contrast = HighContrastPreference::System;
+                        this.docs.high_contrast_policy = HighContrastThemePolicy::AdaptAllThemes;
                         this.docs.motion = MotionPreference::System;
                         this.sync_appearance(Some(Density::Comfortable), cx);
                     })),
@@ -1687,47 +1737,19 @@ impl Showcase {
     }
 }
 
-fn apply_high_contrast(theme: &mut Theme) {
-    let hex = |rgb: u32| gpui::Hsla::from(gpui::rgb(rgb));
-    match theme.mode {
-        ThemeMode::Dark => {
-            theme.colors.background = hex(0x000000);
-            theme.colors.surface = hex(0x0A0A0A);
-            theme.colors.surface_elevated = hex(0x141414);
-            theme.colors.surface_sunken = hex(0x000000);
-            theme.colors.foreground = hex(0xFFFFFF);
-            theme.colors.surface_foreground = hex(0xFFFFFF);
-            theme.colors.surface_elevated_foreground = hex(0xFFFFFF);
-            theme.colors.muted_foreground = hex(0xE0E0E0);
-            theme.colors.border = hex(0xFFFFFF);
-            theme.colors.input_border = hex(0xFFFFFF);
-            theme.colors.divider = hex(0xCCCCCC);
-            theme.colors.focus_ring = hex(0xFFFF00);
-        }
-        ThemeMode::Light => {
-            theme.colors.background = hex(0xFFFFFF);
-            theme.colors.surface = hex(0xFFFFFF);
-            theme.colors.surface_elevated = hex(0xFFFFFF);
-            theme.colors.surface_sunken = hex(0xF2F2F2);
-            theme.colors.foreground = hex(0x000000);
-            theme.colors.surface_foreground = hex(0x000000);
-            theme.colors.surface_elevated_foreground = hex(0x000000);
-            theme.colors.muted_foreground = hex(0x1A1A1A);
-            theme.colors.border = hex(0x000000);
-            theme.colors.input_border = hex(0x000000);
-            theme.colors.divider = hex(0x333333);
-            theme.colors.focus_ring = hex(0x0033CC);
-        }
-    }
-}
-
 impl Render for Showcase {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.window_id_cached.is_none() {
             self.window_id_cached = Some(window.window_handle().window_id());
             cx.observe_window_appearance(window, |this, _, cx| {
-                if this.docs.mode.is_none() {
-                    this.set_mode(None, cx);
+                let _ = refresh_system_high_contrast();
+                if this.docs.mode.is_none()
+                    || (this.docs.high_contrast == HighContrastPreference::System
+                        && this.docs.high_contrast_policy
+                            == HighContrastThemePolicy::AdaptAllThemes)
+                {
+                    let density = Some(this.theme.tokens.density);
+                    this.sync_appearance(density, cx);
                 }
             })
             .detach();

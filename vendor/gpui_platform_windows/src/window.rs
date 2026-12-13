@@ -52,6 +52,10 @@ pub struct WindowsWindowState {
     pub fullscreen_restore_bounds: Cell<Bounds<Pixels>>,
     pub border_offset: WindowBorderOffset,
     pub appearance: Cell<WindowAppearance>,
+    /// PlainUI patch: cached `(high_contrast_on, sys_colors)` signature so
+    /// redundant theme/system-colour notifications do not trigger spurious
+    /// rebuilds or redraws.
+    pub high_contrast: HighContrastSettings,
     pub background_appearance: Cell<WindowBackgroundAppearance>,
     pub scale_factor: Cell<f32>,
     pub restore_from_minimized: Cell<Option<Box<dyn FnMut(RequestFrameOptions)>>>,
@@ -176,6 +180,7 @@ impl WindowsWindowState {
             fullscreen_restore_bounds: Cell::new(fullscreen_restore_bounds),
             border_offset,
             appearance: Cell::new(appearance),
+            high_contrast: HighContrastSettings::new(),
             background_appearance: Cell::new(WindowBackgroundAppearance::Opaque),
             scale_factor: Cell::new(scale_factor),
             restore_from_minimized: Cell::new(restore_from_minimized),
@@ -542,7 +547,12 @@ impl WindowsWindow {
         }
         .or_else(WindowsDisplay::primary_monitor)
         .context("failed to find any monitor")?;
-        let appearance = system_appearance().unwrap_or_default();
+        let initial_high_contrast = HighContrastSignature::query_system();
+        let appearance = if initial_high_contrast.high_contrast_on {
+            initial_high_contrast.preferred_appearance()
+        } else {
+            system_appearance().unwrap_or_default()
+        };
         let mut context = WindowCreateContext {
             inner: None,
             handle,
@@ -714,6 +724,10 @@ impl PlatformWindow for WindowsWindow {
 
     fn appearance(&self) -> WindowAppearance {
         self.state.appearance.get()
+    }
+
+    fn is_high_contrast(&self) -> bool {
+        self.state.high_contrast.is_high_contrast()
     }
 
     fn display(&self) -> Option<Rc<dyn PlatformDisplay>> {

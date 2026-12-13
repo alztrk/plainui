@@ -17,6 +17,7 @@
 //! assert_ne!(theme.tokens.spacing(4.0), scoped.tokens.spacing(4.0));
 //! ```
 
+use crate::accessibility::{HighContrastPreference, SystemColorPalette};
 use crate::colors::{BLACK, ColorFamily, Oklch, Shade, WHITE, manipulate};
 use crate::semantic::SemanticColors;
 use crate::tokens::Tokens;
@@ -24,6 +25,49 @@ use crate::tokens::Tokens;
 /// Component density (re-exported from [`crate::tokens`] for theme call sites).
 pub use crate::tokens::Density;
 use gpui::{Hsla, Rgba, WindowAppearance};
+
+/// Policy governing how automatic OS high-contrast mode interacts with an
+/// explicitly chosen manual theme.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum HighContrastThemePolicy {
+    /// When OS high contrast is active, overlay manual theme colours with the
+    /// system high-contrast palette while preserving spacing, density,
+    /// typography, and radius tokens. Default.
+    #[default]
+    AdaptAllThemes,
+    /// Only apply automatic high contrast when the theme source is
+    /// system-following (`Theme::system` / `ThemeDefault::System`); an
+    /// explicit manual theme (`set_global_theme` / `.theme(..)`) suppresses
+    /// automatic high contrast.
+    SystemThemeOnly,
+}
+
+impl HighContrastThemePolicy {
+    /// Stable machine name for config/TOML and diagnostics.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            HighContrastThemePolicy::AdaptAllThemes => "adapt-all-themes",
+            HighContrastThemePolicy::SystemThemeOnly => "system-theme-only",
+        }
+    }
+
+    /// Parse a policy name (`adapt-all-themes` / `adapt-all` or
+    /// `system-theme-only` / `system-only`; underscores accepted).
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<HighContrastThemePolicy> {
+        let normalized = name.trim().to_lowercase().replace('_', "-");
+        match normalized.as_str() {
+            "adapt-all-themes" | "adapt-all" | "all" => {
+                Some(HighContrastThemePolicy::AdaptAllThemes)
+            }
+            "system-theme-only" | "system-only" | "system" => {
+                Some(HighContrastThemePolicy::SystemThemeOnly)
+            }
+            _ => None,
+        }
+    }
+}
 
 /// Theme polarity (a custom theme is a light or dark base plus
 /// overrides; there is no third polarity to stay compatible with).
@@ -146,14 +190,102 @@ fn scoped_theme() -> Option<Theme> {
 
 /// Resolve an optional explicit theme:
 /// explicit > scoped > global > light, then config token/colour
-/// overrides (from `plainui.toml` / programmatic config) applied.
+/// overrides (from `plainui.toml` / programmatic config) and active
+/// high-contrast policy applied.
 pub(crate) fn resolve_theme(explicit: Option<Theme>) -> Theme {
-    let mut theme = explicit
-        .or_else(scoped_theme)
-        .or_else(global_theme)
-        .unwrap_or_default();
+    let config = crate::config::current();
+    let (mut theme, is_explicit_theme) = if let Some(explicit) = explicit {
+        (explicit, true)
+    } else if let Some(scoped) = scoped_theme() {
+        (scoped, true)
+    } else if let Some(global) = global_theme() {
+        let is_system_default = config.theme_default == Some(crate::config::ThemeDefault::System);
+        (global, !is_system_default)
+    } else {
+        (Theme::default(), false)
+    };
     crate::config::apply_config_overrides(&mut theme);
+    let _ = apply_high_contrast_if_active(&mut theme, is_explicit_theme);
     theme
+}
+
+/// Apply high-contrast palette adaptation to `theme` using explicit inputs
+/// (deterministic, pure implementation of the high-contrast priority matrix).
+///
+/// Preserves `theme.tokens` (spacing, density, typography, radii) whenever
+/// high-contrast colours are applied. Returns `true` if `theme` was adapted.
+pub fn apply_high_contrast_with_state(
+    theme: &mut Theme,
+    preference: HighContrastPreference,
+    policy: HighContrastThemePolicy,
+    is_explicit_theme: bool,
+    os_high_contrast: bool,
+    os_palette: Option<SystemColorPalette>,
+) -> bool {
+    match preference {
+        HighContrastPreference::Off => false,
+        HighContrastPreference::On => {
+            if os_high_contrast {
+                if let Some(palette) = os_palette {
+                    theme.mode = palette.theme_mode();
+                    theme.colors = palette.to_semantic_colors();
+                } else {
+                    theme.colors = SemanticColors::high_contrast_for_mode(theme.mode);
+                }
+            } else {
+                theme.colors = SemanticColors::high_contrast_for_mode(theme.mode);
+            }
+            true
+        }
+        HighContrastPreference::System => {
+            if !os_high_contrast {
+                return false;
+            }
+            if is_explicit_theme && policy == HighContrastThemePolicy::SystemThemeOnly {
+                return false;
+            }
+            if let Some(palette) = os_palette {
+                theme.mode = palette.theme_mode();
+                theme.colors = palette.to_semantic_colors();
+            } else {
+                theme.colors = SemanticColors::high_contrast_for_mode(theme.mode);
+            }
+            true
+        }
+    }
+}
+
+/// Apply high-contrast adaptation to `theme` when active under the current
+/// configuration and cached OS high-contrast state.
+///
+/// Fast-path returns immediately in a single branch when
+/// `[accessibility] high_contrast = "off"` or OS high contrast is inactive.
+pub fn apply_high_contrast_if_active(theme: &mut Theme, is_explicit_theme: bool) -> bool {
+    let config = crate::config::current();
+    let preference = config.accessibility.high_contrast;
+    if preference == HighContrastPreference::Off {
+        return false;
+    }
+    let os_high_contrast = crate::accessibility::system_high_contrast_cached();
+    if preference == HighContrastPreference::System && !os_high_contrast {
+        return false;
+    }
+    let policy = config.effective_high_contrast_policy();
+    if preference == HighContrastPreference::System
+        && is_explicit_theme
+        && policy == HighContrastThemePolicy::SystemThemeOnly
+    {
+        return false;
+    }
+    if os_high_contrast
+        && let Some((mode, colors)) = crate::accessibility::system_high_contrast_semantic_colors()
+    {
+        theme.mode = mode;
+        theme.colors = colors;
+        return true;
+    }
+    theme.colors = SemanticColors::high_contrast_for_mode(theme.mode);
+    true
 }
 
 impl Theme {
@@ -188,14 +320,84 @@ impl Theme {
         }
     }
 
-    /// Theme following the current OS window appearance (GPUI
-    /// `App::window_appearance`, available in the pinned GPUI).
-    /// Reads the current value only — reacting to later OS changes is
-    /// the application's job (store the theme, refresh on appearance
-    /// notifications, then `cx.notify()`).
+    /// Built-in light high-contrast theme (WCAG AAA ≥ 7.0:1 text pairs).
+    #[must_use]
+    pub fn high_contrast_light() -> Theme {
+        Theme {
+            name: "High Contrast Light".to_string(),
+            mode: ThemeMode::Light,
+            tokens: Tokens::default(),
+            colors: SemanticColors::high_contrast_light(),
+        }
+    }
+
+    /// Built-in dark high-contrast theme (WCAG AAA ≥ 7.0:1 text pairs).
+    #[must_use]
+    pub fn high_contrast_dark() -> Theme {
+        Theme {
+            name: "High Contrast Dark".to_string(),
+            mode: ThemeMode::Dark,
+            tokens: Tokens::default(),
+            colors: SemanticColors::high_contrast_dark(),
+        }
+    }
+
+    /// Built-in high-contrast theme for a polarity.
+    #[must_use]
+    pub fn high_contrast(mode: ThemeMode) -> Theme {
+        match mode {
+            ThemeMode::Light => Theme::high_contrast_light(),
+            ThemeMode::Dark => Theme::high_contrast_dark(),
+        }
+    }
+
+    /// Build a high-contrast theme directly from an OS [`SystemColorPalette`],
+    /// deriving [`ThemeMode`] polarity from the window background luminance.
+    #[must_use]
+    pub fn from_system_colors(palette: SystemColorPalette) -> Theme {
+        Theme {
+            name: "System High Contrast".to_string(),
+            mode: palette.theme_mode(),
+            tokens: Tokens::default(),
+            colors: palette.to_semantic_colors(),
+        }
+    }
+
+    /// Theme following the current OS window appearance and high-contrast
+    /// state. Refreshes the cached OS high-contrast signature (deduplicated
+    /// when unchanged) and applies the active high-contrast policy.
+    /// Reacting to later OS changes is event-driven via
+    /// `Window::observe_window_appearance`.
     #[must_use]
     pub fn system(cx: &gpui::App) -> Theme {
-        Theme::from_mode(ThemeMode::from_appearance(cx.window_appearance()))
+        let _ = crate::accessibility::refresh_system_high_contrast();
+        let mut theme = Theme::from_mode(ThemeMode::from_appearance(cx.window_appearance()));
+        let _ = apply_high_contrast_if_active(&mut theme, false);
+        theme
+    }
+
+    /// Theme following `window`'s current appearance and native high-contrast
+    /// flag (`Window::is_high_contrast`).
+    #[must_use]
+    pub fn system_for_window(window: &gpui::Window) -> Theme {
+        let _ = crate::accessibility::refresh_system_high_contrast();
+        let mut theme = Theme::from_mode(ThemeMode::from_appearance(window.appearance()));
+        let config = crate::config::current();
+        let os_hc = window.is_high_contrast();
+        let palette = if os_hc {
+            crate::accessibility::system_high_contrast_palette()
+        } else {
+            None
+        };
+        let _ = apply_high_contrast_with_state(
+            &mut theme,
+            config.accessibility.high_contrast,
+            config.effective_high_contrast_policy(),
+            false,
+            os_hc,
+            palette,
+        );
+        theme
     }
 
     /// New custom theme: built-in base for `mode`, renamed, then mutated
@@ -567,5 +769,215 @@ mod tests {
         window_a.tokens.spacing_unit = 10.0;
         assert_eq!(window_b.tokens.spacing_unit, 4.0);
         assert_ne!(window_a.colors.background, window_b.colors.background);
+    }
+
+    #[test]
+    fn high_contrast_policy_parses_names() {
+        assert_eq!(
+            HighContrastThemePolicy::from_name("adapt-all-themes"),
+            Some(HighContrastThemePolicy::AdaptAllThemes)
+        );
+        assert_eq!(
+            HighContrastThemePolicy::from_name("adapt_all"),
+            Some(HighContrastThemePolicy::AdaptAllThemes)
+        );
+        assert_eq!(
+            HighContrastThemePolicy::from_name("system-theme-only"),
+            Some(HighContrastThemePolicy::SystemThemeOnly)
+        );
+        assert_eq!(
+            HighContrastThemePolicy::from_name("system_only"),
+            Some(HighContrastThemePolicy::SystemThemeOnly)
+        );
+        assert_eq!(HighContrastThemePolicy::from_name("unknown"), None);
+    }
+
+    #[test]
+    #[allow(clippy::too_many_lines)] // covers all 7 rows of the priority matrix in one spec test
+    fn high_contrast_priority_matrix_all_seven_rows() {
+        let os_light_palette = SystemColorPalette::default_light();
+        let os_dark_palette = SystemColorPalette::default_dark();
+        let mut base_custom = Theme::custom("Brand", ThemeMode::Dark, |t| {
+            t.tokens.spacing_unit = 6.0;
+            t.tokens.density = Density::Compact;
+        });
+        let original_colors = base_custom.colors.clone();
+
+        // Row 1: Off + OS on/off -> user theme untouched
+        for os_hc in [false, true] {
+            let mut theme = base_custom.clone();
+            assert!(!apply_high_contrast_with_state(
+                &mut theme,
+                HighContrastPreference::Off,
+                HighContrastThemePolicy::AdaptAllThemes,
+                false,
+                os_hc,
+                Some(os_light_palette),
+            ));
+            assert_eq!(theme.colors, original_colors);
+            assert_eq!(theme.mode, ThemeMode::Dark);
+        }
+
+        // Row 2: On + OS on -> OS SystemColor HC palette, preserving tokens
+        let mut row2 = base_custom.clone();
+        assert!(apply_high_contrast_with_state(
+            &mut row2,
+            HighContrastPreference::On,
+            HighContrastThemePolicy::SystemThemeOnly,
+            true,
+            true,
+            Some(os_light_palette),
+        ));
+        assert_eq!(row2.mode, ThemeMode::Light);
+        assert_eq!(row2.colors, os_light_palette.to_semantic_colors());
+        assert_eq!(row2.tokens.spacing_unit, 6.0);
+        assert_eq!(row2.tokens.density, Density::Compact);
+
+        // Row 3: On + OS off -> built-in HC matching theme's current ThemeMode, preserving tokens
+        let mut row3_dark = base_custom.clone();
+        assert!(apply_high_contrast_with_state(
+            &mut row3_dark,
+            HighContrastPreference::On,
+            HighContrastThemePolicy::SystemThemeOnly,
+            true,
+            false,
+            None,
+        ));
+        assert_eq!(row3_dark.mode, ThemeMode::Dark);
+        assert_eq!(row3_dark.colors, SemanticColors::high_contrast_dark());
+        assert_eq!(row3_dark.tokens.spacing_unit, 6.0);
+
+        let mut row3_light = Theme::light().with_density(Density::Spacious);
+        assert!(apply_high_contrast_with_state(
+            &mut row3_light,
+            HighContrastPreference::On,
+            HighContrastThemePolicy::AdaptAllThemes,
+            true,
+            false,
+            None,
+        ));
+        assert_eq!(row3_light.mode, ThemeMode::Light);
+        assert_eq!(row3_light.colors, SemanticColors::high_contrast_light());
+        assert_eq!(row3_light.tokens.density, Density::Spacious);
+
+        // Row 4: System + OS off -> normal theme untouched (fast-path)
+        let mut row4 = base_custom.clone();
+        assert!(!apply_high_contrast_with_state(
+            &mut row4,
+            HighContrastPreference::System,
+            HighContrastThemePolicy::AdaptAllThemes,
+            false,
+            false,
+            None,
+        ));
+        assert_eq!(row4.colors, original_colors);
+
+        // Row 5: System + OS on + system theme (is_explicit = false) -> OS palette under both policies
+        for policy in [
+            HighContrastThemePolicy::AdaptAllThemes,
+            HighContrastThemePolicy::SystemThemeOnly,
+        ] {
+            let mut row5 = Theme::light();
+            assert!(apply_high_contrast_with_state(
+                &mut row5,
+                HighContrastPreference::System,
+                policy,
+                false,
+                true,
+                Some(os_dark_palette),
+            ));
+            assert_eq!(row5.mode, ThemeMode::Dark);
+            assert_eq!(row5.colors, os_dark_palette.to_semantic_colors());
+        }
+
+        // Row 6: System + OS on + manual theme + AdaptAllThemes -> OS palette, tokens preserved
+        let mut row6 = base_custom.clone();
+        assert!(apply_high_contrast_with_state(
+            &mut row6,
+            HighContrastPreference::System,
+            HighContrastThemePolicy::AdaptAllThemes,
+            true,
+            true,
+            Some(os_light_palette),
+        ));
+        assert_eq!(row6.mode, ThemeMode::Light);
+        assert_eq!(row6.colors, os_light_palette.to_semantic_colors());
+        assert_eq!(row6.tokens.spacing_unit, 6.0);
+        assert_eq!(row6.tokens.density, Density::Compact);
+
+        // Row 7: System + OS on + manual theme + SystemThemeOnly -> manual theme preserved
+        assert!(!apply_high_contrast_with_state(
+            &mut base_custom,
+            HighContrastPreference::System,
+            HighContrastThemePolicy::SystemThemeOnly,
+            true,
+            true,
+            Some(os_light_palette),
+        ));
+        assert_eq!(base_custom.colors, original_colors);
+        assert_eq!(base_custom.mode, ThemeMode::Dark);
+    }
+
+    #[test]
+    fn resolve_theme_honors_scoped_high_contrast_preference() {
+        let mut cfg = crate::config::PlainUIConfig::new();
+        cfg.accessibility.high_contrast = HighContrastPreference::On;
+        let rc = std::rc::Rc::new(cfg);
+        let resolved = crate::config::with_scoped_config(&rc, || {
+            resolve_theme(Some(Theme::dark().with_density(Density::Compact)))
+        });
+        assert_eq!(resolved.tokens.density, Density::Compact);
+        assert_eq!(resolved.colors.shadow.a, 0.0);
+        assert!(
+            crate::accessibility::contrast_ratio(
+                resolved.colors.foreground,
+                resolved.colors.background
+            ) >= 7.0
+        );
+    }
+
+    #[cfg(feature = "toml-config")]
+    #[test]
+    fn toml_parses_high_contrast_policy_in_theme_and_accessibility_tables() {
+        let from_theme = crate::config::from_toml_str(
+            r#"
+            [theme]
+            high_contrast_policy = "system-theme-only"
+            "#,
+        );
+        assert_eq!(
+            from_theme
+                .as_ref()
+                .map(crate::config::PlainUIConfig::effective_high_contrast_policy),
+            Ok(HighContrastThemePolicy::SystemThemeOnly)
+        );
+
+        let from_a11y = crate::config::from_toml_str(
+            r#"
+            [accessibility]
+            high_contrast = "on"
+            high_contrast_policy = "adapt-all-themes"
+            "#,
+        );
+        assert_eq!(
+            from_a11y.as_ref().map(|c| c.accessibility.high_contrast),
+            Ok(HighContrastPreference::On)
+        );
+        assert_eq!(
+            from_a11y
+                .as_ref()
+                .map(crate::config::PlainUIConfig::effective_high_contrast_policy),
+            Ok(HighContrastThemePolicy::AdaptAllThemes)
+        );
+
+        assert!(
+            crate::config::from_toml_str(
+                r#"
+                [accessibility]
+                high_contrast_policy = "invalid-policy"
+                "#,
+            )
+            .is_err()
+        );
     }
 }

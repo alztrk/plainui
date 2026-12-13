@@ -158,6 +158,11 @@ impl WindowsWindowInner {
             WM_IME_COMPOSITION => self.handle_ime_composition(handle, lparam),
             WM_SETCURSOR => self.handle_set_cursor(handle, lparam),
             WM_SETTINGCHANGE => self.handle_system_settings_changed(handle, wparam, lparam),
+            // PlainUI patch: live OS high-contrast and system colour/theme updates.
+            WM_SYSCOLORCHANGE | WM_THEMECHANGED => {
+                self.sync_appearance_and_high_contrast(handle);
+                None
+            }
             WM_INPUTLANGCHANGE => self.handle_input_language_changed(),
             WM_SHOWWINDOW => self.handle_window_visibility_changed(handle, wparam),
             DM_POINTERHITTEST => self.handle_dm_pointer_hit_test(wparam),
@@ -1276,6 +1281,9 @@ impl WindowsWindowInner {
             // system settings may emit a window message which wants to take the refcell self.state, so drop it
 
             self.system_settings().update(wparam.0);
+            if SYSTEM_PARAMETERS_INFO_ACTION(wparam.0 as u32) == SPI_SETHIGHCONTRAST {
+                self.sync_appearance_and_high_contrast(handle);
+            }
         } else {
             self.handle_system_theme_changed(handle, lparam)?;
         };
@@ -1291,22 +1299,39 @@ impl WindowsWindowInner {
             && let Some(parameter_string) = unsafe { parameter.to_string() }.log_err()
         {
             log::info!("System settings changed: {}", parameter_string);
-            if parameter_string.as_str() == "ImmersiveColorSet" {
-                let new_appearance = system_appearance()
-                    .context("unable to get system appearance when handling ImmersiveColorSet")
-                    .log_err()?;
-
-                if new_appearance != self.state.appearance.get() {
-                    self.state.appearance.set(new_appearance);
-                    let mut callback = self.state.callbacks.appearance_changed.take()?;
-
-                    callback();
-                    self.state.callbacks.appearance_changed.set(Some(callback));
-                    configure_dwm_dark_mode(handle, new_appearance);
-                }
+            if matches!(
+                parameter_string.as_str(),
+                "ImmersiveColorSet" | "HighContrast"
+            ) {
+                self.sync_appearance_and_high_contrast(handle);
             }
         }
         Some(0)
+    }
+
+    fn sync_appearance_and_high_contrast(&self, handle: HWND) {
+        let new_signature = HighContrastSignature::query_system();
+        let high_contrast_changed = self.state.high_contrast.update_if_changed(new_signature);
+        let new_appearance = if new_signature.high_contrast_on {
+            new_signature.preferred_appearance()
+        } else {
+            system_appearance()
+                .context("unable to get system appearance when handling theme change")
+                .log_err()
+                .unwrap_or_else(|| self.state.appearance.get())
+        };
+        let appearance_changed = new_appearance != self.state.appearance.get();
+
+        if !appearance_changed && !high_contrast_changed {
+            return;
+        }
+
+        self.state.appearance.set(new_appearance);
+        configure_dwm_dark_mode(handle, new_appearance);
+        if let Some(mut callback) = self.state.callbacks.appearance_changed.take() {
+            callback();
+            self.state.callbacks.appearance_changed.set(Some(callback));
+        }
     }
 
     fn handle_input_language_changed(&self) -> Option<isize> {

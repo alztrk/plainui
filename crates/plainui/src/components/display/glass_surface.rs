@@ -71,10 +71,13 @@ impl GlassSurfaceStatus {
         enabled: bool,
         material: &GlassMaterial,
         capabilities: GlassCapabilities,
+        high_contrast: bool,
     ) -> GlassSurfaceStatus {
         use GlassSurfaceState::{Fallback, Live, Off};
         if !enabled {
             Self::new(Off, "disabled")
+        } else if high_contrast {
+            Self::new(Off, "high_contrast")
         } else if material.reduced_transparency {
             Self::new(Off, "reduced_transparency")
         } else if material.validate().is_err() {
@@ -287,12 +290,14 @@ impl GlassSurface {
         theme: &Theme,
         capabilities: GlassCapabilities,
     ) -> (GlassSurfaceStatus, EffectConfig) {
-        let status = GlassSurfaceStatus::evaluate(self.enabled, &material, capabilities);
+        let high_contrast = crate::accessibility::effective_high_contrast();
+        let status =
+            GlassSurfaceStatus::evaluate(self.enabled, &material, capabilities, high_contrast);
         if let Some(level) = self.shadow {
             material.shadow = Some(ShadowConfig::elevation(level));
         }
         let mut effect = match status.state {
-            GlassSurfaceState::Live => material.resolve(theme, false),
+            GlassSurfaceState::Live => material.resolve_with_high_contrast(theme, false, false),
             GlassSurfaceState::Fallback => material.resolve_with_capabilities(
                 theme,
                 false,
@@ -301,6 +306,9 @@ impl GlassSurface {
                     ..GlassCapabilities::default()
                 },
             ),
+            GlassSurfaceState::Off if status.reason == "high_contrast" => {
+                material.to_effect_high_contrast(theme)
+            }
             GlassSurfaceState::Off => material.to_effect_reduced(theme),
         };
         // Set after resolving: the token value already carries the
@@ -396,6 +404,27 @@ mod tests {
                 "only live glass samples the backdrop ({reason})"
             );
         }
+
+        let mut hc_cfg = crate::config::PlainUIConfig::new();
+        hc_cfg.accessibility.high_contrast = crate::accessibility::HighContrastPreference::On;
+        let hc_cfg = Rc::new(hc_cfg);
+        let (hc_status, hc_effect) = crate::config::with_scoped_config(&hc_cfg, || {
+            GlassSurface::new("surface")
+                .material(glass)
+                .resolve(&Theme::high_contrast_dark(), SHADER)
+        });
+        assert_eq!(
+            hc_status,
+            GlassSurfaceStatus {
+                state: Off,
+                reason: "high_contrast",
+            }
+        );
+        assert!(hc_effect.backdrop_blur.is_none());
+        assert!(hc_effect.custom_shader.is_none());
+        assert!(
+            (background_alpha(&hc_effect, &Theme::high_contrast_dark()) - 1.0).abs() < f32::EPSILON
+        );
     }
 
     #[test]

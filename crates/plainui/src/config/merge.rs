@@ -12,6 +12,9 @@ impl PlainUIConfig {
         if overrides.theme_default.is_some() {
             self.theme_default = overrides.theme_default;
         }
+        if overrides.high_contrast_policy.is_some() {
+            self.high_contrast_policy = overrides.high_contrast_policy;
+        }
         merge_vec(&mut self.light_colors, overrides.light_colors);
         merge_vec(&mut self.dark_colors, overrides.dark_colors);
         merge_vec(&mut self.radius_overrides, overrides.radius_overrides);

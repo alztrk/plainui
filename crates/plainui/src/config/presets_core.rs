@@ -40,6 +40,23 @@ impl PlainUIConfig {
         self
     }
 
+    /// Set the high-contrast theme override policy.
+    #[must_use]
+    pub const fn high_contrast_policy(
+        mut self,
+        policy: crate::theme::HighContrastThemePolicy,
+    ) -> PlainUIConfig {
+        self.high_contrast_policy = Some(policy);
+        self
+    }
+
+    /// Effective high-contrast theme policy (defaults to
+    /// [`HighContrastThemePolicy::AdaptAllThemes`](crate::theme::HighContrastThemePolicy::AdaptAllThemes)).
+    #[must_use]
+    pub fn effective_high_contrast_policy(&self) -> crate::theme::HighContrastThemePolicy {
+        self.high_contrast_policy.unwrap_or_default()
+    }
+
     /// Override one radius token (logical px).
     #[must_use]
     pub fn radius(mut self, radius: Radius, value_px: f32) -> PlainUIConfig {

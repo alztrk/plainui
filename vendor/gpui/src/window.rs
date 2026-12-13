@@ -3729,6 +3729,13 @@ impl Window {
         self.appearance
     }
 
+    /// PlainUI patch: returns whether OS high-contrast mode is active for this window.
+    ///
+    /// Always `false` on platforms without a native high-contrast query.
+    pub fn is_high_contrast(&self) -> bool {
+        self.platform_window.is_high_contrast()
+    }
+
     /// Returns the size of the drawable area within the window.
     pub fn viewport_size(&self) -> Size<Pixels> {
         self.viewport_size

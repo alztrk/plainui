@@ -754,6 +754,28 @@ impl GlassMaterial {
         self.reduced_effect(theme, 0.92)
     }
 
+    /// Resolve to a flat, fully opaque (`alpha = 1.0`) high-contrast surface
+    /// using `SurfaceElevated` + a crisp opaque `Border`, skipping all
+    /// backdrop blur, custom shader, shadow, and GPU capture work.
+    #[must_use]
+    pub fn to_effect_high_contrast(&self, theme: &Theme) -> EffectConfig {
+        let surface = Hsla {
+            a: 1.0,
+            ..theme.colors.surface_elevated
+        };
+        let border = Hsla {
+            a: 1.0,
+            ..theme.colors.border
+        };
+        EffectConfig::new()
+            .background(StyleColor::Custom(surface))
+            .radius(scaled_glass_radius(theme, self.radius))
+            .border(
+                StyleColor::Custom(border),
+                crate::motion::sanitize(self.border_width).max(1.0),
+            )
+    }
+
     fn reduced_effect(&self, theme: &Theme, min_alpha: f32) -> EffectConfig {
         let mut tint = self.themed_tint(theme).unwrap_or_default();
         tint.a = tint.a.max(min_alpha);
@@ -769,16 +791,22 @@ impl GlassMaterial {
         effect
     }
 
-    /// Resolve against `theme` with an explicit
-    /// reduced-transparency override (the material's own
-    /// `reduced_transparency` flag applies when this is not
-    /// called). Full resolution sets a backdrop blur trigger
-    /// sized to cover every shader tap (blur + refraction +
-    /// chromatic excursions), the glass shader, radius, border
-    /// and shadow; on renderers without custom shaders the fx
-    /// backdrop path renders the blur composition instead.
+    /// Resolve against `theme` with explicit `reduced_transparency` and
+    /// `high_contrast` flags.
+    ///
+    /// When `high_contrast` is true, forces a flat `alpha = 1.0` opaque
+    /// fallback ([`Self::to_effect_high_contrast`]) with no backdrop blur or
+    /// custom shader capture.
     #[must_use]
-    pub fn resolve(&self, theme: &Theme, reduced_transparency: bool) -> EffectConfig {
+    pub fn resolve_with_high_contrast(
+        &self,
+        theme: &Theme,
+        reduced_transparency: bool,
+        high_contrast: bool,
+    ) -> EffectConfig {
+        if high_contrast {
+            return self.to_effect_high_contrast(theme);
+        }
         if reduced_transparency || self.reduced_transparency {
             return self.to_effect_reduced(theme);
         }
@@ -803,20 +831,39 @@ impl GlassMaterial {
         effect
     }
 
+    /// Resolve against `theme` with an explicit
+    /// reduced-transparency override (the material's own
+    /// `reduced_transparency` flag applies when this is not
+    /// called). When high contrast is active (via
+    /// [`crate::accessibility::effective_high_contrast`]), automatically
+    /// falls back to a flat `alpha = 1.0` opaque surface with zero backdrop
+    /// blur or capture cost. Full resolution sets a backdrop blur trigger
+    /// sized to cover every shader tap (blur + refraction +
+    /// chromatic excursions), the glass shader, radius, border
+    /// and shadow; on renderers without custom shaders the fx
+    /// backdrop path renders the blur composition instead.
+    #[must_use]
+    pub fn resolve(&self, theme: &Theme, reduced_transparency: bool) -> EffectConfig {
+        self.resolve_with_high_contrast(
+            theme,
+            reduced_transparency,
+            crate::accessibility::effective_high_contrast(),
+        )
+    }
+
     /// Resolve against `theme`, honouring the material's own
-    /// `reduced_transparency` flag.
+    /// `reduced_transparency` flag and active high-contrast state.
     #[must_use]
     pub fn to_effect(&self, theme: &Theme) -> EffectConfig {
         self.resolve(theme, false)
     }
 
-    /// Capability-aware resolve (E2): when `capabilities` report
-    /// `tint_only` (no fx backdrop path on the window), the blur +
-    /// shader terms cannot render, so instead of silently leaving
-    /// the preset's faint tint (Liquid 0.12, Clear 0.06) the surface
-    /// is compensated to a visible `SurfaceElevated`-derived tint at
-    /// alpha >= 0.85. With backdrop support this is exactly
-    /// [`Self::resolve`].
+    /// Capability-aware resolve (E2): when high contrast is active, forces the
+    /// `alpha = 1.0` opaque fallback regardless of capabilities; otherwise
+    /// when `capabilities` report `tint_only` (no fx backdrop path on the
+    /// window), the surface is compensated to a visible
+    /// `SurfaceElevated`-derived tint at alpha >= 0.85. With backdrop support
+    /// this is exactly [`Self::resolve`].
     #[must_use]
     pub fn resolve_with_capabilities(
         &self,
@@ -824,10 +871,13 @@ impl GlassMaterial {
         reduced_transparency: bool,
         capabilities: GlassCapabilities,
     ) -> EffectConfig {
+        if crate::accessibility::effective_high_contrast() {
+            return self.to_effect_high_contrast(theme);
+        }
         if capabilities.tint_only && !reduced_transparency && !self.reduced_transparency {
             return self.reduced_effect(theme, 0.85);
         }
-        self.resolve(theme, reduced_transparency)
+        self.resolve_with_high_contrast(theme, reduced_transparency, false)
     }
 
     /// Interpolate toward `other` (numeric fields and colours
@@ -988,5 +1038,98 @@ where
             .glass_material_named(name)
             .unwrap_or_else(GlassMaterial::frosted);
         self.effect(id, material.to_effect(theme))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::accessibility::HighContrastPreference;
+    use crate::config::{PlainUIConfig, with_scoped_config};
+    use std::rc::Rc;
+
+    #[test]
+    fn high_contrast_forces_opaque_surface_without_blur_or_shader() {
+        for theme in [Theme::high_contrast_dark(), Theme::high_contrast_light()] {
+            for material in [
+                GlassMaterial::frosted(),
+                GlassMaterial::liquid(),
+                GlassMaterial::clear(),
+            ] {
+                let effect = material.resolve_with_high_contrast(&theme, false, true);
+                assert!(
+                    effect.backdrop_blur.is_none(),
+                    "high-contrast glass must skip backdrop blur"
+                );
+                assert!(
+                    effect.custom_shader.is_none(),
+                    "high-contrast glass must skip custom shader capture"
+                );
+                assert!(
+                    effect.shadows.iter().all(Option::is_none),
+                    "high-contrast glass must omit translucent shadows"
+                );
+                let bg = effect.background.map_or_default(|c| c.resolve(&theme));
+                assert!(
+                    (bg.a - 1.0).abs() < f32::EPSILON,
+                    "high-contrast glass background alpha must be 1.0, got {}",
+                    bg.a
+                );
+                assert_eq!(
+                    bg,
+                    Hsla {
+                        a: 1.0,
+                        ..theme.colors.surface_elevated
+                    }
+                );
+                assert!(
+                    effect.border_width.is_some_and(|w| w >= 1.0),
+                    "high-contrast glass must keep a crisp border width"
+                );
+                assert!(
+                    effect
+                        .border_color
+                        .is_some_and(|c| (c.resolve(&theme).a - 1.0).abs() < f32::EPSILON),
+                    "high-contrast glass border colour must be opaque"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn resolve_and_capabilities_respect_scoped_high_contrast_config() {
+        let theme = Theme::high_contrast_dark();
+        let material = GlassMaterial::clear();
+
+        let mut hc_on = PlainUIConfig::new();
+        hc_on.accessibility.high_contrast = HighContrastPreference::On;
+        let hc_on = Rc::new(hc_on);
+
+        let (resolved, with_caps) = with_scoped_config(&hc_on, || {
+            let a = material.resolve(&theme, false);
+            let b = material.resolve_with_capabilities(
+                &theme,
+                false,
+                GlassCapabilities {
+                    custom_optics: false,
+                    backdrop_blur: false,
+                    tint_only: true,
+                },
+            );
+            (a, b)
+        });
+        assert!(resolved.backdrop_blur.is_none());
+        assert!(resolved.custom_shader.is_none());
+        assert!(
+            (resolved.background.map_or(0.0, |c| c.resolve(&theme).a) - 1.0).abs() < f32::EPSILON
+        );
+        assert_eq!(resolved, with_caps);
+
+        let mut hc_off = PlainUIConfig::new();
+        hc_off.accessibility.high_contrast = HighContrastPreference::Off;
+        let hc_off = Rc::new(hc_off);
+        let live = with_scoped_config(&hc_off, || material.resolve(&theme, false));
+        assert!(live.backdrop_blur.is_some());
+        assert!(live.custom_shader.is_some());
     }
 }

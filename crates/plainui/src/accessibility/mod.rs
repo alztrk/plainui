@@ -18,8 +18,10 @@ mod config;
 mod element;
 mod queries;
 mod role;
+mod system_colors;
 mod tree;
 mod uia;
+pub use crate::theme::HighContrastThemePolicy;
 pub use config::{AccessibilityConfig, AccessibilityInfo, ComponentAccessibilityConfig};
 pub use element::{
     AccessibleElement, wrap_accessible, wrap_accessible_dynamic, wrap_accessible_with_actions,
@@ -30,6 +32,13 @@ pub use queries::{
     path_automation_id, relative_luminance,
 };
 pub use role::{HighContrastPreference, SemanticRole, system_high_contrast};
+pub(crate) use system_colors::system_high_contrast_semantic_colors;
+pub use system_colors::{
+    HighContrastSignature, HighContrastSignatureCache, SystemColor, SystemColorPalette,
+    colorref_to_hsla, effective_high_contrast, read_system_color, read_system_color_refs,
+    read_system_colors, refresh_system_high_contrast, system_high_contrast_cached,
+    system_high_contrast_palette, theme_mode_from_window_background,
+};
 pub(crate) use tree::sweep_accessibility;
 pub use tree::{AccessibilityNode, accessibility_tree};
 pub(crate) use uia::sync_uia_snapshot;

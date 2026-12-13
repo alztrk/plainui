@@ -17,8 +17,11 @@
 
 pub use crate::accessibility::{
     AccessibilityConfig, AccessibilityInfo, AccessibilityNode, AccessibilityPlatform,
-    ComponentAccessibilityConfig, ContrastLevel, HighContrastPreference, SemanticRole,
-    accessibility_tree, contrast_ratio, meets_contrast, path_automation_id, system_high_contrast,
+    ComponentAccessibilityConfig, ContrastLevel, HighContrastPreference, HighContrastSignature,
+    HighContrastSignatureCache, SemanticRole, SystemColor, SystemColorPalette, accessibility_tree,
+    contrast_ratio, effective_high_contrast, meets_contrast, path_automation_id,
+    read_system_colors, refresh_system_high_contrast, system_high_contrast,
+    system_high_contrast_palette, theme_mode_from_window_background,
 };
 pub use crate::assets::{ChainedAssets, DirectoryAssets, EmbeddedAssets, MemoryAssets};
 pub use crate::canvas::{
@@ -222,7 +225,10 @@ pub use crate::style::{
 };
 pub use crate::text_engine::{ParagraphDirection, TextDirection, TextEditingEngine};
 pub use crate::text_mapping::TextIndexMap;
-pub use crate::theme::{DesignSystem, Theme, ThemeMode};
+pub use crate::theme::{
+    DesignSystem, HighContrastThemePolicy, Theme, ThemeMode, apply_high_contrast_if_active,
+    apply_high_contrast_with_state,
+};
 pub use crate::tokens::{ControlSize, IconSize, Radius, TextSize, Weight};
 pub use crate::virtualization::{
     FixedWindow, VariableVirtualList, VariableWindow, VirtualAlign, VirtualItemRenderer,

@@ -1411,6 +1411,11 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     fn resize(&mut self, size: Size<Pixels>);
     fn scale_factor(&self) -> f32;
     fn appearance(&self) -> WindowAppearance;
+    /// PlainUI patch: whether OS high-contrast mode is active for this window.
+    /// Defaults to `false` on platforms without a native high-contrast query.
+    fn is_high_contrast(&self) -> bool {
+        false
+    }
     fn display(&self) -> Option<Rc<dyn PlatformDisplay>>;
     fn mouse_position(&self) -> Point<Pixels>;
     fn modifiers(&self) -> Modifiers;

@@ -8,6 +8,12 @@ and compile verification is reported per change.
 
 ## Unreleased
 
+- Fixed the `Elevation::Panel` layer mapping: it now maps to
+  `Layer::Overlay` (40) instead of `Layer::Popover` (60), so a panel
+  no longer paints above `Elevation::Modal` (`Layer::Modal`, 50). The
+  full order is Dock `Base` (0) <= Raised `Raised` (10) <= Flyout
+  `Dropdown` (30) <= Panel `Overlay` (40) < Modal `Modal` (50);
+  `Layer::Popover` (60) stays reserved for anchored popovers.
 - Added token-driven surface elevation: `Elevation` (Dock, Raised,
   Flyout, Panel, Modal), `ElevationProfile`, `Tokens::elevations`
   (`ElevationTokens` / `ElevationSpec`), the animated

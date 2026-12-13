@@ -11,12 +11,18 @@
 //! | `Dock` | `Sm` | `Clear` | `Base` |
 //! | `Raised` | `Md` | `Frosted` | `Raised` |
 //! | `Flyout` | `Lg` | `Frosted` | `Dropdown` |
-//! | `Panel` | `Xl` | `Acrylic` | `Popover` |
+//! | `Panel` | `Xl` | `Acrylic` | `Overlay` |
 //! | `Modal` | `TwoXl` | `Frosted` | `Modal` |
 //!
 //! The shadow and the blur, edge-light and tint scales come from
 //! [`Tokens::elevations`](crate::tokens::Tokens::elevations); the base
 //! material and layer are the fixed part of the table above.
+//!
+//! The layer order follows the [`Layer`] token values: `Dock` = `Base`
+//! (0) <= `Raised` = `Raised` (10) <= `Flyout` = `Dropdown` (30) <=
+//! `Panel` = `Overlay` (40) < `Modal` = `Modal` (50), so a panel never
+//! paints above a modal dialog. `Layer::Popover` (60) stays above
+//! `Modal` and is reserved for anchored popovers, not for panels.
 //!
 //! [`ElevationTransition`] animates a level change by lerping the two
 //! materials ([`GlassMaterial::lerp`]) over the theme's
@@ -41,7 +47,8 @@ pub enum Elevation {
     Raised,
     /// Flyouts and menus ([`Layer::Dropdown`]).
     Flyout,
-    /// Widget and settings panels that stay open ([`Layer::Popover`]).
+    /// Widget and settings panels that stay open ([`Layer::Overlay`],
+    /// below [`Elevation::Modal`]'s [`Layer::Modal`]).
     Panel,
     /// Dialogs ([`Layer::Modal`]).
     Modal,
@@ -108,14 +115,16 @@ impl Elevation {
         }
     }
 
-    /// Layer token of the level.
+    /// Layer token of the level: `Dock` -> `Base` (0), `Raised` ->
+    /// `Raised` (10), `Flyout` -> `Dropdown` (30), `Panel` -> `Overlay`
+    /// (40), `Modal` -> `Modal` (50); strictly ordered below `Modal`.
     #[must_use]
     pub const fn layer(self) -> Layer {
         match self {
             Elevation::Dock => Layer::Base,
             Elevation::Raised => Layer::Raised,
             Elevation::Flyout => Layer::Dropdown,
-            Elevation::Panel => Layer::Popover,
+            Elevation::Panel => Layer::Overlay,
             Elevation::Modal => Layer::Modal,
         }
     }
@@ -382,7 +391,7 @@ mod tests {
                 Elevation::Panel,
                 ShadowLevel::Xl,
                 Acrylic,
-                Layer::Popover,
+                Layer::Overlay,
                 1.0,
                 1.0,
                 1.0,
@@ -480,8 +489,8 @@ mod tests {
         for theme in [Theme::light(), Theme::dark()] {
             for pair in Elevation::ALL.windows(2) {
                 let (low, high) = (pair[0].profile(&theme), pair[1].profile(&theme));
-                // Layers are not compared: the table follows the spec,
-                // where Panel's `Popover` paints above Modal's `Modal`.
+                // Shadows and tint grow with the level; layers are
+                // covered by `layers_map_exactly_and_stay_below_modal`.
                 assert!(low.shadow < high.shadow);
                 assert!(
                     tint_alpha(&pair[0].material(&theme), &theme)
@@ -492,6 +501,29 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn layers_map_exactly_and_stay_below_modal() {
+        let table = [
+            (Elevation::Dock, Layer::Base, 0),
+            (Elevation::Raised, Layer::Raised, 10),
+            (Elevation::Flyout, Layer::Dropdown, 30),
+            (Elevation::Panel, Layer::Overlay, 40),
+            (Elevation::Modal, Layer::Modal, 50),
+        ];
+        assert_eq!(table.map(|row| row.0), Elevation::ALL);
+        for (level, layer, value) in table {
+            assert_eq!(level.layer(), layer, "{}", level.name());
+            assert_eq!(layer.value(), value, "{layer:?}");
+        }
+        // A panel must never paint above a modal dialog.
+        assert!(Elevation::Panel.layer().value() < Elevation::Modal.layer().value());
+        assert!(Elevation::Dock.layer().value() <= Elevation::Raised.layer().value());
+        assert!(Elevation::Raised.layer().value() <= Elevation::Panel.layer().value());
+        // Anchored popovers keep their own layer above modal scrims.
+        assert!(Layer::Popover.value() > Elevation::Modal.layer().value());
+        assert_ne!(Elevation::Flyout.layer(), Layer::Popover);
     }
 
     #[test]

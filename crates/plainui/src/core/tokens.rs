@@ -597,6 +597,66 @@ impl Default for ShadowTokens {
     }
 }
 
+/// Optical parameters of one surface-elevation level (see
+/// [`crate::glass::Elevation`]). The scales multiply the level's base
+/// glass preset; they are starting values for visual calibration.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ElevationSpec {
+    /// Shadow token drawn under the surface.
+    pub shadow: ShadowLevel,
+    /// Multiplier for the backdrop blur radius.
+    pub blur_scale: f32,
+    /// Multiplier for the edge light (Fresnel, specular, sheen).
+    pub edge_light_scale: f32,
+    /// Multiplier for the tint alpha (result clamped to `0.0..=1.0`).
+    pub tint_scale: f32,
+}
+
+/// Surface-elevation tokens, one [`ElevationSpec`] per level, lowest
+/// first.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ElevationTokens {
+    /// Dock / taskbar body: the lowest glass surface.
+    pub dock: ElevationSpec,
+    /// Cards and fixed panels.
+    pub raised: ElevationSpec,
+    /// Flyouts and menus.
+    pub flyout: ElevationSpec,
+    /// Widget and settings panels that stay open.
+    pub panel: ElevationSpec,
+    /// Dialogs.
+    pub modal: ElevationSpec,
+}
+
+impl Default for ElevationTokens {
+    fn default() -> ElevationTokens {
+        const fn spec(
+            shadow: ShadowLevel,
+            blur_scale: f32,
+            edge_light_scale: f32,
+            tint_scale: f32,
+        ) -> ElevationSpec {
+            ElevationSpec {
+                shadow,
+                blur_scale,
+                edge_light_scale,
+                tint_scale,
+            }
+        }
+        ElevationTokens {
+            // The dock sits on the desktop: least blur, softest rim.
+            dock: spec(ShadowLevel::Sm, 0.75, 0.8, 1.0),
+            raised: spec(ShadowLevel::Md, 1.0, 1.0, 1.0),
+            flyout: spec(ShadowLevel::Lg, 1.15, 1.1, 1.15),
+            // Acrylic already carries the heavy tint.
+            panel: spec(ShadowLevel::Xl, 1.0, 1.0, 1.0),
+            // Frosted with a denser tint than the panel's acrylic
+            // (0.35 x 1.7 > 0.55), so the tint keeps rising per level.
+            modal: spec(ShadowLevel::TwoXl, 1.35, 1.25, 1.7),
+        }
+    }
+}
+
 /// Typography token values (sizes in px, ratios unitless).
 #[derive(Clone, Debug, PartialEq)]
 pub struct TypographyTokens {
@@ -790,6 +850,8 @@ pub struct Tokens {
     pub border_thick: f32,
     /// Shadow presets by level.
     pub shadows: ShadowTokens,
+    /// Surface-elevation levels.
+    pub elevations: ElevationTokens,
     /// Icon size: extra-small (px).
     pub icon_xs: f32,
     /// Icon size: small (px).
@@ -870,6 +932,7 @@ impl Default for Tokens {
             border_medium: 2.0,
             border_thick: 4.0,
             shadows: ShadowTokens::default(),
+            elevations: ElevationTokens::default(),
             icon_xs: 12.0,
             icon_sm: 16.0,
             icon_md: 20.0,

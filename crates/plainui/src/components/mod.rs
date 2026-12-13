@@ -45,8 +45,8 @@ pub use data::{
 };
 pub use display::{
     alert, aspect_ratio, avatar, avatar_group, badge, card, carousel, chip, circular_progress,
-    color_controls, empty_state, image, kbd, loading_overlay, progress, rating, separator,
-    skeleton, spinner, timeline, typography,
+    color_controls, empty_state, glass_surface, image, kbd, loading_overlay, progress, rating,
+    separator, skeleton, spinner, timeline, typography,
 };
 pub use forms::date_time;
 pub use forms::{
@@ -141,6 +141,9 @@ pub use display::color_controls::{
     ColorPickerHandle, ColorSwatch, format_hex_color, normalize_color, parse_hex_color,
 };
 pub use display::empty_state::{EmptyState, EmptyStateConfig};
+pub use display::glass_surface::{
+    GlassSurface, GlassSurfaceHandle, GlassSurfaceState, GlassSurfaceStatus,
+};
 pub use display::image::{Image, ImageConfig, ImageFit};
 pub use display::kbd::{Kbd, KbdConfig};
 pub use display::loading_overlay::LoadingOverlay;

@@ -1303,6 +1303,10 @@ impl Showcase {
                     ),
                 ),
             )
+            .child(self.section(
+                "Large lists · virtualized",
+                self.preview(self.city_demo_preview(cx)),
+            ))
             .child(
                 self.section(
                     "Grouped options",

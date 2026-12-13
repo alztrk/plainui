@@ -836,6 +836,7 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
         "status_bar",
         "title_bar",
         "split_panel",
+        "multi_split_panel",
         "resizable_panel",
         "dockable_panel",
     ] {
@@ -1694,6 +1695,25 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
             want_f32(&mut values, "components.resizable_panel.max_ratio")?;
         config.resizable_panel.divider_size =
             want_nonnegative(&mut values, "components.resizable_panel.divider_size")?;
+        if let Some(raw) = want_str(&mut values, "components.multi_split_panel.orientation")? {
+            config.multi_split_panel.orientation = Some(match raw.trim().to_lowercase().as_str() {
+                "horizontal" => Orientation::Horizontal,
+                "vertical" => Orientation::Vertical,
+                other => {
+                    return Err(validation(format!(
+                        "components.multi_split_panel.orientation: unknown value {other:?}"
+                    )));
+                }
+            });
+        }
+        config.multi_split_panel.divider_size =
+            want_nonnegative(&mut values, "components.multi_split_panel.divider_size")?;
+        config.multi_split_panel.keyboard_step =
+            want_nonnegative(&mut values, "components.multi_split_panel.keyboard_step")?;
+        config.multi_split_panel.keyboard_coarse_step = want_nonnegative(
+            &mut values,
+            "components.multi_split_panel.keyboard_coarse_step",
+        )?;
         config.dockable_panel.pinned = want_bool(&mut values, "components.dockable_panel.pinned")?;
         config.dockable_panel.closable =
             want_bool(&mut values, "components.dockable_panel.closable")?;
@@ -2109,6 +2129,7 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig> {
             "status_bar",
             "title_bar",
             "split_panel",
+            "multi_split_panel",
             "resizable_panel",
             "dockable_panel",
         ] {

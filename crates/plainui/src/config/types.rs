@@ -389,6 +389,8 @@ pub struct PlainUIConfig {
     pub title_bar: Box<crate::components::title_bar::TitleBarConfig>,
     /// Split-panel defaults ([components.split_panel]).
     pub split_panel: Box<crate::components::split_panel::SplitPanelConfig>,
+    /// Multi-split-panel defaults ([components.multi_split_panel]).
+    pub multi_split_panel: Box<crate::components::multi_split_panel::MultiSplitPanelConfig>,
     /// Resizable-panel defaults ([components.resizable_panel]).
     pub resizable_panel: Box<crate::components::resizable_panel::ResizablePanelConfig>,
     /// Dockable-panel defaults ([components.dockable_panel]).

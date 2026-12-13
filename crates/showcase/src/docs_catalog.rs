@@ -84,8 +84,8 @@ catalog! {
         TreeGridPage, PropertyGridPage, KanbanPage, Charts, Sparkline
     ],
     "Application" [
-        ScrollArea, Scrollbar, ResizablePanel, SplitPanel, DockablePanelPage, SidebarPage, Toolbar,
-        StatusBar, TitleBar, MenuBarPage, FileExplorerPage, DragDrop
+        ScrollArea, Scrollbar, ResizablePanel, SplitPanel, MultiSplitPanel, DockablePanelPage,
+        SidebarPage, Toolbar, StatusBar, TitleBar, MenuBarPage, FileExplorerPage, DragDrop
     ],
     "Color" [
         ColorPickerPage, ColorInputPage, ColorPalettePage, ColorSwatchPage
@@ -1015,6 +1015,22 @@ impl Page {
                 SplitPanel::new("split")
                     .first(Label::new("Files"))
                     .second(Label::new("Editor")),
+            ),
+            Self::MultiSplitPanel => example!(
+                "pane · orientation · divider_focus_handles · collapsible",
+                "Compose 3+ resizable panes with min/max constraints, collapse, and keyboard handles.",
+                MultiSplitPanel::new("workspace")
+                    .pane(
+                        SplitPane::new("nav", Label::new("Nav"))
+                            .default_ratio(0.2)
+                            .collapsible(true)
+                    )
+                    .pane(SplitPane::new("editor", Label::new("Editor")).default_ratio(0.5))
+                    .pane(
+                        SplitPane::new("inspector", Label::new("Inspector"))
+                            .default_ratio(0.3)
+                            .collapsible(true)
+                    ),
             ),
             Self::DockablePanelPage => example!(
                 "title · content",

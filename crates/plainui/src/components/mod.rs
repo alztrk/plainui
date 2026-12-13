@@ -38,8 +38,8 @@ pub mod overlay_components;
 pub use crate::data::sparkline;
 pub use actions::button;
 pub use application::{
-    dockable_panel, layout_persistence, resizable_panel, sidebar, split_panel, status_bar,
-    title_bar, toolbar,
+    dockable_panel, layout_persistence, multi_split_panel, resizable_panel, sidebar, split_panel,
+    status_bar, title_bar, toolbar,
 };
 pub use data::{
     datagrid, datatable, fileexplorer, kanban, listview, propertygrid, scrollbar, table, treeview,
@@ -81,7 +81,16 @@ pub use application::dockable_panel::{
 };
 pub use application::layout_persistence::{
     DockLayoutState, LayoutBoolPersistence, LayoutDockPersistence, LayoutDocksPersistence,
-    LayoutRatioPersistence, load_layout_docks, save_layout_docks,
+    LayoutMultiSplitPersistence, LayoutRatioPersistence, SplitPaneState, load_layout_docks,
+    load_layout_multi_split, save_layout_docks, save_layout_multi_split,
+};
+pub use application::multi_split_panel::{
+    DEFAULT_KEYBOARD_COARSE_STEP, DEFAULT_KEYBOARD_STEP, DEFAULT_MIN_RATIO, DividerKeyboardAction,
+    MULTI_SPLIT_SNAP_THRESHOLD, MultiSplitMetrics, MultiSplitPanel, MultiSplitPanelConfig,
+    MultiSplitPanelHandle, MultiSplitResizeHandler, MultiSplitSnapshot, SplitPane,
+    SplitPaneConstraints, allows_divider_motion, drag_divider_pair, normalize_multi_split,
+    reset_all_panes, reset_divider_pair, set_pane_collapsed, step_divider_pair,
+    toggle_pane_collapse,
 };
 pub use application::resizable_panel::{
     ResizablePanel, ResizablePanelConfig, ResizablePanelHandle,

@@ -44,7 +44,7 @@
 //!   interaction and therefore no internal save trigger).
 //! * Retained bindings ([`LayoutRatioPersistence`],
 //!   [`LayoutBoolPersistence`], [`LayoutDockPersistence`],
-//!   [`LayoutDocksPersistence`]) for
+//!   [`LayoutDocksPersistence`], [`LayoutMultiSplitPersistence`]) for
 //!   per-frame rebuilds: construct
 //!   the binding once, hand clones to the builders, and their
 //!   load falls back to the binding's cached current value
@@ -716,6 +716,267 @@ impl LayoutDocksPersistence {
         match save_layout_docks(&*self.inner.store, &self.inner.key, &entries) {
             Ok(()) => {
                 *self.inner.last_saved.borrow_mut() = Some(entries);
+                *self.inner.last_error.borrow_mut() = None;
+                Ok(())
+            }
+            Err(error) => {
+                *self.inner.last_error.borrow_mut() = Some(error.to_string());
+                Err(error)
+            }
+        }
+    }
+}
+
+/// Restorable state for one pane in a multi-pane split layout:
+/// its stable pane id, normalized ratio (`0.0..=1.0`), and
+/// whether it is currently collapsed.
+///
+/// Multi-split persistence encodes panes as
+/// `"<pane_id>=<ratio>|<collapsed>"` joined with `;` (same
+/// delimiter rules as [`save_layout_docks`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct SplitPaneState {
+    /// Stable pane identifier.
+    pub id: String,
+    /// Normalized share of the main axis (`0.0..=1.0`, `0.0` when collapsed).
+    pub ratio: f32,
+    /// Whether the pane is currently collapsed.
+    pub collapsed: bool,
+}
+
+impl SplitPaneState {
+    /// New pane state with finite ratio clamped to `0.0..=1.0`
+    /// (non-finite ratios become `0.0`).
+    #[must_use]
+    pub fn new(id: impl Into<String>, ratio: f32, collapsed: bool) -> SplitPaneState {
+        SplitPaneState {
+            id: id.into(),
+            ratio: sanitize_split_ratio(ratio),
+            collapsed,
+        }
+    }
+}
+
+fn sanitize_split_ratio(ratio: f32) -> f32 {
+    if ratio.is_finite() {
+        ratio.clamp(0.0, 1.0)
+    } else {
+        0.0
+    }
+}
+
+fn sanitize_split_states(entries: &[SplitPaneState]) -> Vec<SplitPaneState> {
+    entries
+        .iter()
+        .map(|entry| SplitPaneState {
+            id: entry.id.clone(),
+            ratio: sanitize_split_ratio(entry.ratio),
+            collapsed: entry.collapsed,
+        })
+        .collect()
+}
+
+fn encode_multi_split_entry(state: &SplitPaneState) -> String {
+    format!("{}|{}", sanitize_split_ratio(state.ratio), state.collapsed)
+}
+
+fn decode_multi_split_entry(raw: &str) -> Option<(f32, bool)> {
+    let mut parts = raw.split('|');
+    let ratio_raw = parts.next()?;
+    let collapsed_raw = parts.next()?;
+    if parts.next().is_some() {
+        return None;
+    }
+    let ratio = ratio_raw.trim().parse::<f32>().ok()?;
+    if !ratio.is_finite() || !(0.0..=1.0).contains(&ratio) {
+        return None;
+    }
+    let collapsed = collapsed_raw.trim().parse::<bool>().ok()?;
+    Some((ratio, collapsed))
+}
+
+fn encode_layout_multi_split(entries: &[SplitPaneState]) -> String {
+    let mut encoded = String::new();
+    for entry in entries {
+        if !dock_panel_id_encodable(&entry.id) {
+            continue;
+        }
+        if !encoded.is_empty() {
+            encoded.push(';');
+        }
+        encoded.push_str(&entry.id);
+        encoded.push('=');
+        encoded.push_str(&encode_multi_split_entry(entry));
+    }
+    encoded
+}
+
+/// Save a multi-pane split layout under `key`.
+///
+/// Format: `"<pane_id>=<ratio>|<collapsed>"` entries joined with
+/// `;`. Non-finite ratios are written as `0`; ratios are clamped
+/// to `0.0..=1.0`. Entries whose pane id is empty or contains
+/// `;`, `=`, `|`, `\n`, or `\r` are skipped.
+///
+/// # Errors
+///
+/// Returns the [`PersistenceError`] from [`save_typed`] if the
+/// encoded entries cannot be stored.
+pub fn save_layout_multi_split(
+    store: &dyn PersistStore,
+    key: &str,
+    entries: &[SplitPaneState],
+) -> Result<(), PersistenceError> {
+    let encoded = encode_layout_multi_split(entries);
+    save_typed(store, key, &encoded, |value: &String| value.clone())
+}
+
+/// Load a multi-pane split layout under `key`, resolved against
+/// `fallback` entries in `fallback` order.
+///
+/// Stored entries that decode cleanly (`ratio` finite and in
+/// `0.0..=1.0`, `collapsed` a valid `bool`) replace their
+/// matching fallback entry; missing or malformed entries keep
+/// their fallback. Unknown stored pane ids not present in
+/// `fallback` are ignored. Duplicate stored ids use the first
+/// decodable occurrence.
+#[must_use]
+pub fn load_layout_multi_split(
+    store: &dyn PersistStore,
+    key: &str,
+    fallback: &[SplitPaneState],
+) -> Vec<SplitPaneState> {
+    let stored: Vec<(String, f32, bool)> =
+        match load_typed(store, key, |raw: &str| Some(raw.trim().to_string())) {
+            Some(raw) if !raw.is_empty() => raw
+                .split(';')
+                .filter_map(|entry| {
+                    let (pane_id, state) = entry.split_once('=')?;
+                    let pane_id = pane_id.trim();
+                    if !dock_panel_id_encodable(pane_id) {
+                        return None;
+                    }
+                    decode_multi_split_entry(state)
+                        .map(|(ratio, collapsed)| (pane_id.to_string(), ratio, collapsed))
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
+    fallback
+        .iter()
+        .map(|entry| {
+            let resolved = stored
+                .iter()
+                .find(|(stored_id, _, _)| stored_id == &entry.id)
+                .map_or(
+                    (sanitize_split_ratio(entry.ratio), entry.collapsed),
+                    |(_, ratio, collapsed)| (*ratio, *collapsed),
+                );
+            SplitPaneState {
+                id: entry.id.clone(),
+                ratio: resolved.0,
+                collapsed: resolved.1,
+            }
+        })
+        .collect()
+}
+
+/// Retained multi-split persistence binding (see
+/// [`save_layout_multi_split`] for the format); same contract as
+/// [`LayoutRatioPersistence`] and [`LayoutDocksPersistence`].
+#[derive(Clone)]
+pub struct LayoutMultiSplitPersistence {
+    inner: Rc<MultiSplitPersistInner>,
+}
+
+struct MultiSplitPersistInner {
+    store: Rc<dyn PersistStore>,
+    key: String,
+    current: RefCell<Option<Vec<SplitPaneState>>>,
+    last_saved: RefCell<Option<Vec<SplitPaneState>>>,
+    last_error: RefCell<Option<String>>,
+}
+
+impl std::fmt::Debug for LayoutMultiSplitPersistence {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LayoutMultiSplitPersistence")
+            .field("key", &self.inner.key)
+            .field("current", &self.inner.current.borrow())
+            .field("last_error", &self.inner.last_error.borrow())
+            .finish()
+    }
+}
+
+impl LayoutMultiSplitPersistence {
+    /// New binding for `store`/`key` (no IO until first load/save).
+    #[must_use]
+    pub fn new(store: Rc<dyn PersistStore>, key: impl Into<String>) -> LayoutMultiSplitPersistence {
+        LayoutMultiSplitPersistence {
+            inner: Rc::new(MultiSplitPersistInner {
+                store,
+                key: key.into(),
+                current: RefCell::new(None),
+                last_saved: RefCell::new(None),
+                last_error: RefCell::new(None),
+            }),
+        }
+    }
+
+    /// Storage key.
+    #[must_use]
+    pub fn key(&self) -> &str {
+        &self.inner.key
+    }
+
+    /// Current cached pane states, when loaded/tracked/saved already.
+    #[must_use]
+    pub fn current(&self) -> Option<Vec<SplitPaneState>> {
+        self.inner.current.borrow().clone()
+    }
+
+    /// Last save error message, when the most recent save failed.
+    #[must_use]
+    pub fn last_error(&self) -> Option<String> {
+        self.inner.last_error.borrow().clone()
+    }
+
+    /// Cached pane states when present, otherwise load from the
+    /// store once (resolved against `fallback` via
+    /// [`load_layout_multi_split`]) and cache them.
+    #[must_use]
+    pub fn load_or(&self, fallback: &[SplitPaneState]) -> Vec<SplitPaneState> {
+        if let Some(current) = self.inner.current.borrow().clone() {
+            return current;
+        }
+        let value = load_layout_multi_split(&*self.inner.store, &self.inner.key, fallback);
+        *self.inner.current.borrow_mut() = Some(value.clone());
+        value
+    }
+
+    /// Remember `entries` in memory without any store IO. Called
+    /// on every drag move; the store is only written by [`Self::save`].
+    pub fn track(&self, entries: &[SplitPaneState]) {
+        *self.inner.current.borrow_mut() = Some(sanitize_split_states(entries));
+    }
+
+    /// Persist `entries`, skipping the store write when they match
+    /// the last saved entries. Intended for drag end, keyboard
+    /// commits, and collapse/reset actions — never per drag-move.
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`PersistenceError`] from the underlying store
+    /// write if the entries cannot be persisted. The error is also
+    /// retained for [`Self::last_error`].
+    pub fn save(&self, entries: &[SplitPaneState]) -> Result<(), PersistenceError> {
+        let sanitized = sanitize_split_states(entries);
+        *self.inner.current.borrow_mut() = Some(sanitized.clone());
+        if self.inner.last_saved.borrow().as_ref() == Some(&sanitized) {
+            return Ok(());
+        }
+        match save_layout_multi_split(&*self.inner.store, &self.inner.key, &sanitized) {
+            Ok(()) => {
+                *self.inner.last_saved.borrow_mut() = Some(sanitized);
                 *self.inner.last_error.borrow_mut() = None;
                 Ok(())
             }

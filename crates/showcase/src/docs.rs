@@ -772,7 +772,7 @@ impl Showcase {
             Page::ComponentsOverview => Icon::from(LayoutGrid),
             Page::GettingStarted => Icon::from(Rocket),
             Page::Styling => Icon::from(Paintbrush),
-            Page::Layout => Icon::from(Columns3),
+            Page::Layout | Page::MultiSplitPanel => Icon::from(Columns3),
             Page::Responsive => Icon::from(MonitorSmartphone),
             Page::Icons => Icon::from(Shapes),
             Page::Interaction | Page::Button => Icon::from(MousePointerClick),

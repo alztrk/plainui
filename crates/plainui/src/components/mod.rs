@@ -225,7 +225,7 @@ pub use forms::text_input::{
 pub use forms::transfer_list::{TransferChangeHandler, TransferListState};
 pub use forms::tree_select::{TreeSelectChangeHandler, TreeSelectState};
 pub use navigation::breadcrumb::{
-    Breadcrumb, BreadcrumbClickHandler, BreadcrumbConfig, BreadcrumbItem,
+    Breadcrumb, BreadcrumbClickHandler, BreadcrumbConfig, BreadcrumbItem, BreadcrumbOverflow,
 };
 pub use navigation::collapsible::{
     Accordion, AccordionConfig, AccordionHandle, AccordionItem, AccordionMode, Collapsible,

@@ -93,11 +93,13 @@ pub enum SemanticRole {
     GridRow,
     /// Grid cell.
     GridCell,
+    /// Navigation landmark container (e.g. a breadcrumb trail).
+    Navigation,
 }
 
 impl SemanticRole {
     /// All roles.
-    pub const ALL: [SemanticRole; 44] = [
+    pub const ALL: [SemanticRole; 45] = [
         SemanticRole::Window,
         SemanticRole::Application,
         SemanticRole::Group,
@@ -142,6 +144,7 @@ impl SemanticRole {
         SemanticRole::Grid,
         SemanticRole::GridRow,
         SemanticRole::GridCell,
+        SemanticRole::Navigation,
     ];
 
     /// Stable machine name (config/TOML).
@@ -192,6 +195,7 @@ impl SemanticRole {
             SemanticRole::Grid => "grid",
             SemanticRole::GridRow => "grid-row",
             SemanticRole::GridCell => "grid-cell",
+            SemanticRole::Navigation => "navigation",
         }
     }
 
@@ -204,6 +208,61 @@ impl SemanticRole {
             .iter()
             .copied()
             .find(|role| role.name() == normalized)
+    }
+}
+
+/// WAI-ARIA 1.2 `aria-current` value set: marks the element
+/// that represents the current item within a container
+/// (e.g. the current page in a breadcrumb trail).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum AriaCurrent {
+    /// Current page within a set of pages.
+    Page,
+    /// Current step within a process.
+    Step,
+    /// Current item within a navigational context.
+    Location,
+    /// Current date within a collection of dates.
+    Date,
+    /// Current time within a collection of times.
+    Time,
+    /// Current item in general (untyped truth).
+    True,
+}
+
+impl AriaCurrent {
+    /// All values (WAI-ARIA order).
+    pub const ALL: [AriaCurrent; 6] = [
+        AriaCurrent::Page,
+        AriaCurrent::Step,
+        AriaCurrent::Location,
+        AriaCurrent::Date,
+        AriaCurrent::Time,
+        AriaCurrent::True,
+    ];
+
+    /// Stable machine name (config/TOML, `aria-current` value).
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            AriaCurrent::Page => "page",
+            AriaCurrent::Step => "step",
+            AriaCurrent::Location => "location",
+            AriaCurrent::Date => "date",
+            AriaCurrent::Time => "time",
+            AriaCurrent::True => "true",
+        }
+    }
+
+    /// Parse a machine name (`page`, `step`, `location`, `date`,
+    /// `time`, `true`; underscores accepted).
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<AriaCurrent> {
+        let normalized = name.trim().to_lowercase().replace('_', "-");
+        AriaCurrent::ALL
+            .iter()
+            .copied()
+            .find(|value| value.name() == normalized)
     }
 }
 

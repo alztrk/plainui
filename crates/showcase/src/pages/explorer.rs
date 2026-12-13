@@ -2,7 +2,7 @@
 //! meaningful public component, reusing the shared handles and
 //! entities in [`Showcase`]. Dispatch lives in `crate::app`.
 
-use super::helpers::{col, row};
+use super::helpers::{caption, col, row};
 use crate::app::Showcase;
 use plainui::gpui::{Context, Div, Hsla, ParentElement, Styled, div, px};
 use plainui::prelude::*;
@@ -333,6 +333,42 @@ impl Showcase {
                         .item(BreadcrumbItem::new("Home"))
                         .item(BreadcrumbItem::new("Library"))
                         .item(BreadcrumbItem::current("PlainUI")),
+                ),
+            )
+            .child(
+                self.section(
+                    "Responsive overflow",
+                    self.preview(
+                        div().w(px(240.0)).child(
+                            Breadcrumb::new()
+                                .responsive_overflow(true)
+                                .item(BreadcrumbItem::new("Home"))
+                                .item(BreadcrumbItem::new("Library"))
+                                .item(BreadcrumbItem::new("Components"))
+                                .item(BreadcrumbItem::new("Navigation"))
+                                .item(BreadcrumbItem::current("Breadcrumb")),
+                        ),
+                    )
+                    .child(caption(
+                        &self.theme,
+                        "Middle items collapse behind the ellipsis as the \
+                     container narrows; the ellipsis opens a menu with the \
+                     hidden trail entries.",
+                    )),
+                ),
+            )
+            .child(
+                self.section(
+                    "Count cap",
+                    self.preview(
+                        Breadcrumb::new()
+                            .max_visible(Some(3))
+                            .item(BreadcrumbItem::new("Home"))
+                            .item(BreadcrumbItem::new("Library"))
+                            .item(BreadcrumbItem::new("Components"))
+                            .item(BreadcrumbItem::new("Navigation"))
+                            .item(BreadcrumbItem::current("Breadcrumb")),
+                    ),
                 ),
             ),
         )

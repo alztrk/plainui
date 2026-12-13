@@ -78,6 +78,7 @@ pub(super) fn same_semantics(a: &AccessibilityInfo, b: &AccessibilityInfo) -> bo
         && a.expanded == b.expanded
         && a.selected == b.selected
         && a.checked == b.checked
+        && a.current == b.current
         && a.indeterminate == b.indeterminate
         && a.selection_required == b.selection_required
         && a.can_select_multiple == b.can_select_multiple
@@ -207,4 +208,26 @@ pub fn accessibility_tree(window_id: WindowId) -> Vec<AccessibilityNode> {
         len_a.cmp(len_b).then_with(|| key_a.cmp(key_b))
     });
     keyed.into_iter().map(|(_, _, node)| node).collect()
+}
+
+#[cfg(test)]
+#[allow(clippy::module_inception)] // Rust test-module convention
+mod tests {
+    use super::super::SemanticRole;
+    use super::super::role::AriaCurrent;
+    use super::*;
+
+    // T3.9: a `current` (aria-current) change must be a semantic
+    // change so `register_node` marks the window UIA-dirty.
+    #[test]
+    fn current_change_makes_semantics_differ() {
+        let base = AccessibilityInfo::for_role(SemanticRole::Link);
+        let current = AccessibilityInfo::for_role(SemanticRole::Link).current(AriaCurrent::Page);
+        assert!(same_semantics(&base, &base));
+        assert!(
+            !same_semantics(&base, &current),
+            "None -> Some(Page) must differ"
+        );
+        assert!(same_semantics(&current, &current.clone()));
+    }
 }

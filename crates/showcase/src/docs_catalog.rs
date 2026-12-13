@@ -81,7 +81,7 @@ catalog! {
     ],
     "Data" [
         Virtualization, VirtualList, DataTablePage, TablePage, DataGridPage, ListViewPage, TreeViewPage,
-        TreeGridPage, PropertyGridPage, KanbanPage, Charts
+        TreeGridPage, PropertyGridPage, KanbanPage, Charts, Sparkline
     ],
     "Application" [
         ScrollArea, Scrollbar, ResizablePanel, SplitPanel, DockablePanelPage, SidebarPage, Toolbar,
@@ -971,6 +971,15 @@ impl Page {
                 "Align series values with the category order.",
                 Chart::new("traffic", ChartKind::Lines)
                     .add_series("Visits", vec![12.0, 24.0, 18.0]),
+            ),
+            Self::Sparkline => example!(
+                "line / area / bar · trend_colored · markers · baseline",
+                "Empty, single-point, flat and non-finite inputs render safely without panicking.",
+                Sparkline::from_slice(&[12.0, 18.0, 15.0, 24.0, 29.0])
+                    .area()
+                    .trend_colored(true)
+                    .show_last_marker(true)
+                    .baseline(SparklineBaseline::Mean),
             ),
             // Application
             Self::ScrollArea => example!(

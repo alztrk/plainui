@@ -2,7 +2,9 @@
 
 use super::helpers::{note, row, snippet};
 use crate::app::Showcase;
-use plainui::gpui::{Context, Div, InteractiveElement, ParentElement, Styled, div, px};
+use plainui::gpui::{
+    Context, Div, InteractiveElement, IntoElement, ParentElement, Styled, div, px,
+};
 use plainui::prelude::*;
 use plainui::semantic::SemanticColor;
 use plainui::styling::TokenStyleExt;
@@ -301,6 +303,22 @@ impl Showcase {
         let weak_alert = Self::weak(cx);
         let weak_drawer = Self::weak(cx);
         let weak_event = Self::weak(cx);
+        let weak_flyout = Self::weak(cx);
+        let flyout_status = self.glass_flyout_handle.surface_status(cx);
+        let flyout_phase = self.glass_flyout_handle.phase();
+        let flyout_placement = self.glass_flyout_placement;
+        let flyout_collision = self.glass_flyout_collision;
+        let flyout_enabled = self.glass_flyout_enabled;
+        let flyout_reduced = self.glass_flyout_reduced;
+        let flyout_handle = self.glass_flyout_handle.clone();
+        let flyout_volume = self.glass_flyout_volume.clone();
+        let flyout_mute = self.glass_flyout_mute.clone();
+        let flyout_cfg = GlassFlyoutConfig::new()
+            .placement(flyout_placement)
+            .collision(flyout_collision)
+            .elevation(Elevation::Flyout)
+            .glass_enabled(flyout_enabled)
+            .reduced_transparency(flyout_reduced);
 
         div()
             .flex()
@@ -324,6 +342,176 @@ impl Showcase {
                             .content(Label::new("Header, content, and footer slots."))
                             .footer(Label::new("Footer slot")),
                     ),
+            ))
+            .child(self.section(
+                "Glass Flyout",
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme.tokens.spacing(3.0))
+                    .child(snippet(
+                        theme,
+                        "let flyout = GlassFlyout::new(\"tray-audio\")\n    .handle(&self.glass_flyout_handle)\n    .config(GlassFlyoutConfig::new().placement(OverlayPlacement::Top).collision(FlyoutCollision::Flip))\n    .trigger_focus(self.glass_flyout_focus.clone())\n    .trigger(Button::new(\"Quick audio\").focus_handle(self.glass_flyout_focus.clone()))\n    .content(controls);",
+                    ))
+                    .child(
+                        row(theme)
+                            .child(
+                                Button::new(format!("Placement: {flyout_placement:?}"))
+                                    .variant(ButtonVariant::Secondary)
+                                    .on_click({
+                                        let weak = weak_flyout.clone();
+                                        move |_event, _window, app| {
+                                            let _ = weak.update(app, |this, cx| {
+                                                this.glass_flyout_placement = match this.glass_flyout_placement {
+                                                    OverlayPlacement::Top => OverlayPlacement::Bottom,
+                                                    OverlayPlacement::Bottom => OverlayPlacement::Left,
+                                                    OverlayPlacement::Left => OverlayPlacement::Right,
+                                                    _ => OverlayPlacement::Top,
+                                                };
+                                                cx.notify();
+                                            });
+                                        }
+                                    }),
+                            )
+                            .child(
+                                Button::new(format!("Collision: {flyout_collision:?}"))
+                                    .variant(ButtonVariant::Secondary)
+                                    .on_click({
+                                        let weak = weak_flyout.clone();
+                                        move |_event, _window, app| {
+                                            let _ = weak.update(app, |this, cx| {
+                                                this.glass_flyout_collision = match this.glass_flyout_collision {
+                                                    FlyoutCollision::Flip => FlyoutCollision::Clamp,
+                                                    FlyoutCollision::Clamp => FlyoutCollision::None,
+                                                    FlyoutCollision::None => FlyoutCollision::Flip,
+                                                };
+                                                cx.notify();
+                                            });
+                                        }
+                                    }),
+                            )
+                            .child(
+                                Switch::new("showcase-flyout-glass", flyout_enabled)
+                                    .label("Glass enabled")
+                                    .on_change({
+                                        let weak = weak_flyout.clone();
+                                        move |enabled, _window, app| {
+                                            let _ = weak.update(app, |this, cx| {
+                                                this.glass_flyout_enabled = enabled;
+                                                cx.notify();
+                                            });
+                                        }
+                                    }),
+                            )
+                            .child(
+                                Switch::new("showcase-flyout-reduced", flyout_reduced)
+                                    .label("Reduced transparency")
+                                    .on_change({
+                                        let weak = weak_flyout.clone();
+                                        move |reduced, _window, app| {
+                                            let _ = weak.update(app, |this, cx| {
+                                                this.glass_flyout_reduced = reduced;
+                                                cx.notify();
+                                            });
+                                        }
+                                    }),
+                            ),
+                    )
+                    .child(
+                        row(theme)
+                            .child(
+                                GlassFlyout::new("showcase-glass-flyout")
+                                    .handle(&flyout_handle)
+                                    .config(flyout_cfg)
+                                    .accessible_label("Quick Audio Controls")
+                                    .trigger_focus(self.glass_flyout_focus.clone())
+                                    .trigger(
+                                        Button::new("Quick audio (click or Enter/Space)")
+                                            .focus_handle(self.glass_flyout_focus.clone()),
+                                    )
+                                    .header(Label::new("Quick Audio"))
+                                    .content_builder({
+                                        let volume = flyout_volume.clone();
+                                        let mute = flyout_mute.clone();
+                                        let handle = flyout_handle.clone();
+                                        let weak = weak_flyout.clone();
+                                        move |ctx| {
+                                            let vol = volume.get();
+                                            let muted = mute.get();
+                                            let handle_close = handle.clone();
+                                            let weak_vol = weak.clone();
+                                            let weak_mute = weak.clone();
+                                            div()
+                                                .w(px(240.0))
+                                                .flex()
+                                                .flex_col()
+                                                .gap(ctx.theme.tokens.spacing(2.5))
+                                                .child(Label::new(if muted {
+                                                    "Output: Muted".to_string()
+                                                } else {
+                                                    format!("Volume: {vol:.0}%")
+                                                }))
+                                                .child(
+                                                    Slider::uncontrolled(
+                                                        "showcase-flyout-volume",
+                                                        0.0,
+                                                        100.0,
+                                                        volume.clone(),
+                                                    )
+                                                    .on_change(move |_v, _window, app| {
+                                                        let _ = weak_vol.update(app, |_, cx| {
+                                                            cx.notify();
+                                                        });
+                                                    }),
+                                                )
+                                                .child(
+                                                    Switch::uncontrolled(
+                                                        "showcase-flyout-mute",
+                                                        mute.clone(),
+                                                    )
+                                                    .label("Mute output")
+                                                    .on_change(move |_v, _window, app| {
+                                                        let _ = weak_mute.update(app, |_, cx| {
+                                                            cx.notify();
+                                                        });
+                                                    }),
+                                                )
+                                                .child(
+                                                    Button::new("Dismiss (Esc / outside click)")
+                                                        .variant(ButtonVariant::Secondary)
+                                                        .size(ButtonSize::Sm)
+                                                        .on_click(move |_event, window, app| {
+                                                            handle_close.dismiss(window, app);
+                                                        }),
+                                                )
+                                                .into_any_element()
+                                        }
+                                    })
+                                    .on_open_change({
+                                        let weak = weak_flyout.clone();
+                                        move |open, reason, _window, app| {
+                                            let _ = weak.update(app, |this, cx| {
+                                                this.last_event = format!(
+                                                    "GlassFlyout: {} ({reason:?})",
+                                                    if open { "open" } else { "closed" }
+                                                );
+                                                cx.notify();
+                                            });
+                                        }
+                                    }),
+                            )
+                            .child(demo_label(
+                                theme,
+                                &format!(
+                                    "phase: {flyout_phase:?} | surface: {:?} ({})",
+                                    flyout_status.state, flyout_status.reason
+                                ),
+                            )),
+                    )
+                    .child(note(
+                        theme,
+                        "Anchored glass flyout using Elevation::Flyout and PresenceView. Focus the trigger and press Enter/Space to open; press Escape or click outside to dismiss and return focus to the trigger. Switching Glass enabled off or enabling Reduced transparency reports Off status while keeping all dismissal paths working.",
+                    )),
             ))
             .child(self.section(
                 "Dropdown menu",

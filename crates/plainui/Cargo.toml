@@ -44,7 +44,7 @@ icons-all = [
 gpui.workspace = true
 # Already in the graph via gpui (same version): used to build the
 # color picker's SV-field texture as a gpui::RenderImage.
-image = "0.25"
+image = { version = "0.25", default-features = false }
 unicode-segmentation = "1"
 toml = { version = "1.2", optional = true }
 serde = { version = "1", features = ["derive"], optional = true }

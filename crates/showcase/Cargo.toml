@@ -11,6 +11,8 @@ license.workspace = true
 workspace = true
 
 [features]
+# Keep GPUI desktop defaults on the application side.
+default = ["dep:gpui"]
 # Headless component check (see src/headless_check.rs): builds the
 # showcase with GPUI's test-support platform so the same binary can
 # run windowless via PLAINUI_HEADLESS_CHECK=1.

@@ -59,6 +59,10 @@ plainui = "<version>"
 PlainUI re-exports `gpui` (`plainui::gpui`) because GPUI types appear in its
 public signatures; this guarantees one GPUI version in your dependency graph.
 
+PlainUI leaves GPUI desktop defaults to the application and uses image buffers
+without requesting codecs. GPUI still enables its own image formats. Disable
+PlainUI default features to use programmatic configuration without TOML.
+
 ## Features
 
 - **Design system** — original OKLCH colour system (15 families × 50–950,

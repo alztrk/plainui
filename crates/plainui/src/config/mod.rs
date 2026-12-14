@@ -26,6 +26,7 @@ pub(crate) mod schema;
 
 mod init;
 mod merge;
+#[cfg(feature = "toml-config")]
 mod name_parsing;
 mod presets_core;
 mod presets_misc;
@@ -35,6 +36,7 @@ mod scoped;
 mod types;
 pub use init::{PlainUI, PlainUIBuilder, from_toml_str};
 pub use merge::{ComponentConfigMerge, default_breakpoint};
+#[cfg(feature = "toml-config")]
 pub(crate) use name_parsing::{
     border_from_name, parse_hex_color, parse_placement_name, radius_from_name, shadow_from_name,
 };

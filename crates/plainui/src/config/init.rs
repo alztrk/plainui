@@ -210,6 +210,10 @@ pub(super) fn discover_config() -> Result<PlainUIConfig, ConfigError> {
 }
 
 #[cfg(not(feature = "toml-config"))]
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "Keep the same return type as fallible TOML discovery for shared callers"
+)]
 pub(super) fn discover_config() -> Result<PlainUIConfig, ConfigError> {
     Ok(PlainUIConfig::default())
 }
@@ -228,6 +232,7 @@ pub fn from_toml_str(input: &str) -> Result<PlainUIConfig, ConfigError> {
     }
     #[cfg(not(feature = "toml-config"))]
     {
+        let _ = input;
         Err(ConfigError::FeatureDisabled)
     }
 }

@@ -6,13 +6,11 @@ use gpui::Hsla;
 
 /// Parse a colour from `#RRGGBB` / `#RRGGBBAA` (or a semantic role
 /// name when `role_names` is set by the schema mapping).
-#[cfg(feature = "toml-config")]
 pub(crate) fn parse_hex_color(raw: &str) -> Option<Hsla> {
     crate::colors::parse_hex(raw).map(Into::into)
 }
 
 /// Validate and map a placement name (`auto`, `top-start`, …).
-#[cfg(feature = "toml-config")]
 #[allow(clippy::option_option)] // outer None = invalid; inner None = `auto`; Some = explicit placement
 pub(crate) fn parse_placement_name(raw: &str) -> Option<Option<OverlayPlacement>> {
     let normalized = raw.trim().to_lowercase().replace('_', "-");
@@ -38,7 +36,6 @@ pub(crate) fn parse_placement_name(raw: &str) -> Option<Option<OverlayPlacement>
 }
 
 /// Radius token by config name.
-#[cfg(feature = "toml-config")]
 pub(crate) fn radius_from_name(raw: &str) -> Option<Radius> {
     Some(match raw.trim().to_lowercase().as_str() {
         "none" => Radius::None,
@@ -54,7 +51,6 @@ pub(crate) fn radius_from_name(raw: &str) -> Option<Radius> {
 }
 
 /// Border width token by config name.
-#[cfg(feature = "toml-config")]
 pub(crate) fn border_from_name(raw: &str) -> Option<BorderWidth> {
     Some(match raw.trim().to_lowercase().as_str() {
         "none" => BorderWidth::None,
@@ -67,7 +63,6 @@ pub(crate) fn border_from_name(raw: &str) -> Option<BorderWidth> {
 }
 
 /// Shadow level by config name.
-#[cfg(feature = "toml-config")]
 pub(crate) fn shadow_from_name(raw: &str) -> Option<crate::tokens::ShadowLevel> {
     use crate::tokens::ShadowLevel;
     Some(match raw.trim().to_lowercase().as_str() {

@@ -50,7 +50,7 @@ repository = "https://github.com/alztrk/plainui"
 # gpui_platform_windows (Windows platform: window, events, IME, UIA).
 # Their internal `gpui = "=0.3.0"` deps unify onto the path gpui below
 # (verified with `cargo tree`: exactly one gpui in the graph).
-gpui = { path = "vendor/gpui", version = "=0.3.0" }
+gpui = { path = "vendor/gpui", version = "=0.3.0", default-features = false }
 gpui_renderer_d3d11 = { path = "vendor/gpui_renderer_d3d11", version = "=0.3.0" }
 gpui_platform_windows = { path = "vendor/gpui_platform_windows", version = "=0.3.0" }
 

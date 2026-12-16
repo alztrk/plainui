@@ -673,33 +673,20 @@ impl IntoElement for ColorPicker {
                             false,
                         );
                     }
-                    // Marker: white ring + current-colour core.
-                    let cxp: Point<Pixels> = point(
-                        bounds.left() + bounds.size.width * sat,
-                        bounds.top() + bounds.size.height * (1.0 - val),
+                    // Marker: dark halo, white ring and current-colour core. The
+                    // centre is inset so the ring never clips on the field edge
+                    // and stays legible over light and dark regions of the field.
+                    let inset = px(MARKER_INSET);
+                    let usable_w = (bounds.size.width - inset * 2.0).max(px(0.0));
+                    let usable_h = (bounds.size.height - inset * 2.0).max(px(0.0));
+                    let cxp = point(
+                        bounds.left() + inset + usable_w * sat,
+                        bounds.top() + inset + usable_h * (1.0 - val),
                     );
-                    let ring = Bounds::new(
-                        point(cxp.x - px(6.0), cxp.y - px(6.0)),
-                        size(px(12.0), px(12.0)),
-                    );
-                    window.paint_quad(
-                        gpui::fill(
-                            ring,
-                            Hsla {
-                                h: 0.0,
-                                s: 0.0,
-                                l: 1.0,
-                                a: 1.0,
-                            },
-                        )
-                        .corner_radii(px(6.0)),
-                    );
-                    let core = Bounds::new(
-                        point(cxp.x - px(4.0), cxp.y - px(4.0)),
-                        size(px(8.0), px(8.0)),
-                    );
-                    window.paint_quad(
-                        gpui::fill(core, hsv_to_hsla(hue, sat, val, alpha)).corner_radii(px(4.0)),
+                    paint_marker(
+                        window,
+                        cxp,
+                        hsv_to_hsla(hue, sat, val, alpha),
                     );
                 },
             )
@@ -723,13 +710,16 @@ impl IntoElement for ColorPicker {
                         && bounds.size.width > px(0.0)
                         && bounds.size.height > px(0.0)
                     {
-                        let s = ((f32::from(position.x - bounds.left()))
-                            / f32::from(bounds.size.width))
-                        .clamp(0.0, 1.0);
-                        let v = 1.0
-                            - ((f32::from(position.y - bounds.top()))
-                                / f32::from(bounds.size.height))
+                        let inset = MARKER_INSET;
+                        let usable_w =
+                            (f32::from(bounds.size.width) - inset * 2.0).max(1.0);
+                        let usable_h =
+                            (f32::from(bounds.size.height) - inset * 2.0).max(1.0);
+                        let s = ((f32::from(position.x - bounds.left()) - inset) / usable_w)
                             .clamp(0.0, 1.0);
+                        let v = 1.0
+                            - ((f32::from(position.y - bounds.top()) - inset) / usable_h)
+                                .clamp(0.0, 1.0);
                         let next = hsv_to_hsla(hsla_to_hsv(current_down).0, s, v, current_down.a);
                         commit_color(next, handle.as_ref(), handler.as_ref(), window, app);
                     }
@@ -803,7 +793,8 @@ impl IntoElement for ColorPicker {
             let texture_sink: SvTextureSink = Rc::new(RefCell::new(None));
             let prepaint_texture = texture_sink.clone();
             let paint_texture = texture_sink.clone();
-            let checker_a = theme.colors.get(SemanticColor::SurfaceSunken);
+            let mut checker_a = theme.colors.get(SemanticColor::MutedForeground);
+            checker_a.a = 0.22;
             let checker_b = theme.colors.get(SemanticColor::Surface);
             let marker_color = current;
             let alpha_only = kind == BAR_KIND_ALPHA;
@@ -847,33 +838,7 @@ impl IntoElement for ColorPicker {
                             false,
                         );
                     }
-                    let cxp = bounds.left() + bounds.size.width * frac.clamp(0.0, 1.0);
-                    let cyp = bounds.top() + bounds.size.height * 0.5;
-                    window.paint_quad(
-                        gpui::fill(
-                            Bounds::new(
-                                point(cxp - px(8.0), cyp - px(8.0)),
-                                size(px(16.0), px(16.0)),
-                            ),
-                            Hsla {
-                                h: 0.0,
-                                s: 0.0,
-                                l: 1.0,
-                                a: 1.0,
-                            },
-                        )
-                        .corner_radii(px(8.0)),
-                    );
-                    window.paint_quad(
-                        gpui::fill(
-                            Bounds::new(
-                                point(cxp - px(5.0), cyp - px(5.0)),
-                                size(px(10.0), px(10.0)),
-                            ),
-                            marker_color,
-                        )
-                        .corner_radii(px(5.0)),
-                    );
+
                 },
             )
             .w_full()
@@ -889,9 +854,10 @@ impl IntoElement for ColorPicker {
                     if let Some(bounds) = *sink_down.borrow()
                         && bounds.size.width > px(0.0)
                     {
-                        let frac = (f32::from(position.x - bounds.left())
-                            / f32::from(bounds.size.width))
-                        .clamp(0.0, 1.0);
+                        let inset = MARKER_INSET;
+                        let usable = (f32::from(bounds.size.width) - inset * 2.0).max(1.0);
+                        let frac = ((f32::from(position.x - bounds.left()) - inset) / usable)
+                            .clamp(0.0, 1.0);
                         let next = apply(current, frac);
                         commit_color(
                             next,
@@ -913,18 +879,38 @@ impl IntoElement for ColorPicker {
                 }
             };
             let owner_up = owner.clone();
+            // Thumb lives on its own layer above the clipped trough so it can
+            // overshoot the rounded track without being cut off.
+            let thumb = canvas(
+                |_, _, _| (),
+                move |bounds: Bounds<Pixels>, _state, window, _cx| {
+                    let inset = px(MARKER_INSET);
+                    let usable = (bounds.size.width - inset * 2.0).max(px(0.0));
+                    let cxp = bounds.left() + inset + usable * frac.clamp(0.0, 1.0);
+                    let cyp = bounds.top() + bounds.size.height * 0.5;
+                    paint_marker(window, point(cxp, cyp), marker_color);
+                },
+            )
+            .absolute()
+            .inset_0();
             let bar = div()
                 .id((base_id.clone(), id_suffix))
                 .relative()
                 .flex_1()
                 .min_w_0()
-                .h(tokens.spacing(4.0))
-                .rounded_full()
-                .border_1()
-                .border_theme(&theme, SemanticColor::Border)
-                .overflow_hidden()
+                .h(tokens.spacing(6.0))
                 .cursor_pointer()
-                .child(track)
+                .child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .rounded_full()
+                        .border_1()
+                        .border_theme(&theme, SemanticColor::Border)
+                        .overflow_hidden()
+                        .child(track),
+                )
+                .child(thumb)
                 .on_mouse_down(
                     MouseButton::Left,
                     move |event: &gpui::MouseDownEvent, window, app| {
@@ -1503,6 +1489,39 @@ impl Render for ColorPickerDropdownState {
             .trigger(self.dropdown_trigger(&theme, cx))
             .content(content)
     }
+}
+
+/// Marker geometry shared by the SV field and the colour bars: the centre is
+/// inset by half the halo so a thumb parked at either end never clips.
+const MARKER_INSET: f32 = 10.0;
+
+/// Paints the two-tone picker marker at `centre`.
+fn paint_marker(window: &mut Window, centre: gpui::Point<Pixels>, core: Hsla) {
+    let circle = |radius: f32, color: Hsla| {
+        gpui::fill(
+            Bounds::new(
+                point(centre.x - px(radius), centre.y - px(radius)),
+                size(px(radius * 2.0), px(radius * 2.0)),
+            ),
+            color,
+        )
+        .corner_radii(px(radius))
+    };
+    let dark = Hsla {
+        h: 0.0,
+        s: 0.0,
+        l: 0.0,
+        a: 0.45,
+    };
+    let light = Hsla {
+        h: 0.0,
+        s: 0.0,
+        l: 1.0,
+        a: 1.0,
+    };
+    window.paint_quad(circle(10.0, dark));
+    window.paint_quad(circle(8.0, light));
+    window.paint_quad(circle(5.0, core));
 }
 
 /// Hsla -> (hue, saturation, value), all 0..=1 (hue wraps).

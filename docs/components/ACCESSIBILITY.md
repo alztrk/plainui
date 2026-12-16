@@ -9,7 +9,8 @@ component registrations during paint.
 live. On Windows the tree is bridged to **UI Automation**
 (`AccessibilityPlatform::current() == WindowsUiAutomation` on
 Windows builds): a raw-element fragment provider in the vendored
-GPUI Windows platform (`WM_GETOBJECT` → fragment tree) serves
+GPUI Windows platform (handling both UIA's `UiaRootObjectId` and
+MSAA's `OBJID_CLIENT` in `WM_GETOBJECT`) serves the fragment tree and
 name/control-type/bounds/focus/state properties and the patterns
 below, all activated through the **Semantic Action Engine**
 (`SEMANTIC_ACTIONS.md`) — handlers are the components' own, with

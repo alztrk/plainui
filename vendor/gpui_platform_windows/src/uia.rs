@@ -22,6 +22,7 @@ use std::sync::Arc;
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::Graphics::Gdi::ClientToScreen;
 use windows::Win32::UI::Accessibility::*;
+use windows::Win32::UI::WindowsAndMessaging::OBJID_CLIENT;
 use windows::core::{BSTR, Error, HRESULT, PCWSTR, implement};
 
 use crate::window::WindowsWindowInner;
@@ -46,15 +47,21 @@ impl WindowsWindowInner {
         wparam: WPARAM,
         lparam: LPARAM,
     ) -> Option<isize> {
-        // WM_GETOBJECT: low word of lParam is the object id
-        // (OBJID_CLIENT == -4); high word is the child id.
-        // Some clients send lParam == 0 for the window itself.
+        // UI Automation requests UiaRootObjectId (-25), while MSAA clients
+        // request OBJID_CLIENT (-4). Some clients send lParam == 0 for the
+        // window itself.
         let raw = lparam.0 as i32;
-        let object_id = raw & 0xFFFF;
-        if raw != 0 && object_id != 0xFFFC {
+        let object_id = raw as u16;
+        let is_uia_root = object_id == UiaRootObjectId as u16;
+        let is_client = object_id == OBJID_CLIENT.0 as u16;
+        if raw != 0 && !is_uia_root && !is_client {
             return None;
         }
-        let child = ((raw >> 16) & 0xFFFF) as usize;
+        let child = if is_client {
+            ((raw >> 16) & 0xFFFF) as usize
+        } else {
+            0
+        };
         let snapshot = self.state.uia_snapshot.borrow().clone();
         if snapshot.is_empty() {
             return None;
